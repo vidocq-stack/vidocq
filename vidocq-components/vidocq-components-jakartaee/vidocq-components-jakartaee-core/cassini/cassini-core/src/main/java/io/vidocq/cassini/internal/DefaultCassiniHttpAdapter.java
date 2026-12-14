@@ -184,7 +184,7 @@ public final class DefaultCassiniHttpAdapter implements CassiniHttpAdapter {
         MatchResult first = candidates.get(0);
         CassiniHttpResponse out = invoker.invoke(candidates, exchange);
         // §3.3.5: HEAD invoked on a @GET method → the headers without the body.
-        if (HEAD.equalsIgnoreCase(verb) && !HEAD.equalsIgnoreCase(first.method().httpMethod())) {
+        if (HEAD.equals(verb) && !HEAD.equals(first.method().httpMethod())) {
             return withoutBody(out);
         }
         return out;
@@ -200,7 +200,7 @@ public final class DefaultCassiniHttpAdapter implements CassiniHttpAdapter {
             return invoker.renderThrowable(
                     new jakarta.ws.rs.NotFoundException("No resource matches " + verb + " " + path), exchange);
         }
-        if (!OPTIONS.equalsIgnoreCase(verb)) {
+        if (!OPTIONS.equals(verb)) {
             var r405 = jakarta.ws.rs.core.Response.status(405)
                     .header(ALLOW, String.join(", ", allowed)).build();
             return invoker.renderThrowable(new jakarta.ws.rs.WebApplicationException(r405), exchange);

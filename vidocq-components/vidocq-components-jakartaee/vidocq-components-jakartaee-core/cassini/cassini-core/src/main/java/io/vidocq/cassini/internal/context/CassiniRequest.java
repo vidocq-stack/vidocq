@@ -141,7 +141,7 @@ public final class CassiniRequest implements jakarta.ws.rs.core.Request {
             return Response.status(Response.Status.PRECONDITION_FAILED).tag(eTag);
         }
         if (ifNoneMatch != null && matchesEtag(ifNoneMatch, eTag, false)) {
-            boolean safe = "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method);
+            boolean safe = "GET".equals(method) || "HEAD".equals(method);
             return Response.status(safe ? Response.Status.NOT_MODIFIED
                     : Response.Status.PRECONDITION_FAILED).tag(eTag);
         }
@@ -158,7 +158,7 @@ public final class CassiniRequest implements jakarta.ws.rs.core.Request {
             return Response.status(Response.Status.PRECONDITION_FAILED);
         }
         if (ifModSince != null && !modified.isAfter(ifModSince)) {
-            boolean safe = "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method);
+            boolean safe = "GET".equals(method) || "HEAD".equals(method);
             if (safe) return Response.notModified();
         }
         return null;

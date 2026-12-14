@@ -66,7 +66,9 @@ public record UriRouter(List<ResourceMethod> routes) {
 
     /** Returns all ResourceMethod instances matching (verb, path).
      *  The Invoker uses this list to filter by @Consumes (request Content-Type)
-     *  and @Produces (Accept header) §3.7.2. */
+     *  and @Produces (Accept header) §3.7.2. The method is compared exactly (RFC 9110 §9.1: case-sensitive):
+     *  {@code delete} is no {@code DELETE}, which a container's security constraint or a filter would let through
+     *  as another method (vidocq-security-scans#125). */
     public List<MatchResult> matchAll(String httpMethod, String path) {
         String normalized = normalize(path);
         String p = stripMatrixParams(normalized); // path without matrix params for matching
@@ -76,14 +78,14 @@ public record UriRouter(List<ResourceMethod> routes) {
         List<MatchResult> out = new ArrayList<>(2);
         for (ResourceMethod r : routes) {
             // The verb first: the template regex of a route for another verb never runs.
-            if (r.httpMethod().equals("*") || r.httpMethod().equalsIgnoreCase(httpMethod)) {
+            if (r.httpMethod().equals("*") || r.httpMethod().equals(httpMethod)) {
                 addIfMatches(out, r, p, normalized, matrix);
             }
         }
         // §3.3.5: HEAD → GET fallback (body discard on Bridge side)
-        if (out.isEmpty() && "HEAD".equalsIgnoreCase(httpMethod)) {
+        if (out.isEmpty() && "HEAD".equals(httpMethod)) {
             for (ResourceMethod r : routes) {
-                if ("GET".equalsIgnoreCase(r.httpMethod())) addIfMatches(out, r, p, normalized, matrix);
+                if ("GET".equals(r.httpMethod())) addIfMatches(out, r, p, normalized, matrix);
             }
         }
         return out;

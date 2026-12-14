@@ -1671,3 +1671,22 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   `indexOf('&')` before each is kept; one more is a `413`, as for the parts of a multipart body. The `@FormParam`
   readers of `FieldInjector` and `ParamExtractor` no longer turn that `413` into their `400`. A query string, which the
   request target bounds, goes through `FormDecoder.parse` and is not counted.
+
+## BUG-20261214-02 — A request method in another case ran the method of its upper-case name
+
+- **Date**: 2026-12-14
+- **Status**: FIXED (fix/cassini-method-case)
+- **Severity**: medium (access control bypass; vidocq-security-scans#125, scan finding `20261203-F22`)
+- **Symptom**: `UriRouter.matchAll` matched the request method with `equalsIgnoreCase`, as did the `HEAD` and
+  `OPTIONS` handling of `DefaultCassiniHttpAdapter` and `DynamicLocatorDispatch` and the safe-method test of
+  `CassiniRequest`'s preconditions. `delete /items/42` ran the `@DELETE` method, while a servlet container's security
+  constraint listing `DELETE` (Tomcat compares the method exactly) or a filter comparing the method let it through as
+  another method; `ContainerRequestContext.getMethod()` gave `delete`. `cassini-servlet` on a container that keeps the
+  case and `cassini-jdk-http` pass the method as sent; Chappe refuses a method that is no exact token since
+  BUG-20261205-104, so the runtime was not exposed.
+- **Minimal repro**: `MethodCaseRoutingTest`.
+- **Cause**: RFC 9110 §9.1 makes a method name case-sensitive; the comparisons ignored the case.
+- **Fix**: every comparison of the request method is exact: a method in another case finds no route and gets a
+  `405` with the `Allow` header of the path; only `HEAD` falls back on a `@GET` method and only `OPTIONS` gets the
+  automatic answer. The transports still pass the method as sent: upper-casing it there would re-create the bypass,
+  the container having decided on the original spelling.
