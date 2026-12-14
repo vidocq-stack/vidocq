@@ -579,6 +579,14 @@ They apply however Cassini runs: with Vidocq, standalone, or on another server. 
 | `io.vidocq.cassini.form.maxFields` [.tag-new]#NEW#
 | `1000`
 | The fields of one `application/x-www-form-urlencoded` body. xref:reference.adoc#form-limits[Limits on form bodies]
+
+| `io.vidocq.cassini.sse.broadcastQueue` [.tag-new]#NEW#
+| `1024`
+| The events that may wait for one subscriber of an `SseBroadcaster`; one more drops it. xref:usage.adoc#sse-broadcast[Broadcasting server-sent events]
+
+| `io.vidocq.cassini.sse.broadcastTimeout` [.tag-new]#NEW#
+| `30000`
+| How long, in milliseconds, one send to a subscriber of an `SseBroadcaster` may stay blocked before it is dropped, and how long a cascading `close()` waits for the events to be sent. xref:usage.adoc#sse-broadcast[Broadcasting server-sent events]
 |===
 
 [#max-number-length-explained%collapsible]

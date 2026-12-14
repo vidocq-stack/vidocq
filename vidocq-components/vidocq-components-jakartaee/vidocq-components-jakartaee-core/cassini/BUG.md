@@ -1746,3 +1746,23 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 - **Fix**: the comment and the data are split on CRLF, CR and LF, each piece on a `:` or `data:` line of its own; an
   id or a name with a line break is refused with an `IllegalArgumentException` from `send`, before anything is
   written. A CRLF in data reaches the client as one line end, as before.
+
+## BUG-20261214-06 — One SSE subscriber that read nothing stopped the broadcast to all
+
+- **Date**: 2026-12-14
+- **Status**: FIXED (fix/cassini-sse-broadcast-isolation)
+- **Severity**: medium (denial of service of the event stream; vidocq-security-scans#138, scan finding `20261203-F15`)
+- **Symptom**: `CassiniSseBroadcaster.broadcast` sent the event to each sink in turn, on the caller's thread. On Chappe
+  a send waits, with no limit, for room in the client's queue of 64 chunks; on the JDK and servlet transports it
+  blocks on the socket. A client that subscribed and kept its connection open without reading stopped the delivery to
+  every subscriber registered after it, and held the thread that broadcast. Every transport, the runtime included.
+- **Minimal repro**: `SseBroadcastIsolationTest`.
+- **Cause**: one loop sent to every subscriber, and waited on each.
+- **Fix**: each subscriber has a queue of its own, which a virtual thread sends in order while it holds events;
+  `broadcast` queues the event and returns at once, with a stage that completes once every subscriber has taken it,
+  failed or been dropped. A subscriber for which 1024 events already wait (`io.vidocq.cassini.sse.broadcastQueue`), or
+  whose send has been blocked for 30 s (`io.vidocq.cassini.sse.broadcastTimeout`), is dropped: reported to the error
+  listeners with an `IOException`, closed on a thread of its own, reported to the close listeners. A cascading
+  `close` closes each sink once the events broadcast before are sent to it, and waits for that 30 s at most. A send
+  whose stage fails is now reported to the error listeners too, as one that throws. `SseTest` waited for nothing after
+  a broadcast: it now waits for the returned stages.

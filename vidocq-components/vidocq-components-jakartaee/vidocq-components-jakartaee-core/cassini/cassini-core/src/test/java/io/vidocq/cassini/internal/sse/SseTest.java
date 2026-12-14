@@ -246,11 +246,11 @@ class SseTest {
     }
 
     @Test
-    void aFailingSinkIsReportedAndAClosedOneIsDropped() {
+    void aFailingSinkIsReportedAndAClosedOneIsDropped() throws Exception {
         SseBroadcaster broadcaster = sse.newBroadcaster();
-        List<SseEventSink> errors = new ArrayList<>();
-        List<Throwable> causes = new ArrayList<>();
-        List<SseEventSink> closes = new ArrayList<>();
+        List<SseEventSink> errors = new CopyOnWriteArrayList<>();
+        List<Throwable> causes = new CopyOnWriteArrayList<>();
+        List<SseEventSink> closes = new CopyOnWriteArrayList<>();
         broadcaster.onError((sink, cause) -> { errors.add(sink); causes.add(cause); });
         broadcaster.onClose(closes::add);
         var healthy = new CassiniSseEventSink(new MessageBodyRegistry());
@@ -259,8 +259,10 @@ class SseTest {
         broadcaster.register(closed);
         closeQuietly(closed);
 
-        broadcaster.broadcast(sse.newEvent(HELLO));
-        broadcaster.broadcast(sse.newEvent("again"));
+        var first = broadcaster.broadcast(sse.newEvent(HELLO));
+        var second = broadcaster.broadcast(sse.newEvent("again"));
+        first.toCompletableFuture().get(5, TimeUnit.SECONDS);
+        second.toCompletableFuture().get(5, TimeUnit.SECONDS);
 
         assertEquals(List.of(closed), errors, "reported once, then dropped");
         assertInstanceOf(IllegalStateException.class, causes.get(0));
