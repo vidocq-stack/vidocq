@@ -51,6 +51,13 @@ import java.util.concurrent.CompletionStage;
  */
 public final class CassiniSseEventSink implements SseEventSink {
 
+    /**
+     * The line ends of the SSE format: CRLF, CR or LF (HTML, "Interpreting an event stream"). Splitting on LF only let a
+     * lone CR in an event's text start a field or, followed by an empty line, a whole event of its own
+     * (vidocq-security-scans#128).
+     */
+    private static final java.util.regex.Pattern LINE_END = java.util.regex.Pattern.compile("\r\n|\r|\n");
+
     private final MessageBodyRegistry registry;
     /** Mode bufferisé (Chappe ou transport sans streaming). */
     private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
@@ -102,17 +109,28 @@ public final class CassiniSseEventSink implements SseEventSink {
         return CompletableFuture.completedFuture(null);
     }
 
+    /**
+     * The id or the name of an event, which the format gives one line: refused with a line break, which would end the
+     * field and start another, or an event (vidocq-security-scans#128).
+     */
+    private static String oneLine(String field, String value) {
+        if (value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0) {
+            throw new IllegalArgumentException("The " + field + " of an SSE event holds a line break");
+        }
+        return value;
+    }
+
     @SuppressWarnings({"rawtypes", "unchecked"})
     private byte[] serializeEvent(OutboundSseEvent event) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         StringBuilder header = new StringBuilder();
         if (event.getComment() != null) {
-            for (String line : event.getComment().split("\n", -1)) {
+            for (String line : LINE_END.split(event.getComment(), -1)) {
                 header.append(": ").append(line).append('\n');
             }
         }
-        if (event.getId() != null) header.append("id: ").append(event.getId()).append('\n');
-        if (event.getName() != null) header.append("event: ").append(event.getName()).append('\n');
+        if (event.getId() != null) header.append("id: ").append(oneLine("id", event.getId())).append('\n');
+        if (event.getName() != null) header.append("event: ").append(oneLine("name", event.getName())).append('\n');
         if (event.isReconnectDelaySet()) {
             header.append("retry: ").append(event.getReconnectDelay()).append('\n');
         }
@@ -130,7 +148,7 @@ public final class CassiniSseEventSink implements SseEventSink {
             MultivaluedMap<String, Object> hdrs = new MultivaluedHashMap<>();
             w.writeTo(data, type, gt, new Annotation[0], mt, hdrs, tmp);
             String serialized = new String(tmp.toByteArray(), StandardCharsets.UTF_8);
-            for (String line : serialized.split("\n", -1)) {
+            for (String line : LINE_END.split(serialized, -1)) {
                 out.write(("data: " + line + "\n").getBytes(StandardCharsets.UTF_8));
             }
         }

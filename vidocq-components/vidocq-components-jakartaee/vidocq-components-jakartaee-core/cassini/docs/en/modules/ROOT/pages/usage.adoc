@@ -307,6 +307,9 @@ public void events(@Context SseEventSink sink, @Context Sse sse) {
 
 NOTE: Since milestone **M2i** (done), `CassiniSseEventSink` streams events to the wire as they are emitted: each `send()` writes a chunk through the transport's `CassiniStreamingSink` (real chunked streaming on Chappe and the JDK transport), falling back to buffered emission only on a transport without streaming support (see link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/cassini/ASYNC.md[`ASYNC.md`]).
 
+[#sse-framing]
+The data and the comment of an event are split on every line end of the SSE format, CRLF, CR or LF [.tag-new]#NEW#: each piece goes on a `data:` or `:` line of its own, so text that reaches an event, a chat message say, cannot start a field (`id:`, `event:`, `retry:`) or an event of its own in the stream of the other subscribers. An id or a name that holds a line break is refused: `send` throws an `IllegalArgumentException`. Up to 0.5.0, only LF split the data and the comments, and the id and the name were written as they were (BUG-20261214-05).
+
 == JAX-RS Client
 
 Add `cassini-client` to the path and `ClientBuilder.newClient()` returns a Cassini client (discovered via `ServiceLoader`). It is a zero-dependency Jakarta REST 4.0 Client built on `java.net.http` + virtual threads, sharing JSON-B (de)serialization with the server side.

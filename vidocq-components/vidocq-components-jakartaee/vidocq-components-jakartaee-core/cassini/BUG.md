@@ -1729,3 +1729,20 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   no token, and a value, `Path`, `Domain` or `Comment` that holds a `;` or a control character, are refused with an
   `IllegalArgumentException` that names the part, never the value; a space or a comma is still quoted. The same check
   applies to a `Cookie`. `CassiniRuntimeDelegateTest` serialised a comment `c;d` as `Comment="c;d"`: it now uses `c,d`.
+
+## BUG-20261214-05 — A lone CR in the text of an SSE event started a field or an event of its own
+
+- **Date**: 2026-12-14
+- **Status**: FIXED (fix/cassini-sse-framing)
+- **Severity**: medium (injection into the event stream of other subscribers; vidocq-security-scans#128, scan finding
+  `20261203-F5`)
+- **Symptom**: `CassiniSseEventSink.serializeEvent` split the comment and the serialized data of an event on LF only,
+  while the SSE format ends a line on CR, LF or CRLF: a lone CR in text a client got into an event (a chat message, a
+  notification) started an `id:`, `event:` or `retry:` field, or, with an empty line after it, a whole event in the
+  client. The id and the name were written with no check, and `CassiniOutboundSseEventBuilder` accepted anything, so a
+  line break there did the same. Every transport, the runtime included.
+- **Minimal repro**: `SseFramingTest`.
+- **Cause**: the serializer knew one line end of the three.
+- **Fix**: the comment and the data are split on CRLF, CR and LF, each piece on a `:` or `data:` line of its own; an
+  id or a name with a line break is refused with an `IllegalArgumentException` from `send`, before anything is
+  written. A CRLF in data reaches the client as one line end, as before.
