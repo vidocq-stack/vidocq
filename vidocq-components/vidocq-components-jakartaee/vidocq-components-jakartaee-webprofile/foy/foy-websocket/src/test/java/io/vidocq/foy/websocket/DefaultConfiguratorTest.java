@@ -39,20 +39,40 @@ class DefaultConfiguratorTest {
 
     private final DefaultConfigurator configurator = new DefaultConfigurator();
 
-    /** A request stub with the given {@code Host} lines, answering only {@code getHeaders}. */
-    private static HttpServletRequest withHostLines(List<String> lines) {
+    /** A request stub with the given {@code Host} lines, answering only {@code getHeaders} and {@code isSecure}. */
+    private static HttpServletRequest request(List<String> lines, boolean secure) {
         return (HttpServletRequest) Proxy.newProxyInstance(DefaultConfiguratorTest.class.getClassLoader(),
                 new Class<?>[] {HttpServletRequest.class}, (proxy, m, args) -> {
                     if ("getHeaders".equals(m.getName()) && "Host".equals(args[0])) {
                         return Collections.enumeration(lines);
+                    }
+                    if ("isSecure".equals(m.getName())) {
+                        return secure;
                     }
                     throw new UnsupportedOperationException(m.getName());
                 });
     }
 
     private boolean allows(List<String> hostLines, String origin) {
-        var scope = HandshakeScope.of(withHostLines(hostLines), null, OriginPolicy.parse(null));
+        return allows(request(hostLines, false), OriginPolicy.parse(null), origin);
+    }
+
+    private boolean allows(HttpServletRequest request, OriginPolicy origins, String origin) {
+        var scope = HandshakeScope.of(request, null, origins);
         return ScopedValue.where(HandshakeScope.CURRENT, scope).call(() -> configurator.checkOrigin(origin));
+    }
+
+    /** The scope hands the policy the security of the handshake's connection: {@code isSecure()}. */
+    @Test
+    void theSameSchemeRuleSeesWhetherTheHandshakeIsSecure() {
+        var sameScheme = OriginPolicy.parse(null).requireSameScheme();
+        var host = List.of("app.example.com");
+
+        assertFalse(allows(request(host, true), sameScheme, "http://app.example.com"));
+        assertTrue(allows(request(host, true), sameScheme, "https://app.example.com"));
+        assertFalse(allows(request(host, false), sameScheme, "https://app.example.com"));
+        assertTrue(allows(request(host, false), sameScheme, "http://app.example.com"));
+        assertTrue(allows(request(host, true), OriginPolicy.parse(null), "http://app.example.com"));
     }
 
     @Test
@@ -88,7 +108,7 @@ class DefaultConfiguratorTest {
                 throw new ServletException("no instance of " + type.getName());
             }
         };
-        var scope = new HandshakeScope(failing, OriginPolicy.parse(null), null);
+        var scope = new HandshakeScope(failing, OriginPolicy.parse(null), null, false);
         var inHandshake = ScopedValue.where(HandshakeScope.CURRENT, scope);
 
         var failure = assertThrows(InstantiationException.class,

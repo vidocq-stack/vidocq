@@ -1,5 +1,53 @@
 # BUG.md — foy
 
+## BUG-20261214-28 — WebSocket: the same-origin check could not refuse an `http://` page on a TLS server
+
+- Date: 2026-12-14.
+- Status: fixed on `fix/foy-websocket-origin-scheme` (opt-in; the default is unchanged).
+- Module: `foy-websocket` (`OriginPolicy`, `HandshakeScope`, `WebSocketInitializer`), and the Vidocq runtime
+  (`vidocq-runtime-foy-websocket-extension`, `vidocq-runtime-chappe-webserver-extension`).
+- Symptom: on a server that terminates TLS, a Jakarta WebSocket endpoint accepts a handshake whose `Origin` is the
+  `http://` origin of the server's host: `Host: app.example.com` with `Origin: http://app.example.com`. A page served
+  over plain HTTP from that host, which anyone on the network path can rewrite (the answer to a browser's first
+  `http://` request, before HSTS), can then open an authenticated `wss://` WebSocket with the user's cookies
+  (cross-site WebSocket hijacking). No setting could refuse it, in Foy or in the Vidocq runtime: Chappe's
+  `WebSocketOrigins.requireSameScheme()` (BUG-20261213-12) had no configuration key, and Foy no equivalent.
+- Repro: `OriginPolicy.parse(null).allows("http://app.example.com", "app.example.com")` is `true` for a handshake
+  over TLS; end to end, the runtime behind a trusted proxy (`Forwarded: proto=https;host=shop.example`) answers `101`
+  to `Origin: http://shop.example` on a Foy endpoint and on a native route
+  (`FoyWebSocketForwardedTest.anHttpPageOfTheProxiedHttpsSiteOpensByDefault`).
+- Cause: `OriginPolicy.isServerOrigin` compares host and port only, on purpose, so that a TLS-terminating proxy that
+  keeps `Host` and forwards over plain HTTP (an `https://` origin on a cleartext connection) works by default; a
+  `Host` without a port stands for the default port of the origin's scheme. The policy never knew whether the
+  handshake was secure: `HandshakeScope` passed only the `Host` header.
+- Fix: `OriginPolicy.requireSameScheme()` and `allows(origin, host, secure)`, with the rule of Chappe's
+  `WebSocketOrigins`: the server's own origin must then also be `https` on a secure connection and `http` on a
+  cleartext one, and a portless `Host` stands for the default port of the connection's scheme. `HandshakeScope`
+  carries `request.isSecure()`. The context init parameter `io.vidocq.foy.websocket.require-same-scheme` (`true` or
+  `false`, ignoring case; absent or blank is `false`; another value stops the deployment, naming it) turns it on.
+  The Vidocq key `vidocq.websocket.require-same-scheme` (same values; another one stops the start, naming the key)
+  sets that init parameter through `AllowedOriginsParameter` and Chappe's `requireSameScheme()` on the native routes
+  in `ChappeServerBootstrap`; the startup report shows a `same scheme required` row. Listed origins keep matching
+  their scheme and `*` stays any. The refusal WARNING says "the server origin on the scheme of the connection" when
+  the option is on. `OriginParsersAgreementTest` checks that Foy and Chappe decide alike, with and without the
+  option, on secure and cleartext connections.
+- Decision: opt-in, default unchanged. On by default for secure connections would refuse nothing legitimate on a
+  server that ends TLS itself, but the default must also hold behind a TLS-terminating proxy that forwards over
+  plain HTTP: every browser handshake is then an `https://` origin on a cleartext connection and would be refused
+  unless the proxy is trusted (`vidocq.http.proxy.trusted`), which no deployment had to declare so far. Reading a
+  portless `Host` as the connection's default port only under the option follows the same reasoning: without it,
+  that proxy's `Host: app.example.com` on a cleartext connection would mean port 80 and refuse
+  `https://app.example.com`. Foy reads no forwarding header itself: behind a proxy, the request must reach Foy as
+  secure, which the Vidocq runtime does for a trusted proxy.
+- Tests: `OriginPolicyTest` (`theSchemeIsIgnoredByDefault`, `requireSameScheme*`, `theSameSchemeParameter*`,
+  `anotherSameSchemeValueNamesTheParameter`), `OriginParsersAgreementTest`,
+  `DefaultConfiguratorTest.theSameSchemeRuleSeesWhetherTheHandshakeIsSecure`, `HandshakeEndToEndTest`
+  (`theServerOriginOnAnotherSchemeOpensByDefault`, `theSameSchemeParameterRefusesTheServerOriginOnAnotherScheme`,
+  `aSameSchemeParameterThatIsNotABooleanStopsTheDeployment`), `FoyWebSocketExtensionTest` (same-scheme key),
+  `ChappeServerEndToEndTest` (`theSameSchemeKey*`, `nativeRoutesIgnoreTheSchemeOfTheServerOriginByDefault`),
+  `FoyWebSocketForwardedTest` (`anHttpPageOfTheProxiedHttpsSiteOpensByDefault`,
+  `theSameSchemeKeyRefusesAnHttpPageOfTheProxiedHttpsSite`).
+
 ## BUG-20261214-27 — Login forms sent slowly hold anonymous sessions in use, and new sessions answer `503`
 
 - Date: 2026-12-14.

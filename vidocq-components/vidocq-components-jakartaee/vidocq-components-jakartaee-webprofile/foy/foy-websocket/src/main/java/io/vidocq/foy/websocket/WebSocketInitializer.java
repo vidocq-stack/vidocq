@@ -44,13 +44,16 @@ public final class WebSocketInitializer implements ServletContainerInitializer {
      * Creates the container and registers the filter.
      *
      * @throws IllegalArgumentException when the init parameter
-     *         {@code io.vidocq.foy.websocket.allowed-origins} or one of {@link SessionLimits} is malformed: it
-     *         escapes on purpose, so the deployment stops
+     *         {@code io.vidocq.foy.websocket.allowed-origins}, {@code io.vidocq.foy.websocket.require-same-scheme}
+     *         or one of {@link SessionLimits} is malformed: it escapes on purpose, so the deployment stops
      */
     @Override
     public void onStartup(Set<Class<?>> classes, ServletContext context) {
         OriginPolicy origins = OriginPolicy.parse(context.getInitParameter(OriginPolicy.INIT_PARAMETER),
                 context.getInitParameter(OriginPolicy.SETTING_NAME_PARAMETER));
+        if (OriginPolicy.sameSchemeRequired(context.getInitParameter(OriginPolicy.SAME_SCHEME_PARAMETER))) {
+            origins = origins.requireSameScheme();
+        }
         var instantiator = context.getAttribute(ComponentInstantiator.ATTRIBUTE) instanceof ComponentInstantiator i
                 ? i : null;
         var container = new FoyServerContainer(origins, instantiator, SessionLimits.of(context::getInitParameter));

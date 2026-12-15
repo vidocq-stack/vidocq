@@ -38,8 +38,10 @@ import java.util.List;
  * @param host         the request's {@code Host} header, {@code null} when the request has none
  *                     or several: the origin check then fails closed for any origin the policy
  *                     does not list
+ * @param secure       whether the handshake arrived on a secure connection, the request's {@code isSecure()}:
+ *                     the scheme the policy compares when it requires the same scheme
  */
-record HandshakeScope(ComponentInstantiator instantiator, OriginPolicy origins, String host) {
+record HandshakeScope(ComponentInstantiator instantiator, OriginPolicy origins, String host, boolean secure) {
 
     /** The scope of the handshake running on this thread; unbound outside a handshake. */
     static final ScopedValue<HandshakeScope> CURRENT = ScopedValue.newInstance();
@@ -48,12 +50,13 @@ record HandshakeScope(ComponentInstantiator instantiator, OriginPolicy origins, 
     static HandshakeScope of(HttpServletRequest request, ComponentInstantiator instantiator, OriginPolicy origins) {
         Enumeration<String> lines = request.getHeaders("Host");
         List<String> hosts = lines == null ? List.of() : Collections.list(lines);
-        return new HandshakeScope(instantiator, origins, hosts.size() == 1 ? hosts.getFirst() : null);
+        return new HandshakeScope(instantiator, origins, hosts.size() == 1 ? hosts.getFirst() : null,
+                request.isSecure());
     }
 
     /** Whether the policy lets a handshake with this {@code Origin} header ({@code null}: none) open. */
     boolean allowsOrigin(String origin) {
-        return origins.allows(origin, host);
+        return origins.allows(origin, host, secure);
     }
 
     /**

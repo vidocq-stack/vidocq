@@ -93,6 +93,7 @@ class HandshakeEndToEndTest {
 
     private static final String ALLOWED_ORIGINS = "io.vidocq.foy.websocket.allowed-origins";
     private static final String SETTING_NAME = ALLOWED_ORIGINS + ".setting-name";
+    private static final String SAME_SCHEME = "io.vidocq.foy.websocket.require-same-scheme";
     private static final String HTTP_SESSION_ID = "test.httpSessionId";
     private static final long WAIT = 5;
     private static final HttpClient HTTP = HttpClient.newHttpClient();
@@ -520,6 +521,38 @@ class HandshakeEndToEndTest {
         var failure = assertThrows(ServletException.class, builder::start);
 
         assertTrue(messages(failure).contains(SETTING_NAME), messages(failure));
+    }
+
+    /** By default the scheme of the server's own origin never decides: an {@code https://} page on cleartext opens. */
+    @Test
+    void theServerOriginOnAnotherSchemeOpensByDefault() throws Exception {
+        server = WebSocketTestServer.start(endpoints(config(EchoEndpoint.class, "/ws")));
+
+        String head = RawHandshake.send(server.port(), "/ws", "Origin: https://127.0.0.1:" + server.port());
+
+        assertTrue(head.startsWith("HTTP/1.1 101 "), head);
+    }
+
+    /** With the option, the server's own origin must have the connection's scheme: {@code http} on cleartext. */
+    @Test
+    void theSameSchemeParameterRefusesTheServerOriginOnAnotherScheme() throws Exception {
+        server = WebSocketTestServer.builder(endpoints(config(EchoEndpoint.class, "/ws")))
+                .initParameter(SAME_SCHEME, "true").start();
+
+        String refused = RawHandshake.send(server.port(), "/ws", "Origin: https://127.0.0.1:" + server.port());
+        String opened = RawHandshake.send(server.port(), "/ws", "Origin: http://127.0.0.1:" + server.port());
+
+        assertTrue(refused.startsWith("HTTP/1.1 403 "), refused);
+        assertTrue(opened.startsWith("HTTP/1.1 101 "), opened);
+    }
+
+    @Test
+    void aSameSchemeParameterThatIsNotABooleanStopsTheDeployment() {
+        var builder = WebSocketTestServer.builder(endpoints()).initParameter(SAME_SCHEME, "yes");
+
+        var failure = assertThrows(ServletException.class, builder::start);
+
+        assertTrue(messages(failure).contains(SAME_SCHEME), messages(failure));
     }
 
     @Test

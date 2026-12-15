@@ -35,13 +35,23 @@ import java.util.regex.Pattern;
  *   <li>{@code *} allows every origin;</li>
  *   <li>an {@code Origin} that is not {@code http(s)://host[:port]} is refused, {@code null} among them;</li>
  *   <li>the server's own origin is allowed: same host (ignoring case) and port, a {@code Host} without
- *       port standing for the origin's scheme default;</li>
+ *       port standing for the origin's scheme default. By default the scheme never decides, so that a
+ *       TLS-terminating proxy that keeps {@code Host} and forwards over plain HTTP works;
+ *       {@link #requireSameScheme()} ({@value #SAME_SCHEME_PARAMETER}) makes it decide too: {@code https}
+ *       on a secure connection, {@code http} on a cleartext one, a {@code Host} without port then standing
+ *       for the default port of the connection's scheme;</li>
  *   <li>a listed origin is allowed: same scheme, host and port; any other is refused.</li>
  * </ol>
  */
 final class OriginPolicy {
 
     static final String INIT_PARAMETER = "io.vidocq.foy.websocket.allowed-origins";
+
+    /**
+     * The context init parameter that turns on {@link #requireSameScheme()}: {@code true} or {@code false}
+     * (ignoring case), {@code false} when absent or blank.
+     */
+    static final String SAME_SCHEME_PARAMETER = "io.vidocq.foy.websocket.require-same-scheme";
 
     /** {@code host[:port]}: a registered name or an IPv4 address, or an IPv6 literal in brackets. */
     private static final String AUTHORITY = "(\\[[\\da-f:.]+\\]|[a-z\\d._~-]+)(?::(\\d{1,5}))?";
@@ -65,11 +75,13 @@ final class OriginPolicy {
     private final boolean anyOrigin;
     private final List<Origin> listed;
     private final String settingName;
+    private final boolean sameScheme;
 
-    private OriginPolicy(boolean anyOrigin, List<Origin> listed, String settingName) {
+    private OriginPolicy(boolean anyOrigin, List<Origin> listed, String settingName, boolean sameScheme) {
         this.anyOrigin = anyOrigin;
         this.listed = listed;
         this.settingName = settingName;
+        this.sameScheme = sameScheme;
     }
 
     /**
@@ -97,7 +109,7 @@ final class OriginPolicy {
                     + ": a setting name has no control character");
         }
         if (initParameter == null || initParameter.isBlank()) {
-            return new OriginPolicy(false, List.of(), name);
+            return new OriginPolicy(false, List.of(), name, false);
         }
         boolean star = false;
         var origins = new ArrayList<Origin>();
@@ -110,9 +122,52 @@ final class OriginPolicy {
             }
         }
         if (star) {
-            return new OriginPolicy(true, List.of(), name);
+            return new OriginPolicy(true, List.of(), name, false);
         }
-        return new OriginPolicy(false, List.copyOf(origins), name);
+        return new OriginPolicy(false, List.copyOf(origins), name, false);
+    }
+
+    /**
+     * Whether the {@value #SAME_SCHEME_PARAMETER} value turns {@link #requireSameScheme()} on.
+     *
+     * @param value {@code true} or {@code false}, ignoring case and the surrounding characters {@link String#trim()}
+     *              removes (as the Vidocq runtime reads its boolean keys); {@code null} or empty once trimmed gives
+     *              {@code false}
+     * @throws IllegalArgumentException if the value is anything else
+     */
+    static boolean sameSchemeRequired(String value) {
+        if (value == null) {
+            return false;
+        }
+        String trimmed = value.trim();
+        if (trimmed.isEmpty()) {
+            return false;
+        }
+        return switch (trimmed.toLowerCase(Locale.ROOT)) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IllegalArgumentException("The context parameter " + SAME_SCHEME_PARAMETER
+                    + " is true or false, not " + printable(value));
+        };
+    }
+
+    /**
+     * A policy that allows what this one allows, except the server's own origin on another scheme than the
+     * connection's: an {@code http://} origin of the server's host and port is refused on a secure connection,
+     * and an {@code https://} one on a cleartext connection. A page served over plain HTTP, which a network
+     * attacker can alter, then cannot open a WebSocket to the TLS server of the same host with the user's
+     * cookies. Behind a TLS-terminating proxy that forwards over plain HTTP, the request must reach Foy as
+     * secure ({@code isSecure()}), from the forwarded scheme of a trusted proxy: else every browser handshake
+     * is refused. Listed origins always match their scheme, and {@code *} still allows any. This instance is
+     * not changed.
+     */
+    OriginPolicy requireSameScheme() {
+        return new OriginPolicy(anyOrigin, listed, settingName, true);
+    }
+
+    /** Whether this policy compares the scheme of the server's own origin with the connection's. */
+    boolean requiresSameScheme() {
+        return sameScheme;
     }
 
     /** The setting the messages name: the init parameter, or the runtime's own key. */
@@ -121,12 +176,29 @@ final class OriginPolicy {
     }
 
     /**
-     * Whether a handshake may open a WebSocket.
+     * Whether a handshake may open a WebSocket, the scheme left aside: the rule of
+     * {@link #allows(String, String, boolean)} without the check of {@link #requireSameScheme()}.
      *
      * @param origin the {@code Origin} header, {@code null} when absent
      * @param host   the {@code Host} header, {@code null} when absent
      */
     boolean allows(String origin, String host) {
+        return allows(origin, host, false, false);
+    }
+
+    /**
+     * Whether a handshake that arrived on a secure or a cleartext connection may open a WebSocket. {@code secure}
+     * decides only when {@link #requiresSameScheme()}.
+     *
+     * @param origin the {@code Origin} header, {@code null} when absent
+     * @param host   the {@code Host} header, {@code null} when absent
+     * @param secure the request's {@code isSecure()}
+     */
+    boolean allows(String origin, String host, boolean secure) {
+        return allows(origin, host, sameScheme, secure);
+    }
+
+    private boolean allows(String origin, String host, boolean checkScheme, boolean secure) {
         if (origin == null || anyOrigin) {
             return true;
         }
@@ -134,7 +206,14 @@ final class OriginPolicy {
         if (parsed == null) {
             return false;
         }
-        return isServerOrigin(parsed, host) || listed.contains(parsed);
+        boolean serverOrigin;
+        if (checkScheme) {
+            String connectionScheme = secure ? "https" : "http";
+            serverOrigin = connectionScheme.equals(parsed.scheme()) && isServerOrigin(parsed, host, connectionScheme);
+        } else {
+            serverOrigin = isServerOrigin(parsed, host, parsed.scheme());
+        }
+        return serverOrigin || listed.contains(parsed);
     }
 
     /** Whether every origin is allowed. */
@@ -170,13 +249,16 @@ final class OriginPolicy {
         return port > MAX_PORT ? null : new Origin(scheme, m.group(2).toLowerCase(Locale.ROOT), port);
     }
 
-    /** Whether {@code origin} is the server's: the host of {@code host}, and its port or the origin's scheme default. */
-    private static boolean isServerOrigin(Origin origin, String host) {
+    /**
+     * Whether {@code origin} is the server's: the host of {@code host}, and its port or the default port of
+     * {@code portlessScheme}: the origin's own scheme by default, the connection's when the scheme must match.
+     */
+    private static boolean isServerOrigin(Origin origin, String host, String portlessScheme) {
         Matcher m = host == null ? null : authority(host);
         if (m == null) {
             return false;
         }
-        int port = m.group(2) == null ? defaultPort(origin.scheme()) : Integer.parseInt(m.group(2));
+        int port = m.group(2) == null ? defaultPort(portlessScheme) : Integer.parseInt(m.group(2));
         return origin.host().equalsIgnoreCase(m.group(1)) && origin.port() == port;
     }
 

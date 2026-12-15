@@ -161,4 +161,98 @@ class OriginPolicyTest {
     void anAbsentHostIsNotAnAuthority() {
         assertFalse(OriginPolicy.isAuthority(null));
     }
+
+    /** By default the scheme of the server's own origin never decides, whatever the connection. */
+    @Test
+    void theSchemeIsIgnoredByDefault() {
+        var origins = OriginPolicy.parse(null);
+
+        assertFalse(origins.requiresSameScheme());
+        assertTrue(origins.allows("http://app.example.com", "app.example.com", true));
+        assertTrue(origins.allows("https://app.example.com", "app.example.com", false));
+    }
+
+    @Test
+    void requireSameSchemeRefusesAnHttpOriginOnASecureConnection() {
+        var origins = OriginPolicy.parse(null).requireSameScheme();
+
+        assertFalse(origins.allows("http://app.example.com", "app.example.com", true));
+        assertFalse(origins.allows("http://app.example.com:8443", "app.example.com:8443", true));
+    }
+
+    @Test
+    void requireSameSchemeRefusesAnHttpsOriginOnACleartextConnection() {
+        var origins = OriginPolicy.parse(null).requireSameScheme();
+
+        assertFalse(origins.allows("https://app.example.com", "app.example.com", false));
+        assertFalse(origins.allows("https://a:8080", "a:8080", false));
+    }
+
+    @Test
+    void requireSameSchemeAllowsTheConnectionsScheme() {
+        var origins = OriginPolicy.parse(null).requireSameScheme();
+
+        assertTrue(origins.allows("https://app.example.com", "app.example.com", true));
+        assertTrue(origins.allows("https://app.example.com:8443", "app.example.com:8443", true));
+        assertTrue(origins.allows("http://a:8080", "a:8080", false));
+        assertTrue(origins.allows("http://a", "a", false));
+    }
+
+    /** A {@code Host} without a port stands for the default port of the connection's scheme: 443 on TLS. */
+    @Test
+    void requireSameSchemeReadsAPortlessHostAsTheConnectionsDefaultPort() {
+        var origins = OriginPolicy.parse(null).requireSameScheme();
+
+        assertTrue(origins.allows("https://app.example.com:443", "app.example.com", true));
+        assertFalse(origins.allows("https://app.example.com:80", "app.example.com", true));
+        assertFalse(origins.allows("http://app.example.com:80", "app.example.com", true));
+        assertTrue(origins.allows("http://app.example.com:80", "app.example.com", false));
+    }
+
+    @Test
+    void requireSameSchemeKeepsTheListedOriginsTheAnyPolicyAndTheSettingName() {
+        var listed = OriginPolicy.parse("http://localhost:5173", "app.ws.origins").requireSameScheme();
+
+        assertTrue(listed.requiresSameScheme());
+        assertTrue(listed.allows("http://localhost:5173", "a:8443", true));
+        assertEquals("app.ws.origins", listed.settingName());
+        assertTrue(OriginPolicy.parse("*").requireSameScheme().allows("http://evil.example", "a", true));
+    }
+
+    @Test
+    void requireSameSchemeLeavesThePolicyItIsCalledOnUnchanged() {
+        var origins = OriginPolicy.parse(null);
+
+        origins.requireSameScheme();
+
+        assertFalse(origins.requiresSameScheme());
+        assertTrue(origins.allows("http://app.example.com", "app.example.com", true));
+    }
+
+    /** The rule without the connection is the default rule, the scheme left aside, as Chappe's. */
+    @Test
+    void theRuleWithoutTheConnectionLeavesTheSchemeAside() {
+        assertTrue(OriginPolicy.parse(null).requireSameScheme().allows("http://app.example.com", "app.example.com"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"true", "TRUE", " True ", "\ttrue\n"})
+    void theSameSchemeParameterTurnsTheOptionOn(String value) {
+        assertTrue(OriginPolicy.sameSchemeRequired(value));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"false", "FALSE", "", "  "})
+    void theSameSchemeParameterIsOffWhenFalseOrBlank(String value) {
+        assertFalse(OriginPolicy.sameSchemeRequired(value));
+        assertFalse(OriginPolicy.sameSchemeRequired(null));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"yes", "1", "on", "tru e", "true,", " true", "true ", " "})
+    void anotherSameSchemeValueNamesTheParameter(String value) {
+        var e = assertThrows(IllegalArgumentException.class, () -> OriginPolicy.sameSchemeRequired(value));
+
+        assertTrue(e.getMessage().contains(OriginPolicy.SAME_SCHEME_PARAMETER), e.getMessage());
+    }
 }

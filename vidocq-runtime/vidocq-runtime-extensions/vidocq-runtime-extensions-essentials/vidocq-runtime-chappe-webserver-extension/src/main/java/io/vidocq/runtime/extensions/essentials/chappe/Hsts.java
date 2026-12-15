@@ -124,7 +124,13 @@ record Hsts(Duration maxAge, boolean includeSubDomains, boolean preload) {
                 + " got '" + raw + "'");
     }
 
-    private static boolean flag(VidocqConfig config, String key) {
+    /**
+     * The boolean value of {@code key}: {@code true} or {@code false}, ignoring case; {@code false} when absent or
+     * blank.
+     *
+     * @throws IllegalArgumentException naming the key, for any other value
+     */
+    static boolean flag(VidocqConfig config, String key) {
         Optional<String> raw = TlsMaterial.value(config, key);
         if (raw.isEmpty()) {
             return false;

@@ -47,13 +47,13 @@ The `vidocq.servlet.*`, `vidocq.websocket.*` and `vidocq.http.mount.*` keys are 
 | No: you put the result of the builder on the Chappe server yourself
 | No: as in the column before
 
-| `vidocq.websocket.allowed-origins` (<<websocket-keys>>)
+| `vidocq.websocket.allowed-origins` and `vidocq.websocket.require-same-scheme` (<<websocket-keys>>)
 | Yes
-| No: the context parameter `io.vidocq.foy.websocket.allowed-origins` (<<websocket>>)
-| No: the same context parameter
+| No: the context parameters `io.vidocq.foy.websocket.allowed-origins` and `io.vidocq.foy.websocket.require-same-scheme` (<<websocket>>)
+| No: the same context parameters
 
-| The context parameters `io.vidocq.foy.websocket.allowed-origins` and `io.vidocq.foy.websocket.allowed-origins.setting-name` (<<websocket>>)
-| Use the key `vidocq.websocket.allowed-origins`: the extension fills them from it
+| The context parameters `io.vidocq.foy.websocket.allowed-origins`, `io.vidocq.foy.websocket.allowed-origins.setting-name` and `io.vidocq.foy.websocket.require-same-scheme` (<<websocket>>)
+| Use the keys `vidocq.websocket.allowed-origins` and `vidocq.websocket.require-same-scheme`: the extension fills them from them
 | Yes
 | Yes, with `initParameter(...)` of the builder or a `<context-param>`
 
@@ -403,7 +403,29 @@ With such a mount:
 | `vidocq.websocket.allowed-origins`
 | the server's own origin only
 | The other sites whose pages may open a WebSocket here, separated by commas, or `*` for all of them. <<allowed-origins-explained,Why is my handshake a 403?>>
+
+| `vidocq.websocket.require-same-scheme`
+| `false`
+| `true`: the server's own origin must also have the scheme of the connection, `https` on TLS, so that a plain HTTP page of your host cannot open a WebSocket to your HTTPS site. `true` or `false`; another value stops the start. <<same-scheme-explained,When to turn it on>>
 |===
+
+[#same-scheme-explained%collapsible]
+.vidocq.websocket.require-same-scheme: when to turn it on
+====
+*Why it exists.* By default the same-origin rule compares the host and the port, not the scheme. On an HTTPS site, a page served over plain HTTP from the same host, `http://app.example.com`, may then open a WebSocket with your user's cookies. Anyone on the network path can rewrite a plain HTTP page, for instance the answer to the first `http://` request of a browser that has not met your HSTS header yet.
+
+*What you observe.* With `true`, a handshake over TLS from `http://app.example.com` gets `403`, and one over plain HTTP from `https://app.example.com` too. A `Host` without a port stands for the default port of the connection's scheme: `443` on TLS. The listed origins (`vidocq.websocket.allowed-origins`) keep their own scheme, and `*` still allows every origin.
+
+*Behind a proxy that ends TLS.* The proxy forwards plain HTTP, so every browser page, `https://`, would arrive on a cleartext connection and be refused. Trust the proxy with `vidocq.http.proxy.trusted` (and `vidocq.http.proxy.headers` for `X-Forwarded-Proto`): the request it forwards as `https` is then secure, and the rule compares with that scheme. Turn the key on only once the proxy is trusted.
+
+[source,properties]
+----
+vidocq.http.proxy.trusted=10.0.0.5
+vidocq.websocket.require-same-scheme=true
+----
+
+*What it covers.* The Jakarta WebSocket endpoints and every native WebSocket route of the server, as `vidocq.websocket.allowed-origins`. Off by default, so that a proxy nobody declared keeps working.
+====
 
 [#allowed-origins-explained%collapsible]
 .vidocq.websocket.allowed-origins: why is my handshake a 403?
@@ -784,6 +806,10 @@ vidocq.servlet.max-sessions-per-principal=20
 | Context parameter `io.vidocq.foy.websocket.allowed-origins.setting-name`
 | the name above
 | For a runtime that fills the previous one from its own configuration: the name the messages give.
+
+| Context parameter `io.vidocq.foy.websocket.require-same-scheme` [.tag-new]#NEW#
+| `false`
+| As <<same-scheme-explained,`vidocq.websocket.require-same-scheme`>>: `true` makes the server's own origin match the scheme of the connection, `HttpServletRequest.isSecure()`. Foy reads no forwarding header itself: behind a proxy that ends TLS, the request must reach Foy as secure (the Vidocq runtime does it for a trusted proxy), or every browser handshake is refused. `true` or `false`, ignoring case; another value stops the deployment.
 
 | Context parameter `io.vidocq.foy.websocket.idle-timeout` [.tag-new]#NEW#
 | `120000`

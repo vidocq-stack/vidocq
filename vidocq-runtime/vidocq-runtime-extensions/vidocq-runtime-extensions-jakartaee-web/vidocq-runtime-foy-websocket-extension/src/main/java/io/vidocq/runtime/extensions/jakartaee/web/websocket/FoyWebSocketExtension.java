@@ -34,16 +34,23 @@ import java.util.concurrent.atomic.AtomicReference;
  * application; this extension puts the module in the application and reports the origins it accepts. The origins
  * come from {@value #ORIGINS_KEY}. {@link AllowedOriginsParameter} checks the key first, at start, with the parser
  * of the native WebSocket upgrade, and gives it to Foy; the Chappe web server extension then applies it to the native
- * routes. The startup report reads a snapshot taken at start.
+ * routes. {@value #SAME_SCHEME_KEY} makes the server's own origin match the scheme of the connection, in Foy and on
+ * the native routes alike. The startup report reads a snapshot taken at start.
  */
 public final class FoyWebSocketExtension implements VidocqExtension, StartupReportContributor {
 
     /** The configuration key of the allowed origins. */
     static final String ORIGINS_KEY = "vidocq.websocket.allowed-origins";
 
+    /** The configuration key that makes the server's own origin match the scheme of the connection. */
+    static final String SAME_SCHEME_KEY = "vidocq.websocket.require-same-scheme";
+
     private static final String ORIGINS_ROW = "allowed origins";
+    private static final String SAME_SCHEME_ROW = "same scheme required";
+    private static final String NOT_INITIALIZED = "not initialized";
 
     private final AtomicReference<String> startedWith = new AtomicReference<>();
+    private final AtomicReference<String> sameScheme = new AtomicReference<>();
 
     @Override public String name() { return "foy-websocket"; }
     @Override public String id() { return "websocket"; }
@@ -51,24 +58,28 @@ public final class FoyWebSocketExtension implements VidocqExtension, StartupRepo
 
     @Override
     public Set<String> configKeys() {
-        return Set.of(ORIGINS_KEY);
+        return Set.of(ORIGINS_KEY, SAME_SCHEME_KEY);
     }
 
     @Override
     public void onStart(ExtensionContext context) {
         startedWith.set(describe(context.config().getValue(ORIGINS_KEY, String.class).orElse("")));
+        sameScheme.set(AllowedOriginsParameter.sameSchemeRequired(context.config()) ? "yes" : "no");
     }
 
     @Override
     public void onStop() {
         startedWith.set(null);
+        sameScheme.set(null);
     }
 
     @Override
     public void contribute(StartupReportContext context, StartupReportSection section) {
         section.summary("Jakarta WebSocket 2.2");
         String origins = startedWith.get();
-        section.row(ORIGINS_ROW, origins == null ? "not initialized" : origins);
+        section.row(ORIGINS_ROW, origins == null ? NOT_INITIALIZED : origins);
+        String scheme = sameScheme.get();
+        section.row(SAME_SCHEME_ROW, scheme == null ? NOT_INITIALIZED : scheme);
     }
 
     private static String describe(String configured) {

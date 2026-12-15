@@ -25,7 +25,7 @@ cause hypothesis, and status.
   `request.isSecure()`; `allows(origin, host)` keeps the rule without the scheme check. Listed origins already matched
   their scheme, and `any()` is unchanged. The default policy still ignores the scheme: no behaviour change unless the
   option is set. Not exposed as a Vidocq configuration key, and the Jakarta WebSocket origin check of Foy has no such
-  option. Tests: `WebSocketOriginsTest` (`requireSameScheme*`, `theSchemeIsIgnoredByDefault`), `WebSocketOriginTest`
+  option (both since BUG-20261214-28: the key `vidocq.websocket.require-same-scheme`). Tests: `WebSocketOriginsTest` (`requireSameScheme*`, `theSchemeIsIgnoredByDefault`), `WebSocketOriginTest`
   (`anHttpOriginOfTheSameHostGets101OnTlsByDefault`, `requireSameSchemeRefusesAnHttpOriginOnTls`,
   `requireSameSchemeRefusesAnHttpsOriginOnCleartext`).
 

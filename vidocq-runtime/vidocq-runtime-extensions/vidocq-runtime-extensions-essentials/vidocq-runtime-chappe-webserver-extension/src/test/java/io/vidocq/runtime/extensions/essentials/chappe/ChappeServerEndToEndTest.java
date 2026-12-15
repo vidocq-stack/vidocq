@@ -60,6 +60,9 @@ class ChappeServerEndToEndTest {
     /** The port of the default listener when nothing configures one. */
     private static final int DEFAULT_LISTENER_PORT = 8080;
 
+    /** The key that makes the server's own origin match the scheme of the connection. */
+    private static final String SAME_SCHEME_KEY = "vidocq.websocket.require-same-scheme";
+
     private ChappeEngineExtension engine;
     private ChappeServerBootstrap bootstrap;
 
@@ -320,12 +323,75 @@ class ChappeServerEndToEndTest {
         assertEquals(101, handshakeStatus("http://evil.example"));
     }
 
+    /** By default the scheme of the server's own origin never decides: an https:// page on cleartext opens. */
+    @Test
+    void nativeRoutesIgnoreTheSchemeOfTheServerOriginByDefault() throws Exception {
+        mountEchoSocket();
+        start(ANY_PORT);
+
+        assertEquals(101, handshakeStatus("https://127.0.0.1:" + port(ChappeListener.DEFAULT)));
+    }
+
+    @Test
+    void theSameSchemeKeyRefusesTheServerOriginOnAnotherScheme() throws Exception {
+        mountEchoSocket();
+        start(Map.of(
+                "vidocq.chappe.listener.default.port", "0",
+                SAME_SCHEME_KEY, "true"));
+        int port = port(ChappeListener.DEFAULT);
+
+        assertEquals(403, handshakeStatus("https://127.0.0.1:" + port));
+        assertEquals(101, handshakeStatus("http://127.0.0.1:" + port));
+    }
+
+    /** Behind a trusted proxy, the forwarded scheme is the connection's: an http:// page of the site is refused. */
+    @Test
+    void theSameSchemeKeyComparesTheSchemeATrustedProxyForwards() throws Exception {
+        mountEchoSocket();
+        start(Map.of(
+                "vidocq.chappe.listener.default.port", "0",
+                "vidocq.http.proxy.trusted", "127.0.0.1",
+                "vidocq.http.proxy.headers", "x-forwarded",
+                SAME_SCHEME_KEY, "true"));
+        int port = port(ChappeListener.DEFAULT);
+
+        assertEquals(403, handshakeStatus("http://127.0.0.1:" + port, "X-Forwarded-Proto: https"));
+        assertEquals(101, handshakeStatus("https://127.0.0.1:" + port, "X-Forwarded-Proto: https"));
+    }
+
+    @Test
+    void theSameSchemeKeyMustBeTrueOrFalse() {
+        Map<String, String> config = Map.of(
+                "vidocq.chappe.listener.default.port", "0",
+                SAME_SCHEME_KEY, "yes");
+
+        IllegalArgumentException failure = assertThrows(IllegalArgumentException.class, () -> start(config));
+
+        assertTrue(failure.getMessage().startsWith(SAME_SCHEME_KEY), failure.getMessage());
+        assertTrue(bootstrap.configKeys().contains(SAME_SCHEME_KEY), "the key is declared");
+    }
+
+    /** Trimmed as the Jakarta WebSocket extension trims it: ASCII padding is dropped, a Unicode space is not. */
+    @Test
+    void aPaddedSameSchemeValueIsReadAsTheWebSocketExtensionReadsIt() throws Exception {
+        Map<String, String> unicode = Map.of(
+                "vidocq.chappe.listener.default.port", "0",
+                SAME_SCHEME_KEY, " true");
+        assertThrows(IllegalArgumentException.class, () -> start(unicode));
+
+        mountEchoSocket();
+        start(Map.of(
+                "vidocq.chappe.listener.default.port", "0",
+                SAME_SCHEME_KEY, "\ttrue "));
+        assertEquals(403, handshakeStatus("https://127.0.0.1:" + port(ChappeListener.DEFAULT)));
+    }
+
     private static void mountEchoSocket() {
         ChappeMountPoint.instance().webSocket(ChappeListener.DEFAULT, "/echo", new WebSocketHandler() { });
     }
 
-    /** A hand-written HTTP/1.1 upgrade request; the status code of the first response line. */
-    private int handshakeStatus(String origin) throws Exception {
+    /** A hand-written HTTP/1.1 upgrade request, with the extra header lines; the status code of the response. */
+    private int handshakeStatus(String origin, String... extraHeaderLines) throws Exception {
         int port = port(ChappeListener.DEFAULT);
         try (java.net.Socket socket = new java.net.Socket(java.net.InetAddress.ofLiteral("127.0.0.1"), port)) {
             socket.setSoTimeout(5000);
@@ -336,7 +402,9 @@ class ChappeServerEndToEndTest {
                     + "Connection: Upgrade\r\n"
                     + "Sec-WebSocket-Key: " + key + "\r\n"
                     + "Sec-WebSocket-Version: 13\r\n"
-                    + "Origin: " + origin + "\r\n\r\n";
+                    + "Origin: " + origin + "\r\n"
+                    + String.join("", java.util.Arrays.stream(extraHeaderLines).map(l -> l + "\r\n").toList())
+                    + "\r\n";
             socket.getOutputStream().write(request.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
             socket.getOutputStream().flush();
             var in = new java.io.BufferedReader(new java.io.InputStreamReader(

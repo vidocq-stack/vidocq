@@ -53,6 +53,7 @@ class FoyWebSocketForwardedTest {
     private static final String NATIVE_ECHO_PATH = "/native";
     private static final String PUBLIC_ORIGIN = "https://shop.example";
     private static final String TRUSTED = "vidocq.http.proxy.trusted";
+    private static final String SAME_SCHEME = "vidocq.websocket.require-same-scheme";
 
     private final List<String> keys = new ArrayList<>();
     private VidocqBootstrap bootstrap;
@@ -109,6 +110,35 @@ class FoyWebSocketForwardedTest {
             assertEquals(403, handshakeStatus(path, "Origin", PUBLIC_ORIGIN, FORWARDED, BY_THE_PROXY), path);
             assertEquals(101, handshakeStatus(path, "Origin", "http://127.0.0.1:" + port, FORWARDED, BY_THE_PROXY),
                     path);
+        }
+    }
+
+    /**
+     * By default the scheme of the server's own origin never decides: an {@code http://} page of the host that the
+     * proxy serves over HTTPS opens a WebSocket, on Foy and on the native routes alike.
+     */
+    @Test
+    void anHttpPageOfTheProxiedHttpsSiteOpensByDefault() throws Exception {
+        boot("127.0.0.1");
+
+        for (String path : List.of(FOY_ECHO_PATH, NATIVE_ECHO_PATH)) {
+            assertEquals(101, handshakeStatus(path, "Origin", "http://shop.example", FORWARDED, BY_THE_PROXY), path);
+        }
+    }
+
+    /**
+     * With {@code vidocq.websocket.require-same-scheme}, the server's own origin must have the scheme the trusted
+     * proxy forwards: the {@code http://} page is refused, the {@code https://} one opens, on Foy and on the native
+     * routes alike.
+     */
+    @Test
+    void theSameSchemeKeyRefusesAnHttpPageOfTheProxiedHttpsSite() throws Exception {
+        set(SAME_SCHEME, "true");
+        boot("127.0.0.1");
+
+        for (String path : List.of(FOY_ECHO_PATH, NATIVE_ECHO_PATH)) {
+            assertEquals(403, handshakeStatus(path, "Origin", "http://shop.example", FORWARDED, BY_THE_PROXY), path);
+            assertEquals(101, handshakeStatus(path, "Origin", PUBLIC_ORIGIN, FORWARDED, BY_THE_PROXY), path);
         }
     }
 

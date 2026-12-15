@@ -212,7 +212,7 @@ final class FoyServerContainer implements ServerContainer {
             return;
         }
         if (negotiated == null) {
-            refuseOrigin(request, response, origin, origins.settingName());
+            refuseOrigin(request, response, origin, origins);
             return;
         }
         handshakeResponse.getHeaders()
@@ -228,12 +228,13 @@ final class FoyServerContainer implements ServerContainer {
      * silently falling back to long polling shows in the log (WEBSOCKET.md section 5.3.1).
      */
     private static void refuseOrigin(HttpServletRequest request, HttpServletResponse response, String origin,
-            String settingName) {
+            OriginPolicy policy) {
         LOG.log(System.Logger.Level.WARNING, "WebSocket handshake on {0} refused (403): origin {1} is not "
-                        + "allowed. Foy allows the server origin and the origins listed in {2} "
+                        + "allowed. Foy allows the server origin{2} and the origins listed in {3} "
                         + "(comma-separated, or * for any)",
                 OriginPolicy.printable(request.getRequestURI()),
-                origin == null ? "(none)" : OriginPolicy.printable(origin), settingName);
+                origin == null ? "(none)" : OriginPolicy.printable(origin),
+                policy.requiresSameScheme() ? " on the scheme of the connection" : "", policy.settingName());
         response.setStatus(FORBIDDEN);
     }
 

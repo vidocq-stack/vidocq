@@ -23,14 +23,19 @@ import io.vidocq.chappe.api.WebSocketOrigins;
 import io.vidocq.runtime.extensions.jakartaee.web.foy.spi.ServletInitParameters;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 
+import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Gives Foy the allowed origins of {@value FoyWebSocketExtension#ORIGINS_KEY}, only when the key is set, and always
  * the name of that key, so that a refused handshake logs the setting the Vidocq user writes rather than Foy's init
  * parameter. The Servlet extension starts before the Chappe web server extension, so Foy would be the first to refuse
  * a malformed value, naming its own init parameter: the key's syntax is checked here, with the parser the Chappe
- * extension applies to the native WebSocket upgrade, and the failure names the key.
+ * extension applies to the native WebSocket upgrade, and the failure names the key. Likewise
+ * {@value FoyWebSocketExtension#SAME_SCHEME_KEY}, when set, is checked here and given to Foy as {@code true} or
+ * {@code false}.
  */
 public final class AllowedOriginsParameter implements ServletInitParameters {
 
@@ -40,13 +45,44 @@ public final class AllowedOriginsParameter implements ServletInitParameters {
     /** The init parameter of {@code foy-websocket} that names the setting its refusals and errors point to. */
     static final String FOY_SETTING_NAME_PARAMETER = FOY_PARAMETER + ".setting-name";
 
+    /** The init parameter of {@code foy-websocket} that makes the server's own origin match the connection's scheme. */
+    static final String FOY_SAME_SCHEME_PARAMETER = "io.vidocq.foy.websocket.require-same-scheme";
+
     @Override
     public Map<String, String> initParameters(VidocqConfig config) {
-        return config.getValue(FoyWebSocketExtension.ORIGINS_KEY, String.class)
+        var parameters = new HashMap<String, String>();
+        parameters.put(FOY_SETTING_NAME_PARAMETER, FoyWebSocketExtension.ORIGINS_KEY);
+        config.getValue(FoyWebSocketExtension.ORIGINS_KEY, String.class)
                 .map(AllowedOriginsParameter::checked)
-                .map(origins -> Map.of(FOY_PARAMETER, origins,
-                        FOY_SETTING_NAME_PARAMETER, FoyWebSocketExtension.ORIGINS_KEY))
-                .orElse(Map.of(FOY_SETTING_NAME_PARAMETER, FoyWebSocketExtension.ORIGINS_KEY));
+                .ifPresent(origins -> parameters.put(FOY_PARAMETER, origins));
+        sameScheme(config).ifPresent(required -> parameters.put(FOY_SAME_SCHEME_PARAMETER, required.toString()));
+        return Map.copyOf(parameters);
+    }
+
+    /** Whether {@value FoyWebSocketExtension#SAME_SCHEME_KEY} is {@code true}; absent or blank is {@code false}. */
+    static boolean sameSchemeRequired(VidocqConfig config) {
+        return sameScheme(config).orElse(Boolean.FALSE);
+    }
+
+    /**
+     * The value of {@value FoyWebSocketExtension#SAME_SCHEME_KEY}, {@code true} or {@code false} ignoring case,
+     * empty when absent or empty once trimmed. It is trimmed as the Chappe web server extension trims the same key
+     * ({@link String#trim()}), so that both read one value alike.
+     *
+     * @throws IllegalArgumentException naming the key, for any other value: the start stops
+     */
+    private static Optional<Boolean> sameScheme(VidocqConfig config) {
+        Optional<String> raw = config.getValue(FoyWebSocketExtension.SAME_SCHEME_KEY, String.class)
+                .map(String::trim).filter(v -> !v.isEmpty());
+        if (raw.isEmpty()) {
+            return Optional.empty();
+        }
+        return switch (raw.get().toLowerCase(Locale.ROOT)) {
+            case "true" -> Optional.of(Boolean.TRUE);
+            case "false" -> Optional.of(Boolean.FALSE);
+            default -> throw new IllegalArgumentException(FoyWebSocketExtension.SAME_SCHEME_KEY
+                    + " is true or false, got '" + raw.get() + "'");
+        };
     }
 
     private static String checked(String origins) {

@@ -25,6 +25,9 @@ import io.vidocq.runtime.spi.config.ConfigSource;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.report.StartupReportSection;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.lang.reflect.Proxy;
 import java.util.Collection;
@@ -35,6 +38,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -44,6 +48,8 @@ class FoyWebSocketExtensionTest {
     private static final String KEY = "vidocq.websocket.allowed-origins";
     private static final String FOY_PARAMETER = "io.vidocq.foy.websocket.allowed-origins";
     private static final String FOY_SETTING_NAME = "io.vidocq.foy.websocket.allowed-origins.setting-name";
+    private static final String SAME_SCHEME_KEY = "vidocq.websocket.require-same-scheme";
+    private static final String FOY_SAME_SCHEME = "io.vidocq.foy.websocket.require-same-scheme";
 
     /** A configuration over a map. */
     private record MapConfig(Map<String, String> values) implements VidocqConfig {
@@ -92,7 +98,53 @@ class FoyWebSocketExtensionTest {
         var extension = new FoyWebSocketExtension();
 
         assertEquals("foy-websocket", extension.name());
-        assertEquals(Set.of(KEY), extension.configKeys());
+        assertEquals(Set.of(KEY, SAME_SCHEME_KEY), extension.configKeys());
+    }
+
+    @Test
+    void sameSchemeIsOffWhenTheKeyIsAbsentOrBlank() {
+        assertFalse(new AllowedOriginsParameter().initParameters(new MapConfig(Map.of()))
+                .containsKey(FOY_SAME_SCHEME));
+        assertFalse(new AllowedOriginsParameter().initParameters(new MapConfig(Map.of(SAME_SCHEME_KEY, "  ")))
+                .containsKey(FOY_SAME_SCHEME));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true, true", "TRUE, true", "false, false", "' False ', false"})
+    void forwardsTheSameSchemeKeyAsTheFoyInitParameter(String value, String forwarded) {
+        var parameters = new AllowedOriginsParameter()
+                .initParameters(new MapConfig(Map.of(SAME_SCHEME_KEY, value)));
+
+        assertEquals(Map.of(FOY_SAME_SCHEME, forwarded, FOY_SETTING_NAME, KEY), parameters);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"yes", "1", "on", "true,", " true", "true "})
+    void aSameSchemeValueThatIsNotABooleanIsRefusedWithTheNameOfTheKey(String value) {
+        var config = new MapConfig(Map.of(SAME_SCHEME_KEY, value));
+        var parameters = new AllowedOriginsParameter();
+
+        var failure = assertThrows(IllegalArgumentException.class, () -> parameters.initParameters(config));
+
+        assertTrue(failure.getMessage().startsWith(SAME_SCHEME_KEY), failure.getMessage());
+    }
+
+    @Test
+    void reportsWhetherTheSchemeMustMatch() {
+        assertEquals("no", sameSchemeRow(null));
+        assertEquals("no", sameSchemeRow(" "));
+        assertEquals("no", sameSchemeRow("false"));
+        assertEquals("yes", sameSchemeRow("true"));
+        assertEquals("yes", sameSchemeRow("\ttrue "));
+    }
+
+    private static String sameSchemeRow(String configured) {
+        var values = configured == null ? Map.<String, String>of() : Map.of(SAME_SCHEME_KEY, configured);
+        var extension = new FoyWebSocketExtension();
+        extension.onStart(contextOver(new MapConfig(values)));
+        var section = new Section();
+        extension.contribute(null, section);
+        return section.rows.get("same scheme required");
     }
 
     @Test
@@ -139,12 +191,14 @@ class FoyWebSocketExtensionTest {
         var section = new Section();
         extension.contribute(null, section);
         assertEquals("not initialized", section.rows.get("allowed origins"));
+        assertEquals("not initialized", section.rows.get("same scheme required"));
 
-        extension.onStart(contextOver(new MapConfig(Map.of())));
+        extension.onStart(contextOver(new MapConfig(Map.of(SAME_SCHEME_KEY, "true"))));
         extension.onStop();
         var after = new Section();
         extension.contribute(null, after);
         assertEquals("not initialized", after.rows.get("allowed origins"));
+        assertEquals("not initialized", after.rows.get("same scheme required"));
     }
 
     @Test

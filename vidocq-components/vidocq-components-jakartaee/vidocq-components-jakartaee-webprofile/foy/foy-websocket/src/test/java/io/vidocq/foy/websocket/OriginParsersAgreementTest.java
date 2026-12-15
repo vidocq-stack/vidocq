@@ -109,6 +109,19 @@ class OriginParsersAgreementTest {
                 .map(h -> h + ": Chappe " + chappe.allows(h.origin(), h.host()))
                 .toList();
         assertEquals(List.of(), disagreements, "handshakes the two policies decide differently");
+        for (boolean secure : new boolean[] {false, true}) {
+            assertEquals(List.of(), disagreements(foy, chappe, secure), "default rule, secure " + secure);
+            assertEquals(List.of(), disagreements(foy.requireSameScheme(), chappe.requireSameScheme(), secure),
+                    "same scheme required, secure " + secure);
+        }
+    }
+
+    /** The handshakes arriving on a secure or a cleartext connection that the two policies decide differently. */
+    private static List<String> disagreements(OriginPolicy foy, WebSocketOrigins chappe, boolean secure) {
+        return HANDSHAKES.stream()
+                .filter(h -> foy.allows(h.origin(), h.host(), secure) != chappe.allows(h.origin(), h.host(), secure))
+                .map(h -> h + ": Chappe " + chappe.allows(h.origin(), h.host(), secure))
+                .toList();
     }
 
     /** The policy {@code parse} returns, or {@code null} when it rejects the value. */

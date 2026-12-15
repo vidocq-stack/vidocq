@@ -80,6 +80,8 @@ import java.util.Optional;
  *       ({@link ProxySettings}, {@link ForwardedRequests}); none by default</li>
  *   <li>{@code vidocq.http.max-connections} and {@code vidocq.http.stream-idle-timeout} — the connection limit and
  *       the gRPC stream idle bound of every listener, each on its own ({@link ServerLimits}); Chappe's defaults</li>
+ *   <li>{@value #WEBSOCKET_ORIGINS_KEY} and {@value #WEBSOCKET_SAME_SCHEME_KEY} — the origins the native WebSocket
+ *       routes accept besides the server's own, and whether that one must have the scheme of the connection</li>
  *   <li>{@value #PORT_FILE} — internal to the test launchers of {@code @VidocqTest} and
  *       {@code @VidocqIntegrationTest}: the file the default listener writes the port it bound to</li>
  * </ul>
@@ -102,6 +104,12 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
 
     /** The origins a native WebSocket handshake may come from, besides its own (Chappe {@code WebSocketOrigins}). */
     static final String WEBSOCKET_ORIGINS_KEY = "vidocq.websocket.allowed-origins";
+
+    /**
+     * {@code true} makes the server's own origin match the scheme of the connection on the native WebSocket routes
+     * (Chappe {@code WebSocketOrigins.requireSameScheme()}); {@code false} by default.
+     */
+    static final String WEBSOCKET_SAME_SCHEME_KEY = "vidocq.websocket.require-same-scheme";
 
     /**
      * Internal: the file the default listener writes the port it bound to, once it listens and again after each
@@ -186,6 +194,7 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
                 // namespace is audited as a whole rather than half-claimed.
                 "vidocq.http.mount.*",
                 WEBSOCKET_ORIGINS_KEY,
+                WEBSOCKET_SAME_SCHEME_KEY,
                 TlsConfiguration.HTTPS_PREFIX + "*",
                 TlsConfiguration.TLS_PREFIX + "*",
                 TlsConfiguration.INSECURE_REQUESTS,
@@ -481,11 +490,14 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
 
     private static WebSocketOrigins webSocketOrigins(VidocqConfig config) {
         String value = config.getValue(WEBSOCKET_ORIGINS_KEY, String.class).orElse(null);
+        WebSocketOrigins origins;
         try {
-            return WebSocketOrigins.parse(value).configuredBy(WEBSOCKET_ORIGINS_KEY);
+            origins = WebSocketOrigins.parse(value).configuredBy(WEBSOCKET_ORIGINS_KEY);
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException(WEBSOCKET_ORIGINS_KEY + " is invalid: " + e.getMessage(), e);
         }
+        // true or false, ignoring case; absent or blank is off; anything else stops the start, naming the key.
+        return Hsts.flag(config, WEBSOCKET_SAME_SCHEME_KEY) ? origins.requireSameScheme() : origins;
     }
 
     List<ChappeListener> resolveListeners(VidocqConfig config) {
