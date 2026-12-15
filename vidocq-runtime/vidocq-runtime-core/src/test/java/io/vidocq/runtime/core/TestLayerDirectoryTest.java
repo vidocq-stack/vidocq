@@ -26,6 +26,8 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -42,6 +44,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @DisplayName("TestLayerDirectory — the main and test outputs as one module directory")
 class TestLayerDirectoryTest {
+
+    /** The last modification of the files of the first round; each later round is one second after it. */
+    private static final Instant ROUNDS_START = Instant.parse("2026-01-01T00:00:00Z");
 
     @TempDir
     Path dir;
@@ -194,6 +199,11 @@ class TestLayerDirectoryTest {
         for (int round = 0; round < 30; round++) {
             for (int i = 0; i < 20; i++) {
                 write(dir.resolve("main"), "p/C" + i + ".class", "round " + round + " content " + i);
+                // A compiler that rewrites a class does it later than the merge that read it, but this loop writes
+                // faster than the file system's clock moves: the rounds from 10 to 19 have files of one size, and
+                // two of them in one tick had one stamp, so the second reused the first's merge (BUG-20261215-02).
+                Files.setLastModifiedTime(dir.resolve("main").resolve("p/C" + i + ".class"),
+                        FileTime.from(ROUNDS_START.plusSeconds(round)));
             }
             var merges = new ArrayList<Future<Path>>();
             try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {

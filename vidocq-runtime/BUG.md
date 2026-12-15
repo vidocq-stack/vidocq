@@ -5,6 +5,25 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261215-02 — `TestLayerDirectoryTest` fails when two rounds write in one tick of the file system's clock
+
+- **Date**: 2026-12-15
+- **Status**: FIXED (`fix/runtime-test-layer-stamp-same-millisecond`)
+- **Module**: `vidocq-runtime-core` (test `TestLayerDirectoryTest`)
+- **Symptom**: `concurrentMergesOverAnOutOfDateDirectoryAllSucceed` failed once in CI (Vidocq/vidocq#1121, a Vauban
+  change): `expected: <round 12 content 0> but was: <round 11 content 0>`. The same commit's previous push passed.
+- **Minimal repro**: in that test, give the files of every round the same last modification time
+  (`Files.setLastModifiedTime`): it fails on every run, at round 1.
+- **Cause**: the test, not `TestLayerDirectory`. A merge is named after a stamp of its roots: path, size and last
+  modification of each file, as an incremental build judges a file. The test rewrites its 20 files 30 times in a row,
+  faster than the file system's clock moves (Linux stamps a file with a coarse clock, one tick is a few
+  milliseconds). The rounds from 10 to 19 write files of one size, so two of them in one tick have one stamp, and the
+  second gets the first's merge. A compiler that rewrites a class does it after the run that read the previous one.
+- **Fix**: the test gives each round's files a last modification one second after the previous round's. With every
+  round pinned to one time, it fails on every run; with one time per round, it passes.
+
+---
+
 ## BUG-20261211-72 — REST as a Servlet answers 500 on the module path: cassini-servlet cannot create the application
 
 - **Date**: 2026-12-11
