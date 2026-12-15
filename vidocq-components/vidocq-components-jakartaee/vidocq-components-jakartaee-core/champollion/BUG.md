@@ -6,6 +6,53 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261215-11 — APT: a `@JsonbStatic` binding writes a record component otherwise than the runtime
+
+- **Date**: 2026-12-15
+- **Status**: FIXED (branch `fix/champollion-jsonb-static-binding`).
+- **Module**: `champollion-codegen-apt` (`JsonbStaticProcessor`, `RestBindings.nillable`).
+- **Symptom**: for the same record, the binding generated for `@JsonbStatic` and the reflective runtime wrote
+  different JSON. `record R(@JsonbProperty(nillable = true) String note)` with a null note: the runtime wrote
+  `{"note":null}`, the binding `{}`; the same with `@JsonbProperty(nillable = true)` on the accessor, with
+  `@JsonbNillable` on the record type or on its package, and with a `@JsonbNillable` `Optional` that is empty or null.
+  `@JsonbNillable(false)` on a component: the runtime left the null out, the binding wrote `{"note":null}`. A
+  `@JsonbNumberFormat("#0.00")` on the record type, on its package, or on the interface method a component's accessor
+  implements: the runtime wrote `{"price":"1.50"}`, the binding `{"price":1.5}`, and the binding could not read back
+  what the runtime wrote. `@JsonbPropertyOrder({"c", "renamed"})` on the record: the runtime wrote those first, the
+  binding the declaration order. A record that carries `@JsonbTypeInfo` or implements an interface that does: the
+  runtime wrote the discriminator (`{"@t":"dog","name":"Rex"}`), the binding `{"name":"Rex"}`. Generated bindings
+  are picked up through `ServiceLoader` with no further step, so the output of an application changed with the
+  processor on its path.
+- **Minimal reproduction**: `StaticRecordComponentParityTest` (each record written by the reflective runtime, the
+  same sources compiled without the processor, and by its binding),
+  `JsonbStaticProcessorDiagnosticsTest.a_number_format_a_component_takes_from_its_interface_its_record_or_its_package_is_a_compile_error`,
+  `JsonbStaticProcessorDiagnosticsTest.a_record_under_a_type_info_is_a_compile_error`.
+- **Cause**: `JsonbStaticProcessor.isJsonbNillable` only asked whether `@JsonbNillable` was present on the component,
+  its accessor or its field: it read neither its value, nor `@JsonbProperty.nillable`, nor the record type and its
+  package, which the runtime (`RuntimeBindingRegistry.computeNillable`) reads in that order; an `Optional` component
+  was never written null. `componentCodec` looked for `@JsonbNumberFormat` on the component, its accessor and its
+  field, where the runtime also takes it from the interface method the accessor implements, the record and its
+  package (`RuntimeBindingRegistry.annotatedMember`, `formatAnnotation`). The processor read neither
+  `@JsonbPropertyOrder` nor `@JsonbTypeInfo` on a `@JsonbStatic` record.
+- **Fix**: the binding takes a component's nillability from `RestBindings.nillable`, the rule the REST bindings
+  already follow (the accessor, then the field: `@JsonbNillable` and its value, or `@JsonbProperty(nillable = true)`;
+  else `@JsonbNillable` on the record, else on its package), and writes `null` for a nillable empty or null
+  `Optional`. A number component that takes a `@JsonbNumberFormat` from the interface method its accessor implements,
+  from the record or from its package is a compile error naming the record, the component and where the format comes
+  from, as one on the component already was (BUG-20261212-37). The binding writes the components in the runtime's
+  order (`RuntimeBindingRegistry.applyRecordPropertyOrder`): the JSON names `@JsonbPropertyOrder` lists, in its order,
+  then the others as declared. A `@JsonbStatic` record that carries `@JsonbTypeInfo`, or implements an interface that
+  does at any depth, is a compile error naming the record and the interface.
+- **Behaviour change**: the output of such `@JsonbStatic` records is now the runtime's. A `@JsonbStatic` record with
+  a number component under a record, package or interface `@JsonbNumberFormat`, or under a `@JsonbTypeInfo`, no
+  longer compiles: remove `@JsonbStatic` to keep the runtime mapping. A format on a record without a number component
+  still compiles. Every refusal names the record by its qualified name.
+- **Not done**: `@JsonbPropertyOrder` is matched against JSON names only, as the runtime does for a record; the
+  runtime also accepts Java names for a class, and JSON-B 3.0 says Java names. Two differences that come from no
+  annotation stay: a `float` value (also in a `List`, an `Optional` or a `Map`) is written widened to `double` by the
+  binding (`0.10000000149011612` where the runtime writes `0.1`), and `{"i":null}` read into an `int` component sets
+  `0` in the binding where the runtime throws a `NullPointerException`.
+
 ## BUG-20261212-35 — JSON-B: a `@JsonbTypeInfo` alias turns the type requested into a sibling subtype
 
 - **Date**: 2026-12-12
@@ -93,7 +140,7 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   binding still leaves a component with a serializer or a deserializer to the runtime, which now calls it.
 - **Still open**: a `@JsonbNumberFormat` or `@JsonbNillable` on the record type or its package, which the runtime
   applies to the components, is neither applied nor refused by a `@JsonbStatic` binding (seen in
-  `JsonbStaticProcessor`, not reproduced by a test).
+  `JsonbStaticProcessor`, not reproduced by a test). Fixed by BUG-20261215-11.
 
 ## BUG-20261212-34 — JSON-B: a record that declares its accessor loses the `@JsonbTransient` of its component
 

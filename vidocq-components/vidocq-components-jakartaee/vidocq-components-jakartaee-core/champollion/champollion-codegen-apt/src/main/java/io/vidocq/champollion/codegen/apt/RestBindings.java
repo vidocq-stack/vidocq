@@ -1377,9 +1377,9 @@ final class RestBindings {
     /**
      * Whether a null value of the property is written: {@code @JsonbNillable} or {@code @JsonbProperty(nillable =
      * true)} on the first of {@code lookup} carrying one, else {@code @JsonbNillable} on {@code owner}, a
-     * superclass or one of their packages; else not.
+     * superclass or one of their packages; else not. {@code JsonbStaticProcessor} asks it too, for a record component.
      */
-    private boolean nillable(TypeElement owner, List<Element> lookup) {
+    boolean nillable(TypeElement owner, List<Element> lookup) {
         for (Element m : lookup) {
             for (AnnotationMirror a : m.getAnnotationMirrors()) {
                 if (JSONB_NILLABLE.equals(nameOf(a))) return booleanValue(a, VALUE);

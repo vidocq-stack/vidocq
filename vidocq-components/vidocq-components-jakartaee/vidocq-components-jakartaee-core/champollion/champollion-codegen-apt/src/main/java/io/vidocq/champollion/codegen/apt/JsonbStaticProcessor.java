@@ -29,12 +29,13 @@ import javax.lang.model.SourceVersion;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import io.vidocq.champollion.jsonb.spi.JsonbStatic;
-import jakarta.json.bind.annotation.JsonbNillable;
 import jakarta.json.bind.annotation.JsonbNumberFormat;
 import jakarta.json.bind.annotation.JsonbProperty;
+import jakarta.json.bind.annotation.JsonbPropertyOrder;
 import jakarta.json.bind.annotation.JsonbTransient;
 import jakarta.json.bind.annotation.JsonbTypeAdapter;
 import jakarta.json.bind.annotation.JsonbTypeDeserializer;
+import jakarta.json.bind.annotation.JsonbTypeInfo;
 import jakarta.json.bind.annotation.JsonbTypeSerializer;
 
 import javax.lang.model.element.PackageElement;
@@ -75,6 +76,9 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
 
     /** Suffix of a generated binding's name, after the record's. */
     private static final String BINDING_SUFFIX = "$$Binding";
+
+    /** What precedes the name of a record, in a diagnostic. */
+    private static final String STATIC_RECORD = "@JsonbStatic record ";
 
     /** What precedes the name of the annotation an element carries, in a diagnostic. */
     private static final String CARRIES = " carries @";
@@ -300,15 +304,9 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
             error(recordType, "@JsonbStatic only supported on top-level records in M5.2");
             return;
         }
-        String declared = declaredCodec(recordType);
-        if (declared != null) {
-            error(recordType, "@JsonbStatic record" + CARRIES + declared + RUNTIME_ONLY);
-            return;
-        }
-        String inherited = inheritedWriteCodec(recordType);
-        if (inherited != null) {
-            error(recordType, "@JsonbStatic record " + recordType.getQualifiedName() + " implements " + inherited
-                    + ", which only the runtime applies to it; remove @JsonbStatic to keep the runtime mapping");
+        String recordRefusal = recordRefusal(recordType);
+        if (recordRefusal != null) {
+            error(recordType, recordRefusal);
             return;
         }
         String pkgName = pkg.getQualifiedName().toString();
@@ -320,7 +318,7 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
 
         // Validation: components supported in M5.2.
         String refusal = jsonNameClash(comps);
-        for (int i = 0; refusal == null && i < comps.size(); i++) refusal = componentRefusal(simpleName, comps.get(i));
+        for (int i = 0; refusal == null && i < comps.size(); i++) refusal = componentRefusal(targetFqn, comps.get(i));
         if (refusal != null) {
             error(recordType, refusal);
             return;
@@ -332,12 +330,52 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
         // over saving one javac round trip.
         try (Writer w = processingEnv.getFiler().createSourceFile(bindingFqn, recordType).openWriter();
              PrintWriter pw = new PrintWriter(w)) {
-            emit(pw, pkgName, bindingSimple, targetFqn, comps);
+            emit(pw, pkgName, bindingSimple, targetFqn, comps, writeOrder(recordType, comps));
         } catch (IOException ex) {
             error(recordType, "Failed to generate binding: " + ex.getMessage());
             return;
         }
         generatedBindings.add(bindingFqn);
+    }
+
+    /**
+     * Why the binding cannot map {@code recordType} as a whole, or {@code null}: a codec it declares or inherits,
+     * which the runtime writes it by, or a {@code @JsonbTypeInfo} it carries or inherits, whose discriminator the
+     * runtime writes and the binding does not (BUG-20261215-11).
+     */
+    private static String recordRefusal(TypeElement recordType) {
+        String name = STATIC_RECORD + recordType.getQualifiedName();
+        String declared = declaredCodec(recordType);
+        if (declared != null) return name + CARRIES + declared + RUNTIME_ONLY;
+        String typeInfo = declaredCodec(recordType, TYPE_INFO);
+        if (typeInfo != null) return name + CARRIES + typeInfo + RUNTIME_ONLY;
+        String inherited = inheritedWriteCodec(recordType);
+        if (inherited == null) inherited = inheritedCodec(recordType, TYPE_INFO);
+        if (inherited == null) return null;
+        return name + " implements " + inherited
+                + ", which only the runtime applies to it; remove @JsonbStatic to keep the runtime mapping";
+    }
+
+    /**
+     * The components the binding writes, in the runtime's order: those {@code @JsonbPropertyOrder} on the record
+     * names, by JSON name, in its order, then the others in their declaration order; transient ones left out
+     * (BUG-20261215-11).
+     */
+    private List<RecordComponentElement> writeOrder(TypeElement recordType,
+                                                    List<? extends RecordComponentElement> comps) {
+        List<RecordComponentElement> written = new java.util.ArrayList<>();
+        for (var c : comps) {
+            if (!isJsonbTransient(c)) written.add(c);
+        }
+        JsonbPropertyOrder order = recordType.getAnnotation(JsonbPropertyOrder.class);
+        if (order == null) return written;
+        List<RecordComponentElement> ordered = new java.util.ArrayList<>();
+        for (String name : order.value()) {
+            written.stream().filter(c -> jsonbName(c).equals(name) && !ordered.contains(c)).forEach(ordered::add);
+        }
+        written.removeAll(ordered);
+        ordered.addAll(written);
+        return ordered;
     }
 
     /**
@@ -481,13 +519,18 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
      * runtime reads a type by its own only.
      */
     private static String inheritedWriteCodec(TypeElement type) {
+        return inheritedCodec(type, WRITE_CODECS);
+    }
+
+    /** The first interface of {@code type}, breadth first at any depth, carrying one of {@code codecs}, described. */
+    private static String inheritedCodec(TypeElement type, java.util.Set<String> codecs) {
         java.util.Deque<TypeElement> todo = new java.util.ArrayDeque<>();
         for (TypeMirror i : type.getInterfaces()) todo.add((TypeElement) ((DeclaredType) i).asElement());
         java.util.Set<TypeElement> seen = new java.util.HashSet<>();
         while (!todo.isEmpty()) {
             TypeElement itf = todo.poll();
             if (seen.add(itf)) {
-                String declared = declaredCodec(itf, WRITE_CODECS);
+                String declared = declaredCodec(itf, codecs);
                 if (declared != null) return "interface " + itf.getQualifiedName() + CARRIES + declared;
                 for (TypeMirror i : itf.getInterfaces()) todo.add((TypeElement) ((DeclaredType) i).asElement());
             }
@@ -513,6 +556,9 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
             JsonbTypeAdapter.class.getName(), JsonbTypeSerializer.class.getName(),
             JsonbTypeDeserializer.class.getName());
 
+    /** The annotation by which a type, or a supertype, has the runtime write a discriminator (JSON-B 3.0 §4.8). */
+    private static final java.util.Set<String> TYPE_INFO = java.util.Set.of(JsonbTypeInfo.class.getName());
+
     /**
      * True if the component, its accessor or its field carry {@code @JsonbTransient}, or the accessor implements an
      * interface method that does: the runtime hides that component too.
@@ -521,21 +567,30 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
         for (var member : RestBindings.componentMembers(c)) {
             if (member.getAnnotation(JsonbTransient.class) != null) return true;
         }
+        return interfaceMethodWith(c, JsonbTransient.class) != null;
+    }
+
+    /**
+     * The interface method, named as {@code demo.Priced.price()}, that the accessor of component {@code c} implements
+     * and that carries {@code annotation}, or {@code null}.
+     */
+    private String interfaceMethodWith(RecordComponentElement c,
+                                       Class<? extends java.lang.annotation.Annotation> annotation) {
         var accessor = c.getAccessor();
-        if (accessor == null) return false;
+        if (accessor == null) return null;
         TypeElement recordType = (TypeElement) c.getEnclosingElement();
         java.util.Deque<TypeMirror> todo = new java.util.ArrayDeque<>(recordType.getInterfaces());
         while (!todo.isEmpty()) {
             TypeElement itf = (TypeElement) ((DeclaredType) todo.poll()).asElement();
             todo.addAll(itf.getInterfaces());
             for (var m : javax.lang.model.util.ElementFilter.methodsIn(itf.getEnclosedElements())) {
-                if (m.getAnnotation(JsonbTransient.class) != null
+                if (m.getAnnotation(annotation) != null
                         && processingEnv.getElementUtils().overrides(accessor, m, recordType)) {
-                    return true;
+                    return itf.getQualifiedName() + "." + m.getSimpleName() + "()";
                 }
             }
         }
-        return false;
+        return null;
     }
 
     /**
@@ -569,12 +624,31 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
         if (codecEnum != null) {
             return "@JsonbStatic component " + c.getSimpleName() + ": " + codecEnum + RUNTIME_ONLY;
         }
-        String componentCodec = isJsonbTransient(c) ? null : componentCodec(c);
-        if (componentCodec != null) {
-            return "@JsonbStatic record " + recordName + " component " + c.getSimpleName() + CARRIES + componentCodec
+        if (isJsonbTransient(c)) return null;
+        String componentCodec = componentCodec(c);
+        String component = STATIC_RECORD + recordName + " component " + c.getSimpleName();
+        if (componentCodec != null) return component + CARRIES + componentCodec + RUNTIME_ONLY;
+        String formatSource = outerNumberFormat(c);
+        if (formatSource != null) {
+            return component + " takes @" + JsonbNumberFormat.class.getSimpleName() + " from " + formatSource
                     + RUNTIME_ONLY;
         }
         return null;
+    }
+
+    /**
+     * Where the runtime finds, past the component, its accessor and its field, the {@code @JsonbNumberFormat} it
+     * formats number component {@code c} with: the interface method the accessor implements, the record, its
+     * package; {@code null} when none or {@code c} is no number (BUG-20261215-11).
+     */
+    private String outerNumberFormat(RecordComponentElement c) {
+        if (!isNumber(c.asType())) return null;
+        String method = interfaceMethodWith(c, JsonbNumberFormat.class);
+        if (method != null) return "the interface method " + method;
+        TypeElement recordType = (TypeElement) c.getEnclosingElement();
+        if (recordType.getAnnotation(JsonbNumberFormat.class) != null) return "the record";
+        PackageElement pkg = processingEnv.getElementUtils().getPackageOf(recordType);
+        return pkg.getAnnotation(JsonbNumberFormat.class) != null ? "the package " + pkg.getQualifiedName() : null;
     }
 
     /**
@@ -609,12 +683,16 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
         };
     }
 
-    /** True if the component, its accessor or its field carry {@code @JsonbNillable}. */
-    private static boolean isJsonbNillable(RecordComponentElement c) {
-        for (var member : RestBindings.componentMembers(c)) {
-            if (member.getAnnotation(JsonbNillable.class) != null) return true;
-        }
-        return false;
+    /**
+     * Whether a null component {@code c} is written as JSON null, as the runtime decides: {@code @JsonbNillable}
+     * (its value) or {@code @JsonbProperty(nillable = true)} on the accessor, else on the field, else
+     * {@code @JsonbNillable} on the record, else on its package (BUG-20261215-11).
+     */
+    private boolean isJsonbNillable(RecordComponentElement c) {
+        var members = RestBindings.componentMembers(c);
+        // The component itself comes last and holds nothing the accessor or the field do not.
+        List<Element> lookup = List.copyOf(members.subList(0, members.size() - 1));
+        return new RestBindings(processingEnv, compiled).nillable((TypeElement) c.getEnclosingElement(), lookup);
     }
 
     /**
@@ -656,7 +734,8 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
     }
 
     private void emit(PrintWriter pw, String pkg, String bindingName,
-                      String targetFqn, List<? extends RecordComponentElement> comps) {
+                      String targetFqn, List<? extends RecordComponentElement> comps,
+                      List<RecordComponentElement> written) {
         if (!pkg.isEmpty()) {
             pw.println("package " + pkg + ";");
             pw.println();
@@ -676,10 +755,8 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
         pw.println("    public void write(JsonGenerator g, " + targetFqn + " value) {");
         pw.println("        if (value == null) { g.writeNull(); return; }");
         pw.println("        g.writeStartObject();");
-        for (var c : comps) {
-            if (isJsonbTransient(c)) continue;   // @JsonbTransient: no write
-            emitWriteComponent(pw, c, jsonbName(c), isJsonbNillable(c));
-        }
+        // @JsonbTransient components are left out, the others come in @JsonbPropertyOrder's order (writeOrder).
+        for (var c : written) emitWriteComponent(pw, c, jsonbName(c), isJsonbNillable(c));
         pw.println("        g.writeEnd();");
         pw.println(CLOSE_4);
         pw.println();
@@ -804,8 +881,9 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
             pw.println(CLOSE_8);
         }
         // §3.14.1 / §4.3 @JsonbNillable: a null value of any type is written as JSON null. Every branch above ends
-        // with the not-null test this else completes; an Optional writes nothing when empty.
-        if (nillable && !JAVA_UTIL_OPTIONAL.equals(fqn)) emitWriteNullElse(pw, key);
+        // with the not-null test this else completes; an Optional, null or empty, is absent as the runtime sees it, so
+        // a nillable one is written null too (BUG-20261215-11).
+        if (nillable) emitWriteNullElse(pw, key);
     }
 
     private static void emitWriteNullElse(PrintWriter pw, String key) {

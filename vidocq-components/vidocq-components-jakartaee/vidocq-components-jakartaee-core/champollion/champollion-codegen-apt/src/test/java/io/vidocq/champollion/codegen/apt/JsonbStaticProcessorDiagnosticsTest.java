@@ -317,6 +317,98 @@ class JsonbStaticProcessorDiagnosticsTest {
         }
     }
 
+    /**
+     * The runtime formats a number component by a {@code @JsonbNumberFormat} it finds past the component too: on the
+     * interface method its accessor implements, on the record type, on its package (BUG-20261215-11).
+     */
+    @Test
+    void a_number_format_a_component_takes_from_its_interface_its_record_or_its_package_is_a_compile_error(
+            @TempDir Path tmp) throws IOException {
+        Compilation result = compile(tmp.resolve("out"), "demo.Priced", """
+                package demo;
+                public interface Priced { @jakarta.json.bind.annotation.JsonbNumberFormat("#0.00") double price(); }
+                """, "demo.Item", """
+                package demo;
+                @io.vidocq.champollion.jsonb.spi.JsonbStatic
+                public record Item(double price) implements Priced {}
+                """, "demo.Total", """
+                package demo;
+                @io.vidocq.champollion.jsonb.spi.JsonbStatic
+                @jakarta.json.bind.annotation.JsonbNumberFormat("#0.00")
+                public record Total(String label, double amount) {}
+                """, "fmt.package-info", """
+                @jakarta.json.bind.annotation.JsonbNumberFormat("#0.00")
+                package fmt;
+                """, "fmt.Rate", """
+                package fmt;
+                @io.vidocq.champollion.jsonb.spi.JsonbStatic
+                public record Rate(long basisPoints) {}
+                """);
+
+        assertFalse(result.success());
+        for (String expected : new String[] {
+                "Item component price takes @JsonbNumberFormat from the interface method demo.Priced.price()",
+                "Total component amount takes @JsonbNumberFormat from the record",
+                "Rate component basisPoints takes @JsonbNumberFormat from the package fmt"}) {
+            assertTrue(result.errors().stream().anyMatch(e -> e.contains(expected)),
+                    expected + " in " + result.errors());
+        }
+        assertEquals(3, result.errors().size(), result.errors()::toString);
+    }
+
+    /**
+     * The runtime writes the discriminator of a {@code @JsonbTypeInfo} the record or one of its interfaces, at any
+     * depth, carries; the binding writes the components only (BUG-20261215-11).
+     */
+    @Test
+    void a_record_under_a_type_info_is_a_compile_error(@TempDir Path tmp) throws IOException {
+        Compilation result = compile(tmp.resolve("out"), "demo.Animal", """
+                package demo;
+                @jakarta.json.bind.annotation.JsonbTypeInfo(key = "@t", value = {
+                        @jakarta.json.bind.annotation.JsonbSubtype(alias = "dog", type = Dog.class),
+                        @jakarta.json.bind.annotation.JsonbSubtype(alias = "cat", type = Cat.class)})
+                public interface Animal {}
+                """, "demo.Pet", """
+                package demo;
+                public interface Pet extends Animal {}
+                """, "demo.Dog", """
+                package demo;
+                @io.vidocq.champollion.jsonb.spi.JsonbStatic
+                public record Dog(String name) implements Animal {}
+                """, "demo.Cat", """
+                package demo;
+                @io.vidocq.champollion.jsonb.spi.JsonbStatic
+                public record Cat(String name) implements Pet {}
+                """, "demo.Shape", """
+                package demo;
+                @io.vidocq.champollion.jsonb.spi.JsonbStatic
+                @jakarta.json.bind.annotation.JsonbTypeInfo(key = "@k")
+                public record Shape(int sides) {}
+                """);
+
+        assertFalse(result.success());
+        for (String expected : new String[] {
+                "record demo.Dog implements interface demo.Animal carries @JsonbTypeInfo",
+                "record demo.Cat implements interface demo.Animal carries @JsonbTypeInfo",
+                "record demo.Shape carries @JsonbTypeInfo"}) {
+            assertTrue(result.errors().stream().anyMatch(e -> e.contains(expected)),
+                    expected + " in " + result.errors());
+        }
+    }
+
+    /** A number format on a record or a package without a number component does not stop the binding. */
+    @Test
+    void a_number_format_of_a_record_without_a_number_compiles(@TempDir Path tmp) throws IOException {
+        Compilation result = compile(tmp.resolve("out"), "demo.Label", """
+                package demo;
+                @io.vidocq.champollion.jsonb.spi.JsonbStatic
+                @jakarta.json.bind.annotation.JsonbNumberFormat("#0.00")
+                public record Label(String text, java.util.List<Double> history) {}
+                """);
+
+        assertTrue(result.success(), result.errors()::toString);
+    }
+
     /** A format the runtime does not apply to the component's type does not stop the binding. */
     @Test
     void a_format_that_does_not_apply_to_the_component_compiles(@TempDir Path tmp) throws IOException {
