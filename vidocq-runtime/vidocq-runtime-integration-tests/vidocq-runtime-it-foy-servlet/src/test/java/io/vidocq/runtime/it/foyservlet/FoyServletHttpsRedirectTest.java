@@ -209,9 +209,9 @@ class FoyServletHttpsRedirectTest {
         SSLContext context = SSLContext.getInstance("TLS");
         context.init(null, trust.getTrustManagers(), null);
         try (HttpClient http = HttpClient.newBuilder().sslContext(context).followRedirects(redirect)
-                .connectTimeout(Duration.ofSeconds(3)).build()) {
+                .connectTimeout(Duration.ofSeconds(30)).build()) {
             return http.send(HttpRequest.newBuilder(URI.create(scheme + "://127.0.0.1:" + port + target))
-                    .timeout(Duration.ofSeconds(5)).GET().build(), HttpResponse.BodyHandlers.ofString());
+                    .timeout(Duration.ofSeconds(30)).GET().build(), HttpResponse.BodyHandlers.ofString());
         }
     }
 

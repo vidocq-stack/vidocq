@@ -175,9 +175,9 @@ class FoyServletClientCertTest {
 
     private static HttpResponse<String> get(int port, String client) throws Exception {
         try (HttpClient http = HttpClient.newBuilder().sslContext(clientContext(client))
-                .connectTimeout(Duration.ofSeconds(3)).build()) {
+                .connectTimeout(Duration.ofSeconds(30)).build()) {
             return http.send(HttpRequest.newBuilder(URI.create("https://127.0.0.1:" + port + "/partner"))
-                    .timeout(Duration.ofSeconds(5)).GET().build(), HttpResponse.BodyHandlers.ofString());
+                    .timeout(Duration.ofSeconds(30)).GET().build(), HttpResponse.BodyHandlers.ofString());
         }
     }
 

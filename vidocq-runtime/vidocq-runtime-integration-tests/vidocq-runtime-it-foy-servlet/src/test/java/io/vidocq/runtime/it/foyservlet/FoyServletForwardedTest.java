@@ -217,12 +217,12 @@ class FoyServletForwardedTest {
     /** A GET as the proxy sends it, with {@code headers} as name and value pairs. */
     private HttpResponse<String> get(String target, String... headers) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + target))
-                .timeout(Duration.ofSeconds(5)).GET();
+                .timeout(Duration.ofSeconds(30)).GET();
         for (int i = 0; i < headers.length; i += 2) {
             request.header(headers[i], headers[i + 1]);
         }
         try (HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER)
-                .connectTimeout(Duration.ofSeconds(3)).build()) {
+                .connectTimeout(Duration.ofSeconds(30)).build()) {
             return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
         }
     }

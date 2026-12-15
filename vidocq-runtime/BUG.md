@@ -5,6 +5,25 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261215-06 — Three Foy servlet ITs give an HTTPS request 3 seconds to connect, and a loaded runner takes more
+
+- **Date**: 2026-12-15
+- **Status**: FIXED (`fix/runtime-client-cert-test-timeouts`)
+- **Module**: `vidocq-runtime-it-foy-servlet` (tests `FoyServletClientCertTest`, `FoyServletForwardedTest`,
+  `FoyServletHttpsRedirectTest`)
+- **Symptom**: `FoyServletClientCertTest.aTrustedCertificateOfAnotherSubjectIsRefused` failed in CI
+  (Vidocq/vidocq#1121, a Vauban change that does not touch Foy): `HttpConnectTimeout HTTP connect timed out`. The class
+  took 63 s for its three tests on that runner, 1.4 s on a laptop; the previous run of the same change passed it.
+- **Minimal repro**: none deterministic; it needs a runner slow enough that a TLS handshake on loopback takes more than
+  3 s.
+- **Cause**: the tests, not Foy. Their `HttpClient` has `connectTimeout(3 s)`, which covers the TLS handshake (mutual
+  in the client certificate test), and each request `timeout(5 s)`. None of these tests asserts a time: the bounds
+  only turn a slow runner into a failure.
+- **Fix**: 30 s for the connection and for each request, in the three tests. The test that expects an untrusted
+  certificate to fail the handshake still gets the handshake's error, which does not wait for the bound.
+
+---
+
 ## BUG-20261215-02 — `TestLayerDirectoryTest` fails when two rounds write in one tick of the file system's clock
 
 - **Date**: 2026-12-15
