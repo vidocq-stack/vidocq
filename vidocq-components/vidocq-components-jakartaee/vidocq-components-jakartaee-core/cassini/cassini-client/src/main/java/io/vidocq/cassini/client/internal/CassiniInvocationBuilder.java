@@ -378,6 +378,31 @@ final class CassiniInvocationBuilder implements Invocation.Builder {
         }
     }
 
+    /** The client property, or system property, that bounds the bytes of a response body. */
+    static final String MAX_ENTITY_SIZE = "io.vidocq.cassini.client.maxEntitySize";
+    /** Default of {@link #MAX_ENTITY_SIZE}: 10 MiB. */
+    static final long DEFAULT_MAX_ENTITY_SIZE = 10L * 1024 * 1024;
+
+    /**
+     * The bound of a response body: the client property {@value #MAX_ENTITY_SIZE}, else the system property of the
+     * same name, else {@value #DEFAULT_MAX_ENTITY_SIZE} bytes; a value that is no positive number is ignored.
+     */
+    private long maxEntitySize() {
+        Object configured = configuration.getProperty(MAX_ENTITY_SIZE);
+        if (configured == null) configured = System.getProperty(MAX_ENTITY_SIZE);
+        long bound = -1;
+        if (configured instanceof Number n) {
+            bound = n.longValue();
+        } else if (configured != null) {
+            try {
+                bound = Long.parseLong(configured.toString().trim());
+            } catch (NumberFormatException _) {
+                // ignored, as a value that is not positive
+            }
+        }
+        return bound > 0 ? bound : DEFAULT_MAX_ENTITY_SIZE;
+    }
+
     private CassiniClientResponseContext sendHttp(CassiniClientRequestContext reqCtx) {
         try {
             HttpRequest.Builder requestBuilder = HttpRequest.newBuilder(reqCtx.getUri());
@@ -389,7 +414,7 @@ final class CassiniInvocationBuilder implements Invocation.Builder {
 
             HttpResponse<byte[]> httpResponse = client.httpClient().send(
                     requestBuilder.build(),
-                    HttpResponse.BodyHandlers.ofByteArray());
+                    BoundedBody.handler(maxEntitySize(), readMs));
             return CassiniClientResponseContext.from(httpResponse);
         } catch (IOException e) {
             throw new ProcessingException("HTTP I/O failed for " + reqCtx.getMethod() + " " + reqCtx.getUri(), e);

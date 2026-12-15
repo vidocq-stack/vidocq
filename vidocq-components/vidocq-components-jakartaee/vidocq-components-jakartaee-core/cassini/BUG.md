@@ -1893,3 +1893,22 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   and a broadcaster drops it. The buffered mode holds at most `io.vidocq.cassini.sse.maxBufferedSize` bytes (1 MiB by
   default): a send past it fails with an `IOException` and closes the sink, whose events are then sent. The `Invoker`
   closes a buffered sink when the transport says the client went away.
+
+## BUG-20261215-01 — The JAX-RS client read a response body with no bound and no timeout
+
+- **Date**: 2026-12-15
+- **Status**: FIXED (fix/cassini-client-response-bounds)
+- **Severity**: medium (heap exhaustion or a call held forever by a hostile upstream; vidocq-security-scans#136, scan
+  finding `20261203-F11`)
+- **Symptom**: `CassiniInvocationBuilder.sendHttp` read every response with `BodyHandlers.ofByteArray()`, the sync,
+  async and rx invokers alike, with no bound on its size; timeouts default to none, and a `readTimeout` became
+  `HttpRequest.timeout`, which stops once the headers arrive. A server that sent a body of a few gigabytes exhausted
+  the caller's heap; one that sent its headers and then fell silent held the call forever. No runtime extension uses
+  `cassini-client`, but the migration guides tell applications to declare it as their JAX-RS client.
+- **Minimal repro**: `ResponseBoundsTest`.
+- **Cause**: the body was read with the JDK's unbounded handler, and the read timeout covered the headers only.
+- **Fix**: `BoundedBody` reads the body: at most `io.vidocq.cassini.client.maxEntitySize` bytes (client property,
+  else system property, 10 MiB by default), and, when a `readTimeout` is set, a silence of at most that long between
+  two pieces; past either, the subscription is cancelled and the call fails with a `ProcessingException`, caused by
+  an `IOException` or an `HttpTimeoutException`. A body that keeps coming is read however long it takes. The body is
+  still buffered whole before `readEntity`: reading it as a stream is left for later.

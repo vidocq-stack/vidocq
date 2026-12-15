@@ -371,6 +371,11 @@ Response r = client.target(base).path("/orders")
 * Several cookies go in one `Cookie` header joined with `; ` (RFC 6265 §5.4), not `, `.
 * An `InputStream`, `Reader`, `File` or `StreamingOutput` entity is sent as its content whatever the media type, an `InputStream` or a `File` streamed (Jakarta REST §4.2.4). An `InputStream` was sent through its `toString()`, a `Reader` or a `StreamingOutput` as `{}`, and a `File` with a JSON media type failed with a `StackOverflowError`.
 
+[#client-response-bounds]
+*The client bounds what it reads* [.tag-new]#NEW# — the client reads a response body whole before `readEntity`, an `InputStream` entity included, and reads at most `10485760` bytes (10 MiB) of it: one more fails the call with a `ProcessingException`. The client property `io.vidocq.cassini.client.maxEntitySize` (`ClientBuilder.property`, in bytes) changes the bound for one client, the system property of the same name for every client. The `readTimeout` of a `ClientBuilder` bounds the wait for the headers, as before, and also the silence between two pieces of the body: a server that sends the headers, then nothing, fails the call with a `ProcessingException` caused by an `HttpTimeoutException`; a body that keeps coming is read however long it takes.
+
+Behaviour change:: Up to 0.5.0, a response body was read with no bound, and the read timeout stopped once the headers arrived: a hostile or broken server exhausted the caller's heap with one large response, or held the call forever after its headers (BUG-20261215-01). Raise the bound with its property if a client downloads larger bodies.
+
 == CDI / Vauban integration
 
 With `cassini-cdi-vauban` on the classpath (or `cassini-cdi` under another CDI container, see xref:reference.adoc#other-containers[Other CDI containers]), `VaubanBeanProvider.getResourceClasses()` walks the `BeanManager` and exposes all `@Path` / `@Provider` classes to the stack. No manual list of singletons is required.
