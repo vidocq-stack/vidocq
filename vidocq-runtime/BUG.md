@@ -21,6 +21,54 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   only turn a slow runner into a failure.
 - **Fix**: 30 s for the connection and for each request, in the three tests. The test that expects an untrusted
   certificate to fail the handshake still gets the handshake's error, which does not wait for the bound.
+## BUG-20261215-08 — The shown JDBC URL keeps the tail of a password that holds `&` or `?`
+
+- **Date**: 2026-12-15
+- **Status**: FIXED on `fix/runtime-jdbc-url-redaction`
+- **Module**: `vidocq-runtime-mansart-pool-extension` (`JdbcUrls`)
+- **Symptom**: the URL the startup report and the dev console show of a pool, and the one in its error messages,
+  ended `;user=sa&Wv9` for a configured `jdbc:sqlserver://h:1433;user=sa;password=Qx7&Wv9`: the tail of the
+  password. The same for `?` in a `;` setting (`;user=sa?Wv9`), and for `?` or `;` in a `?` parameter
+  (`?password=Qx7?Wv9&ssl=true` showed `?Wv9&ssl=true`). SQL Server, jTDS, H2 and DB2 settings, MySQL, MariaDB and
+  PostgreSQL parameters.
+- **Minimal repro**: `JdbcUrls.redact("jdbc:h2:mem:db;PASSWORD=Qx7&Wv9")` returned `jdbc:h2:mem:db&Wv9`
+  (`JdbcUrlsTest.theCredentialsAreRemoved`, the cases with `Qx7`).
+- **Cause**: `entryEnd` ended every entry at a `?`, a `&` or a `;` outside braces, whatever separator the URL used.
+  The first piece of the password was removed as a secret entry; the rest became an entry with no secret key and no
+  `@`, which was kept.
+- **Fix**: the first `?` or `;` after the head sets the style: a `;` setting ends at the next `;` only, a `?`
+  parameter at the next `&` only, so the secret value is removed whole. More cases fail closed
+  (`jdbc:<sub-protocol>:…`): a non-empty entry with no `=` anywhere after a secret one, empty entries and other
+  entries in between included, which may be the rest of its value (`?password=a&b`, `?password=a&&b`,
+  `?password=a&x=1&b`, an unbraced `;password=a;b`); an entry with a blank key (`?password=a&=b`); and a kept entry
+  that names a secret further on, blanks before its `=` included (`;user=sa&password=x`, `?user=sa;password=x`,
+  `;user=sa& password =x`, `;INIT=x{;PASSWORD =y}`), which the old split read as two entries. A key is compared
+  once its `%xx` escapes are decoded (`?pass%77ord=`), and `passcode` and `passphrase` join the secret words; a
+  bare `pass` does not, since keys are matched by what they hold and it would catch `bypassCache` and the like.
+  What still shows is the rest of a password that holds a separator of its own style followed by a key and an `=`
+  (`;password=a;b=c` shows `;b=c`): the driver reads it as a setting of its own as well.
+
+---
+
+## BUG-20261215-04 — A database with no Mansart dialect fails the boot with its full JDBC URL in the message
+
+- **Date**: 2026-12-15
+- **Status**: FIXED on `fix/runtime-jdbc-url-redaction`
+- **Module**: `vidocq-runtime-mansart-data-extension` (`MansartDataIntegrationExtension.missingDialect`)
+- **Symptom**: on a database Mansart has no dialect for (MySQL, MariaDB, Oracle, SQL Server), the boot failed with
+  `Mansart Data: no SQL dialect for the database 'MySQL' (jdbc:mysql://app:<password>@host/db)`: the URL as
+  `DatabaseMetaData.getURL()` hands it back, which for several drivers is the configured one, user info,
+  `?password=` or `;password=` included. The message reaches the console and every log store.
+- **Minimal repro**: `DialectCheckTest.theMessageShowsNoCredentialOfTheUrl`: `missingDialect` on metadata whose
+  URL is `jdbc:mysql://app:s3cret@db.example:3306/app?password=hunter2` returned a message with both secrets.
+- **Cause**: the message concatenated the raw URL; the redactor of the pool extension (`JdbcUrls`) is
+  package-private in another module, which the data extension does not depend on.
+- **Fix**: the message shows the product name and the URL's sub-protocol only, `(jdbc:mysql:…)`, or `(jdbc:…)` when
+  it has none: what the message needs to say which dialect is missing. The host is no longer shown. Moving
+  `JdbcUrls` to `vidocq-runtime-spi`, which both modules require, would have published a new SPI type for one error
+  message; the sub-protocol is one pattern and no second parser.
+---
+
 
 ---
 

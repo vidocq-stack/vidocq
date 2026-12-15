@@ -50,6 +50,8 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Glue between Vidocq lifecycle and the Mansart Jakarta Data 1.0 stack.
@@ -91,6 +93,9 @@ public final class MansartDataIntegrationExtension implements VidocqExtension, S
     private static final String P_POOL_URL = "vidocq.pool.url";
     private static final String METHOD = "method";
     private static final String METHODS = "methods";
+
+    /** The sub-protocol of a JDBC URL: letters, digits, {@code .}, {@code _} or {@code -} after {@code jdbc:}. */
+    private static final Pattern SUB_PROTOCOL = Pattern.compile("(?i)jdbc:([a-z0-9._-]+):");
 
     /** An entity whose model Mansart could not build. */
     static final String ANOMALY = "MANSART-DATA-001";
@@ -340,12 +345,23 @@ public final class MansartDataIntegrationExtension implements VidocqExtension, S
             }
         }
         String product = metaData.getDatabaseProductName();
-        String start = "Mansart Data: no SQL dialect for the database '" + product + "' (" + metaData.getURL() + ").";
+        String start = "Mansart Data: no SQL dialect for the database '" + product + "' ("
+                + subProtocolOnly(metaData.getURL()) + ").";
         String artifact = DIALECTS.get(product == null ? "" : product.toLowerCase(Locale.ROOT));
         return artifact != null
                 ? start + " Add io.vidocq.mansart:" + artifact + " to the application."
                 : start + " Mansart Data supports H2 and PostgreSQL; another database needs a DialectFactory of its own"
                         + " (io.vidocq.mansart.data.dialect).";
+    }
+
+    /**
+     * What an error message shows of a connection's URL: {@code jdbc:<sub-protocol>:…}, or {@code jdbc:…} when it has
+     * no readable sub-protocol. A driver may hand back the URL as configured, user info, {@code ?password=} or
+     * {@code ;password=} included, and the message reaches the console and every log store.
+     */
+    private static String subProtocolOnly(String url) {
+        Matcher sub = url == null ? null : SUB_PROTOCOL.matcher(url);
+        return sub != null && sub.lookingAt() ? "jdbc:" + sub.group(1) + ":…" : "jdbc:…";
     }
 
     /** The dialect artifact of each database Mansart supports, by lower-case product name. */

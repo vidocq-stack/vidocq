@@ -21,6 +21,7 @@ package io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * A JDBC URL as the startup report, the dev console and an error message may show it: without the credentials it can
@@ -40,9 +41,19 @@ import java.util.Locale;
  *       info as well: {@code jdbc:postgresql://host/db@x} shows as {@code jdbc:postgresql://x}, more hidden than
  *       needed, never less.</li>
  *   <li><b>Parameters and settings</b>: every {@code ?}/{@code &} parameter and every {@code ;} setting whose key
- *       holds, ignoring case, {@code password}, {@code passwd}, {@code pwd}, {@code secret}, {@code token} or
- *       {@code credential}, such as {@code ?sslpassword=} or H2's {@code ;PASSWORD=}. A value in braces, SQL
- *       Server's {@code {a;b}}, is one value.</li>
+ *       holds, ignoring case and once its {@code %xx} escapes are decoded, {@code password}, {@code passwd},
+ *       {@code pwd}, {@code secret}, {@code token}, {@code credential}, {@code passcode} or {@code passphrase}, such
+ *       as {@code ?sslpassword=}, {@code ?pass%77ord=} or H2's {@code ;PASSWORD=}. A bare {@code pass} is not one:
+ *       it would match keys such as {@code bypassCache}. A value in braces, SQL Server's {@code {a;b}}, is one value.
+ *       The first {@code ?} or {@code ;} sets how entries are separated: a {@code ;} setting ends at the next
+ *       {@code ;} only, a {@code ?} parameter at the next {@code &} only, so {@code ;password=a&b} or
+ *       {@code ?password=a?b} is removed whole. The URL fails closed on a non-empty entry with no {@code =} anywhere
+ *       after a secret one, as {@code b} in {@code ?password=a&b}, {@code ?password=a&&b} or {@code ;password=a;b},
+ *       which may be the rest of its value; on an entry with a blank key, as {@code =b}; and on a kept entry that
+ *       names a secret further on, blanks before its {@code =} included, as {@code ;user=sa&password=x} or
+ *       {@code ;user=sa& password =x}. A password that holds a separator of its style followed by a key and an
+ *       {@code =}, as {@code ;password=a;b=c}, still shows {@code ;b=c}: the driver reads it as a setting of its own
+ *       too.</li>
  * </ol>
  *
  * <p>A password may also hold a {@code ?} or a {@code ;}, which MySQL and Oracle accept in user info, as in
@@ -70,7 +81,11 @@ final class JdbcUrls {
 
     /** What a parameter or setting key holds, ignoring case, when its value is a credential. */
     private static final List<String> SECRET_KEYS =
-            List.of("password", "passwd", "pwd", "secret", "token", "credential");
+            List.of("password", "passwd", "pwd", "secret", "token", "credential", "passcode", "passphrase");
+
+    /** A secret word, then what a key may hold after it, then {@code =}: the {@code key=} of a secret. */
+    private static final Pattern SECRET_KEY_ASSIGNED =
+            Pattern.compile("(?:" + String.join("|", SECRET_KEYS) + ")[\\w.\\s-]*=", Pattern.CASE_INSENSITIVE);
 
     /**
      * What a parameter or setting key holds, ignoring case, when its value may hold an {@code @} that closes no user
@@ -207,29 +222,63 @@ final class JdbcUrls {
         return new Redacted(head.substring(0, colon + 1) + head.substring(at), at > colon + 1);
     }
 
-    /** Whether {@code head} holds a {@code key=} of a secret, which only an unusual URL places there. */
-    private static boolean namesSecret(String head) {
-        String lowerHead = head.toLowerCase(Locale.ROOT);
-        for (String key : SECRET_KEYS) {
-            if (lowerHead.contains(key + "=")) {
-                return true;
+    /**
+     * Whether {@code text}, the head of a URL or an entry kept, holds the {@code key=} of a secret, which only an
+     * unusual URL places there: a secret word, then letters, digits, {@code _}, {@code .}, {@code -} or blanks, then
+     * {@code =}, once its {@code %xx} escapes are decoded, as {@code sslPassword =} or {@code pass%77ord=}.
+     */
+    private static boolean namesSecret(String text) {
+        return SECRET_KEY_ASSIGNED.matcher(decoded(text)).find();
+    }
+
+    /** Whether an entry has an {@code =} with nothing but blanks before it, as {@code =b}. */
+    private static boolean hasBlankKey(String entry) {
+        int equals = entry.indexOf('=');
+        return equals >= 0 && entry.substring(0, equals).isBlank();
+    }
+
+    /** {@code text} with its {@code %xx} escapes decoded, each to the one character of its code. */
+    private static String decoded(String text) {
+        StringBuilder out = new StringBuilder(text.length());
+        int i = 0;
+        while (i < text.length()) {
+            char c = text.charAt(i);
+            int high = c == '%' && i + 2 < text.length() ? Character.digit(text.charAt(i + 1), 16) : -1;
+            int low = high >= 0 ? Character.digit(text.charAt(i + 2), 16) : -1;
+            if (low >= 0) {
+                out.append((char) (high * 16 + low));
+                i += 3;
+            } else {
+                out.append(c);
+                i++;
             }
         }
-        return false;
+        return out.toString();
     }
 
     /**
-     * {@code head} followed by the entries of {@code url} from {@code headEnd}, each {@code ?}, {@code &} or {@code ;}
-     * entry kept unless it is a secret; {@code null} when an entry cannot be read safely.
+     * {@code head} followed by the entries of {@code url} from {@code headEnd}, each kept unless it is a secret;
+     * {@code null} when an entry cannot be read safely.
+     *
+     * <p>The character at {@code headEnd} sets the style of the URL: after a {@code ;}, settings end at the next
+     * {@code ;} only, as SQL Server, jTDS, H2 or DB2 read them; after a {@code ?}, parameters end at the next
+     * {@code &} only. So a secret value holding a {@code ?} or a {@code &} in a {@code ;} setting, or a {@code ?} or a
+     * {@code ;} in a {@code ?} parameter, is removed whole. A non-empty entry with no {@code =} anywhere after a
+     * secret one may be the rest of its value, as {@code b} in {@code ?password=a&b} or {@code ?password=a&&b}, an
+     * entry with a blank key, as {@code =b}, may be one too, and a kept entry that names a secret further on, as
+     * {@code user=sa&password=x} in a {@code ;} setting, may hold one: all fail closed.
      */
     private static Redacted withEntries(String url, int headEnd, Redacted head) {
         StringBuilder out = new StringBuilder(head.url());
         boolean removed = head.credentialsRemoved();
         boolean queryOpened = false;
+        boolean secretSeen = false;
+        char style = headEnd < url.length() ? url.charAt(headEnd) : ';';
+        char next = style == '?' ? '&' : ';';
         int start = headEnd;
         while (start < url.length()) {
             char separator = url.charAt(start);
-            int end = entryEnd(url, start + 1);
+            int end = entryEnd(url, start + 1, next);
             if (end < 0) {
                 return null;
             }
@@ -237,12 +286,13 @@ final class JdbcUrls {
             if (separator == '?') {
                 queryOpened = true;
             }
-            if (atOutsideValue(entry)) {
-                // before isSecret: removing pwd@host alone, as a secret-named entry, would show the pa of pa;pwd@host
+            if (unsafeBeforeSecretCheck(entry, secretSeen)) {
                 return null;
-            } else if (isSecret(entry)) {
+            }
+            if (isSecret(entry)) {
+                secretSeen = true;
                 removed = true;
-            } else if (mayCloseUserInfo(entry)) {
+            } else if (mayCloseUserInfo(entry) || namesSecret(entry)) {
                 return null;
             } else {
                 out.append(keptSeparator(separator, queryOpened, out, head.url().length())).append(entry);
@@ -250,6 +300,17 @@ final class JdbcUrls {
             start = end;
         }
         return new Redacted(out.toString(), removed);
+    }
+
+    /**
+     * Whether an entry fails the URL closed before it is even asked whether it is a secret: an {@code @} outside a
+     * value, which may close user info (removing {@code pwd@host} alone, as a secret-named entry, would show the
+     * {@code pa} of {@code pa;pwd@host}), a blank key, or, once a secret entry was seen, a non-empty entry with no
+     * {@code =}, which may be the rest of its value.
+     */
+    private static boolean unsafeBeforeSecretCheck(String entry, boolean secretSeen) {
+        return atOutsideValue(entry) || hasBlankKey(entry)
+                || (secretSeen && !entry.isEmpty() && entry.indexOf('=') < 0);
     }
 
     /** The separator of an entry kept: the first parameter kept opens the query, even when the one that did was not. */
@@ -285,12 +346,13 @@ final class JdbcUrls {
     }
 
     /**
-     * Where the parameter or setting that starts at {@code from} ends: the next {@code ?}, {@code &} or {@code ;}
-     * outside braces, or the end of the URL.
+     * Where the parameter or setting that starts at {@code from} ends: the next {@code separator} outside braces, or
+     * the end of the URL.
      *
+     * @param separator {@code ;} in a URL of {@code ;} settings, {@code &} in one of {@code ?} parameters
      * @return the index, or {@code -1} when a brace is not closed
      */
-    private static int entryEnd(String url, int from) {
+    private static int entryEnd(String url, int from, char separator) {
         int depth = 0;
         for (int i = from; i < url.length(); i++) {
             char c = url.charAt(i);
@@ -301,17 +363,20 @@ final class JdbcUrls {
                 if (depth < 0) {
                     return -1;
                 }
-            } else if (depth == 0 && "?&;".indexOf(c) >= 0) {
+            } else if (depth == 0 && c == separator) {
                 return i;
             }
         }
         return depth == 0 ? url.length() : -1;
     }
 
-    /** Whether the key of a {@code key=value} entry, or the whole entry when it has no {@code =}, names a credential. */
+    /**
+     * Whether the key of a {@code key=value} entry, or the whole entry when it has no {@code =}, names a credential,
+     * once its {@code %xx} escapes are decoded.
+     */
     private static boolean isSecret(String entry) {
         int equals = entry.indexOf('=');
-        String key = (equals < 0 ? entry : entry.substring(0, equals)).toLowerCase(Locale.ROOT);
+        String key = decoded(equals < 0 ? entry : entry.substring(0, equals)).toLowerCase(Locale.ROOT);
         for (String secret : SECRET_KEYS) {
             if (key.contains(secret)) {
                 return true;

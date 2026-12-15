@@ -30,6 +30,7 @@ import java.util.Locale;
 import java.util.ServiceLoader;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -40,10 +41,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DialectCheckTest {
 
     private static DatabaseMetaData product(String name) {
+        return product(name, "jdbc:" + name.toLowerCase(Locale.ROOT) + "://db/app");
+    }
+
+    private static DatabaseMetaData product(String name, String url) {
         return (DatabaseMetaData) Proxy.newProxyInstance(DialectCheckTest.class.getClassLoader(),
                 new Class<?>[] {DatabaseMetaData.class}, (proxy, method, args) -> switch (method.getName()) {
                     case "getDatabaseProductName" -> name;
-                    case "getURL" -> "jdbc:" + name.toLowerCase(Locale.ROOT) + "://db/app";
+                    case "getURL" -> url;
                     default -> null;
                 });
     }
@@ -62,9 +67,29 @@ class DialectCheckTest {
     void aDatabaseWithoutDialectIsNamedWithWhatMansartSupports() throws Exception {
         String message = MansartDataIntegrationExtension.missingDialect(product("MySQL"), shipped());
 
-        assertEquals("Mansart Data: no SQL dialect for the database 'MySQL' (jdbc:mysql://db/app). Mansart Data"
+        assertEquals("Mansart Data: no SQL dialect for the database 'MySQL' (jdbc:mysql:…). Mansart Data"
                 + " supports H2 and PostgreSQL; another database needs a DialectFactory of its own"
                 + " (io.vidocq.mansart.data.dialect).", message);
+    }
+
+    @Test
+    void theMessageShowsNoCredentialOfTheUrl() throws Exception {
+        List<String> urls = List.of("jdbc:mysql://app:s3cret@db.example:3306/app?password=hunter2",
+                "jdbc:mariadb://db.example/app?user=app&password=s3cret",
+                "jdbc:oracle:thin:scott/s3cret@db.example:1521:orcl",
+                "jdbc:sqlserver://db.example:1433;user=sa;password=s3cret&hunter2");
+        for (String url : urls) {
+            String message = MansartDataIntegrationExtension.missingDialect(product("Other", url), shipped());
+
+            assertFalse(message.contains("s3cret"), message);
+            assertFalse(message.contains("hunter2"), message);
+            assertFalse(message.contains("db.example"), message);
+            assertTrue(message.contains("(" + url.substring(0, url.indexOf(':', 5) + 1) + "…)"), message);
+        }
+        String unreadable = MansartDataIntegrationExtension.missingDialect(product("Other", "s3cret"), shipped());
+        assertTrue(unreadable.contains("(jdbc:…)"), unreadable);
+        String none = MansartDataIntegrationExtension.missingDialect(product("Other", null), shipped());
+        assertTrue(none.contains("(jdbc:…)"), none);
     }
 
     @Test

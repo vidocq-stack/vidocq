@@ -45,7 +45,8 @@ class JdbcUrlsTest {
             List.of("s3cret", "s3@cret", "t1ger", "t1:ger", "k3y", "hunter2", "tok-9", "c0nf", "P@s3cret", "s3;cret",
                     "pa;ss", "pa?ss", "ti;ger", "ti?ger", "ti;g=Qp4", "Xy7", "Qp4", "Xy7/Qp4", "s3@Xy7/Qp4",
                     "Xy7;9=Qp4", "s3@Xy7;9=Qp4", "Xy7+//Qp4==", "ab//cd", "Zq@9//Kw;Rt?Ux=Vy+Wp",
-                    "Zq@9//Kw?Rt;Ux=Vy+Wp", "R2q?qmpwD", "R2q;secret", "R2q;xpwd", "R2q?pwd@x=1");
+                    "Zq@9//Kw?Rt;Ux=Vy+Wp", "R2q?qmpwD", "R2q;secret", "R2q;xpwd", "R2q?pwd@x=1", "Qx7&Wv9",
+                    "Qx7?Wv9", "Qx7;Wv9", "Qx7&W?v;9", "Qx7}}Wv9", "Qx7}Wv9", "Qx7{Wv9", "Qx7Wv9");
 
     /** How long a piece of a secret must be to count as a leak. */
     private static final int FRAGMENT = 3;
@@ -115,6 +116,61 @@ class JdbcUrlsTest {
                         "jdbc:sqlserver://h;user=admin@server;encrypt=false", true),
                 Arguments.of("jdbc:db2://h:50000/app:user=app;password=s3cret;",
                         "jdbc:db2://h:50000/app:user=app;", true),
+                // a ; setting ends at the next ; only, a ? parameter at the next & only: a secret value holding the
+                // separators of the other style is removed whole
+                Arguments.of("jdbc:sqlserver://h:1433;user=sa;password=Qx7&Wv9;encrypt=true",
+                        "jdbc:sqlserver://h:1433;user=sa;encrypt=true", true),
+                Arguments.of("jdbc:sqlserver://h:1433;user=sa;password=Qx7?Wv9", "jdbc:sqlserver://h:1433;user=sa",
+                        true),
+                Arguments.of("jdbc:sqlserver://h:1433;password={Qx7&W?v;9};encrypt=true",
+                        "jdbc:sqlserver://h:1433;encrypt=true", true),
+                Arguments.of("jdbc:jtds:sqlserver://h:1433/app;user=sa;password=Qx7&Wv9",
+                        "jdbc:jtds:sqlserver://h:1433/app;user=sa", true),
+                Arguments.of("jdbc:h2:tcp://h/~/db;USER=sa;PASSWORD=Qx7?Wv9;IFEXISTS=TRUE",
+                        "jdbc:h2:tcp://h/~/db;USER=sa;IFEXISTS=TRUE", true),
+                Arguments.of("jdbc:h2:mem:db;PASSWORD=Qx7&Wv9", "jdbc:h2:mem:db", true),
+                Arguments.of("jdbc:db2://h:50000/app:user=app;password=Qx7&Wv9;", "jdbc:db2://h:50000/app:user=app;",
+                        true),
+                Arguments.of("jdbc:mysql://h/db?password=Qx7?Wv9&useSSL=true", "jdbc:mysql://h/db?useSSL=true", true),
+                Arguments.of("jdbc:mysql://h/db?password=Qx7;Wv9&useSSL=true", "jdbc:mysql://h/db?useSSL=true", true),
+                Arguments.of("jdbc:postgresql://h/db?user=app&password=Qx7?Wv9&ssl=true",
+                        "jdbc:postgresql://h/db?user=app&ssl=true", true),
+                Arguments.of("jdbc:postgresql://h/db?password=Qx7;Wv9", "jdbc:postgresql://h/db", true),
+                Arguments.of("jdbc:oracle:thin:scott/Qx7&Wv9@db.example:1521:orcl",
+                        "jdbc:oracle:thin:@db.example:1521:orcl", true),
+                Arguments.of("jdbc:oracle:thin:scott/Qx7}Wv9@db.example:1521:orcl",
+                        "jdbc:oracle:thin:@db.example:1521:orcl", true),
+                // what follows a secret entry with no = of its own may be the rest of its value: fail closed
+                Arguments.of("jdbc:mysql://h/db?password=Qx7&Wv9", "jdbc:mysql:…", false),
+                Arguments.of("jdbc:postgresql://h/db?password=Qx7&Wv9&ssl=true", "jdbc:postgresql:…", false),
+                Arguments.of("jdbc:sqlserver://h;password=Qx7;Wv9;encrypt=true", "jdbc:sqlserver:…", false),
+                // once a secret entry is seen, any later entry with no =, past an empty one or another entry too
+                Arguments.of("jdbc:mysql://h/db?password=Qx7&&Wv9", "jdbc:mysql:…", false),
+                Arguments.of("jdbc:sqlserver://h;password=Qx7;;Wv9;encrypt=true", "jdbc:sqlserver:…", false),
+                Arguments.of("jdbc:mysql://h/db?password=Qx7&x=1&Wv9", "jdbc:mysql:…", false),
+                // an entry with an empty key
+                Arguments.of("jdbc:mysql://h/db?password=Qx7&=Wv9", "jdbc:mysql:…", false),
+                Arguments.of("jdbc:mysql://h/db?=Wv9", "jdbc:mysql:…", false),
+                // empty entries alone, and a path that holds a secret word, are kept
+                Arguments.of("jdbc:h2:mem:db;USER=sa;;IFEXISTS=TRUE", "jdbc:h2:mem:db;USER=sa;;IFEXISTS=TRUE", false),
+                Arguments.of("jdbc:db2://h:50000/secretdb:user=app;", "jdbc:db2://h:50000/secretdb:user=app;", false),
+                // passcode, passphrase, and a key written with %xx escapes
+                Arguments.of("jdbc:sqlserver://h;passphrase=Qx7Wv9;encrypt=true", "jdbc:sqlserver://h;encrypt=true",
+                        true),
+                Arguments.of("jdbc:postgresql://h/db?sslpasscode=Qx7Wv9", "jdbc:postgresql://h/db", true),
+                Arguments.of("jdbc:postgresql://h/db?pass%77ord=Qx7Wv9&ssl=true", "jdbc:postgresql://h/db?ssl=true",
+                        true),
+                // a secret named further on, with blanks before its = or escapes in its key: fail closed
+                Arguments.of("jdbc:h2:mem:db;user=sa& password =Qx7Wv9", "jdbc:h2:…", false),
+                Arguments.of("jdbc:h2:mem:db;INIT=x{;PASSWORD =Qx7Wv9;y=}", "jdbc:h2:…", false),
+                Arguments.of("jdbc:h2:mem:db;user=sa&pass%77ord=Qx7Wv9", "jdbc:h2:…", false),
+                // a kept entry that names a secret further on, in a separator of the other style: fail closed
+                Arguments.of("jdbc:h2:mem:db;USER=sa&password=Qx7Wv9", "jdbc:h2:…", false),
+                Arguments.of("jdbc:postgresql://h/db?user=sa;password=Qx7Wv9", "jdbc:postgresql:…", false),
+                // braces that do not balance: fail closed
+                Arguments.of("jdbc:sqlserver://h;password={Qx7}}Wv9};encrypt=true", "jdbc:sqlserver:…", false),
+                Arguments.of("jdbc:sqlserver://h;password=Qx7}Wv9", "jdbc:sqlserver:…", false),
+                Arguments.of("jdbc:sqlserver://h;password=Qx7{Wv9", "jdbc:sqlserver:…", false),
                 // both at once
                 Arguments.of("jdbc:mysql://app:s3cret@h/db?password=hunter2", "jdbc:mysql://h/db", true),
                 // what cannot be read shows its sub-protocol only: fail closed
