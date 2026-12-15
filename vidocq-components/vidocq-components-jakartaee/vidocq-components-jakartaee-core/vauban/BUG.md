@@ -5,6 +5,42 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261215-07 — `vauban:modularize` wrote a jar's illegal directory and service names into its module descriptor
+
+- **Date**: 2026-12-15
+- **Status**: FIXED
+- **Module**: `vauban-maven-plugin` (`ModuleDescriptorSynthesizer`, new `JavaNames`, `ReportText`)
+- **Symptom**: a dependency jar decides its entry names. A class filed under a directory whose name is no legal
+  package name, under `META-INF/versions/<n>/` or in the jar itself (a line break, a control character, a segment
+  that is a keyword, `_`, or starts with a digit), made that name a package of the synthesised descriptor: exported,
+  opened and listed in `ModulePackages` of the patched jar. `ModuleDescriptor.read` takes it back without complaint.
+  The report and the build log escaped it, but the descriptor carried it as the jar wrote it. An empty segment
+  (`com/acme//x/`) instead failed the whole goal with the class file builder's `IllegalArgumentException`. A service
+  file name or a provider line holding a character Java ignores in an identifier (ESC, a C1 control) went into
+  `provides` the same way, and so did a resource directory holding one (`SourceVersion.isName` accepts them). A
+  directory segment holding a dot (`com/acme.v2/X.class`) read as the package `com.acme.v2`, and a provider
+  `com.acme.v2.X` of a service file was kept in `provides`, although no class of that package exists.
+- **Minimal repro**: a jar holding `com/acme/lib/Service.class` and the same bytes as
+  `META-INF/versions/9/com/acme/bad\nline/X.class` and `com/acme/int/X.class`: the synthesised descriptor's packages
+  are `com.acme.bad\nline`, `com.acme.int` and `com.acme.lib` (`ModuleDescriptorSynthesizerEntriesTest`,
+  `UntrustedJarTextTest`).
+- **Cause**: `classPackagesOf` turned every class entry's directory into a package without checking the name; only
+  resource directories went through `SourceVersion.isName`, which accepts the identifier-ignorable characters; service
+  and provider names were not checked at all.
+- **Fix**: one predicate, `JavaNames.isQualifiedName` (the one `ReportText.isBinaryName` held, which now delegates to
+  it, plus a refusal of keywords and literals): dot-separated Java identifiers, no empty segment, no
+  identifier-ignorable character; a directory is checked segment by segment before its slashes become dots, so a
+  segment holding a dot fails too. A class directory that fails it is left out of the descriptor with
+  `WARN <jar>: class directory <dir>/ is no legal package name, left out of the module descriptor` (logged through
+  the existing escaping); a service file or a provider that fails it is left out of `provides` with a warning; a
+  resource directory that fails it is left out, silently, as before. Dropping rather than failing the goal: the
+  descriptor stays consistent, as it lists only packages and providers it can name, and the classes left out could
+  not be loaded from a named module anyway (`ModuleDescriptor.Builder` refuses a keyword, `_`, a literal or a
+  digit-leading segment, so an obfuscated jar with `a.do` or `a.if` packages is patched without those classes); the
+  JDK leaves most such directories out of an automatic module too, though not a dotted one. A jar
+  whose classes all sit in such directories fails as one whose classes are all in the unnamed package does. Such a
+  jar may still be refused by `jlink`, which counts packages from entry names: failing there is the safe outcome.
+
 ## BUG-20261214-18 — The `@Dependent` instances an injected `Instance` obtains are never destroyed with its holder
 
 - **Date**: 2026-12-14

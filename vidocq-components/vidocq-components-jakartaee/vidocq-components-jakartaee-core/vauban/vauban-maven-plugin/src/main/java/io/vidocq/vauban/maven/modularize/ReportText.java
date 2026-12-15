@@ -19,6 +19,8 @@
  */
 package io.vidocq.vauban.maven.modularize;
 
+import io.vidocq.vauban.maven.module.JavaNames;
+
 /**
  * Text read off a dependency jar, made safe for one line of the build log or of {@code report.txt}.
  *
@@ -71,23 +73,8 @@ final class ReportText {
         return null;
     }
 
-    /**
-     * Dot-separated Java identifiers, {@code $} included, as in a nested type's binary name. The
-     * characters {@link Character#isIdentifierIgnorable} names (most controls, ESC among them, and
-     * the Unicode format characters) are refused, although {@link Character#isJavaIdentifierPart}
-     * accepts them: no source file names a type with one.
-     */
+    /** A type's binary name, as {@link JavaNames#isQualifiedName} defines it. */
     static boolean isBinaryName(String name) {
-        for (String part : name.split("\\.", -1)) {
-            if (part.isEmpty() || !Character.isJavaIdentifierStart(part.codePointAt(0))
-                    || !part.codePoints().allMatch(ReportText::isNamePart)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static boolean isNamePart(int codePoint) {
-        return Character.isJavaIdentifierPart(codePoint) && !Character.isIdentifierIgnorable(codePoint);
+        return JavaNames.isQualifiedName(name);
     }
 }

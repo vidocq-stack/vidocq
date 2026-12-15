@@ -45,6 +45,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
@@ -82,8 +83,12 @@ public final class ModuleDescriptorSynthesizer {
     private static final String SERVICES = "META-INF/services/";
     private static final String MODULE_INFO = "module-info.class";
     private static final String JAVA_BASE = "java.base";
+    /** The level a note that the build log should show as a warning starts with. */
+    private static final String WARN = "WARN ";
     /** {@code META-INF/versions/<n>/} — the prefix a multi-release jar files its variants under. */
     private static final Pattern VERSIONED = Pattern.compile("META-INF/versions/\\d+/");
+    /** Where a caller that has no use for the refused class directories sends them. */
+    private static final Consumer<String> IGNORED = directory -> { };
 
     private ModuleDescriptorSynthesizer() {}
 
@@ -156,18 +161,22 @@ public final class ModuleDescriptorSynthesizer {
         boolean holdsClasses;
         Set<String> resourceOnly;
         try (var jar = new JarFile(request.jar().toFile())) {
-            packages = classPackagesOf(jar);
+            String jarName = request.jar().getFileName().toString();
+            packages = classPackagesOf(jar, directory -> notes.add(WARN +jarName + ": class directory " + directory
+                    + " is no legal package name, left out of the module descriptor"));
             resourceOnly = new TreeSet<>(directoriesOf(jar));
             resourceOnly.removeAll(packages);
             holdsClasses = jar.stream().anyMatch(e -> classEntry(e.getName()) != null);
             referenced = referencedPackages(jar);
-            services = servicesOf(jar, packages, notes);
+            services = servicesOf(jar, jarName, packages, notes);
         }
         // A jar with no class at all, such as a Maven aggregator (vaadin-core), gets an empty module: legal, and
-        // what jlink needs (vauban#160). Classes that all sit in the unnamed package fit in no named module.
+        // what jlink needs (vauban#160). Classes that all sit in the unnamed package, or in directories whose names
+        // are no legal package name, fit in no named module.
         if (packages.isEmpty() && holdsClasses) {
             throw new IOException("cannot modularize " + request.jar().getFileName()
-                    + ": its classes are all in the unnamed package, which no named module can hold");
+                    + ": its classes are all in the unnamed package or in directories whose names are no legal"
+                    + " package name, which no named module can hold");
         }
         // jlink counts a directory holding only resources as a package, and refuses a module whose descriptor lists
         // fewer (vauban#163: flow-server's frontend/dependencies/workbox/package.json). One that another jar of the
@@ -237,7 +246,7 @@ public final class ModuleDescriptorSynthesizer {
             if (!packages.contains(pkg)) {
                 String owner = owners.get(pkg);
                 if (owner == null) {
-                    notes.add("WARN dropped provides: " + request.jar().getFileName() + " — " + service
+                    notes.add(WARN + "dropped provides: " + request.jar().getFileName() + " — " + service
                             + " (not in closure)");
                     it.remove();
                 } else {
@@ -375,20 +384,53 @@ public final class ModuleDescriptorSynthesizer {
 
     // ---- jar reading ---------------------------------------------------------------------------
 
-    /** The packages holding a class. */
-    private static Set<String> classPackagesOf(JarFile jar) {
+    /**
+     * The packages holding a class. A directory holding a class whose name is no legal package name, in the base jar
+     * or under {@code META-INF/versions/<n>/}, is no package: it goes to {@code refused}, as the jar names it, once.
+     * {@link ModuleDescriptor#read} takes back without complaint a descriptor naming such a directory, so it must not
+     * get there.
+     */
+    private static Set<String> classPackagesOf(JarFile jar, Consumer<String> refused) {
         var packages = new TreeSet<String>();
+        var illegal = new TreeSet<String>();
         for (String name : jar.stream().map(JarEntry::getName).toList()) {
             String classFile = classEntry(name);
-            if (classFile == null) {
-                continue;
-            }
-            int slash = classFile.lastIndexOf('/');
-            if (slash > 0) {
-                packages.add(classFile.substring(0, slash).replace('/', '.'));
+            if (classFile != null) {
+                addClassPackage(name, classFile, packages, illegal);
             }
         }
+        illegal.forEach(refused);
         return packages;
+    }
+
+    /**
+     * Adds the package of the class entry {@code name} ({@code classFile} as a base-jar path) to {@code packages}, or
+     * its directory, as the jar names it, to {@code illegal}. A class of the unnamed package adds nothing.
+     */
+    private static void addClassPackage(String name, String classFile, Set<String> packages, Set<String> illegal) {
+        int slash = classFile.lastIndexOf('/');
+        if (slash <= 0) {
+            return;
+        }
+        String pkg = packageOfDirectory(classFile.substring(0, slash));
+        if (pkg != null) {
+            packages.add(pkg);
+        } else {
+            illegal.add(name.substring(0, name.length() - classFile.length() + slash + 1));
+        }
+    }
+
+    /**
+     * The package that the directory {@code a/b} of a jar names, {@code a.b}, or {@code null} when it names none: no
+     * legal package name, or a segment holding a dot, which the module system would read as a package the jar's
+     * classes are not in ({@code com/acme.v2/X.class} is no class of {@code com.acme.v2}).
+     */
+    private static String packageOfDirectory(String directory) {
+        if (directory.indexOf('.') >= 0) {
+            return null;
+        }
+        String pkg = directory.replace('/', '.');
+        return JavaNames.isQualifiedName(pkg) ? pkg : null;
     }
 
     /**
@@ -403,7 +445,7 @@ public final class ModuleDescriptorSynthesizer {
         for (Path jar : closure) {
             Set<String> classes;
             try (var in = new JarFile(jar.toFile())) {
-                classes = classPackagesOf(in);
+                classes = classPackagesOf(in, IGNORED);
             }
             for (String pkg : cachedDirectoriesOf(jar)) {
                 holders.computeIfAbsent(pkg, p -> new TreeSet<>()).add(jar.getFileName().toString());
@@ -441,13 +483,13 @@ public final class ModuleDescriptorSynthesizer {
      * name is a legal package name.
      */
     private static Set<String> directoriesOf(JarFile jar) {
-        var packages = new TreeSet<String>(classPackagesOf(jar));
+        var packages = new TreeSet<String>(classPackagesOf(jar, IGNORED));
         for (JarEntry entry : jar.stream().toList()) {
             String name = entry.getName();
             int slash = name.lastIndexOf('/');
             if (classEntry(name) == null && !entry.isDirectory() && slash > 0 && !name.startsWith("META-INF/")) {
-                String pkg = name.substring(0, slash).replace('/', '.');
-                if (javax.lang.model.SourceVersion.isName(pkg)) {
+                String pkg = packageOfDirectory(name.substring(0, slash));
+                if (pkg != null) {
                     packages.add(pkg);
                 }
             }
@@ -523,12 +565,14 @@ public final class ModuleDescriptorSynthesizer {
     }
 
     /** {@code META-INF/services/<service>} files, keeping only providers this jar contains. */
-    private static Map<String, List<String>> servicesOf(JarFile jar, Set<String> packages, List<String> notes)
-            throws IOException {
+    private static Map<String, List<String>> servicesOf(JarFile jar, String jarName, Set<String> packages,
+                                                        List<String> notes) throws IOException {
         var services = new TreeMap<String, List<String>>();
         for (String name : jar.stream().map(JarEntry::getName).toList()) {
             String service = serviceOf(name);
-            if (service != null) {
+            if (service != null && !JavaNames.isQualifiedName(service)) {
+                notes.add(WARN +jarName + ": " + name + " names no legal class: left out of the module descriptor");
+            } else if (service != null) {
                 String body;
                 try (InputStream in = jar.getInputStream(jar.getJarEntry(name))) {
                     body = new String(in.readAllBytes(), StandardCharsets.UTF_8);
@@ -561,12 +605,15 @@ public final class ModuleDescriptorSynthesizer {
             if (provider.isEmpty()) {
                 continue;
             }
-            if (packages.contains(packageOfBinaryName(provider))) {
+            if (!JavaNames.isQualifiedName(provider)) {
+                notes.add(WARN +name + " lists " + provider
+                        + ", which is no legal class name: left out of the module descriptor");
+            } else if (packages.contains(packageOfBinaryName(provider))) {
                 providers.add(provider);
             } else {
                 // `provides` may only name a class of this very module; keeping the entry would
                 // make the descriptor unreadable.
-                notes.add("WARN " + name + " lists " + provider
+                notes.add(WARN +name + " lists " + provider
                         + ", which this jar does not contain: left out of the module descriptor");
             }
         }
@@ -599,7 +646,7 @@ public final class ModuleDescriptorSynthesizer {
                     recordOwner(owners, reference.descriptor());
                 }
             } catch (FindException e) {
-                notes.add("WARN " + jar.getFileName() + " yields no module name ("
+                notes.add(WARN +jar.getFileName() + " yields no module name ("
                         + e.getMessage() + "): the packages it holds cannot be required");
             }
         }

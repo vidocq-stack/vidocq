@@ -173,6 +173,19 @@ only `META-INF/maven/**`), gets an empty module: no package, no `requires` beyon
 the whole goal (vauban#160). A jar whose classes all sit in the unnamed package still fails, naming the jar: no
 named module can hold them.
 
+[[illegal-names]]A jar's entry names are its own. A directory holding a class, in the jar or under
+`META-INF/versions/<n>/`, whose name is no legal package name is left out of the descriptor, with a warning naming
+the jar and the directory: `WARN <jar>: class directory <dir>/ is no legal package name, left out of the module
+descriptor`. That covers a line break or a control character (a character Java ignores in an identifier, such as ESC,
+included), an empty segment, a segment that starts with a digit, and a segment that is a keyword, `_`, `true`,
+`false` or `null`: a named module cannot hold such a package, and `ModuleDescriptor.Builder` refuses it. It also
+covers a segment holding a dot: `com/acme.v2/X.class` is no class of a package `com.acme.v2`, although the JDK's
+automatic module lists that package. The classes left out cannot be loaded from the module, so an obfuscated jar
+whose packages are named `a.do` or `a.if` is patched without them, and `jlink` may refuse it. A resource directory
+with such a name is left out silently, as before. A service file whose name, or a provider whose name, is no legal
+class name is left out of `provides`, with a warning. A jar whose classes all sit in such directories fails like one
+whose classes are all in the unnamed package.
+
 [[resource-packages]]A directory that holds only resources, such as
 `com/vaadin/flow/server/frontend/dependencies/workbox/package.json` in Vaadin's `flow-server`, is a package of the
 module too: `jlink` counts it, and refuses a descriptor that lists fewer packages than the jar holds. `META-INF` and

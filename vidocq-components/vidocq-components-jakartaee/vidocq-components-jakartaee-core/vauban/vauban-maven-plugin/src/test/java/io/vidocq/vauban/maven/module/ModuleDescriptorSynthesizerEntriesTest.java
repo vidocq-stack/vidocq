@@ -21,6 +21,7 @@ package io.vidocq.vauban.maven.module;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -43,11 +44,15 @@ import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Entries a synthesized descriptor leaves out, a requirement on the module itself, and the result's value semantics. */
 class ModuleDescriptorSynthesizerEntriesTest {
 
     private static final String MODULE = "com.acme.lib";
+    private static final Set<String> LEGAL_PACKAGES = Set.of("com.acme.lib", "com.acme.lib.v9");
 
     @TempDir
     Path tmp;
@@ -104,6 +109,105 @@ class ModuleDescriptorSynthesizerEntriesTest {
     void aProviderTheJarDoesNotHoldIsNoted() throws IOException {
         assertTrue(synthesize().notes().contains("WARN META-INF/services/com.acme.lib.Spi lists com.other.Impl,"
                 + " which this jar does not contain: left out of the module descriptor"));
+    }
+
+    /**
+     * A jar holding {@code com.acme.lib.Service}, a multi-release variant in {@code com.acme.lib.v9}, and
+     * {@code extra}: what a test adds, one odd name at a time, so that each odd name fails the test on its own.
+     */
+    private ModuleDescriptorSynthesizer.Result synthesizeWith(Map<String, String> extra) throws IOException {
+        byte[] service = classReferencing("com.acme.lib.Service", ConstantDescs.CD_Object);
+        var entries = new LinkedHashMap<String, byte[]>();
+        entries.put("com/acme/lib/Service.class", service);
+        entries.put("META-INF/versions/9/com/acme/lib/v9/Nine.class", service);
+        extra.forEach((name, body) -> entries.put(name,
+                name.endsWith(".class") ? service : body.getBytes(StandardCharsets.UTF_8)));
+        var lib = jar(tmp.resolve("odd.jar"), null, entries);
+        return ModuleDescriptorSynthesizer.synthesize(
+                new ModuleDescriptorSynthesizer.Request(lib, MODULE, false, List.of(lib), Set.of()));
+    }
+
+    /**
+     * Directories a class sits in whose names are no legal package name, multi-release variants and base alike. A
+     * jar's entry names are its own, and the module system reads back a descriptor naming such a package without
+     * complaint, so the synthesizer is the one that has to keep it out.
+     */
+    static List<String> illegalClassDirectories() {
+        return List.of(
+                "META-INF/versions/9/com/acme/bad\nline/",
+                "META-INF/versions/9/com/acme/bell\u0007/",
+                "META-INF/versions/9/com/acme/esc\u001bseq/",
+                "META-INF/versions/9/com/acme//empty/",
+                "META-INF/versions/9/com/acme/9digit/",
+                "META-INF/versions/9/com/acme/int/",
+                "META-INF/versions/9/com/acme/_/",
+                "META-INF/versions/9/com/acme.v2/",
+                "com/acme/top\nline/",
+                "com/acme/class/",
+                "com/acme/true/",
+                "com/acme.v2/",
+                "1bad/");
+    }
+
+    @ParameterizedTest
+    @MethodSource("illegalClassDirectories")
+    void aClassDirectoryWhoseNameIsNoLegalPackageNameStaysOutOfTheDescriptor(String directory) throws IOException {
+        var result = synthesizeWith(Map.of(directory + "X.class", ""));
+
+        assertEquals(LEGAL_PACKAGES, result.descriptor().packages());
+        assertEquals(LEGAL_PACKAGES, result.descriptor().exports().stream()
+                .map(ModuleDescriptor.Exports::source).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(LEGAL_PACKAGES, result.descriptor().opens().stream()
+                .map(ModuleDescriptor.Opens::source).collect(java.util.stream.Collectors.toSet()));
+        assertTrue(result.notes().contains("WARN odd.jar: class directory " + directory
+                + " is no legal package name, left out of the module descriptor"), result.notes()::toString);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"com/acme/lib/esc\u001bdata/", "com/acme/res.v2/"})
+    void aResourceDirectoryWhoseNameIsNoLegalPackageNameStaysOutOfTheDescriptor(String directory)
+            throws IOException {
+        assertEquals(LEGAL_PACKAGES, synthesizeWith(Map.of(directory + "values.txt", "x")).descriptor().packages());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"com.acme.lib.Bad\u001bName", "com.acme.v2.X"})
+    void aProviderWhoseClassTheJarCannotHoldInAPackageStaysOutOfTheDescriptor(String provider) throws IOException {
+        var result = synthesizeWith(Map.of("com/acme.v2/X.class", "",
+                "META-INF/services/com.acme.lib.Spi", "com.acme.lib.Service\n" + provider + "\n"));
+
+        assertEquals(1, result.descriptor().provides().size(), result.descriptor()::toString);
+        var provides = result.descriptor().provides().iterator().next();
+        assertEquals("com.acme.lib.Spi", provides.service());
+        assertEquals(List.of("com.acme.lib.Service"), provides.providers());
+    }
+
+    @Test
+    void aProviderWhoseNameIsNoLegalClassNameIsWarnedAbout() throws IOException {
+        var notes = synthesizeWith(Map.of("META-INF/services/com.acme.lib.Spi",
+                "com.acme.lib.Service\ncom.acme.lib.Bad\u001bName\n")).notes();
+
+        assertTrue(notes.contains("WARN META-INF/services/com.acme.lib.Spi lists com.acme.lib.Bad\u001bName,"
+                + " which is no legal class name: left out of the module descriptor"), notes::toString);
+    }
+
+    @Test
+    void aServiceFileWhoseNameIsNoLegalClassNameStaysOutOfTheDescriptor() throws IOException {
+        var result = synthesizeWith(Map.of("META-INF/services/com.acme.lib.Sp\u001bi", "com.acme.lib.Service\n"));
+
+        assertEquals(Set.of(), result.descriptor().provides());
+        assertTrue(result.notes().contains("WARN odd.jar: META-INF/services/com.acme.lib.Sp\u001bi names no legal"
+                + " class: left out of the module descriptor"), result.notes()::toString);
+    }
+
+    @Test
+    void aJarWhoseClassesAllSitInIllegalDirectoriesCannotBeModularized() throws IOException {
+        var lib = jar(tmp.resolve("only-odd.jar"), null, Map.of("com/acme/int/X.class",
+                classReferencing("com.acme.lib.Service", ConstantDescs.CD_Object)));
+
+        var e = assertThrows(IOException.class, () -> ModuleDescriptorSynthesizer
+                .synthesize(new ModuleDescriptorSynthesizer.Request(lib, MODULE, true, List.of(lib), Set.of())));
+        assertTrue(e.getMessage().startsWith("cannot modularize only-odd.jar"), e.getMessage());
     }
 
     @Test

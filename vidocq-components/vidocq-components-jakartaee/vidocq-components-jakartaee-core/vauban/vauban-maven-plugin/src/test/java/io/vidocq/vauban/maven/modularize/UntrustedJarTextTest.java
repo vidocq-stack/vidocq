@@ -94,7 +94,7 @@ class UntrustedJarTextTest {
     }
 
     @Test
-    void aSharedResourceDirectoryIsReportedEscaped() throws IOException {
+    void aSharedResourceDirectoryWhoseNameIsNoPackageIsNeitherDescribedNorReported() throws IOException {
         String dir = "com/acme/web" + IN_A_NAME + "/";
         Path server = plainJar("acme-server-1.0.jar", "com.acme.server", "Server", Map.of(dir + "index.html", "x\n"));
         Path react = plainJar("acme-react-1.0.jar", "com.acme.react", "React", Map.of(dir + "a.template", "x\n"));
@@ -104,12 +104,13 @@ class UntrustedJarTextTest {
                 Map.of(server, "acme-server", react, "acme-react"), tmp.resolve("target"), defaults(), log::add);
 
         assertClean(result, log);
-        assertTrue(result.report().contains(Modularizer.SHARED_RESOURCE_PREFIX
-                + ReportText.escape(dir) + " — acme-react-1.0.jar, acme-server-1.0.jar"), result.report());
+        assertEquals(2, result.patched().size(), result.report());
+        assertFalse(result.report().contains(Modularizer.SHARED_RESOURCE_PREFIX), result.report());
+        assertFalse(result.report().contains("com.acme.web"), result.report());
     }
 
     @Test
-    void aProviderOfAServiceFileIsReportedEscaped() throws IOException {
+    void aProviderOfAServiceFileThatIsNoClassNameIsDroppedAndWarnedEscaped() throws IOException {
         Path jar = plainJar("acme-svc-1.0.jar", "com.acme.svc", "Svc",
                 Map.of("META-INF/services/com.acme.svc.Svc", "com.acme.svc.Impl" + IN_A_NAME + "\n"));
         List<String> log = new ArrayList<>();
@@ -118,8 +119,10 @@ class UntrustedJarTextTest {
                 defaults(), log::add);
 
         assertClean(result, log);
-        assertTrue(result.report().contains("provides com.acme.svc.Svc with com.acme.svc.Impl"
-                + ReportText.escape(IN_A_NAME) + ";"), result.report());
+        assertFalse(result.report().contains("provides com.acme.svc.Svc"), result.report());
+        assertTrue(log.contains("WARN META-INF/services/com.acme.svc.Svc lists com.acme.svc.Impl"
+                + ReportText.escape(IN_A_NAME) + ", which is no legal class name: left out of the module descriptor"),
+                log.toString());
     }
 
     @Test
@@ -143,9 +146,9 @@ class UntrustedJarTextTest {
     }
 
     @Test
-    void aPackageOnlyTheSynthesisReadsIsReportedEscaped() throws IOException {
+    void aVersionedDirectoryThatIsNoPackageStaysOutOfTheDescriptorAndIsWarnedEscaped() throws IOException {
         // Without `Multi-Release: true` the JDK reads no entry under META-INF/versions/, the synthesis reads them all:
-        // a directory there that is no package name reaches the descriptor, and the module system reads it back.
+        // a directory there that is no package name would reach the descriptor, and the module system reads it back.
         Path classes = tmp.resolve("mr-classes");
         TestJars.compileClass(classes, "com.acme.mr.Mr", "package com.acme.mr; public class Mr {}");
         Path versioned = classes.resolve("META-INF/versions/17/com/acme/mr" + FORGED);
@@ -158,8 +161,12 @@ class UntrustedJarTextTest {
                 defaults(), log::add);
 
         assertClean(result, log);
-        assertTrue(result.report().contains("    exports com.acme.mr" + ReportText.escape(FORGED) + ";"),
-                result.report());
+        assertEquals(1, result.patched().size(), result.report());
+        assertTrue(result.report().contains("    exports com.acme.mr;"), result.report());
+        assertFalse(result.report().contains("exports com.acme.mr\\"), result.report());
+        assertTrue(log.contains("WARN acme-mr-1.0.jar: class directory META-INF/versions/17/com/acme/mr"
+                + ReportText.escape(FORGED) + "/ is no legal package name, left out of the module descriptor"),
+                log.toString());
     }
 
     @Test
