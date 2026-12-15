@@ -5,6 +5,46 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261215-10 — A JDBC span names the user and the password of its URL as its server
+
+- **Date**: 2026-12-15
+- **Status**: FIXED (`fix/telemetry-dbtarget-userinfo`)
+- **Modules**: `vidocq-runtime-mansart-pool-telemetry-extension` (`DbTarget`), `vidocq-runtime-migration-extension`
+  (`MigrationTarget`), `vidocq-runtime-liquibase-migration-extension` (`ApplicationDrivers`)
+- **Symptom**: the span of a statement on a pool configured with `jdbc:postgresql://u:1234@h/db` had
+  `server.address=u` and `server.port=1234`: the user name and a numeric password, exported to every trace backend.
+  `jdbc:mysql://app:123456@h` the same; `jdbc:oracle:thin:scott/ti//ger@host` gave `server.address=ger@host`, and
+  `jdbc:postgresql://u:40/96@h:5432/db` gave `db.namespace=96@h:5432/db`; `jdbc:db2://h:50000/db:password=b;`
+  gave `db.namespace=db:password=b`, and `jdbc:teradata://h/DATABASE=d,USER=a,PASSWORD=b` the whole settings
+  list. Two more places wrote the raw URL:
+  `MigrationTarget.toString()` (`jdbcUrl=` with its user info, parameters and settings), and the error of the
+  Liquibase backend when no driver of the application accepts the URL (`No JDBC driver accepts <url> …`).
+- **Minimal repro**: `DbTarget.of("jdbc:postgresql://u:1234@h/db")` returned host `u`, port `1234`
+  (`DbTargetTest.noPartOfTheCredentialsReachesTheTarget`); `new MigrationTarget("default",
+  "jdbc:postgresql://zed:4096@h:5432/db", "sa", "pw", List.of()).toString()` held `zed:4096`
+  (`MigrationTargetTest`); `ApplicationDrivers.connect("jdbc:nothing://zed:4096@dbhost:5432/db", …)` named the whole
+  URL (`ApplicationDriversTest.noDriverKeepsTheCredentialsOfTheUrlOutOfTheError`).
+- **Cause**: `DbTarget` read the authority with a pattern that took its first name and digits after `//`, user info
+  included, and the Oracle form only by chance of a `//`; the two other places concatenated the URL as configured.
+- **Fix**: `DbTarget` reads the URL in a single pass, without a pattern for the authority. The server is what
+  follows the last `@` of the authority (which ends at `/`, `?`, `#` or `;`), then the first host of a list; an
+  Oracle URL is read after its last `@` before its first `?` or `;`, in the `@//host:port/service`,
+  `@host:port:SID` and `tcps://` forms. An IPv6 literal keeps its address without brackets, a SQL Server instance
+  name is dropped. It fails closed, with no `server.address`, `server.port` nor `db.namespace`, for a host that is
+  not letters, digits, `.`, `-` and `_`, a port that is not one to five digits up to 65535, an Oracle URL with no
+  `@` before its parameters or with a connect descriptor, and any `@` after the authority (after the parameters'
+  start for Oracle) that a password holding `/`, `?`, `;` or `#` may have pushed there: one in the path, or one in
+  a parameter or setting that is not `key=value` with a user-like key (`user`, `username`, `uid`, `mail`, `email`,
+  any case). So `;user=app@server` (Azure SQL) and `?email=a@b` are still read, `?password=p@ss` is not. The
+  namespace stops at the first `;`, `?`, `&`, `#`, `:` or `,`, and none holding an `@`, an `=`, a control, format
+  (bidirectional) or line separator character is kept. No span attribute holds the URL itself.
+  `MigrationTarget.shownJdbcUrl` gives `jdbc:<sub-protocol>:…`, the sub-protocol of at most 32 ASCII letters,
+  digits, `.`, `_` and `-` after a `jdbc:` of any case, and `jdbc:…` for any other URL and for `null`, the rule of
+  the pool's own redaction: `MigrationTarget.toString()` and the Liquibase error use it.
+  `MigrationTarget.jdbcUrl()` still gives the whole URL to the backend.
+- **Not done**: a password that itself reads as a user setting after a cut, `//u:12;user=x@h/db` (or `?user=`,
+  `&email=`, ...), still reads as host `u`, port `12`: it is the shape of `//h:12;user=app@server`.
+
 ## BUG-20261215-06 — Three Foy servlet ITs give an HTTPS request 3 seconds to connect, and a loaded runner takes more
 
 - **Date**: 2026-12-15

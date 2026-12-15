@@ -29,6 +29,8 @@ import java.util.Properties;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 
+import io.vidocq.runtime.extensions.essentials.migration.MigrationTarget;
+
 /**
  * Connects through the JDBC drivers the application's class loader sees, as a servlet container does:
  * {@code DriverManager} refuses a driver its caller's loader cannot see, and a driver of the application layer is
@@ -57,8 +59,9 @@ final class ApplicationDrivers {
                 }
             }
         }
-        SQLException none = new SQLException("No JDBC driver accepts " + url + " on the application's class path:"
-                + " add the JDBC driver as a dependency of the application");
+        // The URL may carry credentials: the error names its sub-protocol only.
+        SQLException none = new SQLException("No JDBC driver accepts " + MigrationTarget.shownJdbcUrl(url)
+                + " on the application's class path: add the JDBC driver as a dependency of the application");
         broken.forEach(none::addSuppressed);
         throw none;
     }

@@ -52,8 +52,27 @@ class ApplicationDriversTest {
     void noDriverNamesTheUrlAndTheFix() {
         var e = assertThrows(SQLException.class, () -> ApplicationDrivers.connect("jdbc:nothing:here", "u", "p",
                 ApplicationDriversTest.class.getClassLoader()));
-        assertTrue(e.getMessage().contains("jdbc:nothing:here"), e.getMessage());
+        assertTrue(e.getMessage().contains("jdbc:nothing:…"), e.getMessage());
         assertTrue(e.getMessage().contains("add the JDBC driver as a dependency"), e.getMessage());
+    }
+
+    /** The URL may carry credentials: the error names its sub-protocol only. */
+    @Test
+    void noDriverKeepsTheCredentialsOfTheUrlOutOfTheError() {
+        var e = assertThrows(SQLException.class, () -> ApplicationDrivers.connect(
+                "jdbc:nothing://zed:4096@dbhost:5432/db?password=4096", "u", "p",
+                ApplicationDriversTest.class.getClassLoader()));
+        String message = e.getMessage();
+        assertTrue(message.startsWith("No JDBC driver accepts jdbc:nothing:… on"), message);
+        assertFalse(message.contains("zed") || message.contains("4096") || message.contains("dbhost"), message);
+    }
+
+    /** A URL with no sub-protocol shows none of it. */
+    @Test
+    void noDriverForAnUnreadableUrlShowsNoneOfIt() {
+        var e = assertThrows(SQLException.class, () -> ApplicationDrivers.connect("zed:4096@dbhost", "u", "p",
+                ApplicationDriversTest.class.getClassLoader()));
+        assertTrue(e.getMessage().startsWith("No JDBC driver accepts jdbc:… on"), e.getMessage());
     }
 
     /** A broken provider before H2 does not stop the scan: H2 still connects. */
@@ -73,7 +92,7 @@ class ApplicationDriversTest {
 
         var e = assertThrows(SQLException.class, () -> ApplicationDrivers.connect("jdbc:nothing:here", "u", "p",
                 loader));
-        assertTrue(e.getMessage().contains("jdbc:nothing:here"), e.getMessage());
+        assertTrue(e.getMessage().contains("jdbc:nothing:…"), e.getMessage());
         assertTrue(e.getMessage().contains("add the JDBC driver as a dependency"), e.getMessage());
         assertEquals(1, e.getSuppressed().length, () -> List.of(e.getSuppressed()).toString());
         assertInstanceOf(ServiceConfigurationError.class, e.getSuppressed()[0]);

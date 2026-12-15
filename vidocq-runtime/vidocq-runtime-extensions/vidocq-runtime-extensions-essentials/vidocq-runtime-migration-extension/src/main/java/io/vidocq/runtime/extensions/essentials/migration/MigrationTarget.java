@@ -26,7 +26,9 @@ import java.util.List;
  * path in element 0; an empty list means "use the backend default".
  *
  * <p>It carries the datasource's password for the backend to connect with: {@link #toString()} masks it, and nothing
- * that goes to the log, the startup report or the dev console ever writes it.
+ * that goes to the log, the startup report or the dev console ever writes it. The JDBC URL may carry credentials too,
+ * as user info, parameters or settings: {@link #toString()} shows its sub-protocol only, as
+ * {@link #shownJdbcUrl(String)} does.
  *
  * @param failOnMissingLocations {@code vidocq.migration.failOnMissingLocations}: fail the boot when a
  *                               location holds nothing, instead of migrating nothing
@@ -36,6 +38,10 @@ import java.util.List;
  */
 public record MigrationTarget(String dataSourceName, String jdbcUrl, String username, String password,
                               List<String> locations, boolean failOnMissingLocations, boolean cleanDisabled) {
+
+    private static final String JDBC = "jdbc:";
+    private static final String ELLIPSIS = "…";
+    private static final int MAX_SUB_PROTOCOL_LENGTH = 32;
 
     /** A target whose schema is never cleaned. */
     public MigrationTarget(String dataSourceName, String jdbcUrl, String username, String password,
@@ -49,11 +55,44 @@ public record MigrationTarget(String dataSourceName, String jdbcUrl, String user
         this(dataSourceName, jdbcUrl, username, password, locations, false);
     }
 
-    /** The components, the password masked: {@code ***} when there is one, {@code null} otherwise. */
+    /**
+     * The components, the password masked: {@code ***} when there is one, {@code null} otherwise; the JDBC URL as
+     * {@link #shownJdbcUrl(String)} shows it.
+     */
     @Override
     public String toString() {
-        return "MigrationTarget[dataSourceName=" + dataSourceName + ", jdbcUrl=" + jdbcUrl + ", username=" + username
-                + ", password=" + (password == null ? null : "***") + ", locations=" + locations
-                + ", failOnMissingLocations=" + failOnMissingLocations + ", cleanDisabled=" + cleanDisabled + "]";
+        return "MigrationTarget[dataSourceName=" + dataSourceName + ", jdbcUrl=" + shownJdbcUrl(jdbcUrl)
+                + ", username=" + username + ", password=" + (password == null ? null : "***")
+                + ", locations=" + locations + ", failOnMissingLocations=" + failOnMissingLocations
+                + ", cleanDisabled=" + cleanDisabled + "]";
+    }
+
+    /**
+     * A JDBC URL as a log line or an error message may show it: {@code jdbc:<sub-protocol>:…}, such as
+     * {@code jdbc:postgresql:…}, since the rest may carry credentials and names the host. A URL without a readable
+     * sub-protocol (ASCII letters, digits, {@code .}, {@code _} and {@code -}, at most 32 of them, after a
+     * {@code jdbc:} of any case) shows {@code jdbc:…}, and so does {@code null}.
+     *
+     * @param jdbcUrl the URL as configured, or {@code null}
+     * @return the URL reduced to its sub-protocol, never {@code null}
+     */
+    public static String shownJdbcUrl(String jdbcUrl) {
+        if (jdbcUrl == null || !jdbcUrl.regionMatches(true, 0, JDBC, 0, JDBC.length())) {
+            return JDBC + ELLIPSIS;
+        }
+        int start = JDBC.length();
+        int end = start;
+        int limit = Math.min(jdbcUrl.length(), start + MAX_SUB_PROTOCOL_LENGTH + 1);
+        while (end < limit && isSubProtocolChar(jdbcUrl.charAt(end))) {
+            end++;
+        }
+        boolean readable = end > start && end - start <= MAX_SUB_PROTOCOL_LENGTH
+                && end < jdbcUrl.length() && jdbcUrl.charAt(end) == ':';
+        return readable ? JDBC + jdbcUrl.substring(start, end) + ":" + ELLIPSIS : JDBC + ELLIPSIS;
+    }
+
+    private static boolean isSubProtocolChar(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                || c == '.' || c == '_' || c == '-';
     }
 }
