@@ -192,6 +192,14 @@ public final class FilterRegistry {
         }
     }
 
+    /**
+     * Runs every dynamic feature for the method, then binds what they registered. A feature that fails, or registers
+     * a component that cannot be made, fails the configuration with an {@link IllegalStateException} that names it
+     * and the method, and binds nothing: at startup the stack does not build, and for a method first met at run time
+     * the request fails and the next one runs the features again. The failure was swallowed and the method marked
+     * configured, so a method whose security feature threw was served with no check for good
+     * (vidocq-security-scans#106, #172).
+     */
     private void configure(ResourceKey key) {
         Method m = key.method();
         Class<?> c = key.resourceClass();
@@ -199,10 +207,19 @@ public final class FilterRegistry {
             @Override public Method getResourceMethod() { return m; }
             @Override public Class<?> getResourceClass() { return c; }
         };
+        List<Object> registered = new ArrayList<>();
         for (var df : dynamicFeatures) {
-            try { df.configure(ri, new CassiniDynamicFeatureContext(this, m)); }
-            catch (RuntimeException _) { /* a failing feature registers nothing */ }
+            var context = new CassiniDynamicFeatureContext();
+            try {
+                df.configure(ri, context);
+            } catch (RuntimeException e) {
+                throw new IllegalStateException("The dynamic feature " + df.getClass().getName() + " failed for "
+                        + c.getName() + "#" + m.getName() + ": the method is not served until it runs without failing",
+                        e);
+            }
+            registered.addAll(context.registered());
         }
+        registered.forEach(component -> registerDynamic(component, m));
     }
 
     public void addContextResolver(ContextResolver<?> r) { contextResolvers.add(r); }

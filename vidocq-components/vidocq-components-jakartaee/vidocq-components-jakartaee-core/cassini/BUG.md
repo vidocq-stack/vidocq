@@ -1912,3 +1912,22 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   two pieces; past either, the subscription is cancelled and the call fails with a `ProcessingException`, caused by
   an `IOException` or an `HttpTimeoutException`. A body that keeps coming is read however long it takes. The body is
   still buffered whole before `readEntity`: reading it as a stream is left for later.
+
+## BUG-20261215-03 — A DynamicFeature that threw left its resource method open for good
+
+- **Date**: 2026-12-15
+- **Status**: FIXED (fix/cassini-dynamic-feature-fail-closed)
+- **Severity**: medium (a security check silently missing; vidocq-security-scans#106 and #172)
+- **Symptom**: `FilterRegistry.configure` caught the `RuntimeException` a `DynamicFeature` threw and still marked the
+  method configured, keeping whatever the features before it had registered. A method whose security feature threw
+  (a `@RolesAllowed` feature, say) was served with no check for the life of the application, and a method first met
+  at run time, through a locator that returns `Object`, was never configured again. `CassiniDynamicFeatureContext`
+  also left out, silently, a filter class it could not make. Cervantes catches its own failures since
+  BUG-20261210-135; any other feature was exposed.
+- **Minimal repro**: `DynamicFeatureFailureTest`.
+- **Cause**: the configuration failed open.
+- **Fix**: the context collects what a feature registers, and the registry binds it to the method only once every
+  feature ran without failing. A feature that throws, or registers a class that cannot be made with a public
+  constructor without arguments, fails the configuration with an `IllegalStateException` naming it and the method:
+  at startup the stack does not build; for a method first met at a request the request fails with a 500, and the next
+  one runs the features again.

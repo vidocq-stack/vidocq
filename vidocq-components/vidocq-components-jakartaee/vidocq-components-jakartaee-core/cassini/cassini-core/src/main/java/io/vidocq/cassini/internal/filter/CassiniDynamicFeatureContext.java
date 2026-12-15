@@ -23,22 +23,21 @@ import jakarta.ws.rs.core.Configuration;
 import jakarta.ws.rs.core.Feature;
 import jakarta.ws.rs.core.FeatureContext;
 
-import java.lang.reflect.Method;
 import java.util.Map;
 
 /**
- * §6.5.5 — FeatureContext passed to DynamicFeature.configure(resourceInfo, ctx).
- * register(Class) instantiates the class and adds it to the registry as a
- * dynamic entry bound to {@code targetMethod}.
+ * §6.5.5 — FeatureContext passed to DynamicFeature.configure(resourceInfo, ctx): collects the components the feature
+ * registers, {@code register(Class)} making the class. {@link FilterRegistry} binds them to the resource method once
+ * every feature ran without failing, so that a failing feature leaves no method half configured.
  */
 public final class CassiniDynamicFeatureContext implements FeatureContext {
 
-    private final FilterRegistry registry;
-    private final Method targetMethod;
+    /** What the feature registered, in order: bound to the method only once every feature ran without failing. */
+    private final java.util.List<Object> registered = new java.util.ArrayList<>();
 
-    public CassiniDynamicFeatureContext(FilterRegistry registry, Method targetMethod) {
-        this.registry = registry;
-        this.targetMethod = targetMethod;
+    /** The components the feature registered, in order. */
+    java.util.List<Object> registered() {
+        return registered;
     }
 
     @Override public Configuration getConfiguration() {
@@ -59,11 +58,17 @@ public final class CassiniDynamicFeatureContext implements FeatureContext {
 
     @Override public FeatureContext property(String name, Object value) { return this; }
 
+    /**
+     * Makes the component with its constructor without arguments. One that cannot be made fails the feature: left
+     * out, a filter the feature meant as a check (a role check, say) left the method open (vidocq-security-scans#106).
+     */
     @Override public FeatureContext register(Class<?> componentClass) {
         try {
-            Object instance = componentClass.getDeclaredConstructor().newInstance();
-            registry.registerDynamic(instance, targetMethod);
-        } catch (ReflectiveOperationException _) { /* not instantiable: not registered */ }
+            registered.add(componentClass.getDeclaredConstructor().newInstance());
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("The component " + componentClass.getName()
+                    + " cannot be made with a public constructor without arguments", e);
+        }
         return this;
     }
 
@@ -80,7 +85,7 @@ public final class CassiniDynamicFeatureContext implements FeatureContext {
     }
 
     @Override public FeatureContext register(Object component) {
-        registry.registerDynamic(component, targetMethod);
+        registered.add(component);
         return this;
     }
 
