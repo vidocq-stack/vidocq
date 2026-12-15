@@ -273,8 +273,9 @@ final class ConnectionPool implements AutoCloseable {
             Driver used = driver();
             Connection raw = used.connect(config.jdbcUrl(), driverProps);
             if (raw == null) {
+                // the URL may carry the password: show its sub-protocol only
                 throw new SQLException("The JDBC driver " + used.getClass().getName() + " accepted "
-                        + config.jdbcUrl() + " but opened no connection", "08001");
+                        + PoolConfig.redactedJdbcUrl(config.jdbcUrl()) + " but opened no connection", "08001");
             }
             return new PooledEntry(raw);
         } catch (SQLException e) {

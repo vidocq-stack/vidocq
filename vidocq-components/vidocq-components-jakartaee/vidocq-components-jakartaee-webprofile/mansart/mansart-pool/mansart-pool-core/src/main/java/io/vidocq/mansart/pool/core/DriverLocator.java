@@ -19,6 +19,8 @@
  */
 package io.vidocq.mansart.pool.core;
 
+import io.vidocq.mansart.pool.PoolConfig;
+
 import java.sql.Driver;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -80,7 +82,9 @@ final class DriverLocator {
         try {
             return DriverManager.getDriver(jdbcUrl);
         } catch (SQLException none) {
-            throw new SQLException("No JDBC driver accepts " + jdbcUrl + ": searched the java.sql.Driver providers"
+            // the URL may carry the password: show its sub-protocol only
+            throw new SQLException("No JDBC driver accepts " + PoolConfig.redactedJdbcUrl(jdbcUrl)
+                    + ": searched the java.sql.Driver providers"
                     + " visible to " + loader + " and the drivers registered with DriverManager", "08001", none);
         }
     }

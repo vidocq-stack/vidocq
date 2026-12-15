@@ -9,6 +9,27 @@ short id, date, symptom, minimal repro, cause hypothesis, status. Update on each
 
 ---
 
+## BUG-20261215-09 — The pool printed the JDBC URL, and with it the password the URL may carry
+
+- **Date**: 2026-12-15
+- **Status**: FIXED on `fix/mansart-pool-url-messages`
+- **Symptom**: when no JDBC driver accepts the URL, or a driver accepts it and opens no connection, the pool's
+  exception message quoted the whole URL (`No JDBC driver accepts <url>: ...`, `The JDBC driver <class> accepted
+  <url> but opened no connection`). That exception is the cause of the data extension's boot failure and goes to the
+  console and to every log store. A URL that carries the password (`?password=`, `;password=`,
+  `user:password@host`, Oracle's `jdbc:oracle:thin:scott/tiger@host`) printed it, with the host it reaches.
+  `PoolConfig.toString()`, the record's generated one, printed the URL, the password and the driver properties'
+  values.
+- **Minimal repro**: `UrlInMessagesTest` (mansart-pool-tests): a pool on `jdbc:mysql://app:<password>@<host>/shop`
+  with no MySQL driver, `getConnection()`: the message held the password and the host. Same for the three other URL
+  styles, for a driver whose `connect` answers `null`, for `MansartDataSource.driverClassFor(url)` and for
+  `PoolConfig.toString()`.
+- **Cause**: the messages concatenated `config.jdbcUrl()`; `PoolConfig` kept the generated `toString()`.
+- **Fix**: `PoolConfig.redactedJdbcUrl(url)` keeps the sub-protocol only, `jdbc:<sub-protocol>:…` (a linear scan,
+  `jdbc:…` for a URL without a readable sub-protocol of at most 32 characters); both messages use it. `PoolConfig.toString()` shows that
+  redacted URL, `****` for a password that is set and the names of the driver properties, not their values. A
+  driver's own exception (`connect` throwing) is passed on as the driver wrote it.
+
 ## BUG-20261128-90 — The Data processor claimed `@Entity` and `@Repository`
 
 - **Date**: 2026-11-28 (found by Error Prone's `DoNotClaimAnnotations`, Vidocq/vidocq#832)

@@ -51,10 +51,10 @@ class DriverLocatorTest {
     }
 
     @Test
-    void aUrlNoDriverAcceptsNamesTheUrlAndWhereItLooked() {
+    void aUrlNoDriverAcceptsNamesItsSubProtocolAndWhereItLooked() {
         assertThatThrownBy(() -> MansartDataSource.driverClassFor("jdbc:nosuchdb:x"))
                 .isInstanceOf(SQLException.class)
-                .hasMessageContaining("No JDBC driver accepts jdbc:nosuchdb:x")
+                .hasMessageContaining("No JDBC driver accepts jdbc:nosuchdb:…")
                 .hasMessageContaining("java.sql.Driver providers visible to")
                 .hasMessageContaining("DriverManager");
     }

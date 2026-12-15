@@ -123,11 +123,11 @@ A duration is written in the ISO-8601 form: `PT0.5S` (half a second), `PT5S`, `P
 [#pool-url-explained%collapsible]
 .url: which driver, and where do the driver's own settings go?
 ====
-*Which driver.* The one on the application's module path that accepts the URL. Your `pom.xml` declares it, the extension brings none. Without it, the start fails and names the URL:
+*Which driver.* The one on the application's module path that accepts the URL. Your `pom.xml` declares it, the extension brings none. Without it, the start fails and names the URL's sub-protocol, never the rest of the URL, which may carry the password:
 
 [source,text]
 ----
-No JDBC driver accepts jdbc:mariadb://localhost/shop: searched the java.sql.Driver providers visible to ...
+No JDBC driver accepts jdbc:mariadb:…: searched the java.sql.Driver providers visible to ...
 ----
 
 *The driver's own settings* (TLS, socket timeouts, application name) have no key of their own: write them in the URL, as the driver's documentation says.

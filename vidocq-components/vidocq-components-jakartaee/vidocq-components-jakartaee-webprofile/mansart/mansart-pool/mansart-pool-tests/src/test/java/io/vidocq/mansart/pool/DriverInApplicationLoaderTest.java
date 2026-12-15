@@ -93,7 +93,7 @@ class DriverInApplicationLoaderTest {
                     } catch (InvocationTargetException e) {
                         throw e.getCause();
                     }
-                }).hasMessageContaining("No JDBC driver accepts jdbc:nosuchdb:x")
+                }).hasMessageContaining("No JDBC driver accepts jdbc:nosuchdb:…")
                   .hasMessageNotContaining("s3cret");
             } finally {
                 ds.getClass().getMethod("close").invoke(ds);

@@ -69,9 +69,10 @@ keeps it.
 case under Vidocq when the driver jar sits with the application and the pool with the runtime. Before, that
 failed with "No suitable driver" (mansart#42).
 
-When no driver accepts the URL, the pool fails with a message that names the URL and where it looked:
-`No JDBC driver accepts jdbc:...: searched the java.sql.Driver providers visible to ... and the drivers registered
-with DriverManager`. `MansartDataSource.driverClassFor(url)` tells which driver a pool built now would use.
+When no driver accepts the URL, the pool fails with a message that names the URL's sub-protocol and where it
+looked: `No JDBC driver accepts jdbc:<sub-protocol>:…: searched the java.sql.Driver providers visible to ... and the
+drivers registered with DriverManager`. `MansartDataSource.driverClassFor(url)` tells which driver a pool built now
+would use.
 
 == Runtime architecture
 

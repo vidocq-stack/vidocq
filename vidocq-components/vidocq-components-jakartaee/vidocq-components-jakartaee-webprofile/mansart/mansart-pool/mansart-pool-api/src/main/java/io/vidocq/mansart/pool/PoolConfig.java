@@ -59,6 +59,11 @@ public record PoolConfig(
     /** Sentinel meaning "leak detection disabled". Compared by reference, so do not duplicate. */
     public static final Duration LEAK_DETECTION_DISABLED = Duration.ZERO;
 
+    private static final String JDBC_PREFIX = "jdbc:";
+    private static final String ELLIPSIS = "…";
+    /** A longer sub-protocol is not shown: no real one is that long, and it may be a secret pasted in. */
+    private static final int MAX_SUB_PROTOCOL_LENGTH = 32;
+
     public PoolConfig {
         // Canonical defensive copy — Builder already wraps as unmodifiable, but a caller could
         // bypass the builder by invoking the canonical constructor directly.
@@ -69,6 +74,58 @@ public record PoolConfig(
 
     public static Builder builder() {
         return new Builder();
+    }
+
+    /**
+     * What a message or a log line may show of a JDBC URL: {@code jdbc:<sub-protocol>:…}, such as
+     * {@code jdbc:postgresql:…}. A URL may carry the database password ({@code ?password=}, {@code ;password=},
+     * {@code user:password@host}, Oracle's {@code user/password@host}) and names the host it reaches, so nothing
+     * after the sub-protocol is shown. A URL without a readable sub-protocol of at most 32 characters shows
+     * {@code jdbc:…}.
+     *
+     * @param jdbcUrl the URL as configured, or {@code null}
+     * @return the redacted URL, never {@code null}
+     */
+    public static String redactedJdbcUrl(String jdbcUrl) {
+        if (jdbcUrl == null || !jdbcUrl.regionMatches(true, 0, JDBC_PREFIX, 0, JDBC_PREFIX.length())) {
+            return JDBC_PREFIX + ELLIPSIS;
+        }
+        int start = JDBC_PREFIX.length();
+        int end = start;
+        int limit = Math.min(jdbcUrl.length(), start + MAX_SUB_PROTOCOL_LENGTH + 1);
+        while (end < limit && subProtocolChar(jdbcUrl.charAt(end))) {
+            end++;
+        }
+        boolean readable = end > start && end - start <= MAX_SUB_PROTOCOL_LENGTH
+                && end < jdbcUrl.length() && jdbcUrl.charAt(end) == ':';
+        return readable ? JDBC_PREFIX + jdbcUrl.substring(start, end) + ":" + ELLIPSIS : JDBC_PREFIX + ELLIPSIS;
+    }
+
+    private static boolean subProtocolChar(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                || c == '.' || c == '_' || c == '-';
+    }
+
+    /**
+     * The configuration without its secrets: the URL reduced to its sub-protocol ({@link #redactedJdbcUrl(String)}),
+     * whether a password is set, and the names of the driver properties, not their values.
+     */
+    @Override
+    public String toString() {
+        return "PoolConfig[jdbcUrl=" + redactedJdbcUrl(jdbcUrl)
+                + ", username=" + username
+                + ", password=" + (password == null ? "null" : "****")
+                + ", minIdle=" + minIdle
+                + ", maxSize=" + maxSize
+                + ", acquireTimeout=" + acquireTimeout
+                + ", idleTimeout=" + idleTimeout
+                + ", maxLifetime=" + maxLifetime
+                + ", validationTimeout=" + validationTimeout
+                + ", validation=" + validation
+                + ", validationQuery=" + validationQuery
+                + ", leakDetectionThreshold=" + leakDetectionThreshold
+                + ", driverProperties=" + driverProperties.keySet().stream().sorted().toList()
+                + ", xaDataSourceClassName=" + xaDataSourceClassName + "]";
     }
 
     public static final class Builder {
