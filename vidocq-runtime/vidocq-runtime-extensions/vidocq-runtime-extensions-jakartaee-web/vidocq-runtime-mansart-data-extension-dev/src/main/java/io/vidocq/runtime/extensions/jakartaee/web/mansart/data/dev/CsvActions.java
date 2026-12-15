@@ -270,12 +270,17 @@ final class CsvActions {
         return text(Scalars.toJson(value));
     }
 
-    /** A JSON value as the text of a field: {@code null} as it is, a {@code BigDecimal} plain, the rest as text. */
+    /**
+     * A JSON value as the text of a field: {@code null} as it is, a {@code BigDecimal} plain, a text a spreadsheet
+     * would read as a formula after a {@code '} ({@link Csv#neutralised}), the rest as text.
+     */
     static String text(Object json) {
-        if (json == null) {
-            return null;
-        }
-        return json instanceof BigDecimal decimal ? decimal.toPlainString() : json.toString();
+        return switch (json) {
+            case null -> null;
+            case BigDecimal decimal -> decimal.toPlainString();
+            case String text -> Csv.neutralised(text);
+            default -> json.toString();
+        };
     }
 
     /** {@code 90 B} under 1024 bytes, {@code 3.1 KiB} from it. */
@@ -457,7 +462,11 @@ final class CsvActions {
                         + (count == 1 ? " field" : " fields") + ", the header has " + columns);
             }
             try {
-                rows.add(new Row(csvRecord.line(), build.build(csvRecord.fields())));
+                List<String> fields = new ArrayList<>(count);
+                for (String field : csvRecord.fields()) {
+                    fields.add(Csv.restored(field));
+                }
+                rows.add(new Row(csvRecord.line(), build.build(fields)));
             } catch (ArgumentException refused) {
                 throw new JdqlActions.Refused("line " + csvRecord.line() + ", " + refused.getMessage());
             } catch (RuntimeException | LinkageError failed) {

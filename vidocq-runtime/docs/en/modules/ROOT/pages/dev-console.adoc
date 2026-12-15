@@ -573,7 +573,9 @@ with `…`, and the whole of it shows when the pointer rests on the cell. When t
 
 The result's bar adds *Table* and *JSON*, which shows the same body in the <<json-viewer,JSON viewer>>, and *Copy as
 CSV*, which copies the rows as RFC 4180 CSV: the header first, `,` between fields, a field with a comma, a quote or a
-line end quoted, each line ended by CRLF, `NULL` an empty field and an empty string `""`. The page remembers which of
+line end quoted, each line ended by CRLF, `NULL` an empty field and an empty string `""`, a text that a spreadsheet
+would read as a formula after a `'` (xref:dev-console-panels.adoc#csv-formulas[a text that reads as a formula]),
+`=1+1` copied as `'=1+1`, a number as it is. The page remembers which of
 the two it shows while it polls. A cell of a column named `replay` is a button named after the action it fills, as
 *Tables* offers *Describe* and *Preview* for each table; nothing is sent until you submit.
 

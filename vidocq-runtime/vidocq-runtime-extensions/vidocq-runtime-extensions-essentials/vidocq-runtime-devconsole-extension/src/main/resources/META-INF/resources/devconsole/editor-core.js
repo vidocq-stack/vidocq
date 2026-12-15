@@ -1788,12 +1788,21 @@ export function menuArguments(entry, text, picked) {
 /**
  * {@code rows}, a value of readRows, as RFC 4180 CSV: the names of the columns, then each row, every line ended by
  * CRLF; a field holding a comma, a quote or a line end quoted, its quotes doubled; null an empty field, an empty
- * string two quotes, so that the two stay apart; a number and a boolean as JSON writes them.
+ * string two quotes, so that the two stay apart; a number and a boolean as JSON writes them. A string a spreadsheet
+ * would read as a formula gets a ' first, the rule of dev-console-panels.adoc (ActionResult.CSV): one that starts
+ * with = + - @, their fullwidth forms, a tab or a CR, after any characters up to U+0020 and apostrophes.
  */
 export function rowsCsv(rows) {
+  const formula = (s) => {
+    for (const c of s) {
+      if ("=+-@\t\r＝＋－＠".includes(c)) return true;
+      if (c > " " && c !== "'") return false;
+    }
+    return false;
+  };
   const field = (v) => {
     if (v === null) return "";
-    const s = String(v);
+    const s = typeof v === "string" && formula(v) ? "'" + v : String(v);
     return s === "" || /[",\r\n]/.test(s) ? "\"" + s.replaceAll("\"", "\"\"") + "\"" : s;
   };
   return [rows.columns.map((c) => field(c.name)), ...rows.rows.map((row) => row.map(field))]

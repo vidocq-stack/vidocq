@@ -28,12 +28,17 @@ import java.util.List;
  * separated by the chosen separator, records ended by {@value #LINE_END} when written; {@code \r\n}, {@code \n} and a
  * last record without an end of line are read, and a UTF-8 byte order mark at the start is ignored. A field holding
  * the separator, a {@code "}, a {@code \r} or a {@code \n}, or holding nothing, is quoted, a {@code "} doubled.
- * {@code null} is an empty unquoted field and the empty text {@code ""}: both are read back as written.
+ * {@code null} is an empty unquoted field and the empty text {@code ""}: both are read back as written. A text that a
+ * spreadsheet would read as a formula is written with a {@code '} first, which an import removes
+ * ({@link #neutralised}, {@link #restored}).
  */
 final class Csv {
 
     /** What ends each record written. */
     static final String LINE_END = "\r\n";
+
+    /** What a spreadsheet reads as the start of a formula, the fullwidth forms included. */
+    private static final String FORMULA_STARTS = "=+-@\t\r＝＋－＠";
 
     /**
      * One record read.
@@ -54,6 +59,37 @@ final class Csv {
     }
 
     private Csv() {}
+
+    /**
+     * {@code text} with a {@code '} first when a spreadsheet would read it as a formula, so that it shows as the text
+     * it is: when it starts with {@code =}, {@code +}, {@code -}, {@code @}, their fullwidth forms, a tab or a
+     * carriage return, after any characters up to U+0020 and apostrophes. An export applies it to a text only,
+     * never to a number; {@link #restored} undoes it.
+     */
+    static String neutralised(String text) {
+        return formulaLike(text) ? "'" + text : text;
+    }
+
+    /**
+     * {@code field} without the {@code '} that {@link #neutralised} adds, so that an export imports back as it was: a
+     * {@code '} followed by what {@link #neutralised} would have changed. {@code null} as it is.
+     */
+    static String restored(String field) {
+        return field != null && field.startsWith("'") && formulaLike(field.substring(1)) ? field.substring(1) : field;
+    }
+
+    private static boolean formulaLike(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (FORMULA_STARTS.indexOf(c) >= 0) {
+                return true;
+            }
+            if (c > ' ' && c != '\'') {
+                return false;
+            }
+        }
+        return false;
+    }
 
     /** {@code value} as one field: quoted when needed; {@code null} as nothing, the empty text as {@code ""}. */
     static String field(String value, char separator) {

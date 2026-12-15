@@ -127,9 +127,40 @@ class RowsCoreTest {
     @Test
     void aFieldIsQuotedOnlyWhenItHoldsACommaAQuoteOrALineEnd() {
         String csv = csv("{\"columns\":[{\"name\":\"t\",\"type\":\"\"}],\"rows\":[[\" spaced \"],[\"semi;colon\"],"
-                + "[\"line\\nend\"],[\"cr\\rend\"],[\"=1+1\"]],\"more\":false}");
+                + "[\"line\\nend\"],[\"cr\\rend\"],[\"a=b\"]],\"more\":false}");
 
-        assertEquals("t\r\n spaced \r\nsemi;colon\r\n\"line\nend\"\r\n\"cr\rend\"\r\n=1+1\r\n", csv);
+        assertEquals("t\r\n spaced \r\nsemi;colon\r\n\"line\nend\"\r\n\"cr\rend\"\r\na=b\r\n", csv);
         assertTrue(csv.endsWith("\r\n"), "every line ends with CRLF, the last one too");
+    }
+
+    @Test
+    void aTextASpreadsheetWouldReadAsAFormulaGetsAnApostropheFirst() {
+        String csv = csv("{\"columns\":[{\"name\":\"t\",\"type\":\"\"}],\"rows\":[[\"=1+1\"],[\"+1\"],[\"-1\"],"
+                + "[\"@x\"],[\"\\tx\"],[\"\\rx\"],[\"\uFF1D1\"],[\" =1\"],[\"\\u0000=1\"],[\"'=1\"],"
+                + "[\"=a,\\\"b\\\"\"],[\"'quoted'\"]],\"more\":false}");
+
+        assertEquals("""
+                t\r
+                '=1+1\r
+                '+1\r
+                '-1\r
+                '@x\r
+                '\tx\r
+                "'\rx"\r
+                '\uFF1D1\r
+                ' =1\r
+                '\u0000=1\r
+                ''=1\r
+                "'=a,""b\"""\r
+                'quoted'\r
+                """, csv);
+    }
+
+    @Test
+    void aNumberABooleanAndNullAreNeverPrefixed() {
+        String csv = csv("{\"columns\":[{\"name\":\"-n\",\"type\":\"\"},{\"name\":\"b\",\"type\":\"\"}],"
+                + "\"rows\":[[-5,true],[-2.5,null]],\"more\":false}");
+
+        assertEquals("'-n,b\r\n-5,true\r\n-2.5,\r\n", csv, "the header is text: prefixed too");
     }
 }
