@@ -136,7 +136,13 @@ class SseBroadcastIsolationTest {
             List<CompletionStage<?>> stages = new ArrayList<>();
             stages.add(broadcaster.broadcast(sse.newEvent("1")));
             blocked.sending.await();
-            for (int i = 2; i <= 5; i++) stages.add(broadcaster.broadcast(sse.newEvent(Integer.toString(i))));
+            for (int i = 2; i <= 5; i++) {
+                // The bound holds for every subscriber: the healthy one takes each event before the next comes, so
+                // that a thread of its that starts late does not leave it 2 events behind too.
+                String previous = "data: " + (i - 1) + "\n\n";
+                await(() -> text(healthy).endsWith(previous), "the healthy subscriber took the event before");
+                stages.add(broadcaster.broadcast(sse.newEvent(Integer.toString(i))));
+            }
             for (var stage : stages) stage.toCompletableFuture().get();
         });
 
