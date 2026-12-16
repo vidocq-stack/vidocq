@@ -55,6 +55,22 @@ class SecretMaskingTest {
         assertNull(SecretMasking.withoutCredentials(null));
     }
 
+    @Test
+    void anOracleUrlAndAPasswordHoldingASlashLoseTheirCredentials() {
+        assertEquals("jdbc:oracle:thin:***@localhost:1521/FREEPDB1",
+                SecretMasking.withoutCredentials("jdbc:oracle:thin:app/s3cr/et@localhost:1521/FREEPDB1"));
+        assertEquals("jdbc:postgresql://***@localhost:5432/app",
+                SecretMasking.withoutCredentials("jdbc:postgresql://app:Xy7/Qp4==@localhost:5432/app"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"otel.exporter.otlp.headers", "otel.exporter.otlp.traces.headers",
+            "OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_LOGS_HEADERS"})
+    void theOtlpHeadersAreSecret(String key) {
+        assertTrue(SecretMasking.isSecret(key), key);
+        assertEquals(key + "=***", SecretMasking.withoutCredentials(key + "=Authorization=Bearer abc"));
+    }
+
     /**
      * Query-parameter masking must use the very same rule as {@link SecretMasking#isSecret(String)} — any
      * parameter name that rule flags is masked, not only the fixed handful the old pattern hard-coded.

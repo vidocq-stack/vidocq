@@ -385,8 +385,10 @@ WARNING: The runs of one session share the tests' database: a test that deletes 
 
 A key whose last dot-separated segment names a secret — `password`, `passwd`, `pwd`, `secret`,
 `token`, `key`, `credential(s)`, `apikey`, `api-key`, `private-key`, in any case — is written to
-the state file as `"configured": true`, never with its value; a URL loses its `user:password@`
-part and any secret query parameter is masked as `***` before anything is written. Only
+the state file as `"configured": true`, never with its value, and so is the headers key of an OTLP
+exporter (`otel.exporter.otlp[.<signal>].headers`, `OTEL_EXPORTER_OTLP_HEADERS`); a URL loses its
+`user:password@` part through its last `@` (a password holding a `/` included) or Oracle's
+`user/password@`, and any secret query parameter is masked as `***` before anything is written. Only
 `target/vidocq-dev-services.properties` (a test run's own `.properties`, <<test-run-files>>), documented in `DEV_SERVICES.md`'s
 "Connection information", keeps a password in clear text, on purpose: it is the local, machine-only file an
 external tool — `psql`, DataGrip, a migration runner — reads to connect to the dev database

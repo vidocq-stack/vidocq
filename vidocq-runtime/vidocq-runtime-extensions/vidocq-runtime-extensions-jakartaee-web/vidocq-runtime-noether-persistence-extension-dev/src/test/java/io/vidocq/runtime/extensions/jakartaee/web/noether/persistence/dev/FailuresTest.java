@@ -91,4 +91,12 @@ class FailuresTest {
                 "no table a=b;c")));
         assertEquals("IllegalStateException", Failures.text(new IllegalStateException()));
     }
+
+    @Test
+    void anOracleUserAndAPasswordHoldingASlashAreMasked() {
+        assertEquals(NAME + "cannot reach jdbc:oracle:thin:***@db:1521/ORCL now", Failures.text(
+                new IllegalStateException("cannot reach jdbc:oracle:thin:scott/tiger@db:1521/ORCL now")));
+        assertEquals(NAME + "cannot reach jdbc:postgresql://***@db/x", Failures.text(
+                new IllegalStateException("cannot reach jdbc:postgresql://app:Xy7/Qp4==@db/x")));
+    }
 }

@@ -23,7 +23,6 @@ import io.vidocq.runtime.spi.SecretValues;
 
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Pattern;
 
 /**
  * Whether a configuration key names a secret, and how to strip credentials out of a value — the rule the
@@ -34,31 +33,33 @@ public final class SecretMasking {
     private static final List<String> SECRET_ENDINGS = List.of(
             "password", "passwd", "pwd", "secret", "token", "key",
             "credential", "credentials", "apikey", "api-key", "private-key");
-    private static final Pattern USER_INFO = Pattern.compile("(//)[^/@\\s]+@");
 
     private SecretMasking() {}
 
-    /** Whether the last dot-separated segment of {@code key}, lower-cased, names a secret (spec §4.2). */
+    /**
+     * Whether the last dot-separated segment of {@code key}, lower-cased, names a secret (spec §4.2), or the key names
+     * the headers of an OTLP exporter, which carry its credentials ({@link SecretValues#isHeadersKey}).
+     */
     public static boolean isSecret(String key) {
         String last = key.substring(key.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
-        return SECRET_ENDINGS.stream().anyMatch(last::endsWith);
+        return SECRET_ENDINGS.stream().anyMatch(last::endsWith) || SecretValues.isHeadersKey(key);
     }
 
     /**
-     * {@code value} without the {@code user:password@} part of a URL and with every secret parameter's value
-     * replaced by {@code ***}. A parameter is secret under the very same rule as a configuration key
-     * ({@link #isSecret(String)} on its name), so the two can never drift apart, or under the runtime's rule for
-     * secret parameters ({@link SecretValues#holdsSecretWord}, on the name decoded); a non-secret parameter (e.g.
-     * {@code user}, {@code ssl}, {@code sslmode}) is left untouched. Where a secret value ends, and the JSON members,
-     * headers and options masked too, are {@link SecretValues#maskValue}'s rule: a {@code ;} setting at the next
-     * {@code ;}, a {@code ?} parameter at the next {@code &}, and what follows it that may be the rest of it is masked
-     * too. Returns {@code null} for a {@code null} value.
+     * {@code value} without the user information of a URL, the {@code user:password@} after its {@code //} up to the
+     * last {@code @}, so that a password holding a {@code /} is removed whole, or Oracle's {@code user/password@}, and
+     * with every secret parameter's value replaced by {@code ***}. A parameter is secret under the very same rule as
+     * a configuration key ({@link #isSecret(String)} on its name), so the two can never drift apart, or under the
+     * runtime's rule for secret parameters ({@link SecretValues#holdsSecretWord}, on the name decoded); a non-secret
+     * parameter (e.g. {@code user}, {@code ssl}, {@code sslmode}) is left untouched. Where a secret value ends, and
+     * the JSON members, headers and options masked too, are {@link SecretValues#maskValue}'s rule: a {@code ;}
+     * setting at the next {@code ;}, a {@code ?} parameter at the next {@code &}, and what follows it that may be the
+     * rest of it is masked too. Returns {@code null} for a {@code null} value.
      */
     public static String withoutCredentials(String value) {
         if (value == null) {
             return null;
         }
-        String out = USER_INFO.matcher(value).replaceAll("$1***@");
-        return SecretValues.maskValue(out, key -> isSecret(key) || SecretValues.holdsSecretWord(key));
+        return SecretValues.maskValue(value, key -> isSecret(key) || SecretValues.holdsSecretWord(key));
     }
 }

@@ -204,11 +204,47 @@ class ConfigValuesTest {
     }
 
     @Test
-    void aSchemeStartsAtALetterAndEndsAtTheColonBeforeTheSlashes() {
+    void theUserInfoAfterAnyDoubleSlashIsHiddenUpToItsLastAtSign() {
         assertEquals("9abc://***@h", ConfigValues.withoutCredentials("9abc://u:p@h"));
         assertEquals("a://x b://***@h", ConfigValues.withoutCredentials("a://x b://u:p@h"));
-        assertEquals("x://***@h/p@q", ConfigValues.withoutCredentials("x://u@v@h/p@q"));
-        assertEquals("://u@h 1://u@h a:/u@h", ConfigValues.withoutCredentials("://u@h 1://u@h a:/u@h"));
+        assertEquals("x://***@q", ConfigValues.withoutCredentials("x://u@v@h/p@q"),
+                "a password may hold a slash: an at sign in a path is hidden with it");
+        assertEquals("://***@h 1://***@h a:/u@h", ConfigValues.withoutCredentials("://u@h 1://u@h a:/u@h"));
+    }
+
+    @Test
+    void aPasswordHoldingASlashIsHiddenWhole() {
+        assertEquals("jdbc:postgresql://***@db/orders",
+                ConfigValues.shown("db.url", "jdbc:postgresql://app:Xy7/Qp4==@db/orders", LaunchMode.DEV));
+        assertEquals("mysql://***@db:3306/x?ssl=true",
+                ConfigValues.withoutCredentials("mysql://app:a/b/c@db:3306/x?ssl=true"));
+    }
+
+    @Test
+    void theUserAndPasswordOfAnOracleUrlAreHidden() {
+        assertEquals("jdbc:oracle:thin:***@db:1521/ORCL",
+                ConfigValues.shown("db.url", "jdbc:oracle:thin:scott/tiger@db:1521/ORCL", LaunchMode.DEV));
+        assertEquals("jdbc:oracle:thin:***@//db:1521/svc",
+                ConfigValues.withoutCredentials("jdbc:oracle:thin:scott/Xy7+//Qp@4==@//db:1521/svc"));
+        assertEquals("jdbc:oracle:thin:@db:1521:orcl",
+                ConfigValues.withoutCredentials("jdbc:oracle:thin:@db:1521:orcl"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"otel.exporter.otlp.headers", "otel.exporter.otlp.traces.headers",
+            "otel.exporter.otlp.metrics.headers", "otel.exporter.otlp.logs.headers", "OTEL_EXPORTER_OTLP_HEADERS",
+            "OTEL_EXPORTER_OTLP_TRACES_HEADERS", "%dev.otel.exporter.otlp.headers"})
+    void theOtlpHeadersAreConfigured(String key) {
+        assertTrue(ConfigValues.isSecretKey(key), key);
+        assertEquals("configured", ConfigValues.shown(key, "Authorization=Bearer abc,x-team=core", LaunchMode.DEV));
+    }
+
+    @Test
+    void aLogLineSettingTheOtlpHeadersHidesThemToTheEndOfTheLine() {
+        assertEquals("exporter otel.exporter.otlp.headers=***\nnext",
+                ConfigValues.withoutCredentials("exporter otel.exporter.otlp.headers=Authorization=Bearer abc\nnext"));
+        assertEquals("OTEL_EXPORTER_OTLP_HEADERS=***",
+                ConfigValues.withoutCredentials("OTEL_EXPORTER_OTLP_HEADERS=api-key=x y"));
     }
 
     @Test

@@ -98,6 +98,60 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
      replaced by `?`, so the loop logs none.
 - **Behaviour changes**: the messages above; a value of the wrong type has no cause any more.
 
+## BUG-20261216-10 — Dev tools show Oracle's `user/password@`, a password holding `/`, and the OTLP exporter headers
+
+- **Date**: 2026-12-16
+- **Status**: FIXED (`fix/dev-masker-oracle-otlp`)
+- **Modules**: `vidocq-runtime-spi` (`SecretValues`), `vidocq-runtime-devservices-host` (`SecretMasking`),
+  `vidocq-runtime-devconsole-extension` (`ConfigValues`, so the config panel, the dev MCP and the log ring),
+  `vidocq-runtime-noether-persistence-extension-dev` (`Failures`), `vidocq-runtime-mansart-data-extension-dev`
+  (`Failures`, documentation only); `vidocq-runtime-mansart-pool-extension-dev` (`SqlRunner.masked`) gets it through
+  `SecretValues.maskText`
+- **Symptom**: the remaining cases of BUG-20261215-12. The user-info patterns next to the dev maskers stopped at the
+  first `/`: `jdbc:oracle:thin:scott/tiger@db:1521/ORCL` showed whole, and so did the password of
+  `jdbc:postgresql://app:Xy7/Qp4==@db/x` (wholly or in part), in the dev services state file, the config panel, the
+  log ring, the dev failure texts and the SQL runner's error line. The config panel and the dev MCP showed the value
+  of `otel.exporter.otlp.headers` (and `otel.exporter.otlp.<signal>.headers`, `OTEL_EXPORTER_OTLP_HEADERS`, ...), which
+  carries the exporter's credential (`Authorization=Bearer …`), as no secret word names that key; a log line setting
+  it showed it too.
+- **Minimal repro**: `ConfigValues.withoutCredentials("jdbc:oracle:thin:scott/tiger@db:1521/ORCL")` returned the URL
+  unchanged; `ConfigValues.shown("otel.exporter.otlp.headers", "Authorization=Bearer abc", DEV)` returned the value
+  (`SecretValuesTest`, `ConfigValuesTest`, `SecretMaskingTest`, both `FailuresTest`s, `SqlRunnerTest`).
+- **Cause**: user info was read by regular expressions such as `//[^\s/@]+@`, or readers that ended at `/`, and never
+  in the Oracle form (only `JdbcUrls` read it); the key rules of the config panel and the state file are words a key
+  ends with, and `headers` is none.
+- **Fix**: `SecretValues` masks user info itself, in the same linear left-to-right pass. After a `//`, all through the
+  last `@` is masked (`//***@`), looked for up to a blank, a `"`, a `<` or a `>` (which no URL holds, so compact JSON
+  such as `{"url":"http://h/x","owner":"a@b.c"}` is not masked from one member to the next), a `?` or `#` once a `/`
+  started a path, or a `,` that starts another URL (`http://u:a@x,http://u:b@y` keeps both hosts); a user info
+  already made of `*` and `:` only is
+  left as it is (the Mansart Data `***:***@`). In a `jdbc:` URL with no `//` authority before its last `@` (as
+  `JdbcUrls` reads it), all from the colon before the first `/` or `@` through the last `@` is masked, up to a blank
+  or `?`: `jdbc:oracle:thin:***@db:1521/ORCL`, a password holding `/`, `//`, `:` or `@` included. A `//` or a
+  `jdbc:` inside a part already read is not read again, so the time stays linear (`SecretValuesTest` counts the
+  characters read on hostile shapes: `//`, `//a/?`, `//,a://`, `jdbc:a/`, `jdbc:x@`, ...; each caller's test compares
+  the time for n and 4n). New `SecretValues.isHeadersKey`: a key that, lower-cased with `_` read as `.`, holds
+  `otel.exporter.otlp.` and ends with `.headers`. Its `=` or `:` masks the rest of the line in every message and
+  value, and the value of such a JSON member is masked too (`{"otel.exporter.otlp.headers":"***"}`), whatever the
+  caller's key rule; the config panel (`ConfigValues.isSecretKey`, so the dev MCP too) and the state
+  file (`SecretMasking.isSecret`) take such a key for a secret (`configured`, `***`). `SecretMasking.USER_INFO`,
+  `ConfigValues.withoutUrlUsers` and the Noether `USER` are removed: `SecretValues` covers what they masked.
+- **Behaviour change**: more is masked, never less. An `@` in a path is taken for the end of user info, as `JdbcUrls`
+  does: `x://h/p@q` shows `x://***@q`, `GET http://h/users/a@b.c` shows `http://***@b.c`. A `//` with no scheme before
+  it (`://u@h`) has its user info masked too; the config panel required a scheme. With no path, a `?` does not end
+  the authority, so `http://h?mail=a@b` shows `http://***@b`. A `jdbc:` URL with an `@` and no `//` reads as Oracle's
+  form: `jdbc:h2:mem:test;USER=a@b` shows `jdbc:h2:mem:***@b`, hiding the database name.
+- **Not done**: Oracle's form without `jdbc:` (`scott/tiger@db` in a driver message, a TNS connect string), and an
+  Oracle URL whose password holds a blank or a `?`; `jdbc:oracle:thin:scott//x@h`, whose `//` reads as an authority,
+  still shows the user name and the start of the password (`jdbc:oracle:thin:scott//***@h`); user info whose
+  password holds an unencoded blank, `"`, `<`, `>`, or `?` or `#` after a `/`, or `,` followed by `name://`. The log
+  ring masks the first 1000 characters of a message, then shows 500: a URL whose user info the first cut splits
+  before its `@` has no `@` left, so its user and the start of its password are not masked. Keys other than the
+  OTLP exporter's that hold a header list are not
+  named (a REST client's configured headers, for instance). The rest of the BUG-20261215-12 list stands: a password
+  holding a separator of its style then `key=`, an unquoted password holding a blank in a message, `password: x`
+  (YAML-like), `-p xyz` short options, and the over-masking of keys ending with `key` or `token`.
+
 ## BUG-20261215-13 — `vidocq:jlink` took a jar's illegal directory names for packages and quoted them raw
 
 - **Date**: 2026-12-15
@@ -198,10 +252,8 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   `key` or `token` (`monkey=`, `donkey=`, `hotkey=`), and every caller any key that holds a secret word
   (`tokenizer=`, `max.tokens=`, `passwordPolicy=` in the state file), so such a value is hidden. Left as they are:
   `password: x` (YAML-like, unquoted key with a colon), `PGPASSWORD`-like environment assignments are masked but
-  `-p xyz` short options are not; Oracle's `user/password@` (`jdbc:oracle:thin:scott/tiger@host`) and user info whose
-  password holds a `/`: the user-info patterns next to these maskers (`SecretMasking.USER_INFO`,
-  `ConfigValues.URL_CREDENTIALS`, the two `Failures`) stop at `/`, so such user info shows, wholly or in part
-  (`JdbcUrls` reads it properly).
+  `-p xyz` short options are not. Oracle's `user/password@` (`jdbc:oracle:thin:scott/tiger@host`) and user info whose
+  password holds a `/`, which the user-info patterns next to these maskers stopped at: fixed by BUG-20261216-10.
 
 ## BUG-20261215-10 — A JDBC span names the user and the password of its URL as its server
 

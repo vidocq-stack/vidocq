@@ -35,9 +35,6 @@ final class Failures {
     /** How many causes are followed at most, should a chain loop. */
     private static final int MAX_CAUSES = 20;
 
-    /** The user, and its password, of a URL: {@code //user:password@host}. */
-    private static final Pattern USER = Pattern.compile("//[^\\s/@]+@");
-
     private static final Pattern BREAKS = Pattern.compile("\\s*\\R\\s*");
 
     private Failures() {
@@ -67,8 +64,9 @@ final class Failures {
         if (message == null || message.isBlank()) {
             return name;
         }
-        // the value of a secret parameter, password=… or pwd=…, by the runtime's one rule for where it ends
-        String masked = USER.matcher(SecretValues.maskText(message)).replaceAll("//***@");
+        // the user info of a URL, //user:password@ or Oracle's user/password@, and the value of a secret parameter,
+        // password=… or pwd=…, by the runtime's one rule
+        String masked = SecretValues.maskText(message);
         return name + ": " + (masked.length() <= MAX_MESSAGE ? masked : masked.substring(0, MAX_MESSAGE) + "…");
     }
 }

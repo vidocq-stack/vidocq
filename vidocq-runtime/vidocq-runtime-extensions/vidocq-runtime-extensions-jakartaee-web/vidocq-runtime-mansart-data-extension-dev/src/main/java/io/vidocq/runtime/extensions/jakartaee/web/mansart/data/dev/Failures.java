@@ -54,6 +54,8 @@ final class Failures {
     /**
      * {@code text} with each {@code user:password@} replaced by {@code ***:***@}, and the secrets
      * {@link SecretValues#maskText} finds, such as {@code ;PASSWORD=…} or {@code ?password=…}, by {@code ***}.
+     * {@code maskText} also masks the user information of a URL whose password holds a {@code /},
+     * {@code //app:a/b@}, which no segment holds whole, and Oracle's {@code jdbc:oracle:thin:user/password@}.
      *
      * <p>A user and a password lie in a segment with no blank and no {@code /}: the user is a run of characters other
      * than {@code :} and {@code @} followed by {@code :}, and the password runs to the last {@code @} of the segment,

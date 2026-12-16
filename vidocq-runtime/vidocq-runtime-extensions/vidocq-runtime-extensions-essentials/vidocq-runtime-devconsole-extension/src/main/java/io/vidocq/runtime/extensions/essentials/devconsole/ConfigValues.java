@@ -34,10 +34,12 @@ import java.util.regex.Pattern;
  *   <li>for a key whose last segment names a secret, {@value #MASKED}, as {@code StartupReportSection.secret} writes
  *       it: {@code password}, {@code passwd}, {@code pwd}, {@code secret}, {@code token}, {@code key},
  *       {@code credential(s)}, {@code apikey}, {@code api-key} or {@code private-key}, in any case, alone or as the
- *       end of the segment, so {@code db.adminPassword} and {@code DB_PASSWORD} are secrets too;</li>
- *   <li>otherwise the value, without the credentials of a URL: the {@code user:password@} before its host becomes
- *       {@value #HIDDEN}{@code @}, and the value of a query parameter that names a secret by the same rule, such as
- *       {@code password=} or {@code pwd=}, becomes {@value #HIDDEN}.</li>
+ *       end of the segment, so {@code db.adminPassword} and {@code DB_PASSWORD} are secrets too, and for the headers
+ *       of an OTLP exporter, {@code otel.exporter.otlp[.<signal>].headers} or {@code OTEL_EXPORTER_OTLP_HEADERS}
+ *       ({@link SecretValues#isHeadersKey});</li>
+ *   <li>otherwise the value, without the credentials of a URL: the {@code user:password@} after its {@code //}, or
+ *       Oracle's {@code user/password@}, becomes {@value #HIDDEN}{@code @}, and the value of a query parameter that
+ *       names a secret by the same rule, such as {@code password=} or {@code pwd=}, becomes {@value #HIDDEN}.</li>
  * </ul>
  *
  * <p>The rule is on the key, never on the value: a value that merely contains the word {@code password} is shown
@@ -60,9 +62,6 @@ final class ConfigValues {
     private static final Pattern PROFILE_PREFIX = Pattern.compile("^%[^.]+\\.");
     /** An index of a list or array key, {@code [0]}. */
     private static final Pattern INDEX = Pattern.compile("\\[\\d+]");
-
-    /** What opens the authority of a URL after its scheme's colon. */
-    private static final String AUTHORITY = "//";
 
     private ConfigValues() {
     }
@@ -93,7 +92,8 @@ final class ConfigValues {
     }
 
     /**
-     * Whether the last segment of the {@linkplain #plainKey plain key}, after its last dot, names a secret.
+     * Whether the last segment of the {@linkplain #plainKey plain key}, after its last dot, names a secret, or the key
+     * names the headers of an OTLP exporter ({@link SecretValues#isHeadersKey}).
      *
      * @param key the configuration key, or {@code null}
      */
@@ -102,15 +102,16 @@ final class ConfigValues {
             return false;
         }
         String plain = plainKey(key);
-        return namesSecret(plain.substring(plain.lastIndexOf('.') + 1));
+        return namesSecret(plain.substring(plain.lastIndexOf('.') + 1)) || SecretValues.isHeadersKey(plain);
     }
 
     /**
      * {@code value} without the user and password of any URL in it, and with the value of every query parameter
-     * that names a secret replaced by {@value #HIDDEN}. Where a secret value ends is
-     * {@link SecretValues#maskText}'s rule, as the value may be a log line: a {@code ;} setting at the next {@code ;},
-     * a {@code ?} parameter at the next {@code &}, both at a blank, and what follows it that may be the rest of it is
-     * hidden too.
+     * that names a secret replaced by {@value #HIDDEN}: {@link SecretValues#maskText}'s rule, as the value may be a
+     * log line. The user information after a {@code //} runs to its last {@code @}, so a password holding a
+     * {@code /} or an {@code @} is hidden whole, and so is Oracle's {@code jdbc:oracle:thin:user/password@}. A
+     * {@code ;} setting ends at the next {@code ;}, a {@code ?} parameter at the next {@code &}, both at a blank, and
+     * what follows it that may be the rest of it is hidden too.
      *
      * @param value the value, or {@code null}
      * @return the value to show, or {@code null}
@@ -119,71 +120,7 @@ final class ConfigValues {
         if (value == null) {
             return null;
         }
-        return SecretValues.maskText(withoutUrlUsers(value), ConfigValues::namesSecret);
-    }
-
-    /**
-     * {@code value} with the user information of each URL, {@code scheme://user:password@}, replaced by
-     * {@value #HIDDEN}{@code @}: up to the last {@code @} before the path or a blank, so a password holding an
-     * unencoded {@code @} is removed whole. A scheme is a letter, then letters, digits, {@code +}, {@code .}, {@code :}
-     * or {@code -}, so {@code jdbc:postgresql://} is one. Each run of scheme characters and each authority is read
-     * once or twice, never once per position: the time is linear in the length, whatever the value holds.
-     */
-    private static String withoutUrlUsers(String value) {
-        StringBuilder out = new StringBuilder(value.length());
-        int copied = 0;
-        int i = 0;
-        while (i < value.length()) {
-            int runEnd = i;
-            while (runEnd < value.length() && isSchemeChar(value.charAt(runEnd))) {
-                runEnd++;
-            }
-            int at = runEnd > i ? userInfoEnd(value, i, runEnd) : -1;
-            if (at >= 0) {
-                out.append(value, copied, runEnd + AUTHORITY.length()).append(HIDDEN).append('@');
-                copied = at + 1;
-                i = at + 1;
-            } else {
-                i = Math.max(runEnd, i + 1);
-            }
-        }
-        return out.append(value, copied, value.length()).toString();
-    }
-
-    /**
-     * Where the user information that follows the run of scheme characters {@code [start, end)} ends: its last
-     * {@code @} before a {@code /} or a blank, when the run holds a letter before a final {@code :} that a {@code //}
-     * follows; {@code -1} otherwise.
-     */
-    private static int userInfoEnd(String value, int start, int end) {
-        if (value.charAt(end - 1) != ':' || !value.startsWith(AUTHORITY, end) || !hasLetter(value, start, end - 1)) {
-            return -1;
-        }
-        int lastAt = -1;
-        for (int i = end + AUTHORITY.length(); i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (c == '/' || Character.isWhitespace(c)) {
-                break;
-            }
-            if (c == '@') {
-                lastAt = i;
-            }
-        }
-        return lastAt;
-    }
-
-    private static boolean hasLetter(String value, int from, int to) {
-        for (int i = from; i < to; i++) {
-            char c = value.charAt(i);
-            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean isSchemeChar(char c) {
-        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || "+.:-".indexOf(c) >= 0;
+        return SecretValues.maskText(value, ConfigValues::namesSecret);
     }
 
     private static boolean namesSecret(String name) {

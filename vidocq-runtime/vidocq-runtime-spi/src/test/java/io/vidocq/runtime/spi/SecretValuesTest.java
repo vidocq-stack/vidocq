@@ -95,7 +95,11 @@ class SecretValuesTest {
         // neighbours of the masked forms: short options, other options and headers, JSON values
         "run -p xyz", "run --verbose xyz", "--password", "run --password ", "-password xyz", "Authorization",
         "authorization=x", "Accept: text/html", "key: value", "a: b\nc: d", "\"password\"", "\"user\": \"password\"",
-        "passage=1 bypass=2 compass=3 keyboard=4 monkey=5"})
+        "passage=1 bypass=2 compass=3 keyboard=4 monkey=5",
+        // a URL with no user info, or one already masked
+        "jdbc:oracle:thin:@db:1521:orcl", "jdbc:oracle:thin:@//db:1521/svc",
+        "jdbc:postgresql://db/shop?user=app@example.com", "x://***@h", "x://***:***@h", "a //b @c",
+        "jdbc:oracle:thin:***@db", "mail me at a@b.c", "jdbc:h2:mem:x"})
     void legitimateTextIsLeftUnchanged(String text) {
         assertEquals(text, SecretValues.maskText(text));
         assertEquals(text, SecretValues.maskValue(text));
@@ -219,6 +223,94 @@ class SecretValuesTest {
         assertEquals(key + "=*** end", SecretValues.maskText(key + "=abc end"));
     }
 
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "jdbc:oracle:thin:scott/tiger@db:1521/ORCL             | jdbc:oracle:thin:***@db:1521/ORCL",
+        "jdbc:oracle:thin:scott/Xy7+//Qp4==@db:1521:orcl       | jdbc:oracle:thin:***@db:1521:orcl",
+        "jdbc:oracle:thin:scott/p@ss@//db:1521/svc             | jdbc:oracle:thin:***@//db:1521/svc",
+        "jdbc:oracle:thin:scott/ti:g/er@db                     | jdbc:oracle:thin:***@db",
+        "JDBC:ORACLE:THIN:scott@db                             | JDBC:ORACLE:THIN:***@db",
+        "jdbc:oracle:thin:scott/tiger@db?TNS_ADMIN=/x          | jdbc:oracle:thin:***@db?TNS_ADMIN=/x",
+    })
+    void theUserAndPasswordOfAnOracleUrlAreMasked(String url, String masked) {
+        assertEquals(masked, SecretValues.maskValue(url));
+        assertEquals(masked, SecretValues.maskText(url));
+        assertEquals("cannot open " + masked + " now", SecretValues.maskText("cannot open " + url + " now"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "jdbc:postgresql://app:pa/ss@db/shop             | jdbc:postgresql://***@db/shop",
+        "mysql://app:a/b/c@db:3306/x?ssl=1               | mysql://***@db:3306/x?ssl=1",
+        "https://u:p@a@host/p                            | https://***@host/p",
+        "jdbc:sqlserver://h;user=admin@srv;password=a&b  | jdbc:sqlserver://***@srv;password=***",
+        "//u:p?q@h/x                                     | //***@h/x",
+        "x://u:p/q@h/db?mail=a@b.c                       | x://***@h/db?mail=a@b.c",
+        "http://u:a,b/c@a:1,jdbc:h2:tcp://u:d/e@b:2      | http://***@a:1,jdbc:h2:tcp://***@b:2",
+        "x://u@v@h/p@q                                   | x://***@q",
+    })
+    void theUserInfoOfAUrlIsMaskedWholeEvenWhenItsPasswordHoldsASlash(String url, String masked) {
+        assertEquals(masked, SecretValues.maskValue(url));
+        assertEquals(masked, SecretValues.maskText(url));
+        assertEquals("at " + masked + "\nnext", SecretValues.maskText("at " + url + "\nnext"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "otel.exporter.otlp.headers=Authorization=Bearer abc,x-team=core | otel.exporter.otlp.headers=***",
+        "OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer abc              | OTEL_EXPORTER_OTLP_HEADERS=***",
+        "otel.exporter.otlp.traces.headers = api-key=x y                  | otel.exporter.otlp.traces.headers = ***",
+        "OTEL_EXPORTER_OTLP_LOGS_HEADERS=a=b;c=d                          | OTEL_EXPORTER_OTLP_LOGS_HEADERS=***",
+        "%dev.otel.exporter.otlp.metrics.headers=a=b | %dev.otel.exporter.otlp.metrics.headers=***",
+    })
+    void theOtlpHeadersAreMaskedToTheEndOfTheirLine(String text, String masked) {
+        assertEquals(masked, SecretValues.maskText(text));
+        assertEquals(masked, SecretValues.maskValue(text));
+        assertEquals("set " + masked + "\nnext=1", SecretValues.maskText("set " + text + "\nnext=1"));
+        assertEquals(masked, SecretValues.maskText(text, k -> false), "whatever the caller's key rule");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+        "otel.exporter.otlp.headers: Authorization=Bearer abc | otel.exporter.otlp.headers: ***",
+        "OTEL_EXPORTER_OTLP_HEADERS:Authorization=Bearer abc  | OTEL_EXPORTER_OTLP_HEADERS:***",
+        "{\"otel.exporter.otlp.headers\":\"Authorization=Bearer abc\",\"n\":1} "
+                + "| {\"otel.exporter.otlp.headers\":\"***\",\"n\":1}",
+        "{\"OTEL_EXPORTER_OTLP_TRACES_HEADERS\" : \"a=b c\"} | {\"OTEL_EXPORTER_OTLP_TRACES_HEADERS\" : \"***\"}",
+    })
+    void theOtlpHeadersAreMaskedAfterAColonAndInJson(String text, String masked) {
+        assertEquals(masked, SecretValues.maskText(text));
+        assertEquals(masked, SecretValues.maskValue(text));
+        assertEquals(masked, SecretValues.maskText(text, k -> false), "whatever the caller's key rule");
+    }
+
+    @Test
+    void theUserInfoStopsAtACharacterNoUrlHolds() {
+        String json = "{\"url\":\"http://h/x\",\"owner\":\"a@b.c\",\"n\":1}";
+        assertEquals(json, SecretValues.maskText(json));
+        assertEquals(json, SecretValues.maskValue(json));
+        assertEquals("<http://***@h>, <x@y>", SecretValues.maskText("<http://u:p@h>, <x@y>"));
+        assertEquals("{\"url\":\"http://***@h\",\"owner\":\"a@b.c\"}",
+                SecretValues.maskText("{\"url\":\"http://u:p/q@h\",\"owner\":\"a@b.c\"}"));
+    }
+
+    @Test
+    void withNoPathAQueryAtSignIsTakenForTheEndOfTheUserInfo() {
+        assertEquals("http://***@b", SecretValues.maskText("http://h?mail=a@b"));
+        assertEquals("http://h/?mail=a@b", SecretValues.maskText("http://h/?mail=a@b"));
+    }
+
+    @Test
+    void theOtlpHeadersKeysNameASecret() {
+        assertTrue(SecretValues.isHeadersKey("otel.exporter.otlp.headers"));
+        assertTrue(SecretValues.isHeadersKey("otel.exporter.otlp.traces.headers"));
+        assertTrue(SecretValues.isHeadersKey("OTEL_EXPORTER_OTLP_HEADERS"));
+        assertTrue(SecretValues.isHeadersKey("OTEL_EXPORTER_OTLP_METRICS_HEADERS"));
+        assertFalse(SecretValues.isHeadersKey("otel.exporter.otlp.endpoint"));
+        assertFalse(SecretValues.isHeadersKey("app.headers"));
+        assertFalse(SecretValues.isHeadersKey(null));
+    }
+
     /** Inputs whose shape once made the scan go back over the rest of the text for each secret. */
     static Stream<Arguments> hostileShapes() {
         return Stream.of(
@@ -240,7 +332,22 @@ class SecretValuesTest {
                 Arguments.of("", "Authorization: "),
                 Arguments.of("", "--password "),
                 Arguments.of("", "password "),
-                Arguments.of("", "a=b "));
+                Arguments.of("", "a=b "),
+                Arguments.of("", "//"),
+                Arguments.of("", "//a/"),
+                Arguments.of("", "//a/?"),
+                Arguments.of("x", "//a@"),
+                Arguments.of("//", ",a:"),
+                Arguments.of("//", ",a://"),
+                Arguments.of("", "jdbc:"),
+                Arguments.of("", "jdbc:a/"),
+                Arguments.of("", "jdbc:a//"),
+                Arguments.of("", "jdbc:x@"),
+                Arguments.of("", "otel.exporter.otlp.headers="),
+                Arguments.of("", "otel.exporter.otlp.headers:"),
+                Arguments.of("", "\"otel.exporter.otlp.headers\":\""),
+                Arguments.of("", "//a\""),
+                Arguments.of("", "OTEL_EXPORTER_OTLP_HEADERS "));
     }
 
     @ParameterizedTest

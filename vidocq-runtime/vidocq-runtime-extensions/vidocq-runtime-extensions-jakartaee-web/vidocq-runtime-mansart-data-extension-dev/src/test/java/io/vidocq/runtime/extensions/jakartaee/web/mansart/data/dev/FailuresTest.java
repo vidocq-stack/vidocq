@@ -60,6 +60,14 @@ class FailuresTest {
     }
 
     @Test
+    void anOracleUserAndAPasswordHoldingASlashAreMasked() {
+        assertEquals("cannot reach jdbc:oracle:thin:***@db:1521/ORCL now",
+                Failures.mask("cannot reach jdbc:oracle:thin:scott/tiger@db:1521/ORCL now"));
+        assertEquals("cannot reach jdbc:postgresql://***@db/x",
+                Failures.mask("cannot reach jdbc:postgresql://app:Xy7/Qp4==@db/x"));
+    }
+
+    @Test
     void aPasswordHoldingASeparatorOfTheOtherStyleIsMaskedWhole() {
         assertEquals("jdbc:sqlserver://db;user=sa;password=***;encrypt=true",
                 Failures.mask("jdbc:sqlserver://db;user=sa;password=Qx7&Wv9;encrypt=true"));

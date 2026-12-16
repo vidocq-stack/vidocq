@@ -389,6 +389,16 @@ class SqlRunnerTest {
     }
 
     @Test
+    void theCredentialsOfAnotherUrlADriverEchoesAreMaskedOracleFormAndSlashesIncluded() {
+        SqlRunner memory = new SqlRunner(pool, '"', 30, "jdbc:h2:mem:tasks", "app", null);
+
+        assertEquals("link to jdbc:oracle:thin:***@db:1521/ORCL failed",
+                memory.masked("link to jdbc:oracle:thin:scott/tiger@db:1521/ORCL failed"));
+        assertEquals("link to jdbc:postgresql://***@db/x failed",
+                memory.masked("link to jdbc:postgresql://other:Xy7/Qp4==@db/x failed"));
+    }
+
+    @Test
     void aHostileMessageIsMaskedInLinearTime() {
         SqlRunner memory = new SqlRunner(pool, '"', 30, "jdbc:h2:mem:tasks", "app", null);
         for (String shape : new String[] {"&b", "&&", "?password=a&b=c", "%41", "=", ";", "{", "}",
