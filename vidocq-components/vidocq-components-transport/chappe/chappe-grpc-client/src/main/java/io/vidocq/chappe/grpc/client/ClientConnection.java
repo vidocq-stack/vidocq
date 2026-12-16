@@ -54,6 +54,7 @@ import io.vidocq.chappe.http.h2.Http2Frame;
 import io.vidocq.chappe.http.h2.Http2FrameReader;
 import io.vidocq.chappe.http.h2.Http2FrameWriter;
 import io.vidocq.chappe.http.h2.Http2Settings;
+import io.vidocq.chappe.http.internal.Http2Fields;
 
 /**
  * One HTTP/2 connection of a {@link GrpcClient} (RFC 9113), on the framing and HPACK codec of
@@ -729,6 +730,13 @@ final class ClientConnection implements Closeable {
         decoder.decode(block, (name, value) -> fields.add(new String[] {name, value}));
         ClientStream stream = stream(id);
         if (stream == null) return;
+        // A field whose value holds CR, LF or NUL, or that is otherwise not well-formed, makes the response malformed
+        // (RFC 9113 §8.2.1, §8.1.1): a stream error PROTOCOL_ERROR, and the field reaches no caller (BUG-20261216-12).
+        // The message does not quote the field.
+        if (!wellFormed(fields)) {
+            resetStream(stream, Http2ErrorCode.PROTOCOL_ERROR, "The response carries a field that is not well-formed");
+            return;
+        }
 
         if (stream.httpStatus < 0) {
             int status = statusOf(fields);
@@ -769,6 +777,13 @@ final class ClientConnection implements Closeable {
         byte[] bytes = new byte[buffer.remaining()];
         buffer.get(bytes);
         out.writeBytes(bytes);
+    }
+
+    private static boolean wellFormed(List<String[]> fields) {
+        for (String[] field : fields) {
+            if (!Http2Fields.isWellFormed(field[0], field[1])) return false;
+        }
+        return true;
     }
 
     private static int statusOf(List<String[]> fields) {

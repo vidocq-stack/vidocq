@@ -53,7 +53,7 @@ A call does not throw because of the network: it returns a `GrpcResponse` whose 
 | Status | When
 
 | the server's `grpc-status`
-| from the trailers, or from the headers of a trailers-only response; `grpc-message` is percent-decoded as UTF-8
+| from the trailers, or from the headers of a trailers-only response; `grpc-message` is percent-decoded as UTF-8. Decoded, it may hold any character, CR and LF included (`%0D%0A`): a caller escapes `statusMessage()` before it logs it
 | `UNAVAILABLE`
 | the server cannot be reached, the TLS handshake fails, the server does not speak HTTP/2, the connection drops or a write to it passes `writeTimeout`, a `GOAWAY` leaves the call unprocessed, `RST_STREAM(REFUSED_STREAM)`, or HTTP status 429, 502, 503 or 504
 | `DEADLINE_EXCEEDED`
@@ -61,7 +61,7 @@ A call does not throw because of the network: it returns a `GrpcResponse` whose 
 | `RESOURCE_EXHAUSTED`
 | the response message is larger than `maxResponseMessageSize` (4 MiB by default); the stream is reset with `RST_STREAM(CANCEL)`. Also `RST_STREAM(ENHANCE_YOUR_CALM)`
 | `INTERNAL`
-| a compressed response message (the status message names its `grpc-encoding`), an OK response without exactly one message, a truncated message, an HTTP/2 protocol error, or HTTP status 400. A `WINDOW_UPDATE` of 0 on the call's stream, or one that takes its window past 2^31-1, is a stream error: the stream is reset with `RST_STREAM(PROTOCOL_ERROR)` or `RST_STREAM(FLOW_CONTROL_ERROR)` [.tag-new]#NEW# (BUG-20261210-78)
+| a compressed response message (the status message names its `grpc-encoding`), an OK response without exactly one message, a truncated message, an HTTP/2 protocol error, or HTTP status 400. A `WINDOW_UPDATE` of 0 on the call's stream, or one that takes its window past 2^31-1, is a stream error: the stream is reset with `RST_STREAM(PROTOCOL_ERROR)` or `RST_STREAM(FLOW_CONTROL_ERROR)` [.tag-new]#NEW# (BUG-20261210-78). A response header or trailer field that is not well-formed (RFC 9113 §8.2.1: a value holding NUL, CR, LF or another control but HTAB, or starting or ending with a space or HTAB; a name that is empty, holds an uppercase letter or is not a token) makes the response malformed: the stream is reset with `RST_STREAM(PROTOCOL_ERROR)`, the status message does not quote the field, and no header, trailer or `grpc-message` of that response reaches the caller [.tag-new]#NEW# (BUG-20261216-12). The server applies the same rule to requests
 | `UNKNOWN`
 | a response that is not `application/grpc`, a missing or unknown `grpc-status`, an HTTP status the gRPC mapping does not name
 | `UNIMPLEMENTED`, `UNAUTHENTICATED`, `PERMISSION_DENIED`

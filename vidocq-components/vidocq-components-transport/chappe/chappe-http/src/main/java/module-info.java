@@ -29,7 +29,8 @@ module io.vidocq.chappe.http {
     exports io.vidocq.chappe.http.ws;
 
     // What the server of chappe-core shares between its connections, for it alone, and what the packages of this
-    // module share (HostSyntax, RequestTargets).
+    // module share (HostSyntax, RequestTargets); the HTTP/2 field syntax, which the gRPC client checks responses with.
     exports io.vidocq.chappe.http.internal to
-            io.vidocq.chappe.core;
+            io.vidocq.chappe.core,
+            io.vidocq.chappe.grpc.client;
 }

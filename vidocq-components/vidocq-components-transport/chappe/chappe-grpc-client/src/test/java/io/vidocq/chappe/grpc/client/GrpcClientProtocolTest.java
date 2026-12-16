@@ -21,6 +21,7 @@ package io.vidocq.chappe.grpc.client;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -36,6 +37,7 @@ import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import io.vidocq.chappe.api.GrpcStatus;
 import io.vidocq.chappe.api.Headers;
@@ -46,7 +48,9 @@ import io.vidocq.chappe.http.h2.Http2Settings;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * The client against a scripted HTTP/2 server: what it writes on the wire, and how it reads the answers a real
@@ -58,6 +62,9 @@ class GrpcClientProtocolTest {
 
     private static final byte[] PING = "ping".getBytes(StandardCharsets.UTF_8);
     private static final byte[] PONG = "pong".getBytes(StandardCharsets.UTF_8);
+    private static final String HEADERS = "headers";
+    private static final String TRAILERS = "trailers";
+    private static final String INFORMATIONAL = "informational";
 
     private static GrpcClient client(FakeH2Server server) {
         return GrpcClient.builder(server.uri()).deadline(Duration.ofSeconds(10)).build();
@@ -467,6 +474,95 @@ class GrpcClientProtocolTest {
             assertEquals(GrpcStatus.INTERNAL, client.unary("s.S", "M", PING).status());
             assertEquals(GrpcStatus.INTERNAL, client.unary("s.S", "M", PING).status());
         }
+    }
+
+    /**
+     * A response field whose value holds CR, LF or NUL, or that is otherwise not well-formed, makes the response
+     * malformed (RFC 9113 §8.2.1, §8.1.1): the call fails INTERNAL without quoting the value, the stream is reset
+     * PROTOCOL_ERROR, and the connection serves the next call.
+     */
+    @ParameterizedTest
+    @MethodSource("malformedResponseFields")
+    void a_malformed_response_field_resets_the_stream(String section, String name, String value) throws Exception {
+        var reset = new CompletableFuture<Http2Frame>();
+        try (var server = new FakeH2Server(conn -> {
+                    int id = conn.request().streamId();
+                    respondWithMalformedField(conn, id, section, literal(name, value));
+                    reset.complete(conn.await(Http2Frame.RstStreamFrame.class, id, 5));
+                    conn.ok(conn.request().streamId(), PONG);
+                    conn.drain();
+                });
+                var client = client(server)) {
+            GrpcResponse response = client.unary("s.S", "M", PING);
+
+            assertEquals(GrpcStatus.INTERNAL, response.status(), response.toString());
+            assertTrue(response.statusMessage().contains("not well-formed"), response.statusMessage());
+            assertFalse(response.statusMessage().contains(value), "the value is not quoted");
+            assertFalse(response.statusMessage().contains(name), "the name is not quoted");
+            var frame = assertInstanceOf(Http2Frame.RstStreamFrame.class, reset.get(5, TimeUnit.SECONDS));
+            assertEquals(Http2ErrorCode.PROTOCOL_ERROR.code(), frame.errorCode());
+            assertTrue(client.unary("s.S", "M", PING).isOk(), "the connection serves the next call");
+        }
+    }
+
+    static Stream<Arguments> malformedResponseFields() {
+        return Stream.of(
+                Arguments.of(HEADERS, "x-a", "a\rb"),
+                Arguments.of(HEADERS, "x-a", "a\nb"),
+                Arguments.of(HEADERS, "x-a", "a\u0000b"),
+                Arguments.of(HEADERS, "X-Upper", "v"),
+                Arguments.of(HEADERS, "x-a", " lead"),
+                Arguments.of(TRAILERS, "x-a", "a\rb"),
+                Arguments.of(TRAILERS, "x-a", "a\nb"),
+                Arguments.of(TRAILERS, "x-a", "a\u0000b"),
+                Arguments.of(TRAILERS, "grpc-message", "a\r\nb"),
+                Arguments.of(INFORMATIONAL, "x-a", "a\rb"),
+                Arguments.of(INFORMATIONAL, "X-Upper", "v"));
+    }
+
+    /**
+     * A whole OK response to stream {@code id}, with {@code malformed} in its header section, in its trailers, or in
+     * a {@code 100} informational header section sent before it.
+     */
+    private static void respondWithMalformedField(FakeH2Server.Conn conn, int id, String section, byte[] malformed)
+            throws IOException {
+        byte[] status200 = {(byte) 0x88};
+        byte[] contentType = literal("content-type", "application/grpc");
+        byte[] status0 = literal("grpc-status", "0");
+        switch (section) {
+            case HEADERS -> sendBlock(conn, id, concat(status200, contentType, malformed), false);
+            case INFORMATIONAL -> {
+                sendBlock(conn, id, concat(literal(":status", "100"), malformed), false);
+                sendBlock(conn, id, concat(status200, contentType), false);
+            }
+            default -> sendBlock(conn, id, concat(status200, contentType), false);
+        }
+        conn.data(id, GrpcResponses.frame(PONG), false);
+        sendBlock(conn, id, TRAILERS.equals(section) ? concat(status0, malformed) : status0, true);
+    }
+
+    private static void sendBlock(FakeH2Server.Conn conn, int id, byte[] block, boolean endStream) throws IOException {
+        int flags = Http2Frame.FLAG_END_HEADERS | (endStream ? Http2Frame.FLAG_END_STREAM : 0);
+        conn.writer.writeFrame(Http2Frame.TYPE_HEADERS, flags, id, block, 0, block.length);
+    }
+
+    /** An HPACK literal field without indexing, of a new name (RFC 7541 §6.2.2), its strings raw and short. */
+    private static byte[] literal(String name, String value) {
+        byte[] n = name.getBytes(StandardCharsets.ISO_8859_1);
+        byte[] v = value.getBytes(StandardCharsets.ISO_8859_1);
+        var out = new java.io.ByteArrayOutputStream();
+        out.write(0x00);
+        out.write(n.length);
+        out.writeBytes(n);
+        out.write(v.length);
+        out.writeBytes(v);
+        return out.toByteArray();
+    }
+
+    private static byte[] concat(byte[]... parts) {
+        var out = new java.io.ByteArrayOutputStream();
+        for (byte[] part : parts) out.writeBytes(part);
+        return out.toByteArray();
     }
 
     @Test

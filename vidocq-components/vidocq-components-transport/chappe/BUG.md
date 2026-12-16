@@ -5,6 +5,31 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261216-12 — gRPC client: a response field holding CR, LF or NUL reached the caller
+
+- **Date**: 2026-12-16
+- **Status**: FIXED on `fix/chappe-header-values`
+- **Module**: `chappe-grpc-client` (`ClientConnection.onHeaders`), `chappe-http` (`internal.Http2Fields`,
+  `Http2Connection`)
+- **Symptom**: `GrpcClient` stored every response header and trailer field as the server sent it. A value holding CR,
+  LF, NUL or another control, a value with leading or trailing whitespace, or a name with an uppercase letter reached
+  `GrpcResponse.headers()`, `trailers()` and, through `grpc-message`, `statusMessage()`; a caller that logs or forwards
+  them wrote what the server chose, line breaks included. RFC 9113 §8.2.1 makes such a response malformed.
+- **Minimal repro**: a server answers a call with `HEADERS(:status 200, content-type application/grpc,
+  x-a "a\rb")`, one message and `grpc-status: 0`: the call is OK and `headers().firstOrNull("x-a")` is `"a\rb"`. Same
+  with `grpc-message: "a\r\nb"` in the trailers: `statusMessage()` is `"a\r\nb"`.
+- **Cause**: the client decoded the HPACK block into its fields without any field check; the server's HTTP/2
+  connection had the RFC 9113 §8.2.1 rule (BUG-20261209-118, BUG-20261211-03) as a private method.
+- **Fix**: the rule moves to `io.vidocq.chappe.http.internal.Http2Fields.isWellFormed`, exported to the gRPC client;
+  the server's HTTP/2 connection calls it unchanged. The client checks every field of a response header or trailer
+  block (an informational one too): one that is not well-formed is a stream error, `RST_STREAM(PROTOCOL_ERROR)`, and
+  the call ends `INTERNAL` with a status message that does not quote the field; the connection serves the next call.
+  Checked on the server side, with no change: HTTP/2 requests (header and trailer fields, pseudo-headers included)
+  already reset their stream with `PROTOCOL_ERROR` for the same fields, and HTTP/1.1 already refuses NUL, CR, LF and
+  other controls in a field value (BUG-20261205-104). Not changed: a `grpc-message` is percent-decoded, so its decoded
+  text may still hold any character; a caller that logs `statusMessage()` escapes it. Tests:
+  `GrpcClientProtocolTest.a_malformed_response_field_resets_the_stream`, `Http2FieldsTest`.
+
 ## BUG-20261213-12 — WebSocket routes: the same-origin check could not refuse an `http://` page on a TLS server
 
 - **Date**: 2026-12-13

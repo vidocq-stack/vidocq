@@ -56,6 +56,7 @@ import io.vidocq.chappe.http.internal.Causes;
 import io.vidocq.chappe.http.internal.ContentLengths;
 import io.vidocq.chappe.http.internal.HandlerFailureLog;
 import io.vidocq.chappe.http.internal.HostSyntax;
+import io.vidocq.chappe.http.internal.Http2Fields;
 import io.vidocq.chappe.http.internal.Http2ServerResources;
 import io.vidocq.chappe.http.internal.HttpTokens;
 import io.vidocq.chappe.http.internal.LingeringClose;
@@ -2302,7 +2303,8 @@ public final class Http2Connection {
 
     /**
      * Collects the fields of a trailer section (RFC 9113 §8.1). A pseudo-header, a connection-specific field, or one
-     * that is not {@linkplain #isWellFormedField well-formed}, makes the message malformed (§8.2.1, §8.2.2, §8.3). The
+     * that is not {@linkplain Http2Fields#isWellFormed well-formed}, makes the message malformed (§8.2.1, §8.2.2,
+     * §8.3). The
      * fields of {@link #HEADER_SECTION_ONLY} are dropped. Connection thread only.
      */
     private static final class TrailerSink implements HpackDecoder.HeaderSink {
@@ -2314,38 +2316,12 @@ public final class Http2Connection {
         public void accept(String name, String value) {
             // A pseudo-header in trailers makes the message malformed (RFC 9113 §8.1, §8.3), a stream error: it used
             // to end the connection (BUG-20261210-32).
-            if (name.startsWith(":") || FORBIDDEN_HEADERS.contains(name) || !isWellFormedField(name, value)) {
+            if (name.startsWith(":") || FORBIDDEN_HEADERS.contains(name) || !Http2Fields.isWellFormed(name, value)) {
                 malformed = true; // a field of an empty name, or of another name or value: BUG-20261209-118
             } else if (!HEADER_SECTION_ONLY.contains(name)) {
                 fields.add(name, value);
             }
         }
-    }
-
-    /**
-     * Whether a field of a request header or trailer section is well-formed (RFC 9113 §8.2.1, BUG-20261209-118): its
-     * name a pseudo-header's, or a token of no uppercase letter (RFC 9110 §5.1); its value field-vchar, obs-text, SP
-     * and HTAB, so no NUL, CR, LF or other control (RFC 9110 §5.5), neither starting nor ending with SP or HTAB. An
-     * empty name is not a token. HTTP/1.1 refuses the same bytes (BUG-20261205-104).
-     */
-    private static boolean isWellFormedField(String name, String value) {
-        boolean nameOk = name.startsWith(":") || (HttpTokens.isToken(name) && noUppercase(name));
-        return nameOk && HeaderFields.isFieldValue(value) && !startsOrEndsWithWhitespace(value);
-    }
-
-    private static boolean noUppercase(String name) {
-        for (int i = 0; i < name.length(); i++) {
-            char c = name.charAt(i);
-            if (c >= 'A' && c <= 'Z') return false;
-        }
-        return true;
-    }
-
-    private static boolean startsOrEndsWithWhitespace(String value) {
-        if (value.isEmpty()) return false;
-        char first = value.charAt(0);
-        char last = value.charAt(value.length() - 1);
-        return first == ' ' || first == '\t' || last == ' ' || last == '\t';
     }
 
     private static final String PSEUDO_METHOD = ":method";
@@ -2386,7 +2362,7 @@ public final class Http2Connection {
             // frame loop, and with it the connection (BUG-20261209-115). So is a field of another name, or of a value
             // that is no field value (BUG-20261209-118). A malformed request is a stream error PROTOCOL_ERROR
             // (§8.1.1): such a field was answered 400 instead (BUG-20261211-03).
-            if (name.isEmpty() || !isWellFormedField(name, value)) {
+            if (name.isEmpty() || !Http2Fields.isWellFormed(name, value)) {
                 throw new MalformedRequestException("A field name or value that is not well-formed");
             }
             seen = checkField(name, value, seen);
