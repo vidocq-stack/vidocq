@@ -4,6 +4,9 @@ window.onload = function() {
   // (MicroProfile OpenAPI 4.1 §2.3); Grimm otherwise serves YAML by default (§2.2).
   window.ui = SwaggerUIBundle({
     url: "/openapi?format=json",
+    // Vidocq: no online validator. By default Swagger UI sends the document's URL to
+    // validator.swagger.io from the reader's browser; null keeps the page on this origin.
+    validatorUrl: null,
     dom_id: '#swagger-ui',
     deepLinking: true,
     presets: [

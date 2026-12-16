@@ -544,10 +544,15 @@ public final class AnnotationScanner {
         }
         var components = getOrCreateComponents(openAPI);
         for (Parameter parameterAnnotation : parameters) {
-            if (!parameterAnnotation.name().isEmpty()) {
+            if (isPublished(parameterAnnotation)) {
                 components.addParameter(parameterAnnotation.name(), toComponentParameter(parameterAnnotation));
             }
         }
+    }
+
+    /** A declared parameter is published when it has a name and is not {@code hidden}. */
+    private static boolean isPublished(Parameter parameterAnnotation) {
+        return !parameterAnnotation.hidden() && !parameterAnnotation.name().isEmpty();
     }
 
     private org.eclipse.microprofile.openapi.models.parameters.Parameter toComponentParameter(Parameter parameterAnnotation) {
@@ -808,7 +813,7 @@ public final class AnnotationScanner {
         }
         AnnotationModelMappings.applyExtensions(pathItem, pathItemAnnotation.extensions());
         for (Parameter parameterAnnotation : pathItemAnnotation.parameters()) {
-            if (!parameterAnnotation.name().isEmpty()) {
+            if (isPublished(parameterAnnotation)) {
                 pathItem.addParameter(toInlineParameter(parameterAnnotation));
             }
         }
@@ -842,7 +847,7 @@ public final class AnnotationScanner {
             }
         }
         for (Parameter parameterAnnotation : operationAnnotation.parameters()) {
-            if (!parameterAnnotation.name().isEmpty()) {
+            if (isPublished(parameterAnnotation)) {
                 operation.addParameter(toInlineParameter(parameterAnnotation));
             }
         }

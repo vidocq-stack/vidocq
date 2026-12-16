@@ -104,6 +104,7 @@ class AnnotationScannerComponentsTest {
                                     schema = @Schema(format = "int32")), @Content},
                             extensions = @Extension(name = X_KIND, value = "parameter")),
                     @Parameter(name = PLAIN),
+                    @Parameter(name = "internal", hidden = true),
                     @Parameter(description = NAMELESS)
             },
             examples = {
@@ -230,6 +231,8 @@ class AnnotationScannerComponentsTest {
         var parameters = components().getParameters();
 
         assertEquals(2, parameters.size());
+        // A hidden component parameter is left out of the catalogue.
+        assertFalse(parameters.containsKey("internal"));
         var limit = parameters.get(LIMIT);
         assertEquals(LIMIT, limit.getName());
         assertEquals("#/components/parameters/limit", limit.getRef());

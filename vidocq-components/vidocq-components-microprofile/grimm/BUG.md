@@ -709,3 +709,36 @@ Track reproducible bugs with:
 - **Fix**: `bodyArguments` leaves out a form argument marked `@Parameter(hidden = true)` or `@Schema(hidden = true)`.
   When every form argument is hidden, the operation has no request body. `grimm-processor` is not concerned: it
   leaves any class with a form parameter or an OpenAPI annotation to the run-time scan.
+
+## BUG-20261216-08 — a hidden `@Parameter` on a method is published, and the Swagger UI calls the online validator
+- **Date**: 2026-12-16 — **Status**: FIXED
+- **Symptom**: `@GET @Parameter(name = "debug", in = ParameterIn.QUERY, hidden = true) get(@QueryParam("debug") String d)`
+  is documented with a `debug` query parameter: the hidden declaration was published, and the argument it names too,
+  so anyone who reads `/openapi` learns a parameter the developer chose to hide. Same in `@Parameters`, and for a
+  hidden parameter of `@Components(parameters = ...)`, which stayed in the catalogue, and of
+  `@PathItem(parameters = ...)` and `@PathItemOperation(parameters = ...)`. A hidden argument
+  (`@QueryParam("x") @Parameter(hidden = true)`) was already left out. Separately, the Swagger UI of
+  `vidocq-runtime-grimm-openapi-ui-extension` kept Swagger UI's default `validatorUrl`, so every reader's browser sent
+  the document's URL to `validator.swagger.io`.
+- **Minimal repro**: `JaxRsResourceScannerParametersTest.methodLevelHiddenParametersAreNotPublished` (the operation
+  had `debug`, `internal` and the `X-Admin` header before the fix),
+  `AnnotationScannerComponentsTest.parametersCarrySchemaAndContent` (three component parameters instead of two),
+  `AnnotationScannerPathItemsTest.pathItemAttributesServersAndParametersAreMapped` and
+  `operationServersAndParametersAreMapped` (the hidden `internal` parameter published),
+  `GrimmOpenApiUiIntegrationTest.swaggerInitializerTurnsTheOnlineValidatorOff` (no `validatorUrl` in
+  `/openapi/ui/swagger-initializer.js`).
+- **Root cause**: `JaxRsResourceScanner.processParameters` built every method-level `@Parameter` without reading
+  `hidden()`; only `inferredParameter` read it, for the annotation on the argument. `AnnotationScanner` did not read
+  it either, for the parameters of `@Components`, `@PathItem` and `@PathItemOperation`. The vendored
+  `swagger-initializer.js` set no `validatorUrl`.
+- **Fix**: a hidden method-level declaration is not added, and an argument whose published name matches it (and its
+  location, when the declaration sets `in`) is left out. A hidden parameter of `@Components`, `@PathItem` or
+  `@PathItemOperation` is left out (`AnnotationScanner.isPublished`). The initializer sets `validatorUrl: null`.
+  `@Parameter` cannot sit on a class (its targets are parameter, method and field), and Grimm reads no resource
+  field, so no class or field level publishes a parameter. `grimm-processor` is not concerned: it leaves any class
+  with an OpenAPI annotation to the run-time scan. The runtime side is recorded as BUG-20261216-11 in
+  `vidocq-runtime/BUG.md`.
+- **Limits**: a method-level `@Parameter(name = "x", hidden = true)` does not hide a `@FormParam("x")` argument, which
+  is a property of the request body, not a parameter: hide it on the argument (BUG-20261213-24). A visible
+  `@Parameter(ref = ...)` towards a hidden component parameter is kept as written and leaves a `$ref` that points at
+  nothing: a mistake of the developer, not reported.

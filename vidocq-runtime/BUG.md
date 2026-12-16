@@ -47,6 +47,16 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
     environment form; the keys OpenTelemetry knows are read by name there, but an `OTEL_*` variable that only this
     walk would bridge is not seen. Not checked further.
 
+## BUG-20261216-11 — the Swagger UI sent the document's URL to the online validator
+
+- **Date**: 2026-12-16
+- **Status**: FIXED
+- **Module**: `vidocq-runtime-grimm-openapi-ui-extension` (`swagger-initializer.js`)
+- **Symptom**: the page at `/openapi/ui/` kept Swagger UI's default `validatorUrl`: every reader's browser sent the
+  document's URL to `validator.swagger.io`. The initializer now sets `validatorUrl: null`
+  (`GrimmOpenApiUiIntegrationTest.swaggerInitializerTurnsTheOnlineValidatorOff`). Full entry, with the Grimm side:
+  BUG-20261216-08 in Grimm's `BUG.md`.
+
 ## BUG-20261215-13 — `vidocq:jlink` took a jar's illegal directory names for packages and quoted them raw
 
 - **Date**: 2026-12-15

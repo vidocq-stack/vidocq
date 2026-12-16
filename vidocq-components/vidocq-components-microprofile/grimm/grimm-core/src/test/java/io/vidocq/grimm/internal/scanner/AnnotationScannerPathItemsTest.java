@@ -48,6 +48,7 @@ import java.util.List;
 import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -62,6 +63,7 @@ class AnnotationScannerPathItemsTest {
     private static final String X_PART = "x-part";
     private static final String ITEM = "petItem";
     private static final String NAMELESS = "nameless, ignored";
+    private static final String HIDDEN = "internal";
 
     @OpenAPIDefinition(info = @Info(title = "Path items", version = "1"), components = @Components(pathItems = {
             @PathItem(name = ITEM, ref = "#/components/pathItems/base", summary = "Pet item",
@@ -73,6 +75,7 @@ class AnnotationScannerPathItemsTest {
                                     schema = @Schema(type = SchemaType.STRING),
                                     extensions = @Extension(name = X_PART, value = "item-parameter")),
                             @Parameter(name = "trace"),
+                            @Parameter(name = HIDDEN, in = ParameterIn.HEADER, hidden = true),
                             @Parameter(description = NAMELESS)
                     },
                     extensions = @Extension(name = X_PART, value = "item"),
@@ -91,6 +94,7 @@ class AnnotationScannerPathItemsTest {
                                                     description = "Query", schema = @Schema(type = SchemaType.INTEGER),
                                                     extensions = @Extension(name = X_PART, value = "parameter")),
                                             @Parameter(name = "plain"),
+                                            @Parameter(name = HIDDEN, in = ParameterIn.QUERY, hidden = true),
                                             @Parameter(description = NAMELESS)
                                     },
                                     security = {@SecurityRequirement(name = "oauth", scopes = "read"),
@@ -169,6 +173,8 @@ class AnnotationScannerPathItemsTest {
         assertNull(trace.getIn());
         assertNull(trace.getRequired());
         assertNull(trace.getSchema());
+        // A hidden parameter of the path item is not published.
+        assertFalse(item.getParameters().stream().anyMatch(p -> HIDDEN.equals(p.getName())));
     }
 
     @Test
@@ -209,6 +215,8 @@ class AnnotationScannerPathItemsTest {
         assertNotNull(q.getSchema());
         assertEquals("parameter", q.getExtensions().get(X_PART));
         assertNull(get.getParameters().get(1).getIn());
+        // A hidden parameter of the operation is not published.
+        assertFalse(get.getParameters().stream().anyMatch(p -> HIDDEN.equals(p.getName())));
     }
 
     @Test

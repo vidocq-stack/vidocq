@@ -128,6 +128,10 @@ Apart from `io.vidocq.grimm.internal.reader`, the `io.vidocq.grimm.internal.*` p
 | `@Schema(hidden = true)` / `@Operation(hidden = true)`
 | Hides a type, property, or operation from the document — MP OpenAPI has no standalone `@Hidden` annotation; hiding is expressed through the `hidden` attribute.
 | ✅
+
+| `@Parameter(hidden = true)`
+| [.tag-new]#NEW# Hides a parameter. On an argument, it hides that argument. On the method, alone or in `@Parameters`, it hides the parameter it names: the declaration itself, and the argument published under that name (its own `@Parameter(name = ...)` when it has one), in that location when `in` is set, in any location otherwise. It does not reach a `@FormParam` argument, which is a property of the request body: hide that one on the argument. In `@Components(parameters = ...)`, `@PathItem(parameters = ...)` and `@PathItemOperation(parameters = ...)`, a hidden parameter is left out. A visible `@Parameter(ref = ...)` towards a hidden component parameter is left as written, and points at nothing. On 0.5.0 a hidden declaration on the method or in these annotations was published, with its argument.
+| ✅
 |===
 
 JAX-RS annotations consumed by the scanner: `@Path`, `@GET`, `@POST`, `@PUT`, `@DELETE`, `@PATCH`, `@HEAD`, `@OPTIONS`, `@Produces`, `@Consumes`, `@PathParam`, `@QueryParam`, `@HeaderParam`, `@CookieParam`, `@FormParam`, `@DefaultValue`, `@ApplicationPath`.

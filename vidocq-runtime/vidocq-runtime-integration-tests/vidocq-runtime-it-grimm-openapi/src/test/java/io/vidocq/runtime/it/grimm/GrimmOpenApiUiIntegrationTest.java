@@ -121,6 +121,19 @@ class GrimmOpenApiUiIntegrationTest {
                 "initializer must point Swagger UI at the Grimm OpenAPI document");
     }
 
+    /**
+     * Swagger UI sends the document's URL to validator.swagger.io unless {@code validatorUrl} is
+     * {@code null}: the page served must ask nothing of another site (BUG-20261216-11,
+     * BUG-20261216-08).
+     */
+    @Test
+    void swaggerInitializerTurnsTheOnlineValidatorOff() throws IOException {
+        SimpleResponse r = httpGet("/openapi/ui/swagger-initializer.js");
+        assertEquals(200, r.statusCode());
+        assertTrue(r.body().contains("validatorUrl: null"),
+                "initializer must turn off the online validator, got: " + r.body());
+    }
+
     @Test
     void swaggerUiBundleAssetIsServed() throws IOException {
         SimpleResponse r = httpGet("/openapi/ui/swagger-ui-bundle.js");

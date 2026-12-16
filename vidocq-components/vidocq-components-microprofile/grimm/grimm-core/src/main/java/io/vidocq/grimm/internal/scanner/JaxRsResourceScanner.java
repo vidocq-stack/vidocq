@@ -451,19 +451,36 @@ final class JaxRsResourceScanner {
         var paramGenericTypes = method.getGenericParameterTypes();
 
         // Method-level @Parameters / @Parameter — explicit declarations.
+        List<Parameter> declared = new ArrayList<>();
         var methodLevelParameters = method.getAnnotation(Parameters.class);
         if (methodLevelParameters != null) {
-            for (Parameter p : methodLevelParameters.value()) {
+            declared.addAll(Arrays.asList(methodLevelParameters.value()));
+        }
+        declared.addAll(Arrays.asList(method.getAnnotationsByType(Parameter.class)));
+
+        List<Parameter> hidden = declared.stream().filter(Parameter::hidden).toList();
+        for (Parameter p : declared) {
+            if (!p.hidden()) {
                 addParameter(op, buildExplicitParameter(p, null, null, null, null));
             }
         }
-        for (Parameter p : method.getAnnotationsByType(Parameter.class)) {
-            addParameter(op, buildExplicitParameter(p, null, null, null, null));
-        }
 
         for (int i = 0; i < paramAnnotations.length; i++) {
-            addParameter(op, inferredParameter(paramAnnotations[i], paramGenericTypes[i]));
+            var parameter = inferredParameter(paramAnnotations[i], paramGenericTypes[i]);
+            if (!hiddenByMethod(parameter, hidden)) {
+                addParameter(op, parameter);
+            }
         }
+    }
+
+    /**
+     * Whether a method-level {@code @Parameter(hidden = true)} names this parameter: same name, and
+     * same location unless the hidden declaration leaves it to its default.
+     */
+    private static boolean hiddenByMethod(org.eclipse.microprofile.openapi.models.parameters.Parameter parameter,
+                                          List<Parameter> hidden) {
+        return parameter != null && hidden.stream().anyMatch(h -> h.name().equals(parameter.getName())
+                && (h.in() == ParameterIn.DEFAULT || toModelIn(h.in()) == parameter.getIn()));
     }
 
     /** The JAX-RS name and location of a parameter; both {@code null} when it has no JAX-RS param annotation. */

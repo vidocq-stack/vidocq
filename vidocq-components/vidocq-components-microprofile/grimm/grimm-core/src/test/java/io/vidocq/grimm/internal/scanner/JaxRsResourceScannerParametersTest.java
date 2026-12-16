@@ -127,6 +127,41 @@ class JaxRsResourceScannerParametersTest {
         assertNotNull(params.get("tags").getSchema());
     }
 
+    @Path("/hidden")
+    static class MethodLevelHiddenResource {
+        // The explicit @Parameters container is what this test covers, next to a lone @Parameter.
+        @SuppressWarnings("java:S1710")
+        @GET
+        @Parameters({
+                @Parameter(name = "debug", hidden = true),
+                @Parameter(name = "internal", in = ParameterIn.QUERY, hidden = true),
+                @Parameter(name = "X-Trace", hidden = true),
+                @Parameter(name = "alias", hidden = true),
+                @Parameter(name = "visible", in = ParameterIn.QUERY, description = "Shown")
+        })
+        @Parameter(name = "X-Admin", in = ParameterIn.HEADER, hidden = true)
+        public String get(@QueryParam("debug") String debug,
+                          @HeaderParam("X-Admin") String admin,
+                          @QueryParam("X-Admin") String sameNameElsewhere,
+                          @HeaderParam("X-Trace") String trace,
+                          @QueryParam("raw") @Parameter(name = "alias") String renamed,
+                          @QueryParam("page") String page) {
+            return DONE;
+        }
+    }
+
+    @Test
+    void methodLevelHiddenParametersAreNotPublished() {
+        var parameters = scan(MethodLevelHiddenResource.class).getPaths().getPathItem("/hidden").getGET()
+                .getParameters();
+
+        // A hidden declaration hides the parameter it names, inferred from an argument or not, by the
+        // name the argument is published under; without a location it hides every location (the
+        // X-Trace header), with one it hides that location only (X-Admin stays in the query).
+        assertEquals(List.of("visible:QUERY", "X-Admin:QUERY", "page:QUERY"),
+                parameters.stream().map(p -> p.getName() + ":" + p.getIn().name()).toList());
+    }
+
     @Path("/styles")
     static class StylesResource {
         @GET
