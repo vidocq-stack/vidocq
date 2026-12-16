@@ -458,21 +458,13 @@ final class DefaultRouterBuilder implements Router.Builder {
             // Dynamic scan: parameterized patterns. A non-null set means the path matched.
             Set<HttpMethod> allowedMethods = methodsForPath != null ? EnumSet.copyOf(methodsForPath.keySet()) : null;
             for (var route : dynamicRoutes) {
-                Map<String, String> params;
-                try {
-                    params = matchPath(route.pattern(), path);
-                } catch (MalformedEscapeException _) {
-                    // The client's error: 400, and nothing logged, where the decoder's exception escaped the router
-                    // and each request wrote a WARNING with its path and a stack trace (BUG-20261213-02).
-                    return Response.builder()
-                            .status(StatusCode.BAD_REQUEST)
-                            .body("Malformed percent escape in the request path")
-                            .build();
-                }
+                // Matched on the path as it came, the captures still raw: a malformed escape in a capture no longer
+                // stops the route loop before the later literal segments are compared (BUG-20261216-13).
+                Map<String, String> params = matchPath(route.pattern(), path);
                 if (isMatch(params)) {
                     allowedMethods = withAllowed(allowedMethods, route.method());
                     if (methodMatches(route, method, tryHeadAsGet)) {
-                        return invoke(route, request, params, globalFilters);
+                        return invokeDecoded(route, request, params, globalFilters);
                     }
                 }
             }
@@ -574,7 +566,35 @@ final class DefaultRouterBuilder implements Router.Builder {
             return path.equals(base) || path.startsWith(base + "/") ? Collections.emptyMap() : NO_MATCH;
         }
 
-        /** Segment by segment: a {param} segment captures the decoded path segment, any other must be equal. */
+        /**
+         * {@link #invoke} with the captured segments of {@code rawParams} percent-decoded. A malformed escape in one
+         * of them ({@code %zz}, {@code %4}) is the client's error: 400, the handler does not run, and nothing is
+         * logged, where the decoder's exception escaped the router with a WARNING and a stack trace (BUG-20261213-02).
+         */
+        private static Response invokeDecoded(
+                Route route, Request request, Map<String, String> rawParams, List<Filter> globalFilters)
+                throws Exception {
+            if (rawParams.isEmpty()) return invoke(route, request, rawParams, globalFilters);
+            LinkedHashMap<String, String> params = LinkedHashMap.newLinkedHashMap(rawParams.size());
+            for (var e : rawParams.entrySet()) {
+                String decoded = decodeSegment(e.getValue());
+                if (decoded == null) {
+                    return Response.builder()
+                            .status(StatusCode.BAD_REQUEST)
+                            .body("Malformed percent escape in the request path")
+                            .build();
+                }
+                params.put(e.getKey(), decoded);
+            }
+            return invoke(route, request, Collections.unmodifiableMap(params), globalFilters);
+        }
+
+        /**
+         * Segment by segment, on the path as it came: a literal segment is compared with the path's as a plain string
+         * (RFC 3986 §6.2.1), and a {param} segment captures the raw path segment. The path is split first and a
+         * capture decoded afterwards (RFC 3986 §2.4), only once the whole pattern matched and the route is chosen
+         * ({@link #invokeDecoded}).
+         */
         private static Map<String, String> matchSegments(String[] patternParts, String[] pathParts) {
             if (patternParts.length != pathParts.length) return NO_MATCH;
             Map<String, String> params = null;
@@ -582,29 +602,23 @@ final class DefaultRouterBuilder implements Router.Builder {
                 var pp = patternParts[i];
                 if (pp.startsWith("{") && pp.endsWith("}")) {
                     if (params == null) params = new LinkedHashMap<>();
-                    params.put(pp.substring(1, pp.length() - 1), decodeSegment(pathParts[i]));
+                    params.put(pp.substring(1, pp.length() - 1), pathParts[i]);
                 } else if (!pp.equals(pathParts[i])) {
                     return NO_MATCH;
                 }
             }
-            return params != null ? Collections.unmodifiableMap(params) : Collections.emptyMap();
+            return params != null ? params : Collections.emptyMap();
         }
 
-        /** {@code segment} percent-decoded; a malformed escape ({@code %zz}, {@code %4}) throws a {@link MalformedEscapeException}. */
+        /**
+         * {@code segment} percent-decoded, or {@code null} when it holds a malformed escape ({@code %zz}, {@code %4}).
+         */
         private static String decodeSegment(String segment) {
+            if (segment.indexOf('%') < 0 && segment.indexOf('+') < 0) return segment;
             try {
                 return URLDecoder.decode(segment, StandardCharsets.UTF_8);
             } catch (IllegalArgumentException _) {
-                throw new MalformedEscapeException();
-            }
-        }
-
-        /** A path segment a route captures holds a malformed percent escape. Built without a stack trace, so cheap to throw. */
-        private static final class MalformedEscapeException extends RuntimeException {
-            private static final long serialVersionUID = 1L;
-
-            MalformedEscapeException() {
-                super("Malformed percent escape in the request path", null, false, false);
+                return null;
             }
         }
 

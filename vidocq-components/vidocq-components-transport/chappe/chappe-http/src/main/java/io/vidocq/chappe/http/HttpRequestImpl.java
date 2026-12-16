@@ -20,7 +20,6 @@
 package io.vidocq.chappe.http;
 
 import java.net.URI;
-import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -495,15 +494,65 @@ public final class HttpRequestImpl implements Request, Headers {
             var pair = qs.substring(start, ampIdx);
             int eqIdx = pair.indexOf('=');
             if (eqIdx > 0) {
-                var key = URLDecoder.decode(pair.substring(0, eqIdx), StandardCharsets.UTF_8);
-                var value = URLDecoder.decode(pair.substring(eqIdx + 1), StandardCharsets.UTF_8);
-                map.put(key, value);
+                map.put(formDecode(pair.substring(0, eqIdx)), formDecode(pair.substring(eqIdx + 1)));
             } else if (!pair.isEmpty()) {
-                map.put(URLDecoder.decode(pair, StandardCharsets.UTF_8), "");
+                map.put(formDecode(pair), "");
             }
             start = ampIdx + 1;
         }
         return Collections.unmodifiableMap(map);
+    }
+
+    /**
+     * {@code s} decoded as the WHATWG URL Standard decodes {@code application/x-www-form-urlencoded}: {@code +} is a
+     * space, {@code %} and two hex digits a byte, the bytes read as UTF-8 (U+FFFD for a byte that is not), and a
+     * {@code %} that does not start such an escape ({@code %zz}, {@code %4}) stays as it is. {@code URLDecoder} threw
+     * on that malformed escape, and a handler that read the query was answered 500 (BUG-20261216-13).
+     */
+    private static String formDecode(String s) {
+        int pct = s.indexOf('%');
+        if (pct < 0) return s.indexOf('+') < 0 ? s : s.replace('+', ' ');
+        int len = s.length();
+        var out = new StringBuilder(len);
+        out.append(s.substring(0, pct).replace('+', ' '));
+        byte[] bytes = new byte[(len - pct) / 3 + 1];
+        int pending = 0;
+        int i = pct;
+        while (i < len) {
+            int b = escapedByte(s, i);
+            if (b >= 0) {
+                bytes[pending++] = (byte) b;
+                i += 3;
+            } else {
+                flush(out, bytes, pending);
+                pending = 0;
+                char c = s.charAt(i++);
+                out.append(c == '+' ? ' ' : c);
+            }
+        }
+        flush(out, bytes, pending);
+        return out.toString();
+    }
+
+    /** The byte of the escape at {@code i} ({@code %} and two hex digits), or -1 when none starts there. */
+    private static int escapedByte(String s, int i) {
+        if (s.charAt(i) != '%' || i + 2 >= s.length()) return -1;
+        int high = hexValue(s.charAt(i + 1));
+        int low = hexValue(s.charAt(i + 2));
+        return high < 0 || low < 0 ? -1 : (high << 4) | low;
+    }
+
+    /** The value of an ASCII hex digit, or -1: {@code Character.digit} would take other scripts' digits too. */
+    private static int hexValue(char c) {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    }
+
+    /** Appends the first {@code pending} decoded bytes of {@code bytes} as UTF-8 to {@code out}. */
+    private static void flush(StringBuilder out, byte[] bytes, int pending) {
+        if (pending > 0) out.append(new String(bytes, 0, pending, StandardCharsets.UTF_8));
     }
 
     private void grow() {

@@ -189,6 +189,8 @@ Behavior:
 * automatic `405 Method Not Allowed` with the `Allow` header when the path matches but not the method.
 * trailing slash transparent: `/users` and `/users/` map to the same route.
 * percent-decoding on path params: `/users/John%20Doe` → `pathParams().get("id") = "John Doe"`.
+* a pattern is matched on the path as it came: its literal segments are compared with the path's as plain strings, escapes included (RFC 3986 §6.2.1), so `/%61dmin` does not match a route `/admin`, nor `/caf%c3%a9` a route `/caf%C3%A9`. The path is split first, and a captured segment decoded afterwards (RFC 3986 §2.4). The captured segments are decoded only once the whole pattern matched and the route is chosen [.tag-new]#NEW#: a malformed escape in one of them (`/%zz/edit` for `/{a}/edit`) is answered `400 Bad Request` without running the handler, while a path that pattern does not match (`/%zz/view`) goes on to the later routes, the mounts and the 404, where it was answered `400` before (BUG-20261216-13).
+* `queryParams()` decodes the query string as the WHATWG URL Standard decodes `application/x-www-form-urlencoded` [.tag-new]#NEW#: `+` is a space, `%` and two hex digits a byte, the bytes read as UTF-8 (U+FFFD for a sequence that is not), and a `%` that does not start such an escape stays as it is (`?a=%zz` gives `%zz`, `?a=%4` gives `%4`). It threw on a malformed escape, and a handler that read the query was answered `500` (BUG-20261216-13).
 
 [#websocket-origins]
 ==== WebSocket routes: origin policy

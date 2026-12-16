@@ -30,6 +30,35 @@ cause hypothesis, and status.
   text may still hold any character; a caller that logs `statusMessage()` escapes it. Tests:
   `GrpcClientProtocolTest.a_malformed_response_field_resets_the_stream`, `Http2FieldsTest`.
 
+## BUG-20261216-13 — A malformed percent escape: `queryParams()` threw (500), and a capture's decode hid later routes
+
+- **Date**: 2026-12-16
+- **Status**: FIXED on `fix/chappe-query-escapes`
+- **Module**: `chappe-http` (`HttpRequestImpl.queryParams`), `chappe-api` (`DefaultRouterBuilder.CompiledRouter`)
+- **Symptom**: (1) `GET /search?q=%zz`: a handler that read `queryParams()` got the `IllegalArgumentException` of
+  `URLDecoder`, answered `500` and logged at `WARNING`, for a client's mistake, over HTTP/1.1 and HTTP/2. (2) With
+  the routes `/{a}/edit/{b}` then `/legacy%zz/view/{b}`, `GET /legacy%zz/view/1` was answered `400` by the first
+  route, which does not match it: the capture `legacy%zz` was decoded before its later literal segment `edit` was
+  compared. A later route, a mount or the 404 never saw such a request.
+- **Minimal repro**: `HttpRequestImplQueryParamsTest` (chappe-http), `RouterMalformedEscapeTest` (chappe-api),
+  `MalformedEscapeRoutingTest` (chappe-tests, HTTP/1.1 and HTTP/2).
+- **Cause**: `parseQueryString` decoded with `URLDecoder`, which throws on a malformed escape. `matchSegments`
+  decoded each captured segment as soon as it reached it, and the router answered `400` on a malformed one before
+  the rest of the pattern was compared (the fix of BUG-20261213-02).
+- **Fix**: the query string is decoded as the WHATWG URL Standard decodes `application/x-www-form-urlencoded`: `+`
+  is a space, `%` and two hex digits a byte, and a `%` that starts no such escape stays as it is. The router matches
+  each pattern on the path as it came, its literal segments and the path's compared as plain strings (RFC 3986
+  §6.2.1), splits the path first and decodes the captured segments afterwards (RFC 3986 §2.4), only once the whole
+  pattern matched and its method was chosen: a malformed escape there is still `400`, without running the handler
+  and without a log; any other path goes on to the later routes, the `405`, the mounts and the 404.
+- **Behaviour change**: a malformed escape in a capture of a path that matches only routes of other methods now gets
+  `405 Method Not Allowed` with its `Allow` header, where it got `400`: the method is chosen before the capture is
+  decoded.
+- **Known limits, unchanged by this fix**: a `+` in a captured path segment is still decoded to a space
+  (`URLDecoder`), which RFC 3986 does not do in a path; the hex digits of an escape are not normalised, so
+  `/caf%c3%a9` does not match a literal route `/caf%C3%A9`; and `/%61dmin` does not match a literal route `/admin`,
+  as before (a filter on `/admin` alone does not see it).
+
 ## BUG-20261213-12 — WebSocket routes: the same-origin check could not refuse an `http://` page on a TLS server
 
 - **Date**: 2026-12-13
