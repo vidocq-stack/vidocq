@@ -59,6 +59,37 @@ cause hypothesis, and status.
   `/caf%c3%a9` does not match a literal route `/caf%C3%A9`; and `/%61dmin` does not match a literal route `/admin`,
   as before (a filter on `/admin` alone does not see it).
 
+## BUG-20261216-15 — gRPC: a lost cancellation left its stream open on the server, and a call with an empty request was never answered
+
+- **Date**: 2026-12-16
+- **Status**: FIXED on `fix/chappe-grpc-cancel-empty-body`
+- **Module**: `chappe-grpc-client` (`ClientConnection`), `chappe-http` (`Http2Connection.completeHeaders`)
+- **Symptom 1 (client)**: a call whose deadline expires resets its stream with `RST_STREAM(CANCEL)`, written under the
+  lock that orders the `HEADERS` of the connection. When that lock stayed held past `writeTimeout` (the `HEADERS` of
+  another call, with large metadata, going out to a server that reads slowly but steadily), the reset was dropped
+  without a trace: the stream stayed open on the server until the connection ended. Closing a TLS connection also
+  ran under the connection's lock, and its `close_notify` could wait behind a stalled write for up to the write
+  timeout, holding every call and the reader.
+- **Symptom 2 (server)**: a gRPC call over HTTP/2 whose request `HEADERS` frame carries `END_STREAM`, with no `DATA`
+  frame (legal HTTP/2, an empty request), was never answered: its handler stayed blocked in `receive()` until the
+  stream idle timeout. `HEADERS` followed by an empty `DATA` frame with `END_STREAM` worked.
+- **Minimal repro**: (1) `writeTimeout(300 ms)`, a call with a 1 s deadline whose HEADERS reached a server that does
+  not answer, then the HEADERS lock held past the deadline and the write timeout: the server never sees a
+  `RST_STREAM` for the call nor the end of the connection. (2) A `Router.grpc` handler that calls `receive()`, and a raw HTTP/2 client that sends the call's
+  `HEADERS` with `END_STREAM`: no response within 5 s.
+- **Cause**: (1) the cancel thread returned when `tryLock` timed out, and ignored a failed write. (2) END_STREAM on
+  `HEADERS` half-closed the stream but did not end its body queue (`signalEndStream`): the gRPC call reads the
+  stream's body whatever the `HEADERS` said, and waited for a DATA frame that never came.
+- **Fix**: (1) a reset that cannot be written within `writeTimeout` closes the connection (the TCP socket first, so a
+  stalled write ends at once): the server ends the stream with it, and a `WARNING` is logged once per connection. The
+  cause is recorded before the socket is closed, so the calls left end `UNAVAILABLE` with `… a cancellation could not
+  be written within <n> ms` (or `… was interrupted before it was written`), not with the bare socket failure the
+  reader or a blocked sender would see. A reset whose write fails ends the connection too. A TLS socket is closed on
+  a virtual thread of its own, outside the lock. On a busy connection with a short write timeout, one reset that
+  waits past it ends every call in flight there. (2) END_STREAM on `HEADERS` also ends the request body: `receive()`
+  returns `null` at once, and the handler answers with the status it chooses. Tests: `GrpcClientCancelResetTest`
+  (holds the HEADERS lock to make the reset wait), `Http2GrpcTransportTest.aCallWhoseHeadersEndTheRequestReadsNoMessageAndIsAnswered`.
+
 ## BUG-20261213-12 — WebSocket routes: the same-origin check could not refuse an `http://` page on a TLS server
 
 - **Date**: 2026-12-13

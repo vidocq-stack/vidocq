@@ -155,6 +155,37 @@ class Http2GrpcTransportTest {
     }
 
     // ------------------------------------------------------------------
+    // 1c. A call whose request HEADERS carry END_STREAM has no message: its
+    //     handler's receive() returns null at once, and the call is answered.
+    // ------------------------------------------------------------------
+    @Test
+    void aCallWhoseHeadersEndTheRequestReadsNoMessageAndIsAnswered() throws Exception {
+        var received = new AtomicReference<String>("not read");
+        startServer("/empty", call -> {
+            byte[] message = call.receive();
+            received.set(message == null ? "end of stream" : "a message");
+            call.complete(GrpcStatus.INVALID_ARGUMENT, "no request message");
+        });
+
+        try (var socket = new Socket()) {
+            connectAndHandshake(socket);
+            var in = new DataInputStream(socket.getInputStream());
+            var out = new DataOutputStream(socket.getOutputStream());
+
+            // HEADERS with END_STREAM and no DATA frame: legal HTTP/2, an empty request.
+            sendGrpcRequestHeaders(out, 1, "/empty", true);
+            out.flush();
+            var seq = readUntilEndStream(in, 1);
+
+            assertEquals("end of stream", received.get());
+            assertEquals(
+                    Integer.toString(GrpcStatus.INVALID_ARGUMENT),
+                    seq.trailers().get("grpc-status"),
+                    seq.trailers().toString());
+        }
+    }
+
+    // ------------------------------------------------------------------
     // 2. Server-streaming: 1 in -> N out -> trailers OK
     // ------------------------------------------------------------------
     @Test

@@ -920,9 +920,12 @@ public final class Http2Connection {
             return;
         }
 
-        // Half-close remote if END_STREAM was set on HEADERS
+        // Half-close remote if END_STREAM was set on HEADERS. The body, empty, ends here too: a reader of it (a
+        // gRPC call reads the stream's body whatever the HEADERS said) sees its end at once instead of waiting
+        // for a DATA frame that never comes.
         boolean hasBody = !stream.headersEndStream();
         if (!hasBody) {
+            stream.signalEndStream();
             stream.halfCloseRemote();
         }
 

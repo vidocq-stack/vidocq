@@ -68,6 +68,8 @@ import io.vidocq.chappe.http.internal.Http2Fields;
  */
 final class ClientConnection implements Closeable {
 
+    private static final System.Logger LOG = System.getLogger(ClientConnection.class.getName());
+
     private static final byte[] PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
 
     /** The window each side starts with (RFC 9113 §6.9.2). */
@@ -86,6 +88,9 @@ final class ClientConnection implements Closeable {
     private static final int LAST_STREAM_ID = Integer.MAX_VALUE;
     private static final String USER_AGENT = "chappe-grpc-client";
     private static final String HTTPS = "https";
+
+    /** The start of the message of a call the connection ended under, followed by why. */
+    private static final String CONNECTION_LOST = "The connection to the gRPC server was lost: ";
 
     /** The outcome of a call the connection closed under before anything of it was sent: safe to run elsewhere. */
     private static final GrpcResponse NOT_SENT =
@@ -120,6 +125,12 @@ final class ClientConnection implements Closeable {
             new Http2Settings(4_096, false, Integer.MAX_VALUE, DEFAULT_WINDOW, MAX_FRAME_SIZE, Integer.MAX_VALUE);
     private boolean draining;
     private boolean closed;
+
+    /**
+     * Why the connection is being closed, when it closes for a reason of its own (a cancellation that could not be
+     * written): the outcome of every call still on it, whatever woke it. Under the lock.
+     */
+    private GrpcResponse closeCause;
 
     /** Reader thread only: what was read on the connection and not yet given back. */
     private int connectionUnacknowledged;
@@ -386,9 +397,9 @@ final class ClientConnection implements Closeable {
             // call opens another instead of waiting for the reader to notice.
             finish(
                     stream,
-                    GrpcResponses.failure(GrpcStatus.UNAVAILABLE, "Sending the request failed: " + e.getMessage(), e));
-            terminate(GrpcResponses.failure(
-                    GrpcStatus.UNAVAILABLE, "The connection to the gRPC server was lost: " + e.getMessage(), e));
+                    closeCauseOr(GrpcResponses.failure(
+                            GrpcStatus.UNAVAILABLE, "Sending the request failed: " + e.getMessage(), e)));
+            terminate(GrpcResponses.failure(GrpcStatus.UNAVAILABLE, CONNECTION_LOST + e.getMessage(), e));
         } catch (RuntimeException e) {
             finish(
                     stream,
@@ -437,6 +448,11 @@ final class ClientConnection implements Closeable {
         } finally {
             openLock.unlock();
         }
+    }
+
+    /** {@link #openLock}, which the HEADERS and the resets of the connection go out under; for its tests. */
+    ReentrantLock headersLock() {
+        return openLock;
     }
 
     /**
@@ -506,24 +522,78 @@ final class ClientConnection implements Closeable {
             lock.unlock();
         }
         if (id > 0) {
-            // Off the caller's thread: the write may wait behind a stalled one. Under openLock, so the reset never
-            // reaches the wire before the HEADERS of its stream. The wait for it is bounded by the write timeout: a
-            // write that blocks longer closes the connection, and the reset is then moot.
-            Thread.ofVirtual().name("chappe-grpc-client-cancel").start(() -> {
-                try {
-                    if (!openLock.tryLock(writeTimeout.toNanos(), TimeUnit.NANOSECONDS)) return;
-                } catch (InterruptedException _) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
-                try {
-                    writer.writeRstStream(id, Http2ErrorCode.CANCEL);
-                } catch (IOException _) {
-                    // The connection is gone: its reader fails what is left.
-                } finally {
-                    openLock.unlock();
-                }
-            });
+            // Off the caller's thread: the write may wait behind a stalled one.
+            Thread.ofVirtual().name("chappe-grpc-client-cancel").start(() -> sendCancel(id));
+        }
+    }
+
+    /**
+     * Writes {@code RST_STREAM(CANCEL)} on stream {@code id}, under {@link #openLock}, so the reset never reaches the
+     * wire before the HEADERS of its stream. The wait for that lock is bounded by the write timeout. A reset that
+     * cannot be written within it, behind the HEADERS of other calls going out to a server that reads slowly, is
+     * not dropped: the stream would stay open on the server for as long as the connection lives. The connection is
+     * closed instead, which ends the stream on the server, and the calls still on it end {@code UNAVAILABLE}.
+     * <p>
+     * A short write timeout on a busy connection is a trade-off: a single wait that passes it ends every call in
+     * flight on the connection, not only the one that was cancelled. Package-private for its tests.
+     */
+    void sendCancel(int id) {
+        try {
+            if (!openLock.tryLock(writeTimeout.toNanos(), TimeUnit.NANOSECONDS)) {
+                abandonConnection(id, "could not be written within " + writeTimeout.toMillis() + " ms");
+                return;
+            }
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            abandonConnection(id, "was interrupted before it was written");
+            return;
+        }
+        try {
+            writer.writeRstStream(id, Http2ErrorCode.CANCEL);
+        } catch (IOException e) {
+            // The write failed or outlasted the write timeout, which closed the socket: the stream ends with the
+            // connection, which this makes sure of.
+            terminate(GrpcResponses.failure(GrpcStatus.UNAVAILABLE, CONNECTION_LOST + e.getMessage(), e));
+        } finally {
+            openLock.unlock();
+        }
+    }
+
+    /**
+     * Closes the connection because the reset of stream {@code id} {@code why}. The outcome of the calls left is
+     * recorded before the socket is closed: the reader and a blocked sender, woken by the close, end their calls
+     * with it rather than with the bare socket failure. Logged once per connection, at {@code WARNING}, and not at
+     * all when the connection was closed already: the stream ended with it.
+     */
+    private void abandonConnection(int id, String why) {
+        GrpcResponse cause = GrpcResponses.failure(
+                GrpcStatus.UNAVAILABLE, "The connection to the gRPC server was closed: a cancellation " + why, null);
+        lock.lock();
+        try {
+            if (closed || closeCause != null) return;
+            closeCause = cause;
+        } finally {
+            lock.unlock();
+        }
+        LOG.log(
+                System.Logger.Level.WARNING,
+                "gRPC connection to {0}: the cancellation of stream {1} {2}; closing the connection so the server"
+                        + " ends the stream",
+                authority,
+                id,
+                why);
+        // The TCP socket first: it ends a write blocked on the server at once, which closing TLS may not.
+        closeQuietly(raw);
+        terminate(cause);
+    }
+
+    /** {@code fallback}, unless the connection is being closed for a reason of its own, recorded first. */
+    private GrpcResponse closeCauseOr(GrpcResponse fallback) {
+        lock.lock();
+        try {
+            return closeCause != null ? closeCause : fallback;
+        } finally {
+            lock.unlock();
         }
     }
 
@@ -578,8 +648,7 @@ final class ClientConnection implements Closeable {
             sendGoaway(e.errorCode());
             failure = GrpcResponses.failure(GrpcStatus.INTERNAL, "HTTP/2 protocol error: " + e.getMessage(), e);
         } catch (IOException | RuntimeException e) {
-            failure = GrpcResponses.failure(
-                    GrpcStatus.UNAVAILABLE, "The connection to the gRPC server was lost: " + e.getMessage(), e);
+            failure = GrpcResponses.failure(GrpcStatus.UNAVAILABLE, CONNECTION_LOST + e.getMessage(), e);
         }
         terminate(failure);
     }
@@ -930,33 +999,47 @@ final class ClientConnection implements Closeable {
         }
     }
 
-    /** Closes the transport and fails every call still in flight with {@code failure}. */
+    /**
+     * Closes the transport and fails every call still in flight with {@code failure}, or with the cause the
+     * connection recorded when it closes for a reason of its own.
+     */
     private void terminate(GrpcResponse failure) {
         List<ClientStream> left;
+        GrpcResponse outcome;
         lock.lock();
         try {
+            outcome = closeCause != null ? closeCause : failure;
             closeTransport();
             left = new ArrayList<>(streams.values());
         } finally {
             lock.unlock();
         }
         for (ClientStream stream : left) {
-            finish(stream, failure);
+            finish(stream, outcome);
         }
     }
 
-    /** Under the lock. */
+    /**
+     * Under the lock. A TCP socket is closed here: that never blocks. A TLS socket is closed on a thread of its own,
+     * outside the lock: closing it sends close_notify, which waits behind a write blocked on the server, up to the
+     * write timeout, and every call and the reader would wait that long for the lock.
+     */
     private void closeTransport() {
         if (closed) return;
         closed = true;
         changed.signalAll();
-        closeQuietly(socket);
+        if (socket instanceof SSLSocket) {
+            Thread.ofVirtual().name("chappe-grpc-client-close-" + authority).start(() -> closeQuietly(socket));
+        } else {
+            closeQuietly(socket);
+        }
     }
 
     /**
      * Closes the connection: the calls in flight end with {@code UNAVAILABLE}. It sends GOAWAY first, but waits for
      * that write {@link #CLOSE_GRACE} at most: behind a write blocked on a server that stopped reading, it closes the
-     * TCP socket instead, which ends that write too.
+     * TCP socket instead, which ends that write too. A TLS socket is closed on a thread of its own: it may still be
+     * open for a moment once this method returned.
      */
     @Override
     public void close() {

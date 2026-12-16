@@ -57,7 +57,7 @@ A call does not throw because of the network: it returns a `GrpcResponse` whose 
 | `UNAVAILABLE`
 | the server cannot be reached, the TLS handshake fails, the server does not speak HTTP/2, the connection drops or a write to it passes `writeTimeout`, a `GOAWAY` leaves the call unprocessed, `RST_STREAM(REFUSED_STREAM)`, or HTTP status 429, 502, 503 or 504
 | `DEADLINE_EXCEEDED`
-| the deadline expires first; the stream is reset with `RST_STREAM(CANCEL)` and the connection serves the next call
+| the deadline expires first; the stream is reset with `RST_STREAM(CANCEL)` and the connection serves the next call. A reset that cannot be written within `writeTimeout` (it waits behind the `HEADERS` of other calls going out to a server that reads slowly) closes the connection instead, so the stream does not stay open on the server; the other calls on it end with `UNAVAILABLE` (`The connection to the gRPC server was closed: a cancellation could not be written within 300 ms`), and a `WARNING` is logged once for the connection [.tag-new]#NEW# (BUG-20261216-15). On a busy connection a short `writeTimeout` is a trade-off: a single reset that waits past it ends every call in flight on the connection
 | `RESOURCE_EXHAUSTED`
 | the response message is larger than `maxResponseMessageSize` (4 MiB by default); the stream is reset with `RST_STREAM(CANCEL)`. Also `RST_STREAM(ENHANCE_YOUR_CALM)`
 | `INTERNAL`
