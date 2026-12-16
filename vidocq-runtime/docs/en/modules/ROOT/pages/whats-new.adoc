@@ -32,6 +32,7 @@ New in the `{project-version}` development line — everything listed here lande
 
 == Fixes
 
+* A listener of `vidocq.chappe.listeners` whose certificate came from environment variables alone (`VIDOCQ_CHAPPE_LISTENER_ADMIN_TLS_CERT`, `..._TLS_KEY`) started in plain HTTP, without a word; it now speaks TLS, and a `tls.` key set without a certificate fails the start, wherever it comes from. The HSTS keys of every TLS listener (`VIDOCQ_HTTPS_HSTS_MAX_AGE`, ...) and the trusted proxies (`VIDOCQ_HTTP_PROXY_TRUSTED`, ...) given as variables alone were ignored too (BUG-20261216-05). A `VIDOCQ_TLS_*` or `VIDOCQ_HTTPS_*` variable set without key material, port and host included (`VIDOCQ_HTTPS_PORT=8443` alone, for instance), now fails the start, as the same key does from a file or a `-D` option. See xref:modules/vidocq-runtime-extensions.adoc#https-named-listener[TLS on a listener of `vidocq.chappe.listeners`].
 * The start stops when `vidocq.tls.key` is not the key of `vidocq.tls.cert`, or a key store entry holds the key of another certificate, and names both. The application started, and every TLS handshake failed (BUG-20261205-12).
 * A key under `vidocq.tls.`, `vidocq.https.` or `vidocq.chappe.listener.<name>.tls.` that does not exist fails the start with the accepted ones, and a key its mount does not read is named at WARNING; both were ignored (BUG-20261205-13).
 * A configuration value of the wrong type names its key: `vidocq.http.port=abc is not a valid Integer`, no longer `For input string: "abc"`. A port outside 0 to 65535 does too (BUG-20261205-14).

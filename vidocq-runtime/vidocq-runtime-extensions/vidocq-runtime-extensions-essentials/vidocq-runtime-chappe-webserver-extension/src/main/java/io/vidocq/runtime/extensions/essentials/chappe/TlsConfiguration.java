@@ -22,12 +22,12 @@ package io.vidocq.runtime.extensions.essentials.chappe;
 import io.vidocq.chappe.api.ClientAuth;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeSet;
 
 import javax.net.ssl.SSLContext;
 
@@ -58,6 +58,8 @@ final class TlsConfiguration {
 
     /** The keys of {@value #HTTPS_PREFIX}, without it; {@link Hsts} checks its own. */
     private static final List<String> HTTPS_KEYS = List.of("port", "host", "hsts.*");
+    /** The keys of {@value #HTTPS_PREFIX} that place the listener, read by name: a variable may hold them. */
+    private static final List<String> HTTPS_LISTENER_KEYS = List.of("port", "host");
 
     /** The port of the HTTPS listener when {@value #HTTPS_PORT} is not set. */
     static final int DEFAULT_PORT = 8443;
@@ -132,7 +134,8 @@ final class TlsConfiguration {
     static Optional<Https> ofListener(VidocqConfig config, ChappeListener listener) {
         String prefix = LISTENER_PREFIX + listener.name() + ".tls.";
         String hstsPrefix = LISTENER_PREFIX + listener.name() + ".hsts.";
-        List<String> set = TlsMaterial.keysSet(config, prefix);
+        // Read, not looked for among the names: a key of the environment would leave the listener in plain HTTP.
+        List<String> set = TlsMaterial.keysSet(config, prefix, TlsMaterial.KEYS);
         if (set.isEmpty()) {
             checkNoHsts(config, listener, hstsPrefix);
             return Optional.empty();
@@ -158,7 +161,7 @@ final class TlsConfiguration {
      * (RFC 6797 section 7.2), so the key would do nothing.
      */
     private static void checkNoHsts(VidocqConfig config, ChappeListener listener, String hstsPrefix) {
-        List<String> set = TlsMaterial.keysSet(config, hstsPrefix);
+        List<String> set = TlsMaterial.keysSet(config, hstsPrefix, Hsts.KEYS);
         if (set.isEmpty()) {
             return;
         }
@@ -192,14 +195,10 @@ final class TlsConfiguration {
 
     /** The keys of the two namespaces that are set, which do nothing without key material. */
     private static List<String> orphanKeys(VidocqConfig config) {
-        List<String> set = new ArrayList<>();
-        for (String name : config.getPropertyNames()) {
-            if ((name.startsWith(HTTPS_PREFIX) || name.startsWith(TLS_PREFIX)) && value(config, name).isPresent()) {
-                set.add(name);
-            }
-        }
-        set.sort(null);
-        return set;
+        TreeSet<String> set = new TreeSet<>(TlsMaterial.keysSet(config, HTTPS_PREFIX, HTTPS_LISTENER_KEYS));
+        set.addAll(TlsMaterial.keysSet(config, HSTS_PREFIX, Hsts.KEYS));
+        set.addAll(TlsMaterial.keysSet(config, TLS_PREFIX, TlsMaterial.KEYS));
+        return List.copyOf(set);
     }
 
     private static int port(VidocqConfig config) {

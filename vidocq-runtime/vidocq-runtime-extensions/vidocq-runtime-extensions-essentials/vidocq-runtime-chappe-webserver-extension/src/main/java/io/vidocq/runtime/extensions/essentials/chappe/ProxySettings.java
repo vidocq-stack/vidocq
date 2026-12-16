@@ -99,7 +99,7 @@ record ProxySettings(TrustedProxies trusted, Style style) {
         if (!ChappeListener.DEFAULT.equals(listenerName) && !ChappeListener.HTTPS.equals(listenerName)) {
             return read(config, prefix);
         }
-        List<String> set = TlsMaterial.keysSet(config, prefix);
+        List<String> set = TlsMaterial.keysSet(config, prefix, KEYS);
         if (!set.isEmpty()) {
             throw new IllegalArgumentException(String.join(", ", set) + " set, but the proxies of the "
                     + ChappeListener.DEFAULT + " and " + ChappeListener.HTTPS + " listeners are those of "
@@ -116,7 +116,7 @@ record ProxySettings(TrustedProxies trusted, Style style) {
      *         is set without {@value #TRUSTED_KEY}
      */
     static Optional<ProxySettings> read(VidocqConfig config, String prefix) {
-        List<String> set = TlsMaterial.keysSet(config, prefix);
+        List<String> set = TlsMaterial.keysSet(config, prefix, KEYS);
         if (set.isEmpty()) {
             return Optional.empty();
         }

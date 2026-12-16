@@ -70,7 +70,8 @@ record Hsts(Duration maxAge, boolean includeSubDomains, boolean preload) {
     /** The shortest max-age the preload lists accept. */
     static final Duration ONE_YEAR = Duration.ofDays(365);
 
-    private static final List<String> KEYS = List.of(MAX_AGE_KEY, INCLUDE_SUB_DOMAINS_KEY, PRELOAD_KEY);
+    /** The keys of an HSTS prefix, without it. */
+    static final List<String> KEYS = List.of(MAX_AGE_KEY, INCLUDE_SUB_DOMAINS_KEY, PRELOAD_KEY);
 
     /**
      * Reads the HSTS keys of {@code prefix}, such as {@code vidocq.https.hsts.}.
@@ -81,7 +82,7 @@ record Hsts(Duration maxAge, boolean includeSubDomains, boolean preload) {
      *         max-age
      */
     static Optional<Hsts> read(VidocqConfig config, String prefix) {
-        List<String> set = TlsMaterial.keysSet(config, prefix);
+        List<String> set = TlsMaterial.keysSet(config, prefix, KEYS);
         if (set.isEmpty()) {
             return Optional.empty();
         }

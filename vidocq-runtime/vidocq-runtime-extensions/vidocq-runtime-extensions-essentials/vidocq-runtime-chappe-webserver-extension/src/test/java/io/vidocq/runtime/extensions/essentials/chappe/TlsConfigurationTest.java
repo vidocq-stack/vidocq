@@ -533,6 +533,85 @@ class TlsConfigurationTest {
         assertTrue(e.getMessage().contains("vidocq.tls.cert"), e.getMessage());
     }
 
+    @Test
+    void aNamedListenerTakesItsKeyMaterialAndHstsFromEnvironmentVariables() {
+        // The environment lists VIDOCQ_CHAPPE_LISTENER_ADMIN_TLS_CERT, never the dotted key: only a read finds it.
+        ChappeListener admin = ChappeListener.http("admin", "127.0.0.1", 9443);
+        TestConfig config = TestConfig.ofEnvironment(Map.of(
+                "VIDOCQ_CHAPPE_LISTENER_ADMIN_TLS_CERT", files.serverCert.toString(),
+                "VIDOCQ_CHAPPE_LISTENER_ADMIN_TLS_KEY", files.serverKey.toString(),
+                "VIDOCQ_CHAPPE_LISTENER_ADMIN_HSTS_MAX_AGE", "P365D"));
+
+        TlsConfiguration.Https https = TlsConfiguration.ofListener(config, admin).orElseThrow();
+
+        assertEquals("TLSv1.3", https.sslContext().getProtocol());
+        assertEquals("max-age=31536000", https.hsts().header());
+    }
+
+    @Test
+    void aTlsKeyOfANamedListenerInTheEnvironmentWithoutKeyMaterialFails() {
+        ChappeListener admin = ChappeListener.http("admin", "127.0.0.1", 9090);
+        TestConfig config = TestConfig.ofEnvironment(Map.of(
+                "VIDOCQ_CHAPPE_LISTENER_ADMIN_TLS_KEY_STORE_PASSWORD", TlsFiles.PASSWORD));
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> TlsConfiguration.ofListener(config, admin));
+        assertTrue(e.getMessage().contains("vidocq.chappe.listener.admin.tls.key-store-password"), e.getMessage());
+        assertFalse(e.getMessage().contains(TlsFiles.PASSWORD), e.getMessage());
+    }
+
+    @Test
+    void anHstsKeyOfAPlainNamedListenerInTheEnvironmentFails() {
+        ChappeListener admin = ChappeListener.http("admin", "127.0.0.1", 9090);
+        TestConfig config = TestConfig.ofEnvironment(Map.of("VIDOCQ_CHAPPE_LISTENER_ADMIN_HSTS_MAX_AGE", "P365D"));
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> TlsConfiguration.ofListener(config, admin));
+        assertTrue(e.getMessage().contains("vidocq.chappe.listener.admin.hsts.max-age"), e.getMessage());
+    }
+
+    @Test
+    void theHttpsListenerTakesItsHstsFromEnvironmentVariables() {
+        TestConfig config = TestConfig.ofEnvironment(Map.of(
+                "VIDOCQ_TLS_CERT", files.serverCert.toString(),
+                "VIDOCQ_TLS_KEY", files.serverKey.toString(),
+                "VIDOCQ_HTTPS_HSTS_MAX_AGE", "P365D",
+                "VIDOCQ_HTTPS_HSTS_INCLUDE_SUB_DOMAINS", "true"));
+
+        TlsConfiguration.Https https = TlsConfiguration.from(config, "10.0.0.7").orElseThrow();
+
+        assertEquals("max-age=31536000; includeSubDomains", https.hsts().header());
+    }
+
+    @Test
+    void aKeyOfTheHttpsListenerInTheEnvironmentWithoutKeyMaterialFails() {
+        TestConfig config = TestConfig.ofEnvironment(Map.of("VIDOCQ_TLS_CLIENT_AUTH", "required"));
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> TlsConfiguration.from(config, "10.0.0.7"));
+        assertTrue(e.getMessage().contains("vidocq.tls.client-auth"), e.getMessage());
+    }
+
+    @Test
+    void anHttpsPortInTheEnvironmentWithoutKeyMaterialFails() {
+        TestConfig config = TestConfig.ofEnvironment(Map.of("VIDOCQ_HTTPS_PORT", "8443"));
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> TlsConfiguration.from(config, "10.0.0.7"));
+        assertTrue(e.getMessage().startsWith("vidocq.https.port set, but no server certificate"), e.getMessage());
+        assertFalse(e.getMessage().contains("8443"), e.getMessage());
+    }
+
+    @Test
+    void anHttpsHostInTheEnvironmentWithoutKeyMaterialFails() {
+        TestConfig config = TestConfig.ofEnvironment(Map.of("VIDOCQ_HTTPS_HOST", "192.0.2.10"));
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> TlsConfiguration.from(config, "10.0.0.7"));
+        assertTrue(e.getMessage().startsWith("vidocq.https.host set, but no server certificate"), e.getMessage());
+        assertFalse(e.getMessage().contains("192.0.2.10"), e.getMessage());
+    }
+
     private static Map<String, String> pem() {
         return pem(files.serverCert, files.serverKey);
     }

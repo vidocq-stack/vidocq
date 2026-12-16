@@ -5,6 +5,48 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261216-05 — A named Chappe listener whose TLS keys come from environment variables starts in plain HTTP
+
+- **Date**: 2026-12-16
+- **Status**: FIXED (`fix/chappe-named-listener-tls`)
+- **Module**: `vidocq-runtime-chappe-webserver-extension` (`TlsMaterial.keysSet`, `TlsConfiguration.ofListener`,
+  `TlsConfiguration.orphanKeys`, `Hsts.read`, `ProxySettings`)
+- **Symptom**: a listener of `vidocq.chappe.listeners` given its certificate through environment variables alone
+  (`VIDOCQ_CHAPPE_LISTENER_ADMIN_TLS_CERT`, `VIDOCQ_CHAPPE_LISTENER_ADMIN_TLS_KEY`) started without TLS, serving
+  plain HTTP on its port, with no error and no warning, although the documentation promises no fallback to plain
+  HTTP. Its HSTS keys (`VIDOCQ_CHAPPE_LISTENER_ADMIN_HSTS_MAX_AGE`) were lost the same way, and so were those of the
+  `https` listener (`VIDOCQ_HTTPS_HSTS_MAX_AGE`) and the trusted proxies (`VIDOCQ_HTTP_PROXY_TRUSTED`,
+  `VIDOCQ_CHAPPE_LISTENER_<NAME>_PROXY_TRUSTED`). A `vidocq.tls.*` or `vidocq.https.*` key given as a variable
+  without key material was ignored instead of failing the start. The key material of the `https` listener itself was
+  not affected: it is read by name.
+- **Minimal repro**: a configuration whose only source is the environment, holding
+  `VIDOCQ_CHAPPE_LISTENER_ADMIN_TLS_CERT` and `..._TLS_KEY`: `TlsConfiguration.ofListener` answered empty
+  (`TlsConfigurationTest.aNamedListenerTakesItsKeyMaterialAndHstsFromEnvironmentVariables` and the four tests after
+  it, `ProxySettingsTest.theProxiesAreReadFromEnvironmentVariables`, both with `TestConfig.ofEnvironment`).
+- **Cause**: whether a listener had TLS, HSTS or proxies was decided by looking for names under the dotted prefix in
+  `getPropertyNames()`. The environment source lists the variables under their own names (`VIDOCQ_..._TLS_CERT`),
+  which never start with `vidocq.chappe.listener.admin.tls.`; only `getValue` of the dotted key maps to them.
+- **Fix**: `TlsMaterial.keysSet(config, prefix, known)` adds to the listed names each known key of the prefix that a
+  read finds. The decisions use it: `ofListener` (a `tls.` key set without a certificate fails the start, as from a
+  file), `checkNoHsts`, `Hsts.read`, `ProxySettings.read`/`ofListener` and `orphanKeys` of the `https` listener. The
+  check for unknown keys still works from the listed names: an unknown key cannot be read by name, so a mistyped
+  variable is not reported there. The environment variable audit of the start (`VIDOCQ-CFG-003`) does not make up
+  for it: it names a variable only when no other variable of the same listener is known, so
+  `VIDOCQ_CHAPPE_LISTENER_ADMIN_TLS_CRT` next to `VIDOCQ_CHAPPE_LISTENER_ADMIN_PORT` goes unreported, and
+  `configuration.adoc` says that environment variables are not checked.
+- **Limit**: when every TLS variable of a listener is mistyped, no known key is read, and the listener still starts
+  in plain HTTP, without a word: the fix covers keys that are read, not names that resolve to nothing.
+- **Not done** (same lookup of `getPropertyNames()` with a dotted prefix, elsewhere; the names there are not known in
+  advance, so a read cannot replace it):
+  - `ChappeMountConfigExtension.collectMountNames` (`vidocq.http.mount.<name>.*`), `FoyExtension` and
+    `CassiniExtension` (`vidocq.http.mount.*.type`), `GrimmOpenApiExtension` (restful mounts),
+    `ServletSecurity` (`vidocq.servlet.users.<name>.*`): a mount or a user declared in variables alone is not seen;
+    `configuration.adoc` documents that these need a key in a file, and the start reports such a variable.
+  - `UndeclaredListeners` (`*.listener` keys, only for the message), `MountKeys.unread` (unknown keys of a mount).
+  - Humboldt `MpConfigBridge` and `HumboldtExtension` copy the `otel.*` names MicroProfile Config lists into the
+    environment form; the keys OpenTelemetry knows are read by name there, but an `OTEL_*` variable that only this
+    walk would bridge is not seen. Not checked further.
+
 ## BUG-20261215-13 — `vidocq:jlink` took a jar's illegal directory names for packages and quoted them raw
 
 - **Date**: 2026-12-15

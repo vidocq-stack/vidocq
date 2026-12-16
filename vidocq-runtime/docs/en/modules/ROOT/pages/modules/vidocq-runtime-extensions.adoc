@@ -372,6 +372,8 @@ Two keys, `vidocq.tls.cert` and `vidocq.tls.key`, start a second listener, `http
 
 A listener of your own has its own certificate, HSTS and proxies, under `vidocq.chappe.listener.<name>.`: xref:{page-component-version}@chappe::https.adoc#https-named-listener[Chappe, HTTPS on another listener].
 
+These keys may come from environment variables alone, as any other: `VIDOCQ_CHAPPE_LISTENER_ADMIN_TLS_CERT` and `VIDOCQ_CHAPPE_LISTENER_ADMIN_TLS_KEY` put the listener `admin` on TLS, and `VIDOCQ_CHAPPE_LISTENER_ADMIN_HSTS_MAX_AGE` adds its HSTS header. Once one of its `tls.` keys is read, wherever it comes from, a listener does not fall back to plain HTTP: the start fails unless the listener gets its certificate, and an `hsts.` key set for a listener without one fails the start too. A variable whose name is mistyped is read as no key at all: check the startup report, which names each listener that speaks TLS. The keys of `vidocq.tls.*`, `vidocq.https.*` and `vidocq.https.hsts.*` of the `https` listener are read the same way, and so are the trusted proxies of `vidocq.http.proxy.*` and `vidocq.chappe.listener.<name>.proxy.*`.
+
 [#extension-listeners]
 === A listener of an extension's own
 

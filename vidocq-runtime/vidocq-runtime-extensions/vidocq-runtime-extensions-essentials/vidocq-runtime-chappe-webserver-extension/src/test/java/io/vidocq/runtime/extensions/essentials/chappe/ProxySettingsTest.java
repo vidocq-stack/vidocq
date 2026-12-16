@@ -116,6 +116,28 @@ class ProxySettingsTest {
         assertFalse(read(Map.of(TRUSTED, "10.0.0.0/8"), "default").trusted().trustsEveryAddress());
     }
 
+    @Test
+    void theProxiesAreReadFromEnvironmentVariables() {
+        // The environment lists VIDOCQ_HTTP_PROXY_TRUSTED, never the dotted key: only a read finds it.
+        TestConfig config = TestConfig.ofEnvironment(Map.of(
+                "VIDOCQ_HTTP_PROXY_TRUSTED", "10.0.0.0/8",
+                "VIDOCQ_CHAPPE_LISTENER_ADMIN_PROXY_TRUSTED", "192.168.0.1",
+                "VIDOCQ_CHAPPE_LISTENER_ADMIN_PROXY_HEADERS", "x-forwarded"));
+
+        assertEquals("Forwarded from 10.0.0.0/8", ProxySettings.ofListener(config, "default").orElseThrow().describe());
+        assertEquals("X-Forwarded-* from 192.168.0.1", ProxySettings.ofListener(config, "admin").orElseThrow()
+                .describe());
+    }
+
+    @Test
+    void aListenerKeyOfTheDefaultListenerInTheEnvironmentIsRefused() {
+        TestConfig config = TestConfig.ofEnvironment(Map.of("VIDOCQ_CHAPPE_LISTENER_DEFAULT_PROXY_TRUSTED", "::1"));
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> ProxySettings.ofListener(config, "default"));
+        assertTrue(e.getMessage().startsWith("vidocq.chappe.listener.default.proxy.trusted set"), e.getMessage());
+    }
+
     private static ProxySettings read(Map<String, String> config, String listener) {
         return ProxySettings.ofListener(TestConfig.of(config), listener).orElseThrow();
     }

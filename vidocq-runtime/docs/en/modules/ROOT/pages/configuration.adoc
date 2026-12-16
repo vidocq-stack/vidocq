@@ -370,7 +370,7 @@ With an expression, the value itself can be required from the environment: `vido
 | a JNDI name: xref:modules/vidocq-runtime-extensions.adoc#naming[JNDI `java:` names]
 |===
 
-Named *listeners* are the exception. `vidocq.chappe.listeners` lists their names, so variables are enough: `VIDOCQ_CHAPPE_LISTENERS=default,internal` and `VIDOCQ_CHAPPE_LISTENER_INTERNAL_PORT=8090` start a second listener.
+Named *listeners* are the exception. `vidocq.chappe.listeners` lists their names, so variables are enough: `VIDOCQ_CHAPPE_LISTENERS=default,internal` and `VIDOCQ_CHAPPE_LISTENER_INTERNAL_PORT=8090` start a second listener. Its TLS, HSTS and trusted proxy keys can be given as variables as well: `VIDOCQ_CHAPPE_LISTENER_INTERNAL_TLS_CERT` and `VIDOCQ_CHAPPE_LISTENER_INTERNAL_TLS_KEY` put it on TLS (xref:modules/vidocq-runtime-extensions.adoc#https-named-listener[TLS on a listener of `vidocq.chappe.listeners`]).
 
 [#check]
 === Is my setting applied?

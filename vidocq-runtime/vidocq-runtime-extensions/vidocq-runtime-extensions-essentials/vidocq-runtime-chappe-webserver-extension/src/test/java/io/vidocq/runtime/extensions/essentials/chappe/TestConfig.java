@@ -27,6 +27,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -39,10 +40,27 @@ final class TestConfig implements VidocqConfig {
 
     private final Map<String, String> data;
     private final List<ConfigSource> sources;
+    /** Whether {@link #data} holds environment variables, which a dotted key reaches by its upper-case form. */
+    private final boolean environment;
 
     private TestConfig(Map<String, String> data, List<ConfigSource> sources) {
+        this(data, sources, false);
+    }
+
+    private TestConfig(Map<String, String> data, List<ConfigSource> sources, boolean environment) {
         this.data = data;
         this.sources = sources;
+        this.environment = environment;
+    }
+
+    /**
+     * Environment variables, as the runtime's environment source answers them: {@link #getPropertyNames()} lists
+     * their own names, such as {@code VIDOCQ_TLS_CERT}, and a dotted key finds its variable through
+     * {@link #getValue(String)}, each character that is neither a letter nor a digit turned into {@code _}, upper
+     * case.
+     */
+    static TestConfig ofEnvironment(Map<String, String> variables) {
+        return new TestConfig(variables, List.of(), true);
     }
 
     /** One flat set of values, with no source behind them. */
@@ -89,7 +107,13 @@ final class TestConfig implements VidocqConfig {
 
     @Override
     public Optional<String> getValue(String key) {
-        return Optional.ofNullable(data.get(key));
+        String value = data.get(key);
+        if (value == null && environment) {
+            StringBuilder variable = new StringBuilder(key.length());
+            key.chars().forEach(c -> variable.append(Character.isLetterOrDigit(c) ? (char) c : '_'));
+            value = data.get(variable.toString().toUpperCase(Locale.ROOT));
+        }
+        return Optional.ofNullable(value);
     }
 
     @Override

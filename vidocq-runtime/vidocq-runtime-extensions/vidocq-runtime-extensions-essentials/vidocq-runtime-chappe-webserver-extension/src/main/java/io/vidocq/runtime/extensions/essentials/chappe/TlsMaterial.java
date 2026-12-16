@@ -47,6 +47,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 import javax.crypto.EncryptedPrivateKeyInfo;
@@ -91,7 +92,8 @@ record TlsMaterial(VidocqConfig config, String prefix) {
     static final String PROTOCOLS = "protocols";
     static final String CIPHER_SUITES = "cipher-suites";
 
-    private static final List<String> KEYS = List.of(CERT, KEY, KEY_PASSWORD, KEY_STORE, KEY_STORE_PASSWORD,
+    /** The keys of a TLS prefix, without it. */
+    static final List<String> KEYS = List.of(CERT, KEY, KEY_PASSWORD, KEY_STORE, KEY_STORE_PASSWORD,
             KEY_STORE_TYPE, KEY_ALIAS, TRUST_CERT, TRUST_STORE, TRUST_STORE_PASSWORD, TRUST_STORE_TYPE, CLIENT_AUTH,
             PROTOCOLS, CIPHER_SUITES);
 
@@ -122,7 +124,29 @@ record TlsMaterial(VidocqConfig config, String prefix) {
         return new TlsMaterial(config, prefix).read();
     }
 
-    /** The keys of {@code prefix} that are set, sorted. */
+    /**
+     * The keys of {@code prefix} that are set, sorted: those a source lists under the prefix, and each of
+     * {@code known} that a read finds. A source may list a key under a name of its own, as the environment lists
+     * {@code VIDOCQ_CHAPPE_LISTENER_ADMIN_TLS_CERT}: only a read of the dotted key finds it, so the keys that decide
+     * whether a setting is there are read, not looked for among the names (BUG-20261216-05).
+     *
+     * @param known the keys of the prefix, without it
+     */
+    static List<String> keysSet(VidocqConfig config, String prefix, List<String> known) {
+        TreeSet<String> set = new TreeSet<>(keysSet(config, prefix));
+        for (String key : known) {
+            if (value(config, prefix + key).isPresent()) {
+                set.add(prefix + key);
+            }
+        }
+        return List.copyOf(set);
+    }
+
+    /**
+     * The keys of {@code prefix} that a source lists and that are set, sorted: what checks for unknown keys, which
+     * cannot be read by name. A key of the environment is not among them; {@link #keysSet(VidocqConfig, String, List)}
+     * finds the known ones.
+     */
     static List<String> keysSet(VidocqConfig config, String prefix) {
         List<String> set = new ArrayList<>();
         for (String name : config.getPropertyNames()) {
