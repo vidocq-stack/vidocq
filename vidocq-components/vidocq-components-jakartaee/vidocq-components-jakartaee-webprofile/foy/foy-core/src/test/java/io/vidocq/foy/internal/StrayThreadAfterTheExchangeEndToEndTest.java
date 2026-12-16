@@ -138,7 +138,7 @@ class StrayThreadAfterTheExchangeEndToEndTest {
     }
 
     /**
-     * A head that cannot be built (here a session cookie the cookie rules refuse) is answered with a 500,
+     * A head that cannot be built (here a cookie whose value the cookie rules refuse) is answered with a 500,
      * and the connection reads no next request until the pipeline ended: the servlet that still runs keeps
      * reading its own request, the thread it started reads an ended one, and the second request is served on
      * the same connection afterwards.
@@ -224,8 +224,6 @@ class StrayThreadAfterTheExchangeEndToEndTest {
                 new ServletDispatcher.Mapping(UrlPatternMatcher.of("/target"), target, "target"),
                 new ServletDispatcher.Mapping(UrlPatternMatcher.of("/second"), second, "second"));
         var context = new VidocqServletContext("/");
-        // A cookie name the cookie rules refuse: the head of a response that carries a new session fails.
-        context.getSessionCookieConfig().setName("bad name");
         var sessions = new SessionManager(new InMemorySessionStore(), context, 1800);
         var bridge = new ChappeServletBridge(new ServletDispatcher(mappings),
                 new FilterRegistry(List.of()), TestSecurity.permitAll(context), sessions, "/");
@@ -263,12 +261,14 @@ class StrayThreadAfterTheExchangeEndToEndTest {
     }
 
     /**
-     * A new session whose cookie cannot be written: the commit fails. The servlet then waits for the second
-     * request, which must not come while it runs, and reads its own request.
+     * A cookie changed, once added, to a value its {@code Set-Cookie} line cannot carry: the commit fails. The
+     * servlet then waits for the second request, which must not come while it runs, and reads its own request.
      */
     private void failCommit(HttpServletRequest req, HttpServletResponse resp) {
         Thread.ofVirtual().start(() -> readLater(req));
-        req.getSession(true);
+        Cookie late = new Cookie("late", "valid");
+        resp.addCookie(late);
+        late.setValue("a;b");
         try {
             resp.flushBuffer();
             own.complete("the commit did not fail");

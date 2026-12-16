@@ -52,6 +52,8 @@ public final class WebSecurity {
     private final boolean refuseAll;
     /** Set once the unconfigured context has explained, once, why it refuses every request. */
     private final AtomicBoolean warned = new AtomicBoolean();
+    /** Set once a failure of the {@link AccessControl} in {@link #guards} was logged. */
+    private final AtomicBoolean policyFailureReported = new AtomicBoolean();
 
     /**
      * The security of a context the deployer has not configured: it fails closed. Every request
@@ -117,11 +119,38 @@ public final class WebSecurity {
      * guarantee, or it is the FORM login action. Asked before anything depends on whether a
      * resource exists there, so a protected path gets the same answer either way (BUG-20261212-19).
      * The fail-closed security of an unconfigured context is left out: it guards nothing in particular.
+     * An installed {@link AccessControl} that refuses an anonymous caller the path guards it too, and so does one
+     * that throws (BUG-20261216-01); a {@link RequestAuthentication} runtime is not asked, it needs the request.
      */
     public boolean guards(String canonicalPath, String method) {
         if (authenticator instanceof FormAuthenticator form && form.isLoginAction(canonicalPath)) return true;
         Decision decision = constraints.decide(canonicalPath, method);
-        return decision.access() != Decision.Access.UNCHECKED || decision.confidential();
+        if (decision.access() != Decision.Access.UNCHECKED || decision.confidential()) return true;
+        return refusesAnonymous(settings.accessControl(), canonicalPath, method);
+    }
+
+    /** Whether {@code control} ({@code null}: none installed) refuses, or fails to decide, an anonymous request. */
+    private boolean refusesAnonymous(AccessControl control, String canonicalPath, String method) {
+        if (control == null) return false;
+        try {
+            return !control.permits(canonicalPath, method, null, ConstraintTable.constraintsOf(constraints));
+        } catch (RuntimeException failure) {
+            reportPolicyFailure(failure);
+            return true;
+        }
+    }
+
+    /**
+     * Logs, once for this context, that its {@link AccessControl} threw while {@link #guards} asked it: the paths it
+     * fails on are then claimed by the application. Later failures are not logged, so a policy that keeps failing
+     * cannot flood the log; the message names the exception's class only, never a request value.
+     */
+    private void reportPolicyFailure(RuntimeException failure) {
+        if (policyFailureReported.compareAndSet(false, true)) {
+            LOG.log(System.Logger.Level.WARNING, "the access control policy threw {0} when asked whether an"
+                    + " anonymous caller may reach a path; such paths are kept by the application (fail closed),"
+                    + " and later failures are not logged", failure.getClass().getName());
+        }
     }
 
     /**

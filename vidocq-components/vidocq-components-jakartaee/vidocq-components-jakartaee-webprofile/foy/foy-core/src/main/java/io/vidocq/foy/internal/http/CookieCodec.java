@@ -123,6 +123,74 @@ public final class CookieCodec {
         }
     }
 
+    /** The longest part of a refused name a message quotes. */
+    private static final int QUOTED_NAME_LENGTH = 64;
+
+    /**
+     * Returns {@code name} when a {@link Cookie} can carry it as its name, the rule the cookie's constructor applies
+     * when a response creates it: not empty, no control character, space, separator ({@code ;}, {@code ,},
+     * {@code =}, ...) nor non-ASCII character. Otherwise throws an {@link IllegalArgumentException} naming
+     * {@code what} and quoting the name escaped and cut to a bounded length.
+     */
+    public static String checkCookieName(String what, String name) {
+        try {
+            return probe(name).getName();
+        } catch (IllegalArgumentException _) {
+            throw invalidName(what, name);
+        }
+    }
+
+    /**
+     * A cookie named {@code name}, built only to apply the rules of {@link Cookie} and never sent. It is marked
+     * {@code Secure} and {@code HttpOnly}, which change none of those rules.
+     */
+    private static Cookie probe(String name) {
+        Cookie probe = new Cookie(name, "");
+        probe.setSecure(true);
+        probe.setHttpOnly(true);
+        return probe;
+    }
+
+    /**
+     * Refuses, like {@link #checkCookieName}, an attribute name a {@link Cookie} cannot carry: the rule of
+     * {@link Cookie#setAttribute}, which is the cookie-name rule.
+     */
+    public static void checkAttributeName(String what, String name) {
+        try {
+            probe("n").setAttribute(name, null);
+        } catch (IllegalArgumentException _) {
+            throw invalidName(what, name);
+        }
+    }
+
+    private static IllegalArgumentException invalidName(String what, String name) {
+        return new IllegalArgumentException("invalid " + what + " " + quoted(name)
+                + ": a cookie name is a non-empty token, without control characters, spaces, separators"
+                + " such as ';', ',' or '=', or non-ASCII characters");
+    }
+
+    /**
+     * {@code text} in double quotes, every character outside printable ASCII, a backslash and a double quote as a
+     * Unicode escape, cut short.
+     */
+    private static String quoted(String text) {
+        if (text == null) return "null";
+        var out = new StringBuilder("\"");
+        int end = Math.min(text.length(), QUOTED_NAME_LENGTH);
+        for (int i = 0; i < end; i++) {
+            char c = text.charAt(i);
+            if (isQuotedAsIs(c)) out.append(c);
+            else out.append(String.format("\\u%04x", (int) c));
+        }
+        out.append('"');
+        if (text.length() > end) out.append(" (").append(text.length()).append(" characters)");
+        return out.toString();
+    }
+
+    private static boolean isQuotedAsIs(char c) {
+        return c >= 0x20 && c <= 0x7e && c != '\\' && c != '"';
+    }
+
     /** RFC 7231 §7.1.1.1 IMF-fixdate, e.g. {@code Sun, 06 Nov 1994 08:49:37 GMT}. */
     public static String formatImfFixdate(java.time.Instant instant) {
         return IMF_FIXDATE.format(instant);

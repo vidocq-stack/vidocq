@@ -382,7 +382,7 @@ public final class DescriptorMerger {
             mergeServletRoles(def, null, target, declared);
             target.servlet(new ServletDecl(def.name(), null, null, webXml.patternsFor(def.name()),
                     def.initParams(), def.loadOnStartup(), Boolean.TRUE.equals(def.asyncSupported()),
-                    null, null, def.enabled(), def.jspFile()));
+                    null, multipartConfig(def, null), def.enabled(), def.jspFile()));
             return;
         }
         Class<? extends Servlet> type = loadComponent(factory, def.className(), Servlet.class, SERVLET,

@@ -256,10 +256,13 @@ public final class WebAppDeployer {
         }
     }
 
-    /** Declares the disabled servlets: a disabled servlet is never served, so its multipart-config is not carried here. */
+    /**
+     * Declares the disabled servlets, a {@code <jsp-file>} one included (its registration has no class name): a
+     * disabled servlet is never served, so its multipart-config is not carried here.
+     */
     private static void registerDisabledServlets(VidocqServletContext ctx, WebAppModel model) {
         for (ServletDecl d : model.servlets()) {
-            if (d.enabled() || d.type() == null) continue;
+            if (d.enabled()) continue;
             var reg = ctx.registerDisabledServlet(d.name(), d.type(), d.urlPatterns(), d.initParams(),
                     d.asyncSupported());
             String runAs = model.runAsRoles().get(d.name());

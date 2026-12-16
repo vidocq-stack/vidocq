@@ -32,6 +32,8 @@ import io.vidocq.foy.internal.boot.WebAppModel;
 import io.vidocq.foy.internal.boot.WebAppModel.ServletDecl;
 import io.vidocq.foy.internal.bridge.ChappeServletBridge;
 import io.vidocq.foy.internal.security.InMemoryIdentityStore;
+import io.vidocq.foy.internal.security.SecuritySettings;
+import io.vidocq.foy.spi.security.AccessControl;
 import io.vidocq.foy.internal.webxml.SecurityDefs.LoginConfigDef;
 import io.vidocq.foy.internal.webxml.SecurityDefs.SecurityConstraintDef;
 import io.vidocq.foy.internal.webxml.SecurityDefs.WebResourceCollectionDef;
@@ -256,6 +258,54 @@ class ServesRequestTest {
                 new LoginConfigDef("FORM", null, "/login.html", "/error.html"));
 
         assertTrue(bridge.serves(request(HttpMethod.POST, "/ctx/j_security_check")));
+    }
+
+    /**
+     * An {@code AccessControl} policy that refuses anonymous callers a path no descriptor constraint guards
+     * guards it too (BUG-20261216-01): {@code serves} asked the constraints alone, so an existing file got the
+     * policy's refusal and a missing one went to the next mount, and the answer told which files exist.
+     */
+    @Test
+    void aPathTheAccessControlRefusesToAnonymousCallersIsServedWhetherOrNotAResourceExistsThere()
+            throws IOException {
+        Files.createDirectories(root.resolve("vault"));
+        Files.writeString(root.resolve("vault/secret.txt"), "secret");
+        AccessControl control = (path, method, caller, constraints) ->
+                !path.startsWith("/vault/") && constraints.permits(path, method, caller);
+        ChappeServletBridge bridge = deployWith(SecuritySettings.DEFAULTS.withAccessControl(control));
+
+        assertTrue(bridge.serves(request("/ctx/vault/secret.txt")));
+        assertTrue(bridge.serves(request("/ctx/vault/missing.txt")), "a missing file the policy refuses");
+        assertTrue(bridge.serves(request("/ctx/plain.txt")), "an existing open file");
+        assertFalse(bridge.serves(request("/ctx/missing.txt")), "a missing open file keeps its probes");
+    }
+
+    /**
+     * A policy that throws fails closed: the path is the application's, which then answers as it does. The first
+     * failure is logged once, as a WARNING, not at every request.
+     */
+    @Test
+    void aPolicyThatThrowsGuardsThePathAndIsReportedOnce() {
+        AccessControl control = (path, method, caller, constraints) -> {
+            throw new IllegalStateException("policy unavailable");
+        };
+        ChappeServletBridge bridge = deployWith(SecuritySettings.DEFAULTS.withAccessControl(control));
+
+        try (var log = io.vidocq.foy.internal.LogCapture.of(
+                io.vidocq.foy.internal.security.WebSecurity.class.getName())) {
+            assertTrue(bridge.serves(request("/ctx/missing.txt")));
+            assertTrue(bridge.serves(request("/ctx/other.txt")));
+            List<String> warnings = log.warnings();
+            assertEquals(1, warnings.size(), warnings::toString);
+            assertTrue(warnings.getFirst().contains("IllegalStateException"), warnings::toString);
+        }
+    }
+
+    private ChappeServletBridge deployWith(SecuritySettings security) {
+        var b = WebAppModel.builder("/ctx").welcomeFiles(List.of("index.html"));
+        deployment = WebAppDeployer.deploy(b.build(), DeployOptions.defaults(getClass().getClassLoader())
+                .withResourceProvider(new WelcomeFilesTest.Provider(root)).withSecurity(security));
+        return (ChappeServletBridge) deployment.handler();
     }
 
     private ChappeServletBridge deployConstrained(List<SecurityConstraintDef> constraints, LoginConfigDef login) {

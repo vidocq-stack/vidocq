@@ -241,6 +241,123 @@ class WebAppModelElementsEndToEndTest {
         assertEquals(id + "|false", second.body());
     }
 
+    public static class SameSiteServlet extends HttpServlet {
+        @Override protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
+            req.getSession(true);
+            resp.getWriter().write(String.valueOf(req.getServletContext().getSessionCookieConfig()
+                    .getAttribute("SameSite")));
+        }
+    }
+
+    /**
+     * A descriptor attribute named in another case than the reader asks for is the same attribute
+     * (BUG-20261216-01): the cookie carried it, but {@code getAttribute("SameSite")} answered {@code null}, so a
+     * component that follows the session cookie's {@code SameSite} fell back to a weaker value.
+     */
+    @Test
+    void aDescriptorAttributeIsReadBackWhateverItsCase() throws Exception {
+        deploy(modelOf(HEAD + servletXml("s", SameSiteServlet.class, "/s")
+                + "<session-config><cookie-config><attribute><attribute-name>samesite</attribute-name>"
+                + "<attribute-value>Strict</attribute-value></attribute></cookie-config></session-config>"
+                + "</web-app>"));
+        var response = get("/s");
+        assertEquals("Strict", response.body());
+        String setCookie = response.headers().firstValue("Set-Cookie").orElseThrow();
+        assertTrue(setCookie.contains("SameSite=Strict"), setCookie);
+        assertFalse(setCookie.contains("SameSite=Lax"), setCookie);
+    }
+
+    /** A descriptor cookie name the cookie cannot carry stops the deployment instead of failing every response. */
+    @Test
+    void anInvalidDescriptorCookieNameStopsTheDeployment() throws Exception {
+        var model = modelOf(HEAD + servletXml("s", SessionServlet.class, "/s")
+                + "<session-config><cookie-config><name>MY SESSION</name></cookie-config></session-config>"
+                + "</web-app>");
+        var failure = assertThrows(IllegalArgumentException.class, () -> deploy(model));
+        assertTrue(failure.getMessage().contains("<cookie-config><name>"), failure.getMessage());
+        assertTrue(failure.getMessage().contains("\"MY SESSION\""), failure.getMessage());
+    }
+
+    private String sessionCookieWith(String cookieConfig) throws Exception {
+        deploy(modelOf(HEAD + servletXml("s", SessionServlet.class, "/s")
+                + "<session-config><cookie-config>" + cookieConfig + "</cookie-config></session-config></web-app>"));
+        return get("/s").headers().firstValue("Set-Cookie").orElseThrow();
+    }
+
+    private static String httpOnlyAttribute(String value) {
+        return "<attribute><attribute-name>HttpOnly</attribute-name><attribute-value>" + value
+                + "</attribute-value></attribute>";
+    }
+
+    /**
+     * A descriptor {@code HttpOnly} attribute sets the flag (BUG-20261216-01): kept as a plain attribute, its value
+     * {@code true} replaced the cookie's flag and the session cookie went out without {@code HttpOnly}.
+     */
+    @Test
+    void aDescriptorHttpOnlyAttributeKeepsTheCookieHttpOnly() throws Exception {
+        String setCookie = sessionCookieWith(httpOnlyAttribute("true"));
+        assertTrue(setCookie.contains("; HttpOnly"), setCookie);
+        assertFalse(setCookie.contains("HttpOnly="), setCookie);
+    }
+
+    @Test
+    void aDescriptorHttpOnlyAttributeFalseTurnsTheFlagOff() throws Exception {
+        String setCookie = sessionCookieWith(httpOnlyAttribute("false"));
+        assertFalse(setCookie.contains("HttpOnly"), setCookie);
+    }
+
+    public static class HttpOnlyByAttribute implements ServletContextListener {
+        @Override public void contextInitialized(ServletContextEvent e) {
+            var config = e.getServletContext().getSessionCookieConfig();
+            // The setter turns the default flag off, then the attribute turns it on again.
+            config.setHttpOnly(!config.isHttpOnly());
+            config.setAttribute("httponly", "true");
+        }
+    }
+
+    @Test
+    void aProgrammaticHttpOnlyAttributeKeepsTheCookieHttpOnly() throws Exception {
+        deploy(modelOf(HEAD + "<listener><listener-class>" + HttpOnlyByAttribute.class.getName()
+                + "</listener-class></listener>" + servletXml("s", SessionServlet.class, "/s") + "</web-app>"));
+        String setCookie = get("/s").headers().firstValue("Set-Cookie").orElseThrow();
+        assertTrue(setCookie.contains("; HttpOnly"), setCookie);
+        assertFalse(setCookie.contains("HttpOnly="), setCookie);
+    }
+
+    /** A {@code <jsp-file>} servlet keeps its descriptor {@code <multipart-config>} (BUG-20261216-01). */
+    @Test
+    void aJspFileServletKeepsItsMultipartConfig() throws Exception {
+        var model = modelOf(HEAD + "<servlet><servlet-name>page</servlet-name><jsp-file>/page.jsp</jsp-file>"
+                + "<multipart-config><max-file-size>100</max-file-size></multipart-config></servlet>"
+                + "<servlet-mapping><servlet-name>page</servlet-name><url-pattern>/page</url-pattern>"
+                + "</servlet-mapping></web-app>");
+        ServletDecl page = model.servlets().getFirst();
+        assertNotNull(page.multipartConfig());
+        assertEquals(100, page.multipartConfig().getMaxFileSize());
+
+        deploy(model);
+        var registered = deployment.servletContext().multipartConfig("page");
+        assertNotNull(registered);
+        assertEquals(100, registered.getMaxFileSize());
+    }
+
+    /**
+     * A disabled {@code <jsp-file>} servlet is declared like a disabled {@code <servlet-class>} one, with its
+     * run-as role reported (BUG-20261216-01).
+     */
+    @Test
+    void aDisabledJspFileServletIsDeclaredWithItsRunAs() throws Exception {
+        deploy(modelOf(HEAD + "<servlet><servlet-name>page</servlet-name><jsp-file>/page.jsp</jsp-file>"
+                + "<enabled>false</enabled><run-as><role-name>batch</role-name></run-as></servlet>"
+                + "<servlet-mapping><servlet-name>page</servlet-name><url-pattern>/page</url-pattern>"
+                + "</servlet-mapping><security-role><role-name>batch</role-name></security-role></web-app>"));
+        var registration = deployment.servletContext().getServletRegistration("page");
+        assertNotNull(registration);
+        assertEquals("batch", registration.getRunAsRole());
+        assertNull(registration.getClassName());
+        assertEquals(404, get("/page").statusCode());
+    }
+
     @Test
     void defaultSessionCookieIsStillJsessionidHttpOnlyAtRoot() throws Exception {
         deploy(modelOf(HEAD + servletXml("s", SessionServlet.class, "/s") + "</web-app>"));

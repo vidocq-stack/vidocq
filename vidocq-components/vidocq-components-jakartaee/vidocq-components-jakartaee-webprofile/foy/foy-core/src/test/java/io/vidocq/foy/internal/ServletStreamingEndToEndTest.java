@@ -355,11 +355,15 @@ class ServletStreamingEndToEndTest {
     void aFailureWhileCommittingSettlesTheHead() throws Exception {
         var flushFailure = new AtomicReference<Throwable>();
         var flushFailed = new CountDownLatch(1);
-        // The session cookie is built at the commit; a name that is no cookie name fails it (a bad
-        // domain, path or attribute is refused by the setter already).
+        // The cookies are serialised at the commit: a cookie changed after addCookie, to a value that
+        // would add an attribute, fails it (the session cookie's settings are all refused by their setters).
         start("/bad-commit", new HttpServlet() {
             @Override protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
-                req.getSession(true);
+                var cookie = new jakarta.servlet.http.Cookie("pref", "dark");
+                cookie.setSecure(true);
+                cookie.setHttpOnly(true);
+                resp.addCookie(cookie);
+                cookie.setValue("dark; Domain=example.com");
                 resp.getOutputStream().write("x".getBytes(StandardCharsets.US_ASCII));
                 try {
                     resp.flushBuffer();
@@ -369,7 +373,7 @@ class ServletStreamingEndToEndTest {
                     throw e;
                 }
             }
-        }, ctx -> ctx.sessionCookieConfigInternal().setName("badĀname"));
+        });
         try (var c = new RawClient(port)) {
             c.send("GET /bad-commit HTTP/1.1\r\nHost: localhost\r\n\r\n");
             // chappe must answer (its plain 500) rather than park on a head nobody settles.

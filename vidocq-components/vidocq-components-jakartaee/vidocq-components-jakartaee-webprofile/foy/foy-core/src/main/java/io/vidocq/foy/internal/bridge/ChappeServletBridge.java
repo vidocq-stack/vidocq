@@ -162,8 +162,9 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
      * there: the bridge then denies it the same way for an existing and a missing file, and a client
      * cannot learn which protected files exist from which handler answers (BUG-20261212-19). So is a
      * directory one of whose welcome files a constraint guards, whether or not that file exists: the
-     * handling then answers with the welcome file's constraint, and a 404 to an admitted client. Only the descriptor's constraints
-     * are asked: an {@code AccessControl} or {@code RequestAuthentication} policy beyond them is not.
+     * handling then answers with the welcome file's constraint, and a 404 to an admitted client. An
+     * installed {@code AccessControl} policy that refuses an anonymous caller guards the path the same way
+     * (BUG-20261216-01); a {@code RequestAuthentication} runtime is not asked.
      */
     public boolean serves(Request request) {
         // The asterisk-form: the bridge answers it (OPTIONS) or refuses it (400) itself.
@@ -1552,7 +1553,8 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         if (cfg.getMaxAge() >= 0) c.setMaxAge(cfg.getMaxAge());
         c.setSecure(cfg.isSecureExplicit() ? cfg.isSecure() : req.isSecure());
         c.setHttpOnly(cfg.isHttpOnly());
-        cfg.getAttributes().forEach(c::setAttribute);
+        // The attributes set by name only: those of the dedicated setters are applied above (BUG-20261216-01).
+        cfg.customAttributes().forEach(c::setAttribute);
         // SameSite=Lax unless the application chose a value (BUG-20261022-02): the cookie then stays
         // off cross-site subrequests and POSTs in every browser, not only in those that default to Lax.
         if (c.getAttribute("SameSite") == null) c.setAttribute("SameSite", "Lax");

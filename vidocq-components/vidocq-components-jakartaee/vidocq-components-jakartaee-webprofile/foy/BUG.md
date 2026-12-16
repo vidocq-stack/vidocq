@@ -66,6 +66,67 @@
   a successful buffered response no longer streams over its requests, so a committed response allocates fewer
   objects than before), an uncontended write lock and one compare-and-set per request.
 
+## BUG-20261216-01 — Session cookie names and attribute names, `<jsp-file>` servlet settings, and `serves` under an `AccessControl`
+
+- Date: 2026-12-16.
+- Status: fixed on `fix/foy-cookie-jsp-setname`.
+- Module: `foy-core` (`VidocqSessionCookieConfig`, `CookieCodec`, `DescriptorMerger`, `WebAppDeployer`,
+  `WebSecurity`).
+- Symptoms:
+  1. `SessionCookieConfig` attribute names were case-sensitive, although its Javadoc says they are not. With
+     `<attribute-name>samesite</attribute-name>` `Strict` in `<cookie-config>`, the session cookie carried
+     `SameSite=Strict` (the `Cookie` it is built into is case-insensitive) but `getAttribute("SameSite")` answered
+     `null`, so a component that follows the session cookie's `SameSite` by asking for it read nothing and fell back
+     to a weaker default. Two spellings of one name made two entries in `getAttributes()`, and a `null` value was
+     kept as an entry instead of removing the attribute.
+  2. `SessionCookieConfig.setName` (and `setAttribute("Name", ...)`, and the name given to `setAttribute`) accepted
+     any text. A name a `Cookie` cannot carry (empty, a control character, a space, `;`, `,`, `=`, a non-ASCII
+     character) failed only when the session cookie was created, at the commit of every response that carries one.
+  3. A `<jsp-file>` servlet lost its descriptor `<multipart-config>` (the merge passed `null`), contrary to the
+     reference page; and a disabled one (`<enabled>false</enabled>`) had no registration at all, so
+     `getServletRegistration(name)` answered `null` and its run-as role was not reported.
+  4. Under an `AccessControl` policy that refuses an anonymous caller a path no descriptor constraint guards,
+     `ChappeServletBridge.serves` still decided from whether a file existed there: on a shared prefix, an existing
+     file got the policy's refusal and a missing one went to the next mount, which told which files exist
+     (the gap BUG-20261212-19 left open).
+  5. An `HttpOnly` attribute (`<attribute-name>HttpOnly</attribute-name>` `true` in `<cookie-config>`, or
+     `setAttribute("HttpOnly", "true")`) was kept as a plain attribute: `isHttpOnly()` still answered `true`, but
+     the session cookie copied the attribute after its flag, and a `Cookie` is `HttpOnly` only when that attribute
+     is empty, so the session cookie went out without `HttpOnly`, readable from scripts. An empty `Secure` attribute
+     turned `Secure` off. `getAttribute` and `getAttributes()` left out the settings of the dedicated setters.
+- Repro: `SessionCookieConfigNamesTest` (`foy-core`): `setAttribute("samesite", "Strict")` then
+  `getAttribute("SameSite")` answered `null`; `setName("a b")` was accepted; `setAttribute("httponly", "false")`
+  left `isHttpOnly()` `true`. `WebAppModelElementsEndToEndTest.aDescriptorAttributeIsReadBackWhateverItsCase`,
+  `aDescriptorHttpOnlyAttributeKeepsTheCookieHttpOnly` (`Set-Cookie: JSESSIONID=...; Path=/; SameSite=Lax`),
+  `anInvalidDescriptorCookieNameStopsTheDeployment`, `aJspFileServletKeepsItsMultipartConfig`,
+  `aDisabledJspFileServletIsDeclaredWithItsRunAs`;
+  `ServesRequestTest.aPathTheAccessControlRefusesToAnonymousCallersIsServedWhetherOrNotAResourceExistsThere`.
+- Cause: the attributes were a `LinkedHashMap`; `setName` stored the name unchecked; the `<jsp-file>` branch of
+  `DescriptorMerger.mergeXmlServlet` hard-coded a `null` multipart configuration, and
+  `WebAppDeployer.registerDisabledServlets` skipped a declaration without a class; `WebSecurity.guards` asked the
+  constraint table only.
+- Fix: the attributes are a `TreeMap` ordered by `String.CASE_INSENSITIVE_ORDER` (another spelling replaces the value
+  and keeps the name first set; a `null` value removes the attribute; the session cookie's attributes were already
+  emitted in that order by `Cookie`). `CookieCodec.checkCookieName` and `checkAttributeName` apply the rule of the
+  `Cookie` constructor and of `Cookie.setAttribute`, the ones that failed at the commit, and throw an
+  `IllegalArgumentException` that quotes the name with every character outside printable ASCII escaped and at most
+  64 characters; `setName`, `setAttribute("Name", ...)` and `setAttribute` use them, after the
+  `IllegalStateException` of an initialised context. A `<jsp-file>` servlet takes its descriptor
+  `<multipart-config>`; a disabled one is registered disabled, without a class name, with its run-as role.
+  `WebSecurity.guards` also asks an installed `AccessControl` for an anonymous caller: a refusal, or an exception
+  (fail closed, logged once as a `WARNING` naming its class), guards the path. `Secure` and `HttpOnly` attributes
+  set the flags (an empty value or `true` in any case is on, another value off), and `getAttribute` /
+  `getAttributes()` answer `Domain`, `Path`, `Max-Age`, `Secure` and `HttpOnly` once set; the session cookie copies
+  only the attributes set by name (`customAttributes()`). A `<cookie-config>` name refused names
+  `<cookie-config><name>`; a quoted name escapes `"` too.
+- Behaviour change: an invalid session cookie name stops the deployment (from `<cookie-config>`) or throws at the
+  setter, instead of failing every response with a session cookie. An `HttpOnly` attribute `true` keeps the session
+  cookie `HttpOnly`; an empty `Secure` attribute turns `Secure` on. On a shared prefix with the servlets asked first,
+  a path an `AccessControl` refuses to anonymous callers no longer reaches the next mount, whether or not a resource
+  exists there; a policy that refuses anonymous callers everywhere (or throws) takes the whole prefix, and a
+  signed-in user then gets Foy's `404` for what the later mount serves.
+- Not done: a `RequestAuthentication` runtime is still not asked by `serves` (it needs the request).
+
 ## BUG-20261214-28 — WebSocket: the same-origin check could not refuse an `http://` page on a TLS server
 
 - Date: 2026-12-14.

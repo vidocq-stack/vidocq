@@ -385,6 +385,9 @@ When one is installed (`SecuritySettings.withRequestAuthentication`), it replace
 
 * `permits(path, method, caller, constraints)` -- `caller` is `null` when nobody was identified; `constraints` answers what the security constraints of the application say, so a default policy can simply return it. `false` is `403`; an exception fails closed.
 * It replaces the constraints: an excluded resource, or a protected one reached by an anonymous caller, goes through if the control says so. Without a `RequestAuthentication` hook, an anonymous caller of a protected resource is still challenged by the container's mechanism unless the control accepts it.
+* On a prefix shared with another mount (`vidocq.servlet.order`), the control is also asked, for an anonymous caller, whether the application keeps a path: a path it refuses is the application's whether or not a resource exists there, so the answer does not tell which files exist (BUG-20261216-01).
+
+WARNING: A control that refuses anonymous callers everywhere claims the whole shared prefix when the servlets are asked first: the static files and REST resources a later mount serves there are no longer reached, and a signed-in user gets Foy's `404` for them. A control that throws does the same, failing closed; Foy logs one `WARNING` the first time it throws there. Put such an application on a prefix of its own, or ask the other mount first.
 
 [#current-request]
 === `CurrentRequest`
@@ -480,7 +483,7 @@ The roles are application role names, used as they are by the constraints and by
 
 | `<servlet>` with `<jsp-file>`
 | applied with a JSP engine
-| served by the engine plugged into the <<jsp-engine,JSP-engine service>>; without an engine the rest of the deployment proceeds, and the servlet answers 500 on its patterns and by name, under its constraints, after one `WARNING`
+| served by the engine plugged into the <<jsp-engine,JSP-engine service>>; without an engine the rest of the deployment proceeds, and the servlet answers 500 on its patterns and by name, under its constraints, after one `WARNING`; its `<multipart-config>` applies as for a `<servlet-class>` one, and with `<enabled>false</enabled>` it is registered disabled (no class name), its run-as role reported
 
 | `<filter>`, `<filter-mapping>` (`dispatcher`, `servlet-name`, `url-pattern`)
 | applied
@@ -612,7 +615,7 @@ Where to set the timeout and the cookie, with the lines to copy: xref:configurat
 | Keeps the attributes, fires `HttpSessionIdListener.sessionIdChanged`, sends the new cookie; the requested id is updated.
 
 | Cookie
-| Built from `SessionCookieConfig` (name, path, domain, `HttpOnly`, `Secure`, `Max-Age`, attributes). On a secure request the cookie is `Secure` unless `setSecure` or `<secure>` was set. `SameSite=Lax` unless the application set a `SameSite` attribute. For the root context the cookie path is `/`. `setPath`, `setDomain` and `setAttribute` throw `IllegalArgumentException` for a value holding a `;`, a control character other than HTAB or a character above U+00FF, the rule `addCookie` applies to every cookie.
+| Built from `SessionCookieConfig` (name, path, domain, `HttpOnly`, `Secure`, `Max-Age`, attributes). On a secure request the cookie is `Secure` unless `setSecure` or `<secure>` was set. `SameSite=Lax` unless the application set a `SameSite` attribute. For the root context the cookie path is `/`. `setPath`, `setDomain` and `setAttribute` throw `IllegalArgumentException` for a value holding a `;`, a control character other than HTAB or a character above U+00FF, the rule `addCookie` applies to every cookie. `setName`, `setAttribute("Name", ...)` and the name given to `setAttribute` throw `IllegalArgumentException` for a name a `Cookie` cannot carry (empty, a control character, a space, a separator such as `;`, `,` or `=`, a non-ASCII character), and a `<cookie-config>` `<name>` of that kind stops the deployment. Attribute names are case-insensitive: `getAttribute("SameSite")` reads an attribute set as `samesite`, and `getAttributes()` keeps one entry, under the spelling first set; a `null` value removes the attribute. `getAttribute` and `getAttributes()` also answer the settings of the dedicated setters: `Domain`, `Path`, `Max-Age` once set, and `Secure` and `HttpOnly` as `true` or `false` once the application chose them; `Comment` is always `null`. A `Secure` or `HttpOnly` attribute is that flag: an empty value or `true` (any case) turns it on, another value off, and the setter and the attribute read the same.
 
 | URL rewriting
 | `encodeURL`, `encodeRedirectURL` append `;jsessionid=<id>` to application URLs while the client sends no cookie and `URL` is a tracking mode.

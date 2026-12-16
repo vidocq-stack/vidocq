@@ -730,7 +730,11 @@ public final class VidocqServletContext implements ServletContext {
     /** Pre-populates the session cookie configuration from the descriptor (before initialisation). */
     public void applyCookieConfig(io.vidocq.foy.internal.webxml.WebAppDescriptor.CookieConfigDef def) {
         if (def == null) return;
-        if (def.name() != null) sessionCookieConfig.setName(def.name());
+        if (def.name() != null) {
+            // A name the cookie cannot carry stops the deployment, naming the element (BUG-20261216-01).
+            sessionCookieConfig.setName(io.vidocq.foy.internal.http.CookieCodec.checkCookieName(
+                    "session cookie name of <cookie-config><name>", def.name()));
+        }
         if (def.domain() != null) sessionCookieConfig.setDomain(def.domain());
         if (def.path() != null) sessionCookieConfig.setPath(def.path());
         if (def.maxAge() != null) sessionCookieConfig.setMaxAge(def.maxAge());
