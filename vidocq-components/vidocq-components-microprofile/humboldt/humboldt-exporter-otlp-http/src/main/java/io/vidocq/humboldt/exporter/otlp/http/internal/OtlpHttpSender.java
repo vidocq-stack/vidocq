@@ -30,6 +30,7 @@ import java.io.IOException;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -203,11 +204,13 @@ public final class OtlpHttpSender implements Releasable {
                     + loggable(resp.body()));
             result.fail();
         } catch (Exception e) {
+            // The text of the exception may quote what the collector sent (an invalid status line, a header).
+            String failure = loggable(e.toString());
             if (attempt < maxRetries) {
                 long backoffMs = computeBackoffMillis(attempt);
                 LOG.log(Level.DEBUG,
                         "OTLP {0} send failed (attempt {1}/{2}): {3} — retrying in {4}ms",
-                        signalLabel, attempt + 1, maxRetries, e.toString(), backoffMs);
+                        signalLabel, attempt + 1, maxRetries, failure, backoffMs);
                 try {
                     Thread.sleep(backoffMs);
                     sendWithRetry(req, result, attempt + 1);
@@ -217,8 +220,8 @@ public final class OtlpHttpSender implements Releasable {
                 }
                 return;
             }
-            LOG.log(Level.DEBUG, "OTLP " + signalLabel + " send permanently failed", e);
-            failures.failed(() -> exportTo(signalLabel, endpoint) + " failed, its data is dropped: " + e);
+            LOG.log(Level.DEBUG, "OTLP {0} send permanently failed: {1}", signalLabel, failure);
+            failures.failed(() -> exportTo(signalLabel, endpoint) + " failed, its data is dropped: " + failure);
             result.fail();
         }
     }
@@ -347,9 +350,44 @@ public final class OtlpHttpSender implements Releasable {
      * information and the query an endpoint may carry.
      */
     public static String exportTo(String signalLabel, URI endpoint) {
+        return "OTLP " + signalLabel + " export to " + origin(endpoint) + endpoint.getRawPath();
+    }
+
+    /**
+     * How a message names an endpoint (a refusal, the start of {@link #exportTo}): {@code scheme://host:port}, without
+     * the user information, the path, the query and the fragment it may carry, which can hold a password or a token.
+     */
+    public static String origin(URI endpoint) {
         String port = endpoint.getPort() < 0 ? "" : ":" + endpoint.getPort();
-        return "OTLP " + signalLabel + " export to " + endpoint.getScheme() + "://" + endpoint.getHost() + port
-                + endpoint.getRawPath();
+        return endpoint.getScheme() + "://" + endpoint.getHost() + port;
+    }
+
+    /**
+     * Parses a configured collector endpoint: an absolute {@code http} or {@code https} URL that names a host. A
+     * refusal names neither the value nor a part of it: the URL may carry a password.
+     *
+     * @param url   the endpoint configured
+     * @param label how a message names the endpoint, such as {@code OTLP/HTTP}
+     * @throws IllegalArgumentException if {@code url} is not a URI, not an {@code http} or {@code https} URL, or names
+     *                                  no host
+     */
+    public static URI parseEndpoint(String url, String label) {
+        URI uri;
+        try {
+            uri = new URI(url.strip());
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException("Invalid " + label + " endpoint: not a URI (" + e.getReason()
+                    + " at index " + e.getIndex() + ")");
+        }
+        String scheme = uri.getScheme();
+        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+            throw new IllegalArgumentException("Invalid " + label + " endpoint: not an http or https URL");
+        }
+        if (uri.getHost() == null) {
+            throw new IllegalArgumentException("Invalid " + label + " endpoint: the URL names no host (a host name"
+                    + " with '_' or a port that is not a number is not one)");
+        }
+        return uri;
     }
 
     /** How many characters of a text the collector sent a log message keeps. */

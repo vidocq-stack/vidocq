@@ -19,8 +19,8 @@
  */
 package io.vidocq.humboldt.exporter.otlp.grpc;
 
-import io.vidocq.chappe.grpc.client.GrpcClient;
 import io.vidocq.chappe.grpc.client.GrpcRequest;
+import io.vidocq.humboldt.exporter.otlp.http.internal.OtlpHttpSender;
 
 import java.net.URI;
 import java.time.Duration;
@@ -66,18 +66,32 @@ public abstract sealed class OtlpGrpcExporterBuilder<B extends OtlpGrpcExporterB
      * Sets the collector, {@code http://host:port} (cleartext HTTP/2) or {@code https://host:port} (TLS); the path
      * of a call is the service method, so the URL names none.
      *
-     * @throws IllegalArgumentException if {@code url} is not such a URL
+     * @throws IllegalArgumentException if {@code url} is not such a URL: it is not a URI, not an {@code http} or
+     *                                  {@code https} URL, or names no host (these messages name no part of it); or it
+     *                                  carries user information, a path, a query or a fragment, which gRPC does not
+     *                                  send (the message names its scheme, host and port only). The rest may carry a
+     *                                  password or a token
      */
     public B setEndpoint(String url) {
-        URI uri;
-        try {
-            uri = URI.create(url.strip());
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("Invalid OTLP/gRPC endpoint '" + url + "': " + e.getMessage(), e);
+        URI uri = OtlpHttpSender.parseEndpoint(url, "OTLP/gRPC");
+        String extra = extra(uri);
+        if (extra != null) {
+            String hint = uri.getRawUserInfo() != null ? "; credentials go in a header" : "";
+            throw new IllegalArgumentException("The OTLP/gRPC endpoint " + OtlpHttpSender.origin(uri) + " carries "
+                    + extra + ": it is scheme://host:port only, as a call names its method" + hint);
         }
-        GrpcClient.builder(uri); // refuses another scheme, a missing host, a path, a query
         this.endpoint = URI.create(uri.getScheme().toLowerCase(Locale.ROOT) + "://" + uri.getRawAuthority());
         return self();
+    }
+
+    /** What {@code uri} carries beyond {@code scheme://host:port} and a final slash; {@code null} if nothing. */
+    private static String extra(URI uri) {
+        String path = uri.getRawPath();
+        if (uri.getRawUserInfo() != null) return "user information";
+        if (path != null && !path.isEmpty() && !path.equals("/")) return "a path";
+        if (uri.getRawQuery() != null) return "a query";
+        if (uri.getRawFragment() != null) return "a fragment";
+        return null;
     }
 
     /**

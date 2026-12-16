@@ -156,6 +156,8 @@ otel.exporter.otlp.protocol=grpc
 *HTTPS.* `https://` works with both, with the trust store of the JVM (`-Djavax.net.ssl.trustStore`). There is no key for a certificate.
 
 *What it does not cover.* Requests are never compressed.
+
+*What the start refuses.* [.tag-new]#NEW# An endpoint that is not an `http` or `https` URL naming a host stops the start, over HTTP too (it used to fail at each export). Over gRPC the address is `scheme://host:port` only: user information (`user:password@`), a path, a query or a fragment stops the start; credentials go in `otel.exporter.otlp.headers`. The message names the key and at most the scheme, host and port of the address, never the value as written, which may carry a password: `OTEL_EXPORTER_OTLP_ENDPOINT (otel.exporter.otlp.endpoint): The OTLP/gRPC endpoint http://collector:4317 carries user information: ...`.
 ====
 
 [#no-collector%collapsible]

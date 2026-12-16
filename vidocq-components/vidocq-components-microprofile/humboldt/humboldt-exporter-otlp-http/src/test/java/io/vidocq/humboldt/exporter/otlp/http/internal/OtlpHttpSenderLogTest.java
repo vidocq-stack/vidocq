@@ -30,6 +30,8 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -49,6 +51,7 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** What the OTLP/HTTP sender writes in the application's log while the collector is down (BUG-20261205-65), and how
@@ -64,10 +67,13 @@ class OtlpHttpSenderLogTest {
     private final List<String> lines = new CopyOnWriteArrayList<>();
     /** The thread context of every record, the {@code DEBUG} ones included. */
     private final List<Boolean> exporting = new CopyOnWriteArrayList<>();
+    /** The records, the {@code DEBUG} ones included, that carry a throwable: its text would be logged unescaped. */
+    private final List<Throwable> thrown = new CopyOnWriteArrayList<>();
     private final Handler handler = new Handler() {
         @Override
         public void publish(LogRecord logRecord) {
             exporting.add(ExportContext.isExporting());
+            if (logRecord.getThrown() != null) thrown.add(logRecord.getThrown());
             if (logRecord.getLevel().intValue() >= Level.INFO.intValue()) {
                 lines.add(logRecord.getLevel() + " " + logRecord.getMessage());
             }
@@ -292,6 +298,67 @@ class OtlpHttpSenderLogTest {
                 + " 12:00:00 INFO auth login accepted for admin\\n"), line);
         assertTrue(line.chars().noneMatch(Character::isISOControl), line);
         assertTrue(line.length() < 1000, () -> "a line of " + line.length() + " characters");
+    }
+
+    /**
+     * A collector that answers a status line the client cannot parse: the client's exception quotes it, and that text
+     * is escaped and bounded as the body of an answer is.
+     */
+    @Test
+    void the_exception_text_a_collector_causes_cannot_forge_a_log_line() throws IOException {
+        String statusLine = "HTTP/1.1 \u001b[31m\u0085" + "z".repeat(1000);
+        try (ServerSocket collector = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            Thread.startVirtualThread(() -> answerOnce(collector, statusLine));
+            OtlpHttpSender broken = OtlpHttpSender.builder()
+                    .setEndpoint(URI.create("http://127.0.0.1:" + collector.getLocalPort() + "/v1/traces"))
+                    .setSignalLabel("traces")
+                    .setMaxRetries(0)
+                    .setRequestTimeout(Duration.ofSeconds(5))
+                    .build();
+            try {
+                assertTrue(broken.send(new byte[0]).join(20, TimeUnit.SECONDS).isDone());
+            } finally {
+                broken.release();
+            }
+        }
+
+        assertEquals(1, lines.size(), lines::toString);
+        String line = lines.getFirst();
+        assertTrue(line.contains("\\u001b[31m\\u0085"), line);
+        assertTrue(line.chars().noneMatch(Character::isISOControl), line);
+        assertTrue(line.contains("more characters)"), line);
+        assertEquals(List.of(), thrown, "no record carries the exception, DEBUG ones included");
+    }
+
+    @Test
+    void an_http_endpoint_keeps_its_user_information_and_its_query() {
+        URI endpoint = OtlpHttpSender.parseEndpoint(" http://otlp:pw@collector:4318/v1/traces?key=k ", "OTLP/HTTP");
+
+        assertEquals("otlp:pw", endpoint.getUserInfo());
+        assertEquals("key=k", endpoint.getQuery());
+        assertEquals("http://collector:4318", OtlpHttpSender.origin(endpoint));
+        assertEquals("http://[::1]:4318", OtlpHttpSender.origin(URI.create("http://u:p@[::1]:4318/v1/logs?k=v")));
+    }
+
+    @Test
+    void an_endpoint_without_a_host_says_what_is_not_one() {
+        for (String url : List.of("http://otel_collector:4318/v1/traces", "http://collector:abc/v1/traces")) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                    () -> OtlpHttpSender.parseEndpoint(url, "OTLP/HTTP"));
+            assertEquals("Invalid OTLP/HTTP endpoint: the URL names no host (a host name with '_' or a port that"
+                    + " is not a number is not one)", e.getMessage());
+        }
+    }
+
+    private static void answerOnce(ServerSocket collector, String statusLine) {
+        try (Socket socket = collector.accept()) {
+            socket.getOutputStream().write((statusLine + "\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+            socket.getOutputStream().flush();
+            socket.shutdownOutput();
+            socket.getInputStream().readAllBytes();
+        } catch (IOException _) {
+            // the client went away: nothing left to answer
+        }
     }
 
     @Test

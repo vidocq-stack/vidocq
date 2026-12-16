@@ -34,6 +34,7 @@ import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** What the extension reads and says when the application starts (BUG-20261205-68). */
@@ -106,5 +107,24 @@ class HumboldtStartTest {
 
         assertEquals("from -D", env.get("OTEL_SERVICE_NAME"));
         assertEquals("always_off", env.get("OTEL_TRACES_SAMPLER"), "the environment form alone");
+    }
+
+    /** A start refused for its collector says where it is, not the password its URL carries. */
+    @Test
+    void aGrpcEndpointWithAPasswordFailsTheStartWithoutIt() {
+        Map<String, String> properties = Map.of("otel.sdk.disabled", "false", "otel.traces.exporter", "otlp",
+                "otel.metrics.exporter", NONE, "otel.logs.exporter", NONE, "otel.exporter.otlp.protocol", "grpc",
+                "otel.exporter.otlp.endpoint", "http://otlp:s3cr3t@collector:4317");
+        HumboldtExtension extension = new HumboldtExtension();
+        extension.configure(key -> Optional.ofNullable(properties.get(key)));
+
+        RuntimeException e = assertThrows(RuntimeException.class, () -> extension.onStart(null));
+
+        assertTrue(e.getMessage().contains("http://collector:4317"), e.getMessage());
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            String message = String.valueOf(t.getMessage());
+            assertFalse(message.contains("s3cr3t"), message);
+        }
+        assertTrue(messages.stream().noneMatch(message -> message.contains("s3cr3t")), messages::toString);
     }
 }

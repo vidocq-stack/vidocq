@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -52,7 +53,47 @@ class OtlpGrpcExporterBuilderTest {
         assertThrows(IllegalArgumentException.class, () -> builder.setEndpoint("grpc://collector:4317"));
         assertThrows(IllegalArgumentException.class, () -> builder.setEndpoint("not a uri"));
 
-        assertTrue(path.getMessage().contains("http://collector:4317/v1/traces"), path.getMessage());
+        assertTrue(path.getMessage().contains("http://collector:4317 carries a path"), path.getMessage());
+        assertFalse(path.getMessage().contains("/v1/traces"), path.getMessage());
+    }
+
+    private static final String SECRET = "s3cr3t";
+
+    /** What the builder says when it refuses {@code endpoint}; no message of the chain holds {@link #SECRET}. */
+    private static String refusal(String endpoint) {
+        var builder = OtlpGrpcSpanExporter.builder();
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> builder.setEndpoint(endpoint));
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            String message = String.valueOf(t.getMessage());
+            assertFalse(message.contains(SECRET), message);
+        }
+        return e.getMessage();
+    }
+
+    @Test
+    void an_endpoint_with_user_information_is_refused_naming_only_its_scheme_host_and_port() {
+        String message = refusal("http://otlp:" + SECRET + "@collector:4317");
+
+        assertTrue(message.contains("http://collector:4317 carries user information"), message);
+        assertFalse(message.contains("otlp:"), message);
+    }
+
+    @Test
+    void a_query_a_fragment_or_an_unparsable_endpoint_is_refused_without_its_value() {
+        assertTrue(refusal("https://collector:4317?token=" + SECRET)
+                .contains("https://collector:4317 carries a query"));
+        assertTrue(refusal("https://collector:4317#" + SECRET).contains("carries a fragment"));
+        assertTrue(refusal("http://otlp:" + SECRET + "@collector:4317/v1").contains("user information"));
+        assertTrue(refusal("http://otlp " + SECRET + "@collector:4317").contains("not a URI"));
+        assertTrue(refusal("grpc://otlp:" + SECRET + "@collector:4317").contains("not an http or https URL"));
+        assertTrue(refusal("http://otlp:" + SECRET + "@bad_host:4317").contains("names no host"));
+    }
+
+    @Test
+    void an_ipv6_endpoint_is_named_with_its_brackets() {
+        assertTrue(refusal("http://otlp:" + SECRET + "@[::1]:4317").contains("http://[::1]:4317 carries user"));
+        assertEquals("http://[::1]:4317",
+                OtlpGrpcSpanExporter.builder().setEndpoint("http://[::1]:4317").build().endpoint().toString());
     }
 
     @Test

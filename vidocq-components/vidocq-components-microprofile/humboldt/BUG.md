@@ -921,3 +921,36 @@
   message unchanged.
 - **Fix**: each text goes through `LogText.escape`, the encoder's message through `OtlpHttpSender.loggable`. The
   Metrics TCK lines (`name=X, description=Y, unit=Z, type=W`) are unchanged.
+
+## BUG-20261216-06 — an OTLP endpoint refused at the start is quoted with its password; a collector's exception text is logged as it came
+- **Date**: 2026-12-16 — **Status**: FIXED (`fix/humboldt-otlp-messages`)
+- **Component**: humboldt-exporter-otlp-grpc (`OtlpGrpcExporterBuilder`), humboldt-exporter-otlp-http
+  (`OtlpHttpExporterBuilder`, `OtlpHttpSender`), humboldt-runtime (`HumboldtAutoConfigure`, `OtlpGrpcExporters`);
+  seen through the Vidocq Telemetry extension's start failure
+- **Symptom**: `otel.exporter.otlp.endpoint=http://user:password@collector:4317` with the `grpc` protocol stops the
+  start with `The gRPC target http://user:password@collector:4317 must be scheme://host:port only`: the password
+  reaches the start failure and the log that prints it. An endpoint that is not a URI is quoted the same way, over
+  gRPC and over HTTP; an OTLP/HTTP endpoint of another scheme is accepted, then fails each export with an
+  exception that quotes it. Separately, when the collector answers something the HTTP client cannot parse (an
+  invalid status line), the warning about the lost batch writes the client's exception text, which quotes what the
+  collector sent, with its control characters and at any length, where a response body is escaped and cut.
+- **Minimal repro**: `OtlpGrpcExporterBuilderTest.an_endpoint_with_user_information_is_refused_naming_only_its_scheme_host_and_port`,
+  `OtlpEndpointMessagesTest` (humboldt-runtime),
+  `HumboldtStartTest.aGrpcEndpointWithAPasswordFailsTheStartWithoutIt` (Telemetry extension),
+  `OtlpHttpSenderLogTest.the_exception_text_a_collector_causes_cannot_forge_a_log_line` (status line
+  `HTTP/1.1 \u001b[31m\u0085zzz…`).
+- **Root cause**: the gRPC builder left the check of the URL to Chappe's `GrpcClient.builder`, whose refusal quotes
+  the whole target, and quoted the value itself when `URI.create` failed; the runtime kept that message. The HTTP
+  builder called `URI.create`, whose message quotes the input. `OtlpHttpSender` concatenated the exception
+  (`e.toString()`) into its warning and its `DEBUG` lines unchanged.
+- **Fix**: `OtlpHttpSender.parseEndpoint` parses an endpoint for both builders: an `http` or `https` URL that names
+  a host, refused otherwise with a message that holds no part of the value. The gRPC builder then refuses user
+  information, a path, a query or a fragment, naming only `scheme://host:port` (`OtlpHttpSender.origin`), before
+  any call to Chappe. The runtime names the key in front of that message, over HTTP too. The sender's exception
+  text goes through `OtlpHttpSender.loggable` (control characters, NEL, C1, LS and PS escaped; 256 characters
+  kept), in the warning and at `DEBUG`, where the exception is no longer passed as a throwable.
+- **Limits**: over OTLP/HTTP, user information and a query are still accepted (the messages leave them out), but
+  the JDK's `HttpClient` ignores the user information: credentials go in a header. Chappe's `GrpcClient` still quotes
+  its whole target in its own messages (out of scope, unchanged; Humboldt no longer hands it user information, a
+  query or a fragment). A header that gRPC refuses fails the start with a message that ends with Chappe's, which
+  may quote the header's value.

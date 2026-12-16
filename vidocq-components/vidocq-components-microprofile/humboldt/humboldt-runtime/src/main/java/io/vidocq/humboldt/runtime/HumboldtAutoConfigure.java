@@ -22,6 +22,7 @@ package io.vidocq.humboldt.runtime;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.common.AttributesBuilder;
 import io.opentelemetry.context.propagation.ContextPropagators;
+import io.vidocq.humboldt.exporter.otlp.http.OtlpHttpExporterBuilder;
 import io.vidocq.humboldt.exporter.otlp.http.OtlpHttpLogExporter;
 import io.vidocq.humboldt.exporter.otlp.http.OtlpHttpMetricExporter;
 import io.vidocq.humboldt.exporter.otlp.http.OtlpHttpSpanExporter;
@@ -432,10 +433,31 @@ public final class HumboldtAutoConfigure {
                 throw grpcExporterMissing(target, e);
             }
         }
-        OtlpHttpSpanExporter.Builder b = OtlpHttpSpanExporter.builder().setEndpoint(target.endpoint())
-                .setProtocol(target.protocol()).setRequestTimeout(target.timeout());
-        target.headers().forEach(header -> b.addHeader(header.getKey(), header.getValue()));
-        return b.build();
+        return http(OtlpHttpSpanExporter.builder(), target).build();
+    }
+
+    /**
+     * Sets the endpoint, the protocol, the timeout and the headers of {@code target} on {@code builder}.
+     *
+     * @throws IllegalArgumentException naming the key, for an endpoint that is not an http or https URL
+     */
+    private static <B extends OtlpHttpExporterBuilder<B>> B http(B builder, OtlpTarget target) {
+        try {
+            builder.setEndpoint(target.endpoint());
+        } catch (IllegalArgumentException e) {
+            throw endpointRefused(target, e);
+        }
+        builder.setProtocol(target.protocol()).setRequestTimeout(target.timeout());
+        target.headers().forEach(header -> builder.addHeader(header.getKey(), header.getValue()));
+        return builder;
+    }
+
+    /**
+     * The start failure for the endpoint of {@code target}, which a builder refused: it names the key and repeats the
+     * builder's message, which names no more of the endpoint than its scheme, host and port.
+     */
+    static IllegalArgumentException endpointRefused(OtlpTarget target, IllegalArgumentException refusal) {
+        return new IllegalArgumentException(named(target.endpointKey()) + ": " + refusal.getMessage(), refusal);
     }
 
     private static MetricExporter buildOtlpMetricExporter(EnvConfig env) {
@@ -447,10 +469,7 @@ public final class HumboldtAutoConfigure {
                 throw grpcExporterMissing(target, e);
             }
         }
-        OtlpHttpMetricExporter.Builder b = OtlpHttpMetricExporter.builder().setEndpoint(target.endpoint())
-                .setProtocol(target.protocol()).setRequestTimeout(target.timeout());
-        target.headers().forEach(header -> b.addHeader(header.getKey(), header.getValue()));
-        return b.build();
+        return http(OtlpHttpMetricExporter.builder(), target).build();
     }
 
     private static LogRecordExporter buildOtlpLogExporter(EnvConfig env) {
@@ -462,10 +481,7 @@ public final class HumboldtAutoConfigure {
                 throw grpcExporterMissing(target, e);
             }
         }
-        OtlpHttpLogExporter.Builder b = OtlpHttpLogExporter.builder().setEndpoint(target.endpoint())
-                .setProtocol(target.protocol()).setRequestTimeout(target.timeout());
-        target.headers().forEach(header -> b.addHeader(header.getKey(), header.getValue()));
-        return b.build();
+        return http(OtlpHttpLogExporter.builder(), target).build();
     }
 
     /**

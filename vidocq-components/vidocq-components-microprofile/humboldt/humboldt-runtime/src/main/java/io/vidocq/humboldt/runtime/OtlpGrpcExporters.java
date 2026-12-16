@@ -60,8 +60,7 @@ final class OtlpGrpcExporters {
         try {
             builder.setEndpoint(target.endpoint());
         } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException(
-                    HumboldtAutoConfigure.named(target.endpointKey()) + ": " + e.getMessage(), e);
+            throw HumboldtAutoConfigure.endpointRefused(target, e);
         }
         for (Map.Entry<String, String> header : target.headers()) {
             try {

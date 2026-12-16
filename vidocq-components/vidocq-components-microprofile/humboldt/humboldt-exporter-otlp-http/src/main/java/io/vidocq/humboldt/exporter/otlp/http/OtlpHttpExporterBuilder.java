@@ -48,9 +48,14 @@ public abstract sealed class OtlpHttpExporterBuilder<B extends OtlpHttpExporterB
     /** Returns this builder as its concrete type. */
     abstract B self();
 
-    /** Sets the collector URL the exporter posts to. */
+    /**
+     * Sets the collector URL the exporter posts to.
+     *
+     * @throws IllegalArgumentException if {@code url} is not an {@code http} or {@code https} URL that names a host;
+     *                                  the message does not quote it, as it may carry a password
+     */
     public B setEndpoint(String url) {
-        sender.setEndpoint(URI.create(url));
+        sender.setEndpoint(OtlpHttpSender.parseEndpoint(url, "OTLP/HTTP"));
         return self();
     }
 
