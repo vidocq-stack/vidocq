@@ -155,6 +155,39 @@ cause hypothesis, and status.
   and header, and the pipelined next request runs after it. An upgrade (`ConnectionUpgrade`, `WebSocketUpgrade`)
   always carries an empty body, so the contract names no upgrade exit.
 
+## BUG-20261216-14 — gRPC-Web client: a text body of several padded Base64 segments failed, and a trickled body was never cut
+
+- **Date**: 2026-12-16
+- **Status**: FIXED on `fix/chappe-grpcweb-client`
+- **Module**: `chappe-api` (`client.GrpcWebClient`)
+- **Symptom**: (1) in `Mode.TEXT`, a call whose response holds a message of 512 KiB failed with
+  `IllegalArgumentException: Input byte array has incorrect ending byte`: the client could not read the large
+  responses of Chappe's own `grpcWeb` routes. (2) `timeout` bounded the wait for the response headers only: a server
+  that then sent its body a byte now and then held the call, and its thread, for as long as it liked; the size limit
+  of BUG-20261213-07 bounds the bytes, not the time.
+- **Minimal repro**: (1) `GrpcWebClientSelfLoopTest.aTextResponseOfSeveralPaddedChunksIsRead`: a `grpcWeb` handler
+  sends a 512 KiB message, then a 1-byte one, to a TEXT client. (2)
+  `GrpcWebClientBodyTest.aBodyThatTricklesIsCutAtTheBodyTimeoutWhateverItsPace`: a fake server sends the response
+  headers, then one byte every 50 ms of a 100,000-byte body.
+- **Cause**: (1) the server encodes each frame on its own (`GrpcWebBufferedCall.writeChunk`), so the body is a run of
+  Base64 segments, each with its padding, as the gRPC-Web protocol allows; the client decoded the whole body as one
+  Base64 string, which takes padding only at its end. Any message whose framed length is not a multiple of 3 failed.
+  (2) The JDK `HttpRequest.timeout` stops at the response headers, and nothing bounded the body.
+- **Fix**: (1) the text body is decoded as it arrives, segment by segment: a segment ends with each quad holding a
+  `=`, bytes short of a quad wait for the next chunk, and a last quad without its padding is still accepted. The size
+  limit now counts the decoded bytes, not an estimate of the Base64 length. A body that is not Base64 fails the call
+  with an `IOException` (an `IllegalArgumentException` escaped before); line breaks (MIME Base64) are not accepted.
+  The body of a response whose status is not `200` is not read: the call fails with `HTTP <status> from gRPC-Web
+  endpoint …`, never with a Base64 error on a proxy's error page. (2) `GrpcWebClient.Builder.bodyTimeout(Duration)`,
+  30 s by default (`DEFAULT_BODY_TIMEOUT`): the whole body must arrive within it from the response headers, or the
+  call stops reading, cancels the exchange and returns `DEADLINE_EXCEEDED`; `Duration.ZERO` or a negative value
+  removes the bound, and a duration past what nanoseconds count is saturated to about 292 years. A call may thus last
+  up to `timeout` + `bodyTimeout`, 60 s by default; a server stream longer than 30 s must raise it. Tests:
+  `Base64ChunksTest` (every split of three padded segments into chunks, a last quad without padding, a line break),
+  `GrpcWebClientSelfLoopTest.aTextResponseOfSeveralPaddedChunksIsRead`, `GrpcWebClientBodyTest` (padded segments cut
+  every 3 bytes, a body that is not Base64, a `502` in text mode, a stalled body that also closes the connection, a
+  trickled body, no bound with a zero, negative or over-long `bodyTimeout`).
+
 ## BUG-20261213-12 — WebSocket routes: the same-origin check could not refuse an `http://` page on a TLS server
 
 - **Date**: 2026-12-13

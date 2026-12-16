@@ -182,8 +182,7 @@ class GrpcWebClientSelfLoopTest {
     @ParameterizedTest
     @EnumSource(GrpcWebClient.Mode.class)
     void aResponseBodyWithinTheLimitIsRead(GrpcWebClient.Mode mode) throws Exception {
-        // Framed, a multiple of 3 bytes: the Base64 of the message carries no padding in TEXT mode.
-        byte[] message = new byte[512 * 1024 - 1];
+        byte[] message = new byte[512 * 1024];
         message[message.length - 1] = 7;
         var router = Router.builder()
                 .grpcWeb("/svc/Big", call -> {
@@ -205,6 +204,35 @@ class GrpcWebClientSelfLoopTest {
 
         assertTrue(resp.isOk(), "status=" + resp.status() + " msg=" + resp.message());
         assertArrayEquals(message, resp.firstMessage());
+    }
+
+    @Test
+    void aTextResponseOfSeveralPaddedChunksIsRead() throws Exception {
+        // Framed, 512 KiB + 5 bytes: the server encodes the message and the trailers apart, each with its padding.
+        byte[] message = new byte[512 * 1024];
+        message[message.length - 1] = 9;
+        var router = Router.builder()
+                .grpcWeb("/svc/Big", call -> {
+                    call.receive();
+                    call.send(message);
+                    call.send(new byte[] {1});
+                    call.complete(GrpcStatus.OK, "");
+                })
+                .build();
+        server = Server.builder().port(0).handler(router).build();
+        server.start();
+
+        var client = GrpcWebClient.builder()
+                .baseUri(URI.create("http://127.0.0.1:" + server.port()))
+                .mode(GrpcWebClient.Mode.TEXT)
+                .httpClient(http1Client())
+                .build();
+        var resp = client.serverStream("/svc/Big", new byte[] {1});
+
+        assertTrue(resp.isOk(), "status=" + resp.status() + " msg=" + resp.message());
+        assertEquals(2, resp.messages().size());
+        assertArrayEquals(message, resp.messages().get(0));
+        assertArrayEquals(new byte[] {1}, resp.messages().get(1));
     }
 
     @Test

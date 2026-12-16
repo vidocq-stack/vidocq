@@ -29,6 +29,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,6 +39,7 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Flow;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Java <b>gRPC-Web</b> client, zero external dependencies (based on the JDK's {@link HttpClient}).
@@ -80,11 +82,15 @@ public final class GrpcWebClient {
     /** The largest response body accepted by default: 4 MiB, the default largest message of gRPC implementations. */
     public static final int DEFAULT_MAX_RESPONSE_SIZE = 4 * 1024 * 1024;
 
+    /** The longest time a response body may take to arrive by default, from the response headers: 30 s. */
+    public static final Duration DEFAULT_BODY_TIMEOUT = Duration.ofSeconds(30);
+
     private final HttpClient httpClient;
     private final URI baseUri;
     private final Mode mode;
     private final Duration timeout;
     private final int maxResponseSize;
+    private final Duration bodyTimeout;
 
     private GrpcWebClient(Builder b) {
         this.httpClient = b.httpClient != null
@@ -97,6 +103,7 @@ public final class GrpcWebClient {
         this.mode = b.mode;
         this.timeout = b.timeout;
         this.maxResponseSize = b.maxResponseSize;
+        this.bodyTimeout = b.bodyTimeout;
     }
 
     public static Builder builder() {
@@ -138,43 +145,51 @@ public final class GrpcWebClient {
                 .header("te", "trailers")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(bodyOnWire))
                 .build();
-        // In TEXT mode the body on the wire is Base64: 4 bytes for 3, and a few more for the padding of each chunk.
-        long wireLimit = mode == Mode.TEXT ? ((long) maxResponseSize + 2) / 3 * 4 + 16 : maxResponseSize;
-        HttpResponse<byte[]> resp = httpClient.send(req, info -> new BoundedBody(wireLimit));
+        var collector = new BoundedBody(mode == Mode.TEXT ? new Base64Chunks() : null, maxResponseSize, bodyTimeout);
+        // The body of another status (a proxy's HTML page) is not read: its first byte cancels the exchange.
+        HttpResponse<byte[]> resp = httpClient.send(
+                req, info -> info.statusCode() == 200 ? collector : new BoundedBody(null, 0, bodyTimeout));
 
         if (resp.statusCode() != 200) {
             throw new IOException("HTTP " + resp.statusCode() + " from gRPC-Web endpoint " + uri);
         }
         byte[] body = resp.body();
-        if (body == null) return tooLarge();
-        if (mode == Mode.TEXT && body.length > 0) {
-            body = Base64.getDecoder().decode(body);
-            if (body.length > maxResponseSize) return tooLarge();
+        if (body != null) return parseBody(body);
+        if (collector.tooLarge) {
+            return failure(
+                    Status.RESOURCE_EXHAUSTED,
+                    "The gRPC-Web response body is larger than the limit of " + maxResponseSize + " bytes");
         }
-        return parseBody(body);
+        return failure(
+                Status.DEADLINE_EXCEEDED,
+                "The gRPC-Web response body did not arrive within " + bodyTimeout.toMillis() + " ms");
     }
 
-    private GrpcWebResponse tooLarge() {
-        return new GrpcWebResponse(
-                List.of(),
-                Status.RESOURCE_EXHAUSTED,
-                "The gRPC-Web response body is larger than the limit of " + maxResponseSize + " bytes",
-                Map.of());
+    private static GrpcWebResponse failure(int status, String message) {
+        return new GrpcWebResponse(List.of(), status, message, Map.of());
     }
 
     /**
-     * Collects a response body up to {@code limit} bytes. Past it, it stops reading, cancels the exchange and gives
-     * {@code null}: the body is never buffered whole, whatever the server sends.
+     * Collects a response body up to {@code limit} bytes, decoded from Base64 first when {@code text} is set. Past
+     * the limit, or past {@code timeout} from the response headers, it stops reading, cancels the exchange and gives
+     * {@code null}: the body is never buffered whole, whatever the server sends, nor read for as long as it likes.
      */
-    private static final class BoundedBody implements HttpResponse.BodySubscriber<byte[]> {
+    static final class BoundedBody implements HttpResponse.BodySubscriber<byte[]> {
 
+        private static final Duration MAX_NANOS = Duration.ofNanos(Long.MAX_VALUE);
+        private final Base64Chunks text;
         private final long limit;
+        private final Duration timeout;
         private final ByteArrayOutputStream body = new ByteArrayOutputStream();
         private final CompletableFuture<byte[]> result = new CompletableFuture<>();
         private Flow.Subscription subscription;
+        /** Set before the body completes with {@code null} for its size; a {@code null} body without it timed out. */
+        private volatile boolean tooLarge;
 
-        BoundedBody(long limit) {
+        BoundedBody(Base64Chunks text, long limit, Duration timeout) {
+            this.text = text;
             this.limit = limit;
+            this.timeout = timeout;
         }
 
         @Override
@@ -185,6 +200,13 @@ public final class GrpcWebClient {
         @Override
         public void onSubscribe(Flow.Subscription subscription) {
             this.subscription = subscription;
+            if (timeout.isPositive()) {
+                // The scheduled completion is dropped as soon as the body completes otherwise.
+                result.completeOnTimeout(null, saturatedNanos(timeout), TimeUnit.NANOSECONDS);
+            }
+            result.thenAccept(bytes -> {
+                if (bytes == null) subscription.cancel();
+            });
             subscription.request(Long.MAX_VALUE);
         }
 
@@ -192,15 +214,45 @@ public final class GrpcWebClient {
         public void onNext(List<ByteBuffer> buffers) {
             if (result.isDone()) return;
             for (ByteBuffer buffer : buffers) {
-                if (body.size() + (long) buffer.remaining() > limit) {
-                    subscription.cancel();
-                    result.complete(null);
-                    return;
-                }
-                byte[] bytes = new byte[buffer.remaining()];
-                buffer.get(bytes);
-                body.writeBytes(bytes);
+                if (!append(buffer)) return;
             }
+        }
+
+        /** Adds one buffer to the body; {@code false} when the body ended on it. */
+        private boolean append(ByteBuffer buffer) {
+            byte[] bytes = new byte[buffer.remaining()];
+            buffer.get(bytes);
+            if (text == null) {
+                if (body.size() + (long) bytes.length > limit) return overLimit();
+                body.writeBytes(bytes);
+                return true;
+            }
+            try {
+                text.decode(bytes, body);
+            } catch (IllegalArgumentException e) {
+                return malformed(e);
+            }
+            if (body.size() > limit) return overLimit();
+            return true;
+        }
+
+        /** {@code duration} in nanoseconds, or about 292 years for a longer one, which cannot be counted in them. */
+        private static long saturatedNanos(Duration duration) {
+            return duration.compareTo(MAX_NANOS) >= 0 ? Long.MAX_VALUE : duration.toNanos();
+        }
+
+        /** Ends the body for its size; its callers checked that it had not ended already. */
+        private boolean overLimit() {
+            tooLarge = true;
+            result.complete(null);
+            return false;
+        }
+
+        private boolean malformed(IllegalArgumentException e) {
+            subscription.cancel();
+            result.completeExceptionally(
+                    new IOException("The gRPC-Web text response is not Base64: " + e.getMessage(), e));
+            return false;
         }
 
         @Override
@@ -210,7 +262,61 @@ public final class GrpcWebClient {
 
         @Override
         public void onComplete() {
+            if (result.isDone()) return;
+            if (text != null) {
+                try {
+                    text.finish(body);
+                } catch (IllegalArgumentException e) {
+                    malformed(e);
+                    return;
+                }
+                if (body.size() > limit) {
+                    overLimit();
+                    return;
+                }
+            }
             result.complete(body.toByteArray());
+        }
+    }
+
+    /**
+     * Decodes a {@code application/grpc-web-text} body as it arrives. The gRPC-Web protocol lets a server encode each
+     * part of the body apart, so the body is a run of Base64 segments, each ending with its own padding: a segment
+     * ends with every quad that holds a {@code =}. Bytes that do not yet make a whole quad wait for the next chunk.
+     * Line breaks are not Base64 here (the MIME form is not gRPC-Web): a body that holds one fails to decode.
+     */
+    static final class Base64Chunks {
+
+        private static final Base64.Decoder DECODER = Base64.getDecoder();
+        private byte[] pending = new byte[0];
+
+        /** Decodes the whole quads of what came so far into {@code out}. */
+        void decode(byte[] input, ByteArrayOutputStream out) {
+            byte[] data = new byte[pending.length + input.length];
+            System.arraycopy(pending, 0, data, 0, pending.length);
+            System.arraycopy(input, 0, data, pending.length, input.length);
+            int whole = data.length - data.length % 4;
+            int start = 0;
+            for (int quad = 0; quad < whole; quad += 4) {
+                if (data[quad + 3] == '=') {
+                    decodeSegment(data, start, quad + 4, out);
+                    start = quad + 4;
+                }
+            }
+            decodeSegment(data, start, whole, out);
+            pending = Arrays.copyOfRange(data, whole, data.length);
+        }
+
+        /** Decodes the last bytes of the body, a final quad sent without its padding. */
+        void finish(ByteArrayOutputStream out) {
+            decodeSegment(pending, 0, pending.length, out);
+            pending = new byte[0];
+        }
+
+        private static void decodeSegment(byte[] data, int from, int to, ByteArrayOutputStream out) {
+            if (from == to) return;
+            ByteBuffer decoded = DECODER.decode(ByteBuffer.wrap(data, from, to - from));
+            out.write(decoded.array(), decoded.arrayOffset() + decoded.position(), decoded.remaining());
         }
     }
 
@@ -306,6 +412,7 @@ public final class GrpcWebClient {
         private Duration timeout = Duration.ofSeconds(30);
         private Duration connectTimeout = Duration.ofSeconds(10);
         private int maxResponseSize = DEFAULT_MAX_RESPONSE_SIZE;
+        private Duration bodyTimeout = DEFAULT_BODY_TIMEOUT;
 
         public Builder httpClient(HttpClient httpClient) {
             this.httpClient = httpClient;
@@ -322,6 +429,10 @@ public final class GrpcWebClient {
             return this;
         }
 
+        /**
+         * The longest wait for the response headers, 30 s by default. It does not cover the response body: see
+         * {@link #bodyTimeout(Duration)}.
+         */
         public Builder timeout(Duration timeout) {
             this.timeout = Objects.requireNonNull(timeout);
             return this;
@@ -345,6 +456,20 @@ public final class GrpcWebClient {
                 throw new IllegalArgumentException("maxResponseSize must be positive, not " + maxResponseSize);
             }
             this.maxResponseSize = maxResponseSize;
+            return this;
+        }
+
+        /**
+         * The longest time the whole response body may take to arrive, counted from the response headers;
+         * {@link #DEFAULT_BODY_TIMEOUT} (30 s) by default. It bounds the body as a whole, not each read: a server that
+         * keeps sending a byte now and then is cut all the same. Past it the call stops reading, cancels the exchange
+         * and returns {@link Status#DEADLINE_EXCEEDED}, whose message names the bound. A server-streaming call must
+         * end within it: raise it for long streams. With {@link #timeout(Duration)}, a call may last up to
+         * {@code timeout + bodyTimeout}, 60 s by default. {@link Duration#ZERO} or a negative value: no bound; a
+         * duration too long to count in nanoseconds is taken as about 292 years.
+         */
+        public Builder bodyTimeout(Duration bodyTimeout) {
+            this.bodyTimeout = Objects.requireNonNull(bodyTimeout, "bodyTimeout");
             return this;
         }
 

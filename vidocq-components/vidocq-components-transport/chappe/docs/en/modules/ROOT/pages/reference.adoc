@@ -41,6 +41,16 @@ The Maven artifacts, the exported Java modules, the major public API, and the ex
 | Usage samples. Not published.
 |===
 
+[[grpc-web-client]]
+== gRPC-Web client
+
+`io.vidocq.chappe.api.client.GrpcWebClient` calls a gRPC-Web endpoint over the JDK's `HttpClient`, unary or server streaming, in binary mode (`application/grpc-web`) or text mode (`application/grpc-web-text`). It reads the whole response body before it returns, within two bounds of its builder:
+
+* `maxResponseSize(int)` (default 4 MiB, `DEFAULT_MAX_RESPONSE_SIZE`): the largest body, decoded from Base64 in text mode. Past it the call stops reading, cancels the exchange and returns `RESOURCE_EXHAUSTED`.
+* `bodyTimeout(Duration)` (default 30 s, `DEFAULT_BODY_TIMEOUT`) [.tag-new]#NEW#: the longest time the whole body may take to arrive, counted from the response headers. It bounds the body as a whole, not each read, so a server that sends a byte now and then is cut all the same. Past it the call stops reading, cancels the exchange and returns `DEADLINE_EXCEEDED`. A server-streaming call must end within it: raise it for long streams. `Duration.ZERO` or a negative value removes the bound; a duration too long to count in nanoseconds is taken as about 292 years. `timeout(Duration)` (default 30 s) bounds only the wait for the response headers, so a call may last up to `timeout` + `bodyTimeout`, 60 s by default. Until this bound, a server that trickled its body held the call for as long as it liked (BUG-20261216-14).
+
+In text mode the body may be a run of Base64 segments, each with its own padding, as the gRPC-Web protocol allows and as Chappe's `grpcWeb` routes send it (one segment per message and one for the trailers). The client decodes it segment by segment as it arrives [.tag-new]#NEW#; it used to decode the body as a single Base64 string and failed on any message whose framed length was not a multiple of 3 (BUG-20261216-14). A body that is not Base64 fails the call with an `IOException`; line breaks are not Base64 there (the MIME form of Base64 is not gRPC-Web), so a body that holds one fails too. A response whose status is not `200` fails the call with an `IOException` naming the status (`HTTP 502 from gRPC-Web endpoint …`): its body is not read, so a proxy's error page is never taken for Base64.
+
 == Java modules
 
 [cols="2,3"]
