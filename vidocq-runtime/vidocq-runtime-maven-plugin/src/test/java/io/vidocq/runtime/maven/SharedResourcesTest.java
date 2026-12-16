@@ -21,6 +21,9 @@ package io.vidocq.runtime.maven;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.lang.classfile.ClassFile;
@@ -34,6 +37,7 @@ import java.lang.module.ModuleFinder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,6 +45,7 @@ import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -54,6 +59,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * vidocq#256: Vaadin's flow-server and flow-react share {@code com/vaadin/flow/server/frontend/}).
  */
 class SharedResourcesTest {
+
+    static final String ESC = Character.toString(0x1b);
+    static final String NEXT_LINE = Character.toString(0x85);
+    static final String RIGHT_TO_LEFT_OVERRIDE = Character.toString(0x202e);
 
     @TempDir
     Path stage;
@@ -198,5 +207,110 @@ class SharedResourcesTest {
                 "com/acme/pkg/B.class", emptyClass("com.acme.pkg.B")));
 
         assertTrue(SharedResources.find(stage).isEmpty(), "a class split package is not a shared resource directory");
+    }
+
+    /** Two jars both holding a resource file, and a class, under {@code directory}: a shared directory if legal. */
+    void bothHold(String directory) throws IOException {
+        jar("a-1.0.jar", Map.of(
+                "module-info.class", descriptor("a", "com.acme.a"),
+                "com/acme/a/A.class", emptyClass("com.acme.a.A"),
+                directory + "X.class", emptyClass("com.acme.a.X"),
+                directory + "x.txt", text("same")));
+        jar("b-1.0.jar", Map.of(
+                "module-info.class", descriptor("b", "com.acme.b"),
+                "com/acme/b/B.class", emptyClass("com.acme.b.B"),
+                directory + "y.txt", text("other")));
+    }
+
+    /**
+     * A directory whose name is no legal package name is no package for the module system, so no split: it is left
+     * out, with a warning that quotes it escaped when classes sit there.
+     */
+    @ParameterizedTest
+    @MethodSource("illegalDirectories")
+    void aDirectoryWithAnIllegalNameIsLeftOutWithAnEscapedWarning(String directory) throws IOException {
+        bothHold(directory);
+        List<String> warnings = new ArrayList<>();
+
+        List<SharedResources.Shared> shared = SharedResources.find(stage, warnings::add);
+
+        assertEquals(List.of(), shared);
+        assertEquals(1, warnings.size(), warnings.toString());
+        String warning = warnings.getFirst();
+        assertTrue(warning.contains("a-1.0.jar: class directory " + EntryNames.quote(directory)
+                + " is no legal package name"), warning);
+        assertTrue(warning.chars().noneMatch(c -> c < 0x20 || (c >= 0x7f && c <= 0x9f) || c == 0x202e), warning);
+    }
+
+    static Stream<String> illegalDirectories() {
+        return Stream.of("com/acme/bad\nline/", "com/acme/esc" + ESC + "x/", "com/acme/c1" + NEXT_LINE + "x/",
+                "com/acme/rlo" + RIGHT_TO_LEFT_OVERRIDE + "x/", "com/acme.v2/", "com/1acme/", "com/acme/int/",
+                "com/acme/_/");
+    }
+
+    /** A jar with many illegal class directories gets a bounded number of warning lines, then a count. */
+    @Test
+    void theWarningsOfOneJarAreCapped() throws IOException {
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        entries.put("module-info.class", descriptor("a", "com.acme.a"));
+        int illegal = SharedResources.MAX_WARNINGS_PER_JAR + 3;
+        for (int i = 0; i < illegal; i++) {
+            entries.put("com/acme/v" + i + ".x/X.class", emptyClass("com.acme.a.X"));
+        }
+        jar("a-1.0.jar", entries);
+        List<String> warnings = new ArrayList<>();
+
+        SharedResources.find(stage, warnings::add);
+
+        assertEquals(SharedResources.MAX_WARNINGS_PER_JAR + 1, warnings.size(), warnings.toString());
+        assertTrue(warnings.getLast().contains("a-1.0.jar: and 3 more class directories"), warnings.getLast());
+    }
+
+    @Test
+    void anEmptySegmentIsLeftOutWithoutFailing() throws IOException {
+        bothHold("com//acme/");
+
+        assertEquals(List.of(), SharedResources.find(stage, w -> { }));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"com/acme/module/", "com/acme/record/", "com/acme/var/", "com/acme/yield/",
+            "com/acme/$res/", "com/acmé/front/"})
+    void aLegalDirectoryStaysShared(String directory) throws IOException {
+        jar("a-1.0.jar", Map.of(
+                "module-info.class", descriptor("a", "com.acme.a"),
+                "com/acme/a/A.class", emptyClass("com.acme.a.A"),
+                directory + "x.txt", text("same")));
+        jar("b-1.0.jar", Map.of(
+                "module-info.class", descriptor("b", "com.acme.b"),
+                "com/acme/b/B.class", emptyClass("com.acme.b.B"),
+                directory + "y.txt", text("other")));
+        List<String> warnings = new ArrayList<>();
+
+        List<SharedResources.Shared> shared = SharedResources.find(stage, warnings::add);
+
+        assertEquals(List.of(new SharedResources.Shared(directory, List.of("a-1.0.jar", "b-1.0.jar"))), shared);
+        assertEquals(List.of(), warnings);
+    }
+
+    /** The failure and the merge errors quote what the jar named escaped: a file name accepts anything. */
+    @Test
+    void theMergeErrorQuotesAFileNameEscaped() throws IOException {
+        String file = "com/acme/res/x" + ESC + "[2J" + NEXT_LINE + RIGHT_TO_LEFT_OVERRIDE + ".txt";
+        jar("a-1.0.jar", Map.of(
+                "module-info.class", descriptor("a", "com.acme.a"),
+                "com/acme/a/A.class", emptyClass("com.acme.a.A"),
+                file, text("from a")));
+        jar("b-1.0.jar", Map.of(
+                "module-info.class", descriptor("b", "com.acme.b"),
+                "com/acme/b/B.class", emptyClass("com.acme.b.B"),
+                file, text("from b")));
+
+        var found = SharedResources.find(stage);
+        IOException e = assertThrows(IOException.class, () -> SharedResources.merge(stage, found));
+
+        assertTrue(e.getMessage().contains(EntryNames.quote(file)), e.getMessage());
+        assertTrue(e.getMessage().chars().noneMatch(c -> c < 0x20 || (c >= 0x7f && c <= 0x9f) || c == 0x202e),
+                e.getMessage());
     }
 }

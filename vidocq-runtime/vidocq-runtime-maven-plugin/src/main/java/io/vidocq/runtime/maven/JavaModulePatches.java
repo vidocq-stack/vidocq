@@ -229,7 +229,10 @@ public final class JavaModulePatches {
         return descriptors.isEmpty() ? null : descriptors.iterator().next().descriptor().name();
     }
 
-    /** Dot-separated packages containing at least one class file in the given jar or exploded directory. */
+    /**
+     * Dot-separated packages containing at least one class file in the given jar or exploded directory. A directory
+     * whose name is no legal package name, checked segment by segment, is left out.
+     */
     static Set<String> packagesOf(Path jarOrDir) throws IOException {
         Set<String> packages = new HashSet<>();
         if (Files.isDirectory(jarOrDir)) {
@@ -237,7 +240,7 @@ public final class JavaModulePatches {
                 walk.filter(p -> p.getFileName().toString().endsWith(CLASS_SUFFIX))
                         .forEach(p -> {
                             Path rel = jarOrDir.relativize(p).getParent();
-                            packages.add(rel == null ? "" : rel.toString().replace('\\', '/').replace('/', '.'));
+                            addPackage(packages, rel == null ? "" : rel.toString().replace('\\', '/'));
                         });
             }
             return packages;
@@ -247,10 +250,21 @@ public final class JavaModulePatches {
                     .filter(e -> !e.isDirectory() && e.getName().endsWith(CLASS_SUFFIX))
                     .forEach(e -> {
                         int slash = e.getName().lastIndexOf('/');
-                        packages.add(slash < 0 ? "" : e.getName().substring(0, slash).replace('/', '.'));
+                        addPackage(packages, slash < 0 ? "" : e.getName().substring(0, slash));
                     });
         }
         return packages;
+    }
+
+    /**
+     * Adds the package the directory {@code a/b} names, the unnamed one for {@code ""}; a directory whose name is no
+     * legal package name names none and is left out (vauban:modularize warns about it).
+     */
+    private static void addPackage(Set<String> packages, String directory) {
+        String pkg = directory.isEmpty() ? "" : EntryNames.packageOfDirectory(directory);
+        if (pkg != null) {
+            packages.add(pkg);
+        }
     }
 
     private static boolean matchesClassFile(String fileName, String simpleName) {

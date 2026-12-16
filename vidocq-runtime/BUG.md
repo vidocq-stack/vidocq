@@ -5,6 +5,51 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261215-13 — `vidocq:jlink` took a jar's illegal directory names for packages and quoted them raw
+
+- **Date**: 2026-12-15
+- **Status**: FIXED (`fix/runtime-plugin-package-names`)
+- **Module**: `vidocq-runtime-maven-plugin` (`SharedResources`, `JavaModulePatches.packagesOf`, new `EntryNames`)
+- **Symptom**: a dependency jar decides its entry names. `SharedResources` (the split resource directory check and
+  merge of `vidocq:jlink`) turned an entry's directory into a package with `SourceVersion.isName` after its slashes
+  became dots. That accepts a directory holding ESC, a C1 control or a bidirectional override (U+202E): such a
+  directory, held by two jars, was reported as a split package, and with `vidocq.jlink.mergeSharedResources` its
+  name was added to the `ModulePackages` of the owner's descriptor. A segment holding a dot (`com/acme.v2/`) read as
+  the package `com.acme.v2`. The jlink failure, the merge errors and the merge log line quoted the directory, the
+  jar and the file names as the jar wrote them, line breaks and terminal escapes included.
+  `JavaModulePatches.packagesOf` (which jar owns a generated class, which Vauban providers a jar holds) counted the
+  same names, and every other illegal one, as packages.
+- **Minimal repro**: two staged jars both holding `com/acme/rlo<U+202E>x/x.txt` (one with a class there):
+  `SharedResources.find` reported the directory as shared (`SharedResourcesTest`,
+  `JavaModulePatchesTest.packagesOfLeavesOutDirectoriesWithIllegalNames`).
+- **Cause**: `SourceVersion.isName` follows `Character.isJavaIdentifierPart`, which accepts the identifier-ignorable
+  characters, and it ran on the dotted name, so a dot inside a segment passed as a separator. No message escaped
+  what it quoted from a jar.
+- **Fix**: the rule of BUG-20261215-07, reused rather than repeated: the plugin already depends on
+  `vauban-maven-plugin`, whose `JavaNames.isQualifiedName` it now calls through `EntryNames.packageOfDirectory`,
+  segment by segment before the slashes become dots (a dotted segment fails). Legal names stay: Unicode
+  identifiers, `$`, contextual words (`module`, `record`, `var`, `yield`). `vidocq:jlink` leaves out a directory
+  that fails, with `WARN vidocq:jlink: <jar>: class directory <dir> is no legal package name, left out of the split
+  package check` when classes sit there (resource directories are dropped silently, as before and as
+  `vauban:modularize` does); `packagesOf` drops it silently, as it writes no descriptor and `vauban:modularize`
+  already warns about the same directory; at most 10 such warnings per jar, then a count. `EntryNames.quote`
+  escapes what these messages quote from a jar, code point by code point: controls, format characters (the
+  supplementary tag characters included), line and paragraph separators, private-use and unassigned code points and
+  unpaired surrogates as the `\uXXXX` escapes of their UTF-16 units, a backslash doubled, cut after 200 code points
+  and never inside a surrogate pair. It covers the jlink failure, both merge errors and the merge log line.
+- **Not done**:
+  - `vauban/vauban-maven-plugin/.../modularize/Modularizer.java:102` (`VERSION_IN_FILE_NAME`,
+    `-(\d[^/]*?)\.jar$`) and `:615` take a module version from the jar's file name and pass it on unchecked to the
+    synthesised descriptor; a change there goes in a Vauban pull request. The runtime plugin takes no module version
+    from a file name (it only copies a descriptor's existing version: `PeanoAccessorRegistration:101`,
+    `StagedProvides:138`, `ModuleDescriptorAugmenter:117`), so nothing to validate here.
+  - Left as they are, as they write no package name of a jar into a descriptor or a message:
+    `EnrichedJars.addedPackages` (entries of the generated patch tree), `ModuleDescriptorAugmenter.addInternalName`
+    (class names read from class files, matched against known packages), `DependencyCodegenSelection.topLevelClass`
+    (an entry name turned into a class name to pick the jars to generate code for),
+    `StagedProxyLinks`, `AnnotatedMainClass`, `dev/StartTimeCode` (class models), `vidocq-runtime-tooling`
+    `ReflectedPackages` (the application's own classes), and the test-only `MaterializedDeployment.addClassName`.
+
 ## BUG-20261215-10 — A JDBC span names the user and the password of its URL as its server
 
 - **Date**: 2026-12-15

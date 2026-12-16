@@ -367,7 +367,7 @@ public class VidocqJlinkMojo extends AbstractMojo {
 
     /** Check: no resource directory held by several jars, a split package jlink refuses, unless merged. */
     private void checkSharedResources(Path stage) throws IOException {
-        List<SharedResources.Shared> shared = SharedResources.find(stage);
+        List<SharedResources.Shared> shared = SharedResources.find(stage, getLog()::warn);
         if (!shared.isEmpty()) {
             if (!mergeSharedResources) {
                 throw new IOException(SharedResources.failureMessage(shared));

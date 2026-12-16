@@ -21,7 +21,6 @@ package io.vidocq.runtime.maven;
 
 import io.vidocq.runtime.maven.depgen.ModuleDescriptorAugmenter;
 
-import javax.lang.model.SourceVersion;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.classfile.Attributes;
@@ -38,6 +37,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
@@ -59,6 +59,11 @@ final class SharedResources {
     private static final String CLASS_SUFFIX = ".class";
     private static final Pattern SIGNATURE = Pattern.compile("META-INF/[^/]+\\.(SF|RSA|DSA|EC)");
 
+    /** The illegal class directories of one jar named in the build log; the others are counted. */
+    static final int MAX_WARNINGS_PER_JAR = 10;
+    private static final String PREFIX = "vidocq:jlink: ";
+    private static final String LEFT_OUT = ", left out of the split package check";
+
     /** A resource directory, as {@code a/b/}, and the file names of the staged jars holding it, both sorted. */
     record Shared(String directory, List<String> jars) {}
 
@@ -66,22 +71,18 @@ final class SharedResources {
 
     /** The resource directories several jars of {@code stage} hold, at most one of them with classes there. */
     static List<Shared> find(Path stage) throws IOException {
+        return find(stage, warning -> { });
+    }
+
+    /**
+     * {@link #find(Path)}, telling {@code warn} about each directory of a jar that holds classes and whose name is
+     * no legal package name: no module counts it as a package, so it is left out.
+     */
+    static List<Shared> find(Path stage, Consumer<String> warn) throws IOException {
         Map<String, Set<String>> holders = new TreeMap<>();
         Map<String, Set<String>> withClasses = new TreeMap<>();
         for (Path jar : jars(stage)) {
-            String name = jar.getFileName().toString();
-            try (JarFile in = new JarFile(jar.toFile())) {
-                for (JarEntry entry : Collections.list(in.entries())) {
-                    String dir = directoryOf(entry);
-                    if (dir == null) {
-                        continue;
-                    }
-                    holders.computeIfAbsent(dir, d -> new TreeSet<>()).add(name);
-                    if (entry.getName().endsWith(CLASS_SUFFIX)) {
-                        withClasses.computeIfAbsent(dir, d -> new TreeSet<>()).add(name);
-                    }
-                }
-            }
+            readHolders(jar, holders, withClasses, warn);
         }
         List<Shared> shared = new ArrayList<>();
         holders.forEach((dir, jars) -> {
@@ -92,16 +93,48 @@ final class SharedResources {
         return shared;
     }
 
+    /** Records the package directories of {@code jar} in {@code holders} and {@code withClasses}. */
+    private static void readHolders(Path jar, Map<String, Set<String>> holders,
+                                    Map<String, Set<String>> withClasses, Consumer<String> warn) throws IOException {
+        String name = jar.getFileName().toString();
+        Set<String> illegal = new TreeSet<>();
+        try (JarFile in = new JarFile(jar.toFile())) {
+            for (JarEntry entry : Collections.list(in.entries())) {
+                String dir = rawDirectoryOf(entry);
+                boolean isClass = entry.getName().endsWith(CLASS_SUFFIX);
+                if (dir != null && isPackage(dir)) {
+                    holders.computeIfAbsent(dir, d -> new TreeSet<>()).add(name);
+                    if (isClass) {
+                        withClasses.computeIfAbsent(dir, d -> new TreeSet<>()).add(name);
+                    }
+                } else if (dir != null && isClass) {
+                    illegal.add(dir);
+                }
+            }
+        }
+        warnIllegal(EntryNames.quote(name), illegal, warn);
+    }
+
+    /** One warning per illegal class directory of a jar, at most {@link #MAX_WARNINGS_PER_JAR}, then a count. */
+    private static void warnIllegal(String jar, Set<String> illegal, Consumer<String> warn) {
+        illegal.stream().limit(MAX_WARNINGS_PER_JAR).forEach(dir -> warn.accept(PREFIX + jar
+                + ": class directory " + EntryNames.quote(dir) + " is no legal package name" + LEFT_OUT));
+        if (illegal.size() > MAX_WARNINGS_PER_JAR) {
+            warn.accept(PREFIX + jar + ": and " + (illegal.size() - MAX_WARNINGS_PER_JAR)
+                    + " more class directories with no legal package name" + LEFT_OUT);
+        }
+    }
+
     /** The one-line failure {@code vidocq:jlink} raises without the merge flag. */
     static String failureMessage(List<Shared> shared) {
         List<String> parts = new ArrayList<>();
         for (Shared s : shared) {
             List<String> jars = s.jars();
-            String names = jars.size() == 2 ? jars.get(0) + " and " + jars.get(1)
-                    : String.join(", ", jars.subList(0, jars.size() - 1)) + " and " + jars.getLast();
-            parts.add(names + (jars.size() == 2 ? " both hold " : " all hold ") + s.directory());
+            List<String> quoted = jars.stream().map(EntryNames::quote).toList();
+            String names = String.join(", ", quoted.subList(0, quoted.size() - 1)) + " and " + quoted.getLast();
+            parts.add(names + (jars.size() == 2 ? " both hold " : " all hold ") + EntryNames.quote(s.directory()));
         }
-        return "vidocq:jlink: " + String.join("; ", parts) + " (a split package, jlink refuses it)."
+        return PREFIX + String.join("; ", parts) + " (a split package, jlink refuses it)."
                 + " Set vidocq.jlink.mergeSharedResources=true to move those files into one module of the image,"
                 + " or see vidocq#256.";
     }
@@ -146,8 +179,9 @@ final class SharedResources {
         for (String jar : s.jars()) {
             if (!jar.equals(owner)) {
                 if (declares(stage.resolve(jar), pkg)) {
-                    throw new IOException("vidocq:jlink: cannot merge " + s.directory() + " into " + owner + ": "
-                            + jar + " declares the package " + pkg);
+                    throw new IOException(PREFIX + "cannot merge " + EntryNames.quote(s.directory()) + " into "
+                            + EntryNames.quote(owner) + ": " + EntryNames.quote(jar) + " declares the package "
+                            + EntryNames.quote(pkg));
                 }
                 donors.add(jar);
                 collectMoved(s.directory(), jar, files.get(jar), owner, files.get(owner), moved, from);
@@ -157,8 +191,9 @@ final class SharedResources {
         rewrite(stage.resolve(owner), Set.of(), moved, pkg);
         int count = moved.size();
         // The clause after the colon settles the warning vauban:modularize prints about the same directory.
-        return "merged " + s.directory() + " into " + owner + " (" + count + (count == 1 ? " file" : " files")
-                + " from " + String.join(", ", donors)
+        return "merged " + EntryNames.quote(s.directory()) + " into " + EntryNames.quote(owner) + " (" + count
+                + (count == 1 ? " file" : " files") + " from "
+                + String.join(", ", donors.stream().map(EntryNames::quote).toList())
                 + "): one module holds the directory now, jlink accepts these jars";
     }
 
@@ -198,9 +233,10 @@ final class SharedResources {
         for (var e : donorFiles.entrySet()) {
             byte[] there = ownerFiles.containsKey(e.getKey()) ? ownerFiles.get(e.getKey()) : moved.get(e.getKey());
             if (there != null && !Arrays.equals(there, e.getValue())) {
-                throw new IOException("vidocq:jlink: cannot merge " + directory + ": " + e.getKey()
-                        + " differs between " + jar + " and "
-                        + (moved.containsKey(e.getKey()) ? from.get(e.getKey()) : owner));
+                String other = moved.containsKey(e.getKey()) ? from.get(e.getKey()) : owner;
+                throw new IOException(PREFIX + "cannot merge " + EntryNames.quote(directory) + ": "
+                        + EntryNames.quote(e.getKey()) + " differs between " + EntryNames.quote(jar) + " and "
+                        + EntryNames.quote(other));
             }
             if (there == null) {
                 moved.put(e.getKey(), e.getValue());
@@ -221,6 +257,17 @@ final class SharedResources {
      * {@code null}.
      */
     private static String directoryOf(JarEntry entry) {
+        String dir = rawDirectoryOf(entry);
+        return dir != null && isPackage(dir) ? dir : null;
+    }
+
+    /** Whether the directory {@code a/b/} names a package, each segment checked before the slashes become dots. */
+    private static boolean isPackage(String dir) {
+        return EntryNames.packageOfDirectory(dir.substring(0, dir.length() - 1)) != null;
+    }
+
+    /** {@link #directoryOf(JarEntry)}, whatever the directory's name. */
+    private static String rawDirectoryOf(JarEntry entry) {
         String name = entry.getName();
         if (entry.isDirectory()) {
             return null;
@@ -238,10 +285,7 @@ final class SharedResources {
             return null;
         }
         int slash = name.lastIndexOf('/');
-        if (slash <= 0 || !SourceVersion.isName(name.substring(0, slash).replace('/', '.'))) {
-            return null;
-        }
-        return name.substring(0, slash + 1);
+        return slash <= 0 ? null : name.substring(0, slash + 1);
     }
 
     /** Whether a descriptor of {@code jar} lists {@code pkg} in its {@code ModulePackages}. */

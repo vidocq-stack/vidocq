@@ -89,6 +89,31 @@ class JavaModulePatchesTest {
         assertEquals(Set.of("com.acme.lib", "com.acme.lib.sub"), JavaModulePatches.packagesOf(depJar));
     }
 
+    /**
+     * A directory whose name is no legal package name, checked segment by segment before the slashes become dots,
+     * names no package of the jar: a dotted segment would otherwise read as a package the jar's classes are not in.
+     */
+    @Test
+    void packagesOfLeavesOutDirectoriesWithIllegalNames() throws IOException {
+        Path depJar = jar("dep.jar", "com/acme/lib/Bean.class", "com/acme.v2/X.class",
+                "com/acme/esc" + Character.toString(0x1b) + "x/X.class",
+                "com/acme/rlo" + Character.toString(0x202e) + "x/X.class",
+                "com/acme/bad\nline/X.class", "com//acme/X.class", "com/acme/int/X.class", "com/1acme/X.class",
+                "com/acme/record/X.class", "com/acmé/X.class");
+
+        assertEquals(Set.of("com.acme.lib", "com.acme.record", "com.acmé"), JavaModulePatches.packagesOf(depJar));
+    }
+
+    @Test
+    void packagesOfLeavesOutIllegalDirectoriesOfAnExplodedDirectory() throws IOException {
+        Path classes = tmp.resolve("exploded");
+        write(classes.resolve("com/acme/lib/Bean.class"));
+        write(classes.resolve("com/acme.v2/X.class"));
+        write(classes.resolve("com/acme/int/X.class"));
+
+        assertEquals(Set.of("com.acme.lib"), JavaModulePatches.packagesOf(classes));
+    }
+
     private Path jar(String name, String... entries) throws IOException {
         Path jar = tmp.resolve(name);
         try (var zos = new ZipOutputStream(Files.newOutputStream(jar))) {
