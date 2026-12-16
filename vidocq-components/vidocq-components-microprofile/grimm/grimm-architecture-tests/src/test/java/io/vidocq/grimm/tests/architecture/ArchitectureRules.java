@@ -119,6 +119,10 @@ final class ArchitectureRules {
     static final Map<String, String> REFLECTIVE_FALLBACKS = Map.ofEntries(
             Map.entry("io.vidocq.grimm.internal.scanner.AnnotationScanner", SCAN),
             Map.entry("io.vidocq.grimm.internal.scanner.JaxRsResourceScanner", SCAN),
+            Map.entry(
+                    "io.vidocq.grimm.internal.scanner.BeanParamSites",
+                    SCAN + ": reads the parameter annotations on the fields, setters and constructors of the"
+                            + " application's @BeanParam classes; the processor leaves such a resource to the scan"),
             Map.entry("io.vidocq.grimm.internal.ModelBuilder", SCAN),
             Map.entry(
                     "io.vidocq.grimm.internal.schema.SchemaGenerator",

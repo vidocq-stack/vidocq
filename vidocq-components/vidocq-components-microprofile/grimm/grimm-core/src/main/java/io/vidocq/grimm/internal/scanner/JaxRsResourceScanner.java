@@ -19,11 +19,13 @@
  */
 package io.vidocq.grimm.internal.scanner;
 
+import jakarta.ws.rs.BeanParam;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.CookieParam;
 import jakarta.ws.rs.FormParam;
 import jakarta.ws.rs.HeaderParam;
 import jakarta.ws.rs.HttpMethod;
+import jakarta.ws.rs.MatrixParam;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
@@ -352,8 +354,9 @@ final class JaxRsResourceScanner {
         applyOperationServers(resourceClass, method, op);
         applySecurityRequirements(resourceClass, method, op);
 
-        processParameters(method, op);
-        processRequestBody(method, op, consumes);
+        List<List<BeanParamSites.Site>> beanSites = beanSitesOf(method);
+        processParameters(method, op, beanSites);
+        processRequestBody(method, op, consumes, beanSites);
         processResponses(resourceClass, method, op, produces);
         processCallbacks(method, op);
 
@@ -446,7 +449,24 @@ final class JaxRsResourceScanner {
 
     // ---------- Parameters ----------
 
-    private void processParameters(Method method, org.eclipse.microprofile.openapi.models.Operation op) {
+    /**
+     * The parameter sites of each {@code @BeanParam} argument of a method, read once for the parameters
+     * and the request body; an empty list for any other argument.
+     */
+    private static List<List<BeanParamSites.Site>> beanSitesOf(Method method) {
+        var paramAnnotations = method.getParameterAnnotations();
+        var paramGenericTypes = method.getGenericParameterTypes();
+        List<List<BeanParamSites.Site>> sites = new ArrayList<>(paramAnnotations.length);
+        for (int i = 0; i < paramAnnotations.length; i++) {
+            sites.add(hasAnnotation(paramAnnotations[i], BeanParam.class)
+                    ? BeanParamSites.of(paramGenericTypes[i])
+                    : List.of());
+        }
+        return sites;
+    }
+
+    private void processParameters(Method method, org.eclipse.microprofile.openapi.models.Operation op,
+                                   List<List<BeanParamSites.Site>> beanSites) {
         var paramAnnotations = method.getParameterAnnotations();
         var paramGenericTypes = method.getGenericParameterTypes();
 
@@ -466,10 +486,22 @@ final class JaxRsResourceScanner {
         }
 
         for (int i = 0; i < paramAnnotations.length; i++) {
-            var parameter = inferredParameter(paramAnnotations[i], paramGenericTypes[i]);
-            if (!hiddenByMethod(parameter, hidden)) {
-                addParameter(op, parameter);
+            if (hasAnnotation(paramAnnotations[i], BeanParam.class)) {
+                // Jakarta REST §3.2: the parameters a bean carries are parameters of the operation.
+                for (BeanParamSites.Site site : beanSites.get(i)) {
+                    addInferredParameter(op, site.annotationArray(), site.type(), hidden);
+                }
+            } else {
+                addInferredParameter(op, paramAnnotations[i], paramGenericTypes[i], hidden);
             }
+        }
+    }
+
+    private void addInferredParameter(org.eclipse.microprofile.openapi.models.Operation op, Annotation[] anns,
+                                      Type genericType, List<Parameter> hidden) {
+        var parameter = inferredParameter(anns, genericType);
+        if (!hiddenByMethod(parameter, hidden)) {
+            addParameter(op, parameter);
         }
     }
 
@@ -649,7 +681,9 @@ final class JaxRsResourceScanner {
                 || hasAnnotation(annotations, PathParam.class)
                 || hasAnnotation(annotations, QueryParam.class)
                 || hasAnnotation(annotations, HeaderParam.class)
-                || hasAnnotation(annotations, CookieParam.class);
+                || hasAnnotation(annotations, CookieParam.class)
+                || hasAnnotation(annotations, MatrixParam.class)
+                || hasAnnotation(annotations, BeanParam.class);
     }
 
     private static org.eclipse.microprofile.openapi.models.parameters.Parameter.Style toModelParameterStyle(ParameterStyle style) {
@@ -677,20 +711,20 @@ final class JaxRsResourceScanner {
 
     // ---------- Request body ----------
 
-    private void processRequestBody(Method method, org.eclipse.microprofile.openapi.models.Operation op, String[] consumes) {
+    private void processRequestBody(Method method, org.eclipse.microprofile.openapi.models.Operation op,
+                                    String[] consumes, List<List<BeanParamSites.Site>> beanSites) {
         var paramAnnotations = method.getParameterAnnotations();
         var paramGenericTypes = method.getGenericParameterTypes();
 
-        BodyArguments body = bodyArguments(paramAnnotations);
+        BodyArguments body = bodyArguments(paramAnnotations, paramGenericTypes, beanSites);
         // Also check method-level @RequestBody
         RequestBody explicit = body.explicit() != null ? body.explicit() : method.getAnnotation(RequestBody.class);
         int entityIndex = body.entityIndex();
 
         if (entityIndex == -1 && explicit == null) {
             // Synthesize a form-urlencoded request body when only @FormParam params are present.
-            if (!body.formParamIndices().isEmpty()) {
-                op.setRequestBody(buildFormUrlEncodedBody(paramAnnotations, paramGenericTypes,
-                        body.formParamIndices(), consumes));
+            if (!body.formParams().isEmpty()) {
+                op.setRequestBody(buildFormUrlEncodedBody(body.formParams(), consumes));
             }
             return;
         }
@@ -729,23 +763,24 @@ final class JaxRsResourceScanner {
     /**
      * Where the request body of a method comes from: the {@code @RequestBody} argument if any, the
      * entity argument (the first argument without a JAX-RS param annotation), the
-     * {@code @RequestBodySchema} type and the {@code @FormParam} arguments.
+     * {@code @RequestBodySchema} type and the visible {@code @FormParam} arguments and bean fields.
      */
     private record BodyArguments(RequestBody explicit, int entityIndex, Class<?> schemaType,
-                                 List<Integer> formParamIndices) {
+                                 List<BeanParamSites.Site> formParams) {
     }
 
-    private static BodyArguments bodyArguments(Annotation[][] paramAnnotations) {
+    private static BodyArguments bodyArguments(Annotation[][] paramAnnotations, Type[] paramGenericTypes,
+                                               List<List<BeanParamSites.Site>> beanSites) {
         RequestBody explicit = null;
         int entityIndex = -1;
         Class<?> requestBodySchemaType = null;
-        List<Integer> formParamIndices = new ArrayList<>();
+        List<BeanParamSites.Site> formParams = new ArrayList<>();
         for (int i = 0; i < paramAnnotations.length; i++) {
             Annotation[] anns = paramAnnotations[i];
             if (hasAnnotation(anns, FormParam.class)) {
-                if (!isHiddenFormParameter(anns)) {
-                    formParamIndices.add(i);
-                }
+                addFormParameter(formParams, new BeanParamSites.Site(anns, paramGenericTypes[i]));
+            } else if (hasAnnotation(anns, BeanParam.class)) {
+                beanSites.get(i).forEach(site -> addFormParameter(formParams, site));
             } else if (!isNonBodyJaxRsParameter(anns)) {
                 // Non-body JAX-RS params are handled in processParameters.
                 RequestBody rb = findAnnotation(anns, RequestBody.class);
@@ -762,7 +797,15 @@ final class JaxRsResourceScanner {
                 }
             }
         }
-        return new BodyArguments(explicit, entityIndex, requestBodySchemaType, formParamIndices);
+        return new BodyArguments(explicit, entityIndex, requestBodySchemaType, formParams);
+    }
+
+    /** Keeps a {@code @FormParam} site that is not hidden; other sites are not form fields. */
+    private static void addFormParameter(List<BeanParamSites.Site> formParams, BeanParamSites.Site site) {
+        Annotation[] anns = site.annotationArray();
+        if (hasAnnotation(anns, FormParam.class) && !isHiddenFormParameter(anns)) {
+            formParams.add(site);
+        }
     }
 
     /**
@@ -831,9 +874,7 @@ final class JaxRsResourceScanner {
     }
 
     private org.eclipse.microprofile.openapi.models.parameters.RequestBody buildFormUrlEncodedBody(
-            Annotation[][] paramAnnotations,
-            Type[] paramGenericTypes,
-            List<Integer> formParamIndices,
+            List<BeanParamSites.Site> formParams,
             String[] consumes) {
         var modelBody = OASFactory.createObject(
                 org.eclipse.microprofile.openapi.models.parameters.RequestBody.class);
@@ -844,12 +885,11 @@ final class JaxRsResourceScanner {
             if (schemaGenerator != null) {
                 var schema = OASFactory.createObject(org.eclipse.microprofile.openapi.models.media.Schema.class);
                 schema.addType(org.eclipse.microprofile.openapi.models.media.Schema.SchemaType.OBJECT);
-                for (int idx : formParamIndices) {
-                    FormParam fp = findAnnotation(paramAnnotations[idx], FormParam.class);
-                    if (fp == null || fp.value().isEmpty()) {
-                        continue;
+                for (BeanParamSites.Site site : formParams) {
+                    FormParam fp = findAnnotation(site.annotationArray(), FormParam.class);
+                    if (fp != null && !fp.value().isEmpty()) {
+                        schema.addProperty(fp.value(), schemaGenerator.generate(site.type()));
                     }
-                    schema.addProperty(fp.value(), schemaGenerator.generate(paramGenericTypes[idx]));
                 }
                 mediaType.setSchema(schema);
             }

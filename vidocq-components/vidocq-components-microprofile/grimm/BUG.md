@@ -742,3 +742,32 @@ Track reproducible bugs with:
   is a property of the request body, not a parameter: hide it on the argument (BUG-20261213-24). A visible
   `@Parameter(ref = ...)` towards a hidden component parameter is kept as written and leaves a `$ref` that points at
   nothing: a mistake of the developer, not reported.
+
+## BUG-20261216-17 — a `@BeanParam` argument is documented as the request body, and its parameters are missing
+- **Date**: 2026-12-16 — **Status**: FIXED
+- **Symptom**: `@GET search(@BeanParam SearchBean bean)`, whose bean carries `@QueryParam("q") String q` and
+  `@HeaderParam("X-Tenant") String tenant`, is documented with a JSON request body whose schema is `SearchBean`, and
+  with neither the `q` query parameter nor the `X-Tenant` header. A `@Parameter(hidden = true)` on a field of the bean
+  was never read. A `@MatrixParam` argument was also taken for the request body.
+- **Minimal repro**: `JaxRsResourceScannerBeanParamTest` (every test failed before the fix: a request body on a `GET`
+  and on a `POST` whose only argument is a bean, no parameter from the bean, no bean form field in the form body).
+- **Root cause**: `JaxRsResourceScanner.isNonBodyJaxRsParameter` did not list `@BeanParam` nor `@MatrixParam`, so the
+  first such argument became the entity, and nothing read the members of a bean class.
+- **Fix**: a `@BeanParam` argument is never the request body. `BeanParamSites` collects the fields, the one-argument
+  methods (setters) and the constructor parameters of the bean class and its superclasses that carry `@PathParam`,
+  `@QueryParam`, `@HeaderParam`, `@CookieParam`, `@MatrixParam` or `@FormParam`, and walks a nested `@BeanParam` the
+  same way, each class once (a bean that refers back to itself or to an enclosing bean ends the walk). Its path,
+  query, header and cookie members are operation parameters, built as an argument is (`@Parameter`, `@Schema`,
+  `@NotNull`, `@Parameter(hidden = true)`, a method-level hidden declaration); its visible `@FormParam` members are
+  properties of the form request body, next to the `@FormParam` arguments. A `@MatrixParam` argument is not the
+  request body either.
+- **Limits**: a `@MatrixParam` member or argument is not published: OpenAPI has no matrix location, and a `path`
+  parameter must appear in the path template. `grimm-processor` is not concerned: it leaves a class with a
+  `@BeanParam` argument to the run-time scan. Fields of the resource class itself carrying `@QueryParam` and the
+  like are still not read. A type variable of a generic bean is not resolved against the argument's type
+  (`@BeanParam GenericBean<SortBean>`): a `@BeanParam T` member is skipped, and a `@QueryParam T` member is given
+  the schema of `T` as it stands. A `@Parameter(hidden = true)` or a `@RequestBody` on the `@BeanParam` argument
+  itself is not read: hide the members one by one, or by name on the method. The members of a class are read in a
+  stable order (fields by name, then setters by name, from the class up to its superclasses, then the constructor
+  parameters), so the document is the same from one start to the next; a parameter declared twice is published
+  once, the first met (the method's declarations, then the arguments in order) wins.
