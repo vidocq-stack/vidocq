@@ -544,11 +544,15 @@ class SessionEndToEndTest {
         var client = new Client();
         WebSocket ws = client.connect();
 
-        try (var warnings = new LogLines(LogLines.CHAPPE_CONNECTION, Level.WARNING)) {
+        // Chappe logs the failure of a handler in one line: at WARNING within a ration the whole JVM shares, and
+        // always at DEBUG (FINE) with its stack trace, so the DEBUG line is the one every failure writes.
+        try (var lines = new LogLines(LogLines.CHAPPE_CONNECTION, Level.FINE)) {
             ws.sendText("fail", true).get(WAIT, SECONDS);
 
             assertTrue(client.closed.await(WAIT, SECONDS), "the client saw no close");
-            assertEquals(List.of("WebSocket handler error"), warnings.messages());
+            String expected = "The WebSocket handler of GET /echo failed"
+                    + " (java.lang.ExceptionInInitializerError: handler failed), reported to onError";
+            assertTrue(lines.messages().contains(expected), () -> "logged: " + lines.messages());
         }
         assertEquals(CloseCodes.UNEXPECTED_CONDITION.getCode(), client.closeCode);
         assertClosedByTheContainer(CLOSES.poll(WAIT, SECONDS),

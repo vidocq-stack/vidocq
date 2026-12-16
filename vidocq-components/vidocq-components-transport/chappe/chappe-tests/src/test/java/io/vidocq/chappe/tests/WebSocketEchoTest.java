@@ -275,14 +275,22 @@ class WebSocketEchoTest {
         assertTrue(closeLatch.await(5, TimeUnit.SECONDS), "Server must close on handler error");
         assertEquals(CloseCodes.INTERNAL_ERROR, statusHolder[0]);
 
-        // …and the framework must LOG the cause at WARNING, even though the handler does not override
-        // onError (this is the regression: it used to be swallowed silently). Captured deterministically
-        // via the test System.LoggerFinder.
+        // …and the framework must LOG the cause, even though the handler does not override onError (this is
+        // the regression: it used to be swallowed silently). Captured deterministically via the test
+        // System.LoggerFinder. As any handler failure, it is one line at WARNING, rationed across the JVM, and
+        // the stack trace at DEBUG, with the same line (BUG-20261216-16).
         boolean logged = CapturingLoggerFinder.RECORDS.stream()
-                .anyMatch(r -> r.level() == System.Logger.Level.WARNING
+                .anyMatch(r -> r.level() == System.Logger.Level.DEBUG
+                        && r.message() != null
+                        && r.message().startsWith("The WebSocket handler of GET ")
                         && r.thrown() instanceof IllegalStateException
                         && "handler-boom".equals(r.thrown().getMessage()));
-        assertTrue(logged, "handler error must be logged at WARNING; records=" + CapturingLoggerFinder.RECORDS);
+        assertTrue(logged, "handler error must be logged; records=" + CapturingLoggerFinder.RECORDS);
+        boolean traceAtWarning = CapturingLoggerFinder.RECORDS.stream()
+                .anyMatch(r -> r.level() == System.Logger.Level.WARNING
+                        && r.thrown() != null
+                        && "handler-boom".equals(r.thrown().getMessage()));
+        assertFalse(traceAtWarning, "no stack trace at WARNING");
     }
 
     @Test

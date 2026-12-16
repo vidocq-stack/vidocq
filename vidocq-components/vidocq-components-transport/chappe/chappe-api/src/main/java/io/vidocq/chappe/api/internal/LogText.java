@@ -17,12 +17,12 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.chappe.http.internal;
+package io.vidocq.chappe.api.internal;
 
 /**
  * Text of a request made safe for a log line: what the client chose can neither break the line nor reach the terminal
- * of whoever reads the log as a control sequence (BUG-20261210-33, BUG-20261213-01). Not an API: the connections of
- * this module share it.
+ * of whoever reads the log as a control sequence (BUG-20261210-33, BUG-20261213-01). Not an API: the router of
+ * {@code io.vidocq.chappe.api} and the connections of {@code io.vidocq.chappe.http} share it.
  */
 public final class LogText {
 

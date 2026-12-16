@@ -35,8 +35,9 @@ import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 import io.vidocq.chappe.api.*;
+import io.vidocq.chappe.api.internal.HandlerFailureLog;
+import io.vidocq.chappe.api.internal.LogText;
 import io.vidocq.chappe.http.internal.Causes;
-import io.vidocq.chappe.http.internal.HandlerFailureLog;
 import io.vidocq.chappe.http.internal.HostSyntax;
 import io.vidocq.chappe.http.internal.LingeringClose;
 import io.vidocq.chappe.http.internal.RequestTargets;
@@ -548,7 +549,12 @@ public final class HttpConnection {
                     config.writeTimeout());
         } catch (InvalidResponseHeadException e) {
             // Also a body short of the length its head announces, before a byte of the response went out.
-            LOG.log(System.Logger.Level.WARNING, "Refusing an invalid response head: " + e.getMessage());
+            // The message comes from the application's response: escaped and cut as any text it chose
+            // (BUG-20261216-16).
+            LOG.log(
+                    System.Logger.Level.WARNING,
+                    "Refusing an invalid response head: "
+                            + LogText.escaped(e.getMessage(), HandlerFailureLog.MESSAGE_MAX));
             sendError(StatusCode.INTERNAL_SERVER_ERROR, "Internal Server Error");
             return false;
         }
@@ -827,7 +833,8 @@ public final class HttpConnection {
 
     /**
      * Runs the upgrade handler and parks until the connection is closed; a handler failure or an
-     * interruption returns at once, and the caller closes the connection.
+     * interruption returns at once, and the caller closes the connection. The failure is logged as
+     * any handler's: one escaped line, rationed, the stack trace at DEBUG (BUG-20261216-16).
      */
     private static void serveUpgraded(UpgradeHandler handler, UpgradedConnectionImpl conn) {
         try {
@@ -836,7 +843,8 @@ public final class HttpConnection {
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
-            LOG.log(System.Logger.Level.WARNING, "Upgrade handler error, closing the connection", e);
+            Request upgraded = conn.request();
+            HandlerFailureLog.log(LOG, "upgrade handler", upgraded.method(), upgraded.path(), e, "connection closed");
         }
     }
 

@@ -39,6 +39,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 
+import io.vidocq.chappe.api.internal.HandlerFailureLog;
 import io.vidocq.chappe.api.internal.HeaderFields;
 
 /**
@@ -335,7 +336,7 @@ final class DefaultRouterBuilder implements Router.Builder {
             }
         } catch (Exception | LinkageError | AssertionError | StackOverflowError e) {
             // A class that does not link fails the call as an exception does, never leaves it open (CHAPPE-054).
-            String message = grpcWebFailureMessage(e);
+            String message = grpcWebFailureMessage(request, e);
             if (!call.isCompleted()) {
                 try {
                     call.complete(GrpcStatus.INTERNAL, message);
@@ -349,15 +350,18 @@ final class DefaultRouterBuilder implements Router.Builder {
     /**
      * The status message of a gRPC-Web call over HTTP/1.1 whose handler threw {@code failure}, which this logs: a
      * request the call could not read keeps its message, written by Chappe, logged at DEBUG; any other failure is the
-     * application's, logged at WARNING, and the client gets {@link #GRPC_INTERNAL_ERROR_MESSAGE}, not the exception's
-     * message, which may name a driver, a file or a class (BUG-20261210-3).
+     * application's, logged as the failure of any handler, and the client gets {@link #GRPC_INTERNAL_ERROR_MESSAGE},
+     * not the exception's message, which may name a driver, a file or a class (BUG-20261210-3). That log is one line
+     * at WARNING, the path and the message escaped and cut, the WARNING lines rationed, the stack trace at DEBUG: a
+     * client may make a handler fail once per request (BUG-20261216-16).
      */
-    static String grpcWebFailureMessage(Throwable failure) {
+    static String grpcWebFailureMessage(Request request, Throwable failure) {
         if (failure instanceof GrpcWebBufferedCall.FrameException) {
             LOG.log(System.Logger.Level.DEBUG, "gRPC-Web request refused: {0}", failure.getMessage());
             return failure.getMessage();
         }
-        LOG.log(System.Logger.Level.WARNING, "gRPC-Web handler failed", failure);
+        HandlerFailureLog.log(
+                LOG, "gRPC-Web handler", request.method(), request.path(), failure, "call ended INTERNAL");
         return GRPC_INTERNAL_ERROR_MESSAGE;
     }
 

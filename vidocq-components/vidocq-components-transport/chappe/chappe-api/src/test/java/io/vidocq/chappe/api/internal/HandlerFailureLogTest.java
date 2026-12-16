@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.chappe.http.internal;
+package io.vidocq.chappe.api.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -86,6 +86,32 @@ class HandlerFailureLogTest {
         var debug = log.at(System.Logger.Level.DEBUG).getFirst();
         assertSame(failure, debug.thrown(), "the stack trace at DEBUG");
         assertEquals(warning.message(), debug.message());
+    }
+
+    @Test
+    void theLineNamesTheHandlerAndWhatTheServerDidWithTheFailure() {
+        var failure = new IllegalStateException("bad\r\nX-Forged: 1");
+
+        failures.write(log, "upgrade handler", "GET", "/u\r\n", failure, "connection closed");
+
+        var warning = log.at(System.Logger.Level.WARNING).getFirst();
+        assertEquals(
+                "The upgrade handler of GET /u\\r\\n failed"
+                        + " (java.lang.IllegalStateException: bad\\r\\nX-Forged: 1), connection closed",
+                warning.message());
+        assertNull(warning.thrown(), "no stack trace at WARNING");
+        assertSame(failure, log.at(System.Logger.Level.DEBUG).getFirst().thrown(), "the stack trace at DEBUG");
+    }
+
+    @Test
+    void theFailuresOfEveryKindOfHandlerShareOneRation() {
+        for (int i = 0; i < HandlerFailureLog.BURST; i++) failures.write(log, "GET", "/p", new IllegalStateException());
+        failures.write(log, "WebSocket handler", "GET", "/ws", new IllegalStateException(), "reported to onError");
+
+        assertEquals(
+                HandlerFailureLog.BURST, log.at(System.Logger.Level.WARNING).size(), "WARNING lines rationed");
+        assertEquals(
+                HandlerFailureLog.BURST + 1, log.at(System.Logger.Level.DEBUG).size(), "every failure at DEBUG");
     }
 
     @Test

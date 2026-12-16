@@ -43,6 +43,7 @@ import io.vidocq.chappe.api.CloseCodes;
 import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.WebSocket;
 import io.vidocq.chappe.api.WebSocketHandler;
+import io.vidocq.chappe.api.internal.HandlerFailureLog;
 import io.vidocq.chappe.http.internal.PeerBudget;
 
 /**
@@ -824,11 +825,13 @@ public final class WebSocketConnection implements WebSocket {
         // required to override onError (its default is a no-op), so without this an exception thrown by
         // a handler callback would vanish without a trace. Routine network/protocol noise (peer dropped
         // the connection, client protocol violation) stays at DEBUG; an unexpected handler-side failure
-        // is logged at WARNING so it is actually visible.
+        // is logged at WARNING so it is actually visible: one escaped line, rationed as the failures of
+        // every handler, the stack trace at DEBUG (BUG-20261216-16).
         if (t instanceof IOException || t instanceof WebSocketProtocolException) {
             LOG.log(System.Logger.Level.DEBUG, "WebSocket connection closed on error", t);
         } else {
-            LOG.log(System.Logger.Level.WARNING, "WebSocket handler error", t);
+            HandlerFailureLog.log(
+                    LOG, "WebSocket handler", handshake.method(), handshake.path(), t, "reported to onError");
         }
         try {
             handler.onError(this, t);

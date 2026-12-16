@@ -56,6 +56,17 @@ public interface Body {
      * thread while a read is blocked. A live body (an {@code InputStream} fed by a producer) is
      * closed, so a producer waiting for its reader is released.
      * <p>
+     * Over HTTP/1.1, the release runs on the connection's thread, after the response head, its body
+     * and its trailers were written, or their write failed, and before the server reuses the
+     * {@link Request} object the handler was given for the next request of the connection: until
+     * the release returns, that object still holds the method, path, headers, body and attributes
+     * of the request this response answers, and the next request of the connection is neither
+     * parsed nor handled (its bytes may already be buffered). This holds on every exit: a response
+     * written whole, a response with no body on the wire ({@code HEAD}, {@code 204}, {@code 304}), a
+     * write that failed, and a response to a request whose body could not be read (too large, or
+     * malformed), after which the connection closes. Over HTTP/2, each stream has a request object
+     * of its own, never reused.
+     * <p>
      * Idempotent and never throws. The default releases nothing.
      */
     default void release() {}

@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import io.vidocq.chappe.api.GrpcCall;
 import io.vidocq.chappe.api.GrpcHandler;
 import io.vidocq.chappe.api.GrpcStatus;
+import io.vidocq.chappe.api.internal.HandlerFailureLog;
 import io.vidocq.chappe.http.h2.Http2Stream;
 
 /**
@@ -100,8 +101,9 @@ final class GrpcCallRunner {
     /**
      * Runs {@code handler} on {@code call}. A handler that returns without completing the call
      * completes it with OK; one that throws completes it with INTERNAL and {@link #INTERNAL_ERROR_MESSAGE}, the
-     * exception logged at WARNING, unless it is a {@link GrpcFrameException}: Chappe could not read the request,
-     * and says why, or its stream was cut by {@code streamIdleTimeout}: UNAVAILABLE then.
+     * failure logged at WARNING in one rationed line, its stack trace at DEBUG, unless it is a
+     * {@link GrpcFrameException}: Chappe could not read the request, and says why, or its stream was cut by
+     * {@code streamIdleTimeout}: UNAVAILABLE then.
      * <p>
      * With a deadline ({@code deadlineNanoTime >= 0}), a watchdog virtual thread runs in parallel:
      * on expiry it cancels the stream (unblocking {@link GrpcCall#receive()}) and then attempts
@@ -158,7 +160,7 @@ final class GrpcCallRunner {
             idleCallEnded(call, completed, stream, failure);
             return;
         }
-        String message = failureMessage(failure, pastDeadline, completed.get() || call.isCancelled());
+        String message = failureMessage(failure, pastDeadline, completed.get() || call.isCancelled(), stream);
         if (!completed.get()) {
             completeQuietly(call, pastDeadline ? GrpcStatus.DEADLINE_EXCEEDED : GrpcStatus.INTERNAL, message);
         }
@@ -192,11 +194,15 @@ final class GrpcCallRunner {
     /**
      * The status message of a call whose handler threw {@code failure}, which this logs at {@link #failureLevel}: a
      * request Chappe could not read keeps its message, written by Chappe; past the deadline the message says so; any
-     * other failure gets {@link #INTERNAL_ERROR_MESSAGE}, whatever the exception's own message holds.
+     * other failure gets {@link #INTERNAL_ERROR_MESSAGE}, whatever the exception's own message holds. A failure of the
+     * application is logged as any handler's: one line at WARNING, its path and message escaped and cut, the WARNING
+     * lines rationed, the stack trace at DEBUG; a client may make a handler fail once per call (BUG-20261216-16).
      *
      * @param callEnded whether the call was completed or cancelled before the handler threw
+     * @param stream    the call's HTTP/2 stream, which names its request; {@code null} for a call without one
      */
-    private static String failureMessage(Throwable failure, boolean pastDeadline, boolean callEnded) {
+    private static String failureMessage(
+            Throwable failure, boolean pastDeadline, boolean callEnded, Http2Stream stream) {
         System.Logger.Level level = failureLevel(failure, pastDeadline, callEnded);
         if (pastDeadline) {
             LOG.log(level, "gRPC handler failed past its deadline", failure);
@@ -206,7 +212,18 @@ final class GrpcCallRunner {
             LOG.log(level, "gRPC request refused: {0}", failure.getMessage());
             return failure.getMessage();
         }
-        LOG.log(level, "gRPC handler failed", failure);
+        if (level == System.Logger.Level.WARNING) {
+            var request = stream == null ? null : stream.request();
+            HandlerFailureLog.log(
+                    LOG,
+                    "gRPC handler",
+                    request == null ? "POST" : request.method(),
+                    request == null ? null : request.path(),
+                    failure,
+                    "call ended INTERNAL");
+        } else {
+            LOG.log(level, "gRPC handler failed", failure);
+        }
         return INTERNAL_ERROR_MESSAGE;
     }
 

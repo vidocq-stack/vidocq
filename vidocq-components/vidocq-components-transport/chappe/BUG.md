@@ -90,6 +90,43 @@ cause hypothesis, and status.
   returns `null` at once, and the handler answers with the status it chooses. Tests: `GrpcClientCancelResetTest`
   (holds the HEADERS lock to make the reset wait), `Http2GrpcTransportTest.aCallWhoseHeadersEndTheRequestReadsNoMessageAndIsAnswered`.
 
+## BUG-20261216-16 — Four handler failures still logged a stack trace at WARNING without a ration; the order of `Body.release()` was not a contract
+
+- **Date**: 2026-12-16
+- **Status**: FIXED on `fix/chappe-log-and-release-contract`
+- **Module**: `chappe-api` (`DefaultRouterBuilder.grpcWebFailureMessage`, `Body`), `chappe-http`
+  (`GrpcCallRunner.failureMessage`, `HttpConnection.serveUpgraded`, `HttpConnection.respond`,
+  `WebSocketConnection.safeError`)
+- **Symptom**: BUG-20261213-01 sent the failure of a handler answered `500` through one escaped, bounded, rationed
+  line. Four other handler failures kept the old log, a `WARNING` with the stack trace and no ration: a gRPC handler
+  over HTTP/2 (`gRPC handler failed`), a gRPC-Web handler over HTTP/1.1 (`gRPC-Web handler failed`), the handler of a
+  `ConnectionUpgrade` (`Upgrade handler error, closing the connection`) and a `WebSocketHandler` callback
+  (`WebSocket handler error`). A client that can make such
+  a handler fail wrote kilobytes of log per request, and the exception's message, which may quote the request, went
+  into the log unescaped. The `WARNING` of an invalid response head carried the exception's message unescaped and
+  uncut. Separately, the Javadoc of `Body.release()` said the release runs on every exit, not that over HTTP/1.1 it
+  runs before the server reuses its request object for the next request of the connection. Chappe kept that order
+  (`HttpConnection.exchange` resets the request at the start of the next exchange, after `releaseBody`), and Foy ends
+  the servlet request from the release, but nothing held it as a contract.
+- **Minimal repro**: `UpgradeAndGrpcWebFailureLogTest` (chappe-tests): a gRPC route over HTTP/2, a gRPC-Web route,
+  an upgrade route and a WebSocket route whose handler throws an exception whose message holds CR, LF and `0x9B`: each logged a `WARNING`
+  with the stack trace and the raw message, and nothing at `DEBUG`.
+- **Cause**: the four sites called `LOG.log(WARNING, text, throwable)` directly; `HandlerFailureLog` and `LogText`
+  lived in `chappe-http`, out of reach of the router of `chappe-api`.
+- **Fix**: `HandlerFailureLog` and `LogText` move to `io.vidocq.chappe.api.internal` (exported to
+  `io.vidocq.chappe.http` alone). `HandlerFailureLog` takes the name of the handler and what the server did about the
+  failure: `The gRPC handler of POST /svc/M failed (…), call ended INTERNAL`, `The gRPC-Web handler of POST
+  /svc/Method failed (…), call ended INTERNAL`, `The upgrade handler of GET /u failed (…), connection closed`, `The
+  WebSocket handler of GET /ws failed (…), reported to onError`, with the same escape, cut, stack trace at `DEBUG`,
+  and one ration shared by every kind of handler failure. The invalid response head line escapes and cuts its
+  message. The Javadoc of `Body.release()` and the concepts page say that over HTTP/1.1 the release runs on the
+  connection's thread, after the response and its trailers were written, or their write failed, and before the
+  request object is reused and the next request parsed or handled, on every exit. `BodyReleaseOrderTest`
+  (chappe-tests) holds it: a chunked response with trailers, `HEAD`, `204`, `304`, a write that failed, and a
+  response to a body malformed or too large; each release runs on the handler's thread, sees its own method, path
+  and header, and the pipelined next request runs after it. An upgrade (`ConnectionUpgrade`, `WebSocketUpgrade`)
+  always carries an empty body, so the contract names no upgrade exit.
+
 ## BUG-20261213-12 — WebSocket routes: the same-origin check could not refuse an `http://` page on a TLS server
 
 - **Date**: 2026-12-13
