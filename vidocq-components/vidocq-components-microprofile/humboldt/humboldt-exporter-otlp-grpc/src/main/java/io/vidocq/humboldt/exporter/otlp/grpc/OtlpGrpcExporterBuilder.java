@@ -20,6 +20,7 @@
 package io.vidocq.humboldt.exporter.otlp.grpc;
 
 import io.vidocq.chappe.grpc.client.GrpcRequest;
+import io.vidocq.humboldt.exporter.otlp.http.internal.InFlightExports;
 import io.vidocq.humboldt.exporter.otlp.http.internal.OtlpHttpSender;
 
 import java.net.URI;
@@ -52,6 +53,7 @@ public abstract sealed class OtlpGrpcExporterBuilder<B extends OtlpGrpcExporterB
     private Duration timeout = Duration.ofSeconds(10);
     private Duration connectTimeout = Duration.ofSeconds(10);
     private int maxRetries = 3;
+    private int maxConcurrentExports = InFlightExports.DEFAULT_MAX;
     private SSLContext sslContext;
 
     OtlpGrpcExporterBuilder(String service, String signalLabel) {
@@ -129,6 +131,18 @@ public abstract sealed class OtlpGrpcExporterBuilder<B extends OtlpGrpcExporterB
         return self();
     }
 
+    /**
+     * Sets how many batches are sent at once, 8 by default: each holds a virtual thread and a stream until the
+     * collector answers or its retries are spent. A batch exported while that many are still sent is dropped at once,
+     * and counted in a warning of its own, at a bounded rate.
+     *
+     * @throws IllegalArgumentException if {@code n} is less than 1
+     */
+    public B setMaxConcurrentExports(int n) {
+        this.maxConcurrentExports = InFlightExports.checkMax(n);
+        return self();
+    }
+
     /** Sets the TLS context of an {@code https} endpoint; the JVM's default one if not set, {@code null} is ignored. */
     public B setSslContext(SSLContext sslContext) {
         if (sslContext != null) this.sslContext = sslContext;
@@ -142,6 +156,6 @@ public abstract sealed class OtlpGrpcExporterBuilder<B extends OtlpGrpcExporterB
     /** Builds the transport configured by this builder; it connects on its first call. */
     final OtlpGrpcSender newSender() {
         return new OtlpGrpcSender(new OtlpGrpcSender.Settings(endpoint, service, signalLabel, List.copyOf(headers),
-                timeout, connectTimeout, maxRetries, sslContext));
+                timeout, connectTimeout, maxRetries, sslContext, maxConcurrentExports));
     }
 }

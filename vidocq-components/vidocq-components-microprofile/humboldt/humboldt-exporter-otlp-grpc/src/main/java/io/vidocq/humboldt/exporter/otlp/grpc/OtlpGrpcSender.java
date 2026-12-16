@@ -23,7 +23,9 @@ import io.vidocq.chappe.api.GrpcStatus;
 import io.vidocq.chappe.grpc.client.GrpcClient;
 import io.vidocq.chappe.grpc.client.GrpcRequest;
 import io.vidocq.chappe.grpc.client.GrpcResponse;
+import io.vidocq.humboldt.exporter.otlp.http.internal.InFlightExports;
 import io.vidocq.humboldt.exporter.otlp.http.internal.OtlpHttpSender;
+import io.vidocq.humboldt.sdk.common.Clock;
 import io.vidocq.humboldt.sdk.common.CompletableResultCode;
 import io.vidocq.humboldt.sdk.common.ExportContext;
 import io.vidocq.humboldt.sdk.common.FailureLog;
@@ -35,8 +37,6 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -44,7 +44,8 @@ import javax.net.ssl.SSLContext;
 
 /**
  * The transport of one OTLP/gRPC exporter: a {@link GrpcClient} on the collector, and one unary {@code Export} call
- * per batch, on a virtual thread of its own.
+ * per batch, on a virtual thread of its own. At most {@code maxConcurrentExports} calls run at once: past that, while
+ * the collector does not answer, a batch is dropped at once and counted ({@link InFlightExports}).
  *
  * <p>A call that ends with a status the OTLP specification calls retryable ({@code CANCELLED},
  * {@code DEADLINE_EXCEEDED}, {@code ABORTED}, {@code OUT_OF_RANGE}, {@code UNAVAILABLE}, {@code DATA_LOSS}) is made
@@ -62,35 +63,41 @@ final class OtlpGrpcSender implements Releasable {
 
     private static final Logger LOG = System.getLogger(OtlpGrpcSender.class.getName());
 
-    /** What the builder configured. */
+    /** What the builder configured; {@code maxConcurrentExports} bounds the calls made at once. */
     record Settings(URI endpoint, String service, String signalLabel, List<Map.Entry<String, String>> headers,
-            Duration timeout, Duration connectTimeout, int maxRetries, SSLContext sslContext) {}
+            Duration timeout, Duration connectTimeout, int maxRetries, SSLContext sslContext,
+            int maxConcurrentExports) {}
 
     private final Settings settings;
     /** Empty while released: an export then fails at once. */
     private final AtomicReference<GrpcClient> client = new AtomicReference<>();
-    /** The results of the calls made and not answered yet. */
-    private final Set<CompletableResultCode> inFlight = ConcurrentHashMap.newKeySet();
     private final Logger logger;
     private final FailureLog failures;
+    /** The calls made and not answered yet, bounded. */
+    private final InFlightExports inFlight;
 
     OtlpGrpcSender(Settings settings) {
-        this(settings, new FailureLog(LOG));
-    }
-
-    /** @param failures what logs the batches lost for good */
-    OtlpGrpcSender(Settings settings, FailureLog failures) {
-        this(settings, LOG, failures);
+        this(settings, new FailureLog(LOG), Clock.system());
     }
 
     /**
-     * @param logger   what logs each attempt
      * @param failures what logs the batches lost for good
+     * @param logClock what measures the minute between two warnings of a dropped batch
      */
-    OtlpGrpcSender(Settings settings, Logger logger, FailureLog failures) {
+    OtlpGrpcSender(Settings settings, FailureLog failures, Clock logClock) {
+        this(settings, LOG, failures, logClock);
+    }
+
+    /**
+     * @param logger   what logs each attempt, and the batches dropped past the bound
+     * @param failures what logs the batches lost for good
+     * @param logClock what measures the minute between two warnings of a dropped batch
+     */
+    OtlpGrpcSender(Settings settings, Logger logger, FailureLog failures, Clock logClock) {
         this.settings = settings;
         this.logger = logger;
         this.failures = failures;
+        this.inFlight = new InFlightExports(settings.maxConcurrentExports(), new FailureLog(logger, logClock));
         this.client.set(newClient());
     }
 
@@ -118,11 +125,12 @@ final class OtlpGrpcSender implements Releasable {
         settings.headers().forEach(header -> request.metadata(header.getKey(), header.getValue()));
         GrpcRequest call = request.build();
 
-        CompletableResultCode result = new CompletableResultCode();
-        inFlight.add(result);
-        result.whenComplete(() -> inFlight.remove(result));
-        Thread.ofVirtual().start(ExportContext.wrap(() -> callWithRetry(call, result)));
-        return result;
+        return inFlight.start(this::export, result -> callWithRetry(call, result));
+    }
+
+    /** How many batches were dropped because {@code maxConcurrentExports} calls were still running. */
+    long droppedBatches() {
+        return inFlight.dropped();
     }
 
     private void callWithRetry(GrpcRequest call, CompletableResultCode result) {
@@ -184,7 +192,7 @@ final class OtlpGrpcSender implements Releasable {
 
     /** Completes once every call made so far is answered, or has failed for good. */
     CompletableResultCode flush() {
-        return CompletableResultCode.ofAll(List.copyOf(inFlight));
+        return inFlight.flush();
     }
 
     /** Completes like {@link #flush()}, then closes the connection. */

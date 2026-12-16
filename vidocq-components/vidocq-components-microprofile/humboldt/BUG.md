@@ -954,3 +954,34 @@
   its whole target in its own messages (out of scope, unchanged; Humboldt no longer hands it user information, a
   query or a fragment). A header that gRPC refuses fails the start with a message that ends with Chappe's, which
   may quote the header's value.
+
+## BUG-20261216-07 — a malformed request body becomes a 500 with an error line; the OTLP exporters bound no export
+- **Date**: 2026-12-16 — **Status**: FIXED (`fix/humboldt-rest-mapper-exports`)
+- **Component**: humboldt-rest (`HumboldtSpanFinalizer`), humboldt-exporter-otlp-http (`OtlpHttpSender`),
+  humboldt-exporter-otlp-grpc (`OtlpGrpcSender`)
+- **Symptom**:
+  1. A request whose JSON body is malformed gets a 500 and an `ERROR` line with its stack trace, once per request:
+     any client can fill the log. Without humboldt-rest, Cassini answers it with a 400 and one `DEBUG` line.
+  2. While the collector accepts connections but does not answer, each exported batch starts a virtual thread and a
+     connection (a stream over gRPC) that live up to four times the timeout; nothing bounds how many wait at once.
+- **Minimal repro**: 1. `ServerSpanFailureTest.a_malformed_json_body_keeps_its_400_logs_no_error_and_annotates_the_span`
+  (Cassini with Humboldt's providers): 500 and one `SEVERE` record. 2. `OtlpHttpSenderBoundTest` and
+  `OtlpGrpcSenderLogTest.a_collector_that_does_not_answer_holds_no_more_calls_than_the_bound`: ten batches to a
+  collector that holds every request, ten requests held at once.
+- **Root cause**: 1. `HumboldtSpanFinalizer` is an `ExceptionMapper<Throwable>`, which a portable server span needs:
+  without it Jersey runs no response filter for an unmapped exception, and RESTEasy writes its message in the 500.
+  But Cassini lets an application mapper of the raw failure shape an unreadable entity before it answers 400 itself,
+  and a mapper for every exception takes every such failure, logs it at `ERROR` and answers 500.
+  2. `send` started a thread per batch, with no limit.
+- **Fix**: 1. The finalizer stays, for every runtime: span ended, bare 500, exception recorded, one `ERROR` line.
+  `HumboldtEntityReadInterceptor`, the outermost server `ReaderInterceptor`, records a read failure on the SERVER
+  span as an `exception` event and remembers it, with each of its causes (Cassini hands the mapper the cause of an
+  `IOException`), in a weak identity map: the client's, unless the server cannot bind the type at all (linkage,
+  module access or reflective error in its causes). It lets the failure go on unchanged. The finalizer answers a
+  failure of the client, or one wrapping it, with a bare 400 and one `DEBUG` line naming its class, no message, no
+  stack trace; the span status stays unset (a 4xx on a SERVER span). A server-side read failure is a 500 with one
+  `exception` event, not two. 2. `InFlightExports`: at most 8 exports of a sender
+  run at once (`setMaxConcurrentExports` on the exporter builders, 1 at least); a batch past that is dropped at once,
+  counted (`droppedBatches()`) and reported by a `FailureLog` of its own, so that it never leads to a "works again"
+  line. The slot is freed when the export's thread ends, not when a caller stops waiting, and at once when the thread
+  cannot start.

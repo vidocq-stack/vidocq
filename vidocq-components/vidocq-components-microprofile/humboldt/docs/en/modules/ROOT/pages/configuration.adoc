@@ -174,6 +174,8 @@ otel.exporter.otlp.protocol=grpc
 
 The four attempts of a batch are logged at `DEBUG`. What the export itself logs is never exported: on 0.5.0 these lines were logs that Humboldt tried to send too, which failed and wrote more lines, 880 in 25 seconds without a collector.
 
+[.tag-new]#NEW# A collector that accepts connections but does not answer holds each batch for up to four times the timeout. At most 8 batches of a signal wait at once; the next ones are dropped at once and counted in a warning of their own, at the same bounded rate, `... skipped, its data is dropped: 8 exports are still waiting for the collector (N batches dropped so far)`. Threads and connections stay bounded however long the outage lasts (xref:reference.adoc#concurrent-exports[Reference]). The bound counts exports, not spans: an application that exports through a `SimpleSpanProcessor`, one export per ended span, loses spans to it as soon as more than 8 spans end while a slow collector has not answered; a batch processor, the default, sends far fewer exports.
+
 *What to do.* On a machine without a collector, turn telemetry off, `otel.sdk.disabled=true`, or write the spans in the log:
 
 [source,properties]

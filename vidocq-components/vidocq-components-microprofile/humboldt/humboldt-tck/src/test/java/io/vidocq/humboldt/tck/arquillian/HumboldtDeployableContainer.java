@@ -28,6 +28,7 @@ import io.vidocq.vauban.core.container.VaubanContainer;
 import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 import io.vidocq.humboldt.rest.HumboldtServerRequestFilter;
 import io.vidocq.humboldt.rest.HumboldtServerResponseFilter;
+import io.vidocq.humboldt.rest.HumboldtEntityReadInterceptor;
 import io.vidocq.humboldt.rest.HumboldtSpanFinalizer;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.ext.Provider;
@@ -187,6 +188,7 @@ public class HumboldtDeployableContainer implements DeployableContainer<Humboldt
                 hb.provider(new HumboldtServerRequestFilter());
                 hb.provider(new HumboldtServerResponseFilter());
                 hb.provider(new HumboldtSpanFinalizer());
+                hb.provider(new HumboldtEntityReadInterceptor());
                 // HBT-2 — activates the Vauban RequestContext around each HTTP dispatch.
                 // CassiniHarness builds its pipeline without going through CassiniStackBuilder,
                 // so the auto-injected filter from VaubanBeanProvider.getResourceClasses()

@@ -80,6 +80,7 @@ class HumboldtIntegrationTest {
                 .addClass(io.vidocq.humboldt.rest.HumboldtServerRequestFilter.class)
                 .addClass(io.vidocq.humboldt.rest.HumboldtServerResponseFilter.class)
                 .addClass(io.vidocq.humboldt.rest.HumboldtSpanFinalizer.class)
+                .addClass(io.vidocq.humboldt.rest.HumboldtEntityReadInterceptor.class)
                 .addClass(io.vidocq.humboldt.cdi.WithSpanInterceptor.class)
                 .addClass(io.vidocq.humboldt.cdi.SpanBinding.class)
                 .addClass(io.vidocq.humboldt.cdi.HumboldtBuildCompatibleExtension.class);

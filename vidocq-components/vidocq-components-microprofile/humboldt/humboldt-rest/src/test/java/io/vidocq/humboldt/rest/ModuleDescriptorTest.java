@@ -60,14 +60,18 @@ class ModuleDescriptorTest {
     void providesTheCassiniDescriptorOfEachFilter() throws java.io.IOException {
         // cassini-processor lists them in META-INF/services; on the module path Cassini finds them through provides.
         String service = "io.vidocq.cassini.spi.gen.ProviderDescriptor";
-        Set<String> listed = Set.copyOf(java.nio.file.Files.readAllLines(
-                Path.of("target/classes/META-INF/services/" + service)));
+        // A services file may hold comments and blank lines (ServiceLoader's format).
+        Set<String> listed = java.nio.file.Files.readAllLines(Path.of("target/classes/META-INF/services/" + service))
+                .stream()
+                .map(line -> line.replaceFirst("#.*", "").strip())
+                .filter(line -> !line.isEmpty())
+                .collect(Collectors.toSet());
         Set<String> provided = descriptor().provides().stream()
                 .filter(p -> p.service().equals(service))
                 .flatMap(p -> p.providers().stream())
                 .collect(Collectors.toSet());
 
-        assertEquals(3, listed.size(), listed.toString());
+        assertEquals(4, listed.size(), listed.toString());
         assertEquals(listed, provided);
     }
 }

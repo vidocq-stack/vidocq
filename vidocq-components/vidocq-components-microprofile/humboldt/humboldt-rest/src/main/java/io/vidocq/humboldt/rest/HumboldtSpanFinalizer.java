@@ -51,6 +51,12 @@ import java.util.concurrent.atomic.AtomicReference;
  * <p>Any other exception gets what the runtime would give it without this mapper: a bare 500, with no entity, so the
  * client learns nothing of the failure (CWE-209), and an ERROR line with the exception for the operator, since
  * mapping it skips the runtime's own (BUG-20261114-01).</p>
+ *
+ * <p>A request body the client got wrong, which {@link HumboldtEntityReadInterceptor} recognised, is the exception:
+ * a bare 400 and one {@code DEBUG} line, as Cassini answers it without this mapper (checked on Cassini only, not on
+ * other runtimes). As the most generic mapper,
+ * this one also gets those failures, and turned each into a 500 and an {@code ERROR} line with its stack trace
+ * (BUG-20261216-07).</p>
  */
 @Provider
 @jakarta.enterprise.context.Dependent
@@ -70,7 +76,17 @@ public class HumboldtSpanFinalizer implements ExceptionMapper<Throwable> {
         if (exception instanceof WebApplicationException wae && wae.getResponse() != null) {
             return wae.getResponse();
         }
-        recordOnServerSpan(exception);
+        HumboldtEntityReadInterceptor.ReadFailure read = HumboldtEntityReadInterceptor.readFailure(exception);
+        if (read == HumboldtEntityReadInterceptor.ReadFailure.CLIENT) {
+            // A request body the client got wrong: the interceptor recorded it on the span already. What Cassini
+            // answers without this mapper, a 400, and one DEBUG line without the stack trace, never an error a client
+            // could repeat at will. The message stays out: it may quote what the client sent.
+            LOG.get().log(System.Logger.Level.DEBUG,
+                    () -> "400 Bad Request: unreadable request entity (" + exception.getClass().getName() + ")");
+            return Response.status(Response.Status.BAD_REQUEST).build();
+        }
+        // A read failure the interceptor saw is on the span already: one exception event, not two.
+        markServerSpan(exception, read == HumboldtEntityReadInterceptor.ReadFailure.NONE);
         // What the runtime does without this mapper: the operator gets the exception in the log, the client a bare
         // 500 that tells nothing of the failure (CWE-209). Mapping the exception skips the runtime's own log line.
         LOG.get().log(System.Logger.Level.ERROR,
@@ -78,10 +94,10 @@ public class HumboldtSpanFinalizer implements ExceptionMapper<Throwable> {
         return Response.serverError().build();
     }
 
-    private static void recordOnServerSpan(Throwable t) {
+    private static void markServerSpan(Throwable t, boolean recordEvent) {
         Span span = Span.current();
         if (!span.isRecording()) return;
-        span.recordException(t);
+        if (recordEvent) span.recordException(t);
         span.setStatus(StatusCode.ERROR,
                 t.getClass().getSimpleName()
                         + ": " + (t.getMessage() != null ? t.getMessage() : ""));

@@ -89,7 +89,8 @@
             <scope>provided</scope>
         </dependency>
         <!-- Test only: a Jakarta REST RuntimeDelegate, so a unit test can read the Response that
-             HumboldtSpanFinalizer builds. Never shipped. -->
+             HumboldtSpanFinalizer builds, and its SE bootstrap, so a test can serve requests through
+             Humboldt's providers. Never shipped. -->
         <dependency>
             <groupId>io.vidocq.cassini</groupId>
             <artifactId>cassini-jdk-http</artifactId>

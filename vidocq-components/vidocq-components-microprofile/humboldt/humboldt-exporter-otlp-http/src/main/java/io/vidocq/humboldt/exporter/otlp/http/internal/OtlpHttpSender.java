@@ -41,10 +41,8 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Flow;
@@ -61,7 +59,9 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>Async: each {@link #send(byte[])} launches a virtual thread that executes
  * the HTTP request + retry. Returns a {@link CompletableResultCode} that completes
- * at the end (success / definitive failure after {@code maxRetries}).</p>
+ * at the end (success / definitive failure after {@code maxRetries}). At most
+ * {@link Builder#setMaxConcurrentExports} of them run at once: past that, while the collector does not answer, a
+ * batch is dropped at once and counted ({@link InFlightExports}).</p>
  *
  * <p>Each attempt, the collector's answer included, lasts no longer than the request timeout, and keeps at most the
  * first {@value ResponsePrefix#ERROR_BODY_LIMIT} bytes of an error body; the body of a success is discarded.</p>
@@ -85,9 +85,9 @@ public final class OtlpHttpSender implements Releasable {
     private final AtomicReference<HttpClient> client = new AtomicReference<>();
     private final String signalLabel;
     private final String contentType;
-    /** The results of the requests sent and not answered yet. */
-    private final Set<CompletableResultCode> inFlight = ConcurrentHashMap.newKeySet();
     private final FailureLog failures;
+    /** The requests sent and not answered yet, bounded. */
+    private final InFlightExports inFlight;
 
     private OtlpHttpSender(Builder b) {
         this.endpoint = b.endpoint;
@@ -98,6 +98,7 @@ public final class OtlpHttpSender implements Releasable {
         this.signalLabel = b.signalLabel;
         this.contentType = b.contentType;
         this.failures = new FailureLog(LOG, b.logClock);
+        this.inFlight = new InFlightExports(b.maxConcurrentExports, new FailureLog(LOG, b.logClock));
         this.client.set(newClient());
     }
 
@@ -161,11 +162,7 @@ public final class OtlpHttpSender implements Releasable {
         headers.forEach(reqB::header);
         HttpRequest req = reqB.build();
 
-        CompletableResultCode result = new CompletableResultCode();
-        inFlight.add(result);
-        result.whenComplete(() -> inFlight.remove(result));
-        Thread.ofVirtual().start(ExportContext.wrap(() -> sendWithRetry(req, result, 0)));
-        return result;
+        return inFlight.start(() -> exportTo(signalLabel, endpoint), result -> sendWithRetry(req, result, 0));
     }
 
     /**
@@ -173,7 +170,12 @@ public final class OtlpHttpSender implements Releasable {
      * {@code shutdown} return it, so that their success means the data reached the collector (BUG-20261029-04).
      */
     public CompletableResultCode flush() {
-        return CompletableResultCode.ofAll(List.copyOf(inFlight));
+        return inFlight.flush();
+    }
+
+    /** How many batches were dropped because {@link Builder#setMaxConcurrentExports} exports were still running. */
+    public long droppedBatches() {
+        return inFlight.dropped();
     }
 
     private void sendWithRetry(HttpRequest req, CompletableResultCode result, int attempt) {
@@ -424,6 +426,7 @@ public final class OtlpHttpSender implements Releasable {
         private Duration requestTimeout = Duration.ofSeconds(10);
         private Duration connectTimeout = Duration.ofSeconds(10);
         private int maxRetries = 3;
+        private int maxConcurrentExports = InFlightExports.DEFAULT_MAX;
         private String signalLabel = "?";
         private String contentType = "application/json";
         private Clock logClock = Clock.system();
@@ -459,6 +462,17 @@ public final class OtlpHttpSender implements Releasable {
 
         public Builder setMaxRetries(int n) {
             if (n >= 0) this.maxRetries = n;
+            return this;
+        }
+
+        /**
+         * How many exports run at once, {@value InFlightExports#DEFAULT_MAX} by default; past it a batch is dropped
+         * (see {@link InFlightExports}).
+         *
+         * @throws IllegalArgumentException if {@code n} is less than 1
+         */
+        public Builder setMaxConcurrentExports(int n) {
+            this.maxConcurrentExports = InFlightExports.checkMax(n);
             return this;
         }
 

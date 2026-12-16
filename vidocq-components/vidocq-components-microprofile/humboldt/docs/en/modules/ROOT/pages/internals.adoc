@@ -21,8 +21,8 @@ are built with Vauban's and Cassini's processors, and the rest is read once by r
 | Vauban (xref:vauban::internals.adoc#generated-code[Vauban])
 | Vauban's fallback.
 
-| The `$$CassiniProvider` descriptors of the JAX-RS filters of `humboldt-rest`
-  (`HumboldtServerRequestFilter`, `HumboldtServerResponseFilter`, `HumboldtSpanFinalizer`)
+| The `$$CassiniProvider` descriptors of the JAX-RS providers of `humboldt-rest`
+  (`HumboldtServerRequestFilter`, `HumboldtServerResponseFilter`, `HumboldtSpanFinalizer`, `HumboldtEntityReadInterceptor`)
 | `cassini-processor`, at Humboldt's own build
 | Cassini, when it registers the providers (xref:cassini::internals.adoc#generated-code[Cassini])
 | Cassini reads the filters' annotations by reflection.

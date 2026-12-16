@@ -31,8 +31,10 @@ import java.util.Deque;
 import java.util.HexFormat;
 import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.net.ssl.SSLContext;
 
@@ -54,6 +56,8 @@ final class OtlpGrpcReceiver implements AutoCloseable {
     private final BlockingQueue<Call> calls = new LinkedBlockingQueue<>();
     private final Deque<Integer> statuses = new ArrayDeque<>();
     private volatile String statusMessage;
+    private volatile CountDownLatch gate;
+    private final AtomicInteger held = new AtomicInteger();
     private final Server server;
     private final String scheme;
 
@@ -81,8 +85,11 @@ final class OtlpGrpcReceiver implements AutoCloseable {
 
     private void serve(String path, GrpcCall call) throws IOException {
         byte[] message = call.receive();
+        CountDownLatch holding = gate;
+        if (holding != null) held.incrementAndGet(); // counted before the call is seen: take() then sees it held
         calls.add(new Call(path, HexFormat.of().formatHex(message), call.metadata().firstOrNull("authorization"),
                 call.metadata().firstOrNull("x-team"), call.deadline(), call.contentType()));
+        if (holding != null) awaitAnswers(holding);
         Integer status;
         synchronized (statuses) {
             status = statuses.poll();
@@ -93,6 +100,32 @@ final class OtlpGrpcReceiver implements AutoCloseable {
         } else {
             String scripted = statusMessage;
             call.complete(status, scripted != null ? scripted : "scripted status " + status);
+        }
+    }
+
+    /** A collector that takes the calls and answers none, until {@link #releaseAnswers()} (30 s at most). */
+    void holdAnswers() {
+        gate = new CountDownLatch(1);
+    }
+
+    /** Answers the calls held, and those to come. */
+    void releaseAnswers() {
+        CountDownLatch current = gate;
+        if (current != null) current.countDown();
+    }
+
+    /** How many calls wait for an answer now. */
+    int held() {
+        return held.get();
+    }
+
+    private void awaitAnswers(CountDownLatch current) {
+        try {
+            if (!current.await(30, TimeUnit.SECONDS)) throw new IllegalStateException("answers held for 30 s");
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+        } finally {
+            held.decrementAndGet();
         }
     }
 

@@ -112,16 +112,16 @@ All versions are `{project-version}`.
 | `W3CPropagators.get()` — composite TraceContext + Baggage.
 
 | `io.vidocq.humboldt.exporter.otlp.http`
-| `OtlpHttpSpanExporter`, `OtlpHttpMetricExporter`, `OtlpHttpLogExporter`, `OtlpProtocol`, exponential retry. The OTLP/JSON and protobuf encoders live in the `...otlp.http.internal` package, exported only to `io.vidocq.humboldt.exporter.otlp.grpc`.
+| `OtlpHttpSpanExporter`, `OtlpHttpMetricExporter`, `OtlpHttpLogExporter`, `OtlpProtocol`, exponential retry, at most 8 batches sent at once by default (`setMaxConcurrentExports`, <<concurrent-exports,below>>). The OTLP/JSON and protobuf encoders live in the `...otlp.http.internal` package, exported only to `io.vidocq.humboldt.exporter.otlp.grpc`.
 
 | `io.vidocq.humboldt.exporter.otlp.grpc`
-| `OtlpGrpcSpanExporter`, `OtlpGrpcMetricExporter`, `OtlpGrpcLogExporter` and their builders: endpoint, headers (gRPC metadata), timeout (the deadline of each call), connect timeout, retry budget, `SSLContext`. Requires `io.vidocq.chappe.grpc.client`. `io.vidocq.humboldt.runtime` reads it `requires static`.
+| `OtlpGrpcSpanExporter`, `OtlpGrpcMetricExporter`, `OtlpGrpcLogExporter` and their builders: endpoint, headers (gRPC metadata), timeout (the deadline of each call), connect timeout, retry budget, `SSLContext`, batches sent at once (`setMaxConcurrentExports`, 8 by default). Requires `io.vidocq.chappe.grpc.client`. `io.vidocq.humboldt.runtime` reads it `requires static`.
 
 | `io.vidocq.humboldt.cdi`
 | `@WithSpan` annotation (re-exported), `WithSpanInterceptor`, `HumboldtBuildCompatibleExtension`, Tracer/Meter/Logger producers.
 
 | `io.vidocq.humboldt.rest`
-| `HumboldtServerRequestFilter`, `HumboldtServerResponseFilter` (JAX-RS `@Provider`). Reads the MicroProfile Rest Client API through `requires static io.vidocq.cyrano.mp.rest.client.api`, the module Vidocq ships (`io.vidocq.cyrano:cyrano-mp-rest-client-api`), for `HumboldtMpRestClientListener`; it no longer names the automatic module `microprofile.rest.client.api`.
+| `HumboldtServerRequestFilter`, `HumboldtServerResponseFilter`, `HumboldtSpanFinalizer`, `HumboldtEntityReadInterceptor` (JAX-RS `@Provider`; <<span-finalizer,failures>>). Reads the MicroProfile Rest Client API through `requires static io.vidocq.cyrano.mp.rest.client.api`, the module Vidocq ships (`io.vidocq.cyrano:cyrano-mp-rest-client-api`), for `HumboldtMpRestClientListener`; it no longer names the automatic module `microprofile.rest.client.api`.
 
 | `io.vidocq.humboldt.runtime`
 | `HumboldtAutoConfigure`, `AutoConfiguredHumboldt`, `EnvConfig`.
@@ -147,7 +147,7 @@ A module-layer test checks the result with `opentelemetry-exporter-otlp` 1.67 an
 [#bean-archives]
 === Bean archives
 
-`humboldt-cdi` and `humboldt-rest` are explicit bean archives: each ships a `META-INF/beans.xml` with `bean-discovery-mode="annotated"`. A CDI container that does not scan implicit archives, such as Weld SE by default, therefore still discovers the `@WithSpan` interceptor, the telemetry producers (`Tracer`, `Meter`, `Span`, ...), the server request and response filters and the span finalizer. Without it, `@WithSpan` did nothing there, and no error was reported (BUG-20261009-01).
+`humboldt-cdi` and `humboldt-rest` are explicit bean archives: each ships a `META-INF/beans.xml` with `bean-discovery-mode="annotated"`. A CDI container that does not scan implicit archives, such as Weld SE by default, therefore still discovers the `@WithSpan` interceptor, the telemetry producers (`Tracer`, `Meter`, `Span`, ...), the server request and response filters, the span finalizer and the entity read interceptor. Without it, `@WithSpan` did nothing there, and no error was reported (BUG-20261009-01).
 
 [#other-containers]
 === Other CDI containers
@@ -182,6 +182,7 @@ public class TelemetryBootstrap {
 * **`vauban-api` is a runtime dependency** of `humboldt-cdi`, under any container. The Vauban build weaves a `protected` constructor taking `io.vidocq.vauban.api.ProxyLink` into the normal-scoped `HumboldtTelemetryProducers`; a container that cannot load that type cannot load the class, and Weld drops the producers with an INFO message (`WELD-000119`), then fails on the first injected `Tracer` or `Span` (BUG-20261010-01). `vauban-api` holds API types only (13 KB): no Vauban code runs outside Vauban.
 * **The Jakarta APIs come from the container** — CDI, Annotation and Jakarta REST are `provided` in `humboldt-cdi` and `humboldt-rest`. The Vidocq Telemetry extension brings Jakarta REST itself, so an application with no REST endpoint still starts.
 * [[span-finalizer]]**The span finalizer only records the exception.** `HumboldtSpanFinalizer`, an `ExceptionMapper<Throwable>`, records an exception escaping a resource on the current SERVER span and answers 500; the response filter ends the span. A `WebApplicationException` keeps its own response. The 500 is bare, with no entity: the client learns nothing of the failure, and the exception goes to an `ERROR` line of the `io.vidocq.humboldt.rest.HumboldtSpanFinalizer` logger, since mapping it skips the runtime's own. It answered `<SimpleName>: <message>` in `text/plain`, which could carry SQL text or request values, and nothing was logged (BUG-20261114-01). It used to inject `ContainerRequestContext`, which Jakarta REST does not make injectable into a provider, and to answer 500 for everything: on RESTEasy every application exception, even a 404, became an internal error (BUG-20261010-02).
+* [[entity-read-failures]]**A request body the client got wrong stays a 400.** `HumboldtEntityReadInterceptor`, the outermost server `ReaderInterceptor`, records the failure to read a request entity (a body that is not JSON, a value the type refuses) on the SERVER span as an `exception` event, and lets it go on unchanged, so that an application mapper of its type still gets it. When no such mapper does, the finalizer answers it with a bare 400 and one `DEBUG` line naming the exception's class, without its message or stack trace; the span status stays unset, as OpenTelemetry's HTTP conventions want for a 4xx on a SERVER span. A failure that says the server cannot bind the type at all (a linkage, module access or reflective error in its causes) stays a 500, logged at `ERROR`, with one `exception` event. Any other read failure counts as the client's, as Cassini classifies it: a reader that fails on a bug of its own without such a cause (a `NullPointerException`, say) also gets a bare 400 and a `DEBUG` line. Which mapper gets the failure follows from Jakarta REST's choice of the most specific one: an application mapper of the raw failure, or of a type more specific than `Throwable` that it is (a `JsonbException` mapper, say), wins, and so does an application `ExceptionMapper<Throwable>`; but an application mapper of `BadRequestException`, `ClientErrorException` or `WebApplicationException` never sees it, since Humboldt answers the 400 where Cassini, without Humboldt, wraps the failure in a `BadRequestException`. This answer is checked on Cassini only. Before, the finalizer answered every unreadable body with a 500 and an `ERROR` line with its stack trace, which any client could repeat at will (BUG-20261216-07).
 
 [[deploying-on-an-application-server]]Deploying on an application server: what to keep off, what the WAR carries and the `server.xml` are in xref:integration.adoc#open-liberty[Integration, Open Liberty].
 
@@ -237,6 +238,20 @@ The exporters (`OtlpGrpcSpanExporter`, `OtlpGrpcMetricExporter`, `OtlpGrpcLogExp
   `io.vidocq.humboldt:humboldt-exporter-otlp-grpc`; without it, `grpc` fails the start with a message that names the
   artifact. On the module path, the module must be resolved: a module of the application requires it, or
   `--add-modules io.vidocq.humboldt.exporter.otlp.grpc`.
+
+[[concurrent-exports]]
+=== Batches sent at once
+
+Each OTLP exporter, over HTTP or gRPC, sends a batch on a virtual thread of its own, which holds a connection (HTTP)
+or a stream (gRPC) until the collector answers or the retries are spent: up to four times the timeout while the
+collector does not answer. At most 8 batches of one exporter are sent at once. A batch exported while 8 are still
+waiting is dropped at once, and a warning of its own counts it
+(`... skipped, its data is dropped: 8 exports are still waiting for the collector (N batches dropped so far)`), once,
+then at most once a minute. It is not a failure of the collector: it never leads to a `works again` line. Before,
+nothing bounded them: a collector that stopped answering made an application open a thread and a connection for
+every batch, as long as the outage lasted (BUG-20261216-07). An application that builds the exporters itself can
+change the bound with `setMaxConcurrentExports(int)` on their builders, 1 at least (a lower value is refused with an
+`IllegalArgumentException`); there is no configuration key.
 
 [[checkpoint-restore]]
 === Checkpoint and restore (CRaC)

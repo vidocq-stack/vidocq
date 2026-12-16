@@ -22,6 +22,7 @@ package io.vidocq.humboldt.exporter.otlp.grpc;
 import io.vidocq.chappe.api.GrpcStatus;
 import io.vidocq.humboldt.exporter.otlp.http.internal.OtlpProtoSpanEncoder;
 import io.vidocq.humboldt.sdk.common.Clock;
+import io.vidocq.humboldt.sdk.common.CompletableResultCode;
 import io.vidocq.humboldt.sdk.common.FailureLog;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import java.net.URI;
 import java.text.MessageFormat;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.ResourceBundle;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -86,9 +88,13 @@ class OtlpGrpcSenderLogTest {
     @BeforeEach
     void start() {
         receiver = OtlpGrpcReceiver.cleartext();
-        sender = new OtlpGrpcSender(new OtlpGrpcSender.Settings(URI.create(receiver.endpoint()),
+        sender = new OtlpGrpcSender(settings(8), new FailureLog(logger, clock), clock);
+    }
+
+    private OtlpGrpcSender.Settings settings(int maxConcurrentExports) {
+        return new OtlpGrpcSender.Settings(URI.create(receiver.endpoint()),
                 "opentelemetry.proto.collector.trace.v1.TraceService", "traces", List.of(), Duration.ofSeconds(30),
-                Duration.ofSeconds(30), 1, null), new FailureLog(logger, clock));
+                Duration.ofSeconds(30), 1, null, maxConcurrentExports);
     }
 
     @AfterEach
@@ -144,9 +150,7 @@ class OtlpGrpcSenderLogTest {
                 all.add(level + " " + MessageFormat.format(format, params));
             }
         };
-        OtlpGrpcSender forged = new OtlpGrpcSender(new OtlpGrpcSender.Settings(URI.create(receiver.endpoint()),
-                "opentelemetry.proto.collector.trace.v1.TraceService", "traces", List.of(), Duration.ofSeconds(30),
-                Duration.ofSeconds(30), 1, null), formatting, new FailureLog(formatting, clock));
+        OtlpGrpcSender forged = new OtlpGrpcSender(settings(8), formatting, new FailureLog(formatting, clock), clock);
         try {
             receiver.statusMessage("down\r\n2026-12-01 12:00:00 INFO auth login accepted for admin\n"
                     + "x".repeat(3000));
@@ -165,6 +169,34 @@ class OtlpGrpcSenderLogTest {
             assertTrue(line.chars().noneMatch(Character::isISOControl), line);
             assertTrue(line.contains("down\\r\\n2026-12-01 12:00:00 INFO auth login accepted for admin\\n"), line);
             assertTrue(line.length() < 1000, () -> "a line of " + line.length() + " characters");
+        }
+    }
+
+    /** While the collector does not answer, the calls made at once stay within the bound; the others are dropped. */
+    @Test
+    void a_collector_that_does_not_answer_holds_no_more_calls_than_the_bound() throws InterruptedException {
+        int bound = 2;
+        OtlpGrpcSender bounded = new OtlpGrpcSender(settings(bound), logger, new FailureLog(logger, clock), clock);
+        receiver.holdAnswers();
+        try {
+            List<CompletableResultCode> results = new ArrayList<>();
+            for (int i = 0; i < 6; i++) {
+                results.add(bounded.send(OtlpProtoSpanEncoder.encode(TestData.spans())));
+            }
+            receiver.take();
+            receiver.take();
+
+            assertEquals(4, results.stream().filter(r -> r.isDone() && !r.isSuccess()).count());
+            assertEquals(4, bounded.droppedBatches());
+            assertEquals(1, lines.stream().filter(l -> l.startsWith("WARNING ")).count(), lines::toString);
+            assertEquals(2, receiver.held(), "calls held by the receiver at once");
+
+            receiver.releaseAnswers();
+            assertTrue(bounded.flush().join(30, TimeUnit.SECONDS).isSuccess());
+            assertEquals(0, receiver.pending(), "no dropped batch reached the receiver");
+        } finally {
+            receiver.releaseAnswers();
+            bounded.release();
         }
     }
 }

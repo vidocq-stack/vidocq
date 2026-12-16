@@ -99,6 +99,18 @@ public abstract sealed class OtlpHttpExporterBuilder<B extends OtlpHttpExporterB
         return self();
     }
 
+    /**
+     * Sets how many batches are sent at once, 8 by default: each holds a virtual thread and a connection until the
+     * collector answers or its retries are spent. A batch exported while that many are still sent is dropped at once,
+     * and counted in a warning of its own, at a bounded rate.
+     *
+     * @throws IllegalArgumentException if {@code n} is less than 1
+     */
+    public B setMaxConcurrentExports(int n) {
+        sender.setMaxConcurrentExports(n);
+        return self();
+    }
+
     /** The protocol of the exporter this builder builds. */
     final OtlpProtocol protocol() {
         return protocol;
