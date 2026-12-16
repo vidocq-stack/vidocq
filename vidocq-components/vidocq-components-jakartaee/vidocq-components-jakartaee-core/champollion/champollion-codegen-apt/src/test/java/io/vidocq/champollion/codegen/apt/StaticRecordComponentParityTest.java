@@ -19,6 +19,7 @@
  */
 package io.vidocq.champollion.codegen.apt;
 
+import jakarta.json.bind.JsonbException;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -45,6 +47,7 @@ class StaticRecordComponentParityTest {
     private static final String IMPORTS = "import jakarta.json.bind.annotation.*;\n";
     private static final String PAR = "package par;\n" + IMPORTS + STATIC;
     private static final String NILLABLE_PACKAGE = "nil";
+    private static final String NAN_OR_INFINITY = "JSON does not allow NaN or Infinity";
 
     private static final Map<String, String> SOURCES = Map.ofEntries(
             Map.entry("par.Renamed", PAR + "public record Renamed(@JsonbProperty(\"full_name\") String name) {}"),
@@ -73,6 +76,19 @@ class StaticRecordComponentParityTest {
                     @JsonbPropertyOrder({"b", "a"})
                     public record OrderedTransient(String a, @JsonbTransient String hidden, String b) {}
                     """),
+            Map.entry("par.OrderedByJavaName", PAR + """
+                    @JsonbPropertyOrder({"b", "a"})
+                    public record OrderedByJavaName(String a, @JsonbProperty("bb") String b) {}
+                    """),
+            Map.entry("par.OrderedNameClash", PAR + """
+                    @JsonbPropertyOrder({"b", "a"})
+                    public record OrderedNameClash(String a, @JsonbProperty("a2") String b,
+                                                   @JsonbProperty("b") String c) {}
+                    """),
+            Map.entry("par.Floats", PAR + "public record Floats(float f, java.util.List<Float> l, "
+                    + "java.util.Optional<Float> o, java.util.Map<String, Float> m) {}"),
+            Map.entry("par.Primitives", PAR + "public record Primitives(int i, long l, short s, byte b, boolean z, "
+                    + "float f, double d, @JsonbProperty(\"renamed\") int r) {}"),
             Map.entry(NILLABLE_PACKAGE + ".package-info",
                     "@jakarta.json.bind.annotation.JsonbNillable\npackage " + NILLABLE_PACKAGE + ";"),
             Map.entry(NILLABLE_PACKAGE + ".PackageNillable", "package " + NILLABLE_PACKAGE + ";\n" + IMPORTS + STATIC
@@ -177,5 +193,80 @@ class StaticRecordComponentParityTest {
     @Test
     void aPackageMarkedNillable() throws Exception {
         assertBothWrite("nil.PackageNillable", "{\"note\":null,\"counts\":null}", null, null);
+    }
+
+    /** {@code @JsonbPropertyOrder} names a component by its Java name too, as the JSON-B API says. */
+    @Test
+    void aPropertyOrderByJavaName() throws Exception {
+        assertBothWrite("par.OrderedByJavaName", "{\"bb\":\"2\",\"a\":\"1\"}", "1", "2");
+    }
+
+    /** A JSON name wins over the Java name of another component, as on a class. */
+    @Test
+    void aPropertyOrderWhereAJavaNameIsTheJsonNameOfAnother() throws Exception {
+        assertBothWrite("par.OrderedNameClash", "{\"b\":\"3\",\"a\":\"1\",\"a2\":\"2\"}", "1", "2", "3");
+    }
+
+    /**
+     * A {@code float} is written as the decimal value {@code Float.toString} gives, as a {@code BigDecimal}, never
+     * widened to {@code double}.
+     */
+    @Test
+    void aFloatEverywhereItAppears() throws Exception {
+        String json = "{\"f\":0.1,\"l\":[0.1,null],\"o\":0.1,\"m\":{\"k\":0.1}}";
+        List<Float> list = new java.util.ArrayList<>(List.of(0.1f));
+        list.add(null);
+        assertBothWrite("par.Floats", json, 0.1f, list, Optional.of(0.1f), Map.of("k", 0.1f));
+        assertBothRead("par.Floats", json);
+        assertEquals(generated.newInstance("par.Floats", 0.1f, list, Optional.of(0.1f), Map.of("k", 0.1f)).toString(),
+                generated.readStatic("par.Floats", json).toString());
+    }
+
+    /** Large, small and signed values come out as the runtime writes them, and read back. */
+    @Test
+    void floatsOfEveryMagnitude() throws Exception {
+        for (float f : new float[] {1.0E10f, -0.0f, -2.5f, Float.MIN_VALUE, Float.MAX_VALUE, 1.0E-5f, 123456.79f}) {
+            Object value = generated.newInstance("par.Floats", f, List.of(f), Optional.of(f), Map.of("k", f));
+            String binding = generated.writeStatic("par.Floats", value);
+            assertEquals(reflective.writeRuntime("par.Floats",
+                    reflective.newInstance("par.Floats", f, List.of(f), Optional.of(f), Map.of("k", f))), binding,
+                    () -> "float " + f);
+            assertEquals(reflective.readRuntime("par.Floats", binding).toString(),
+                    generated.readStatic("par.Floats", binding).toString(), () -> "float " + f);
+        }
+    }
+
+    /** A float that JSON cannot hold is refused by both, as the generator refuses a double one. */
+    @Test
+    void aFloatThatJsonCannotHold() throws Exception {
+        for (float f : new float[] {Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY}) {
+            Object runtimeValue = reflective.newInstance("par.Floats", f, List.of(), Optional.empty(), Map.of());
+            Object bindingValue = generated.newInstance("par.Floats", f, List.of(), Optional.empty(), Map.of());
+            var runtime = assertThrows(RuntimeException.class,
+                    () -> reflective.writeRuntime("par.Floats", runtimeValue));
+            try (var jsonb = generated.jsonbWithBindings()) {
+                var binding = assertThrows(RuntimeException.class, () -> jsonb.toJson(bindingValue));
+                assertEquals(runtime.getClass(), binding.getClass(), () -> "float " + f);
+                assertEquals(runtime.getMessage(), binding.getMessage(), () -> "float " + f);
+            }
+            var direct = assertThrows(NumberFormatException.class,
+                    () -> generated.writeStatic("par.Floats", bindingValue));
+            assertEquals(NAN_OR_INFINITY, direct.getMessage());
+            assertTrue(runtime.getMessage().contains(NAN_OR_INFINITY), runtime::getMessage);
+        }
+    }
+
+    /** A JSON null for a primitive component is refused by both, naming the property; absent, it reads 0. */
+    @Test
+    void aNullForAPrimitiveComponent() throws Exception {
+        for (String property : List.of("i", "l", "s", "b", "z", "f", "d", "renamed")) {
+            String json = "{\"" + property + "\":null}";
+            var runtime = assertThrows(JsonbException.class, () -> reflective.readRuntime("par.Primitives", json));
+            var binding = assertThrows(JsonbException.class, () -> generated.readStatic("par.Primitives", json));
+            assertEquals(runtime.getMessage(), binding.getMessage(), json);
+            assertTrue(binding.getMessage().endsWith(" " + property), binding::getMessage);
+        }
+        assertBothRead("par.Primitives", "{}");
+        assertBothRead("par.Primitives", "{\"i\":1,\"z\":true,\"f\":0.5,\"renamed\":2}");
     }
 }

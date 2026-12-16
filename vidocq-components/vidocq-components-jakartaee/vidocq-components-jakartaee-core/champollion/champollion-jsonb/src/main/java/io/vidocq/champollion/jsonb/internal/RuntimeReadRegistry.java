@@ -55,6 +55,9 @@ import java.util.UUID;
  */
 final class RuntimeReadRegistry {
 
+    /** What a JSON {@code null} read into a primitive is refused with, before the property's name. */
+    static final String NULL_FOR_PRIMITIVE = "null for the primitive property ";
+
     private static final String CTOR_FAILED = "ctor failed for ";
 
     private final String defaultDateFormat;
@@ -562,7 +565,11 @@ final class RuntimeReadRegistry {
                     .or(() -> componentFormatReader(type, comp))
                     .or(() -> globalDateReader(comp.getType()))
                     .orElseGet(() -> memberReader(comp.getGenericType()));
-            if (!isJsonbTransient(comp)) indexByName.put(jsonbName(comp), i);
+            if (!isJsonbTransient(comp)) {
+                String name = jsonbName(comp);
+                readers[i] = refusingNull(comp.getType(), name, readers[i]);
+                indexByName.put(name, i);
+            }
         }
         return propertyNames.lookup(indexByName);
     }
@@ -579,6 +586,22 @@ final class RuntimeReadRegistry {
             else args[idx] = readers[idx].read(p);
         }
         return args;
+    }
+
+    /**
+     * {@code reader}, which refuses a JSON {@code null} with a {@code JsonbException} naming {@code property} when
+     * {@code type} is a primitive: a record, a constructor, a setter or a field threw a bare
+     * {@code NullPointerException} or {@code IllegalArgumentException}, or a {@code JsonbException} that did not name
+     * the property (BUG-20261216-04). An absent property keeps its default value.
+     */
+    static BindingReader refusingNull(Class<?> type, String property, BindingReader reader) {
+        if (!type.isPrimitive()) return reader;
+        String refusal = NULL_FOR_PRIMITIVE + property;
+        return p -> {
+            Object value = reader.read(p);
+            if (value == null) throw new JsonbException(refusal);
+            return value;
+        };
     }
 
     /** The default value of each parameter type, for the members absent from the document. */
@@ -769,7 +792,8 @@ final class RuntimeReadRegistry {
             if (getter == null || !RuntimeBindingRegistry.isTransientAccessor(type, getter)) {
                 makeAccessible(m);
                 String name = methodJsonbName(m, getter, prop);
-                writersByName.put(name, setterWriter(m, setterReader(type, prop, m, getter)));
+                writersByName.put(name, setterWriter(m,
+                        refusingNull(m.getParameterTypes()[0], name, setterReader(type, prop, m, getter))));
             }
         }
     }
@@ -820,7 +844,7 @@ final class RuntimeReadRegistry {
             if (name != null) {
                 writersByName.computeIfAbsent(name, _ -> {
                     makeAccessible(f);
-                    return new FieldSetter(f, fieldReader(f, type));
+                    return new FieldSetter(f, refusingNull(f.getType(), name, fieldReader(f, type)));
                 });
             }
         }
@@ -863,7 +887,9 @@ final class RuntimeReadRegistry {
             for (Field f : c.getDeclaredFields()) {
                 if (!Modifier.isPublic(f.getModifiers()) && !f.isSynthetic() && isBindableField(f)
                         && covered.add(f.getName()) && f.trySetAccessible()) {
-                    writersByName.putIfAbsent(jsonbName(f), new FieldSetter(f, fieldReader(f, type)));
+                    String name = jsonbName(f);
+                    writersByName.putIfAbsent(name,
+                            new FieldSetter(f, refusingNull(f.getType(), name, fieldReader(f, type))));
                 }
             }
         }
@@ -1385,8 +1411,8 @@ final class RuntimeReadRegistry {
                     .or(() -> customDeserializerReader(param, null, genericParamType, /*advanceParser*/ false))
                     .or(() -> dateReaderForParam(param, paramType))
                     .orElseGet(() -> memberReader(genericParamType));
-            readers[idx] = paramReader;
             String name = paramJsonbName(params[i]);
+            readers[idx] = refusingNull(paramType, name, paramReader);
             indexByName.put(name, i);
             var prop = params[i].getAnnotation(jakarta.json.bind.annotation.JsonbProperty.class);
             // §4.6 — by default, creator parameters are OPTIONAL and receive
@@ -1435,8 +1461,8 @@ final class RuntimeReadRegistry {
                 if (name != null && !creatorNames.contains(name)) {
                     out.computeIfAbsent(name, _ -> {
                         makeAccessible(m);
-                        return new MethodSetter(m,
-                                memberReader(GenericTypes.resolve(m.getGenericParameterTypes()[0], type)));
+                        return new MethodSetter(m, refusingNull(m.getParameterTypes()[0], name,
+                                memberReader(GenericTypes.resolve(m.getGenericParameterTypes()[0], type))));
                     });
                 }
             }
@@ -1451,7 +1477,8 @@ final class RuntimeReadRegistry {
             if (name != null && !creatorNames.contains(name)) {
                 out.computeIfAbsent(name, _ -> {
                     makeAccessible(f);
-                    return new FieldSetter(f, memberReader(GenericTypes.resolve(f.getGenericType(), type)));
+                    return new FieldSetter(f, refusingNull(f.getType(), name,
+                            memberReader(GenericTypes.resolve(f.getGenericType(), type))));
                 });
             }
         }

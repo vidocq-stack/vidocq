@@ -6,6 +6,56 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261216-04 — JSON-B: a `float`, a `null` into a primitive and `@JsonbPropertyOrder` on a record
+
+- **Date**: 2026-12-16
+- **Status**: FIXED (branch `fix/champollion-parity-leftovers`).
+- **Module**: `champollion-jsonb` (`RuntimeBindingRegistry`, `RuntimeReadRegistry`), `champollion-codegen-apt`
+  (`JsonbStaticProcessor`).
+- **Symptom**: three differences between the binding generated for a `@JsonbStatic` record and the reflective
+  runtime, left by BUG-20261215-11. (1) `record R(float f, List<Float> l, Optional<Float> o, Map<String, Float> m)`
+  with `0.1f`: the runtime wrote `0.1`, the binding `0.10000000149011612` everywhere; the runtime itself wrote a
+  `float[]` widened the same way (`[0.10000000149011612]`, and `-0.0` where a `Float` gave `0.0`), through
+  `toJson` and through the REST bindings, which use its writers. (2) `{"i":null}` read into an `int` component: the
+  binding set `0`, the runtime failed with a `JsonbException` wrapping a `NullPointerException` for a record or a
+  `@JsonbCreator`, a `JsonbException` about an argument mismatch for a setter, and a bare
+  `IllegalArgumentException` for a field. (3) `@JsonbPropertyOrder({"b", "a"})` on
+  `record R(String a, @JsonbProperty("bb") String b)` wrote `{"a":…,"bb":…}` in both: the names were matched against
+  the JSON names only, where the JSON-B API says they are the Java names.
+- **Minimal reproduction**: `StaticRecordComponentParityTest.aFloatEverywhereItAppears`,
+  `floatsOfEveryMagnitude`, `aNullForAPrimitiveComponent`, `aPropertyOrderByJavaName`,
+  `aPropertyOrderWhereAJavaNameIsTheJsonNameOfAnother` (`champollion-codegen-apt`); `FloatWritingTest`,
+  `NullIntoPrimitiveTest`, `RecordCustomisationsTest.aPropertyOrderOnARecordNamesAComponentByItsJavaName`
+  (`champollion-jsonb`).
+- **Cause**: (1) the processor emitted `g.write((double) f)` and `g.write(x.doubleValue())` for a `float` and a
+  `Float`, where the runtime writes `new BigDecimal(Float.toString(f))`; the runtime's `float[]` writer called
+  `g.write(float)`, which widens to `double`. (2) the generated reader skipped a `null` for a primitive component
+  and kept its default; the runtime passed the `null` on to the constructor, the setter or the field, which failed
+  each in its own way. (3) `applyRecordPropertyOrder` and `JsonbStaticProcessor.writeOrder` compared the JSON names.
+- **Fix**: (1) a `float` is written as the decimal value `Float.toString` gives, written as a `BigDecimal` (so
+  `1e10f` gives `1.0E+10`, `1e-5f` gives `0.000010`, `16777216f` gives `16777216`, `-0.0f` gives `0.0`), by the
+  runtime (also the elements of a `float[]`, `RuntimeBindingRegistry.floatNumber`) and by the generated binding (a
+  `float` component, and a `Float` in a `List`, an `Optional` or a `Map`). A `NaN` or an infinite `float` is refused
+  by both with the `NumberFormatException` the generator throws for a `double` one ("JSON does not allow NaN or
+  Infinity"), where the `BigDecimal` constructor failed with "Character N is neither a decimal digit…". A `double`
+  keeps its `Double.toString` form (`1.0E10`, `1.0E-5`, `-0.0`). (2) a JSON `null` read
+  into a primitive is refused with `JsonbException("null for the primitive property <JSON name>")`, the message the
+  REST bindings already gave, by the runtime (`RuntimeReadRegistry.refusingNull`, on record components,
+  `@JsonbCreator` parameters, setters and fields, those set after a creator and those a visibility strategy shows)
+  and by the generated binding; an absent property keeps its default value, and a `null` into a boxed type stays
+  `null`. (3) on a record, each name is matched against the JSON names first, as on a class, then against the Java
+  names, in the runtime and in the binding.
+- **Behaviour change**: a `float[]` is written `[0.1]` instead of `[0.10000000149011612]`, and as a `BigDecimal`:
+  `-0.0f` in it is written `0.0`, as a `Float` already was, so the sign of a negative zero is lost where it was
+  kept; `1e10f` is written `1.0E+10` where it was `1.0E10`. A `NaN` or an infinite `float` fails with "JSON does
+  not allow NaN or Infinity". A `null` for a primitive fails with the message above, where its exception type
+  and message varied. A record's `@JsonbPropertyOrder` that names a renamed component by its Java name now puts it
+  first.
+- **Not done**: on a class, `@JsonbPropertyOrder` still matches the JSON names, then the names the naming strategy
+  turns into JSON names: the Java name of a property renamed by `@JsonbProperty` is not recognised there. A
+  `float` `-0.0f` is written `0.0` everywhere (a `BigDecimal` has no negative zero) and reads back as `0.0f`; a
+  `double` `-0.0` keeps its sign.
+
 ## BUG-20261215-11 — APT: a `@JsonbStatic` binding writes a record component otherwise than the runtime
 
 - **Date**: 2026-12-15
@@ -47,11 +97,9 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   a number component under a record, package or interface `@JsonbNumberFormat`, or under a `@JsonbTypeInfo`, no
   longer compiles: remove `@JsonbStatic` to keep the runtime mapping. A format on a record without a number component
   still compiles. Every refusal names the record by its qualified name.
-- **Not done**: `@JsonbPropertyOrder` is matched against JSON names only, as the runtime does for a record; the
-  runtime also accepts Java names for a class, and JSON-B 3.0 says Java names. Two differences that come from no
-  annotation stay: a `float` value (also in a `List`, an `Optional` or a `Map`) is written widened to `double` by the
-  binding (`0.10000000149011612` where the runtime writes `0.1`), and `{"i":null}` read into an `int` component sets
-  `0` in the binding where the runtime throws a `NullPointerException`.
+- **Not done**: `@JsonbPropertyOrder` was matched against JSON names only, a `float` was written widened to
+  `double` by the binding, and `{"i":null}` read into an `int` component set `0` in the binding where the runtime
+  failed: fixed by BUG-20261216-04.
 
 ## BUG-20261212-35 — JSON-B: a `@JsonbTypeInfo` alias turns the type requested into a sibling subtype
 

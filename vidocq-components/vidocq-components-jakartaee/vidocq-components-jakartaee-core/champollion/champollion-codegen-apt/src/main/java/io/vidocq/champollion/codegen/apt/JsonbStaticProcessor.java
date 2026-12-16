@@ -131,6 +131,10 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
     private static final String STRING_AT = "io.vidocq.champollion.jsonb.spi.JsonbLeaf.stringAt(";
     /** The enum constant the current value names, refused with a {@code JsonbException} otherwise (BUG-20261210-110). */
     private static final String ENUM_AT = "io.vidocq.champollion.jsonb.spi.JsonbLeaf.enumAt(";
+    /** The call of the generated helper that writes a float as the runtime does, before its argument. */
+    private static final String FLOAT_NUMBER = "__float(";
+    /** What a generated reader refuses a JSON null for a primitive with, before the property's name. */
+    private static final String NULL_FOR_PRIMITIVE = "null for the primitive property ";
     /** The exception a generated reader refuses a value of the wrong shape with. */
     private static final String THROW_JSONB = "throw new jakarta.json.bind.JsonbException(";
 
@@ -358,8 +362,8 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
 
     /**
      * The components the binding writes, in the runtime's order: those {@code @JsonbPropertyOrder} on the record
-     * names, by JSON name, in its order, then the others in their declaration order; transient ones left out
-     * (BUG-20261215-11).
+     * names, in its order, then the others in their declaration order; transient ones left out (BUG-20261215-11).
+     * A name is matched against the JSON names first, then against the Java names (BUG-20261216-04).
      */
     private List<RecordComponentElement> writeOrder(TypeElement recordType,
                                                     List<? extends RecordComponentElement> comps) {
@@ -371,9 +375,13 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
         if (order == null) return written;
         List<RecordComponentElement> ordered = new java.util.ArrayList<>();
         for (String name : order.value()) {
-            written.stream().filter(c -> jsonbName(c).equals(name) && !ordered.contains(c)).forEach(ordered::add);
+            var named = written.stream().filter(c -> jsonbName(c).equals(name)).findFirst()
+                    .or(() -> written.stream().filter(c -> c.getSimpleName().contentEquals(name)).findFirst());
+            named.ifPresent(c -> {
+                written.remove(c);
+                ordered.add(c);
+            });
         }
-        written.removeAll(ordered);
         ordered.addAll(written);
         return ordered;
     }
@@ -806,6 +814,14 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
         pw.println("        if (g instanceof io.vidocq.champollion.spi.RawJsonKeyWriter __rw) __rw.writeKeyRawWithColon(preQuotedWithColon);");
         pw.println("        else g.writeKey(name);");
         pw.println(CLOSE_4);
+        pw.println();
+        // A float as the runtime writes it (RuntimeBindingRegistry.floatNumber, BUG-20261216-04).
+        pw.println("    private static java.math.BigDecimal " + FLOAT_NUMBER + "float f) {");
+        pw.println("        if (Float.isNaN(f) || Float.isInfinite(f)) {");
+        pw.println("            throw new NumberFormatException(\"JSON does not allow NaN or Infinity\");");
+        pw.println(CLOSE_8);
+        pw.println("        return new java.math.BigDecimal(Float.toString(f));");
+        pw.println(CLOSE_4);
         pw.println("}");
     }
 
@@ -825,7 +841,8 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
         switch (tm.getKind()) {
             case INT, SHORT, BYTE -> pw.println(INDENT_8 + key + " g.write((int) " + accessor + ");");
             case LONG -> pw.println(INDENT_8 + key + SPACE_G_WRITE + accessor + ");");
-            case DOUBLE, FLOAT -> pw.println(INDENT_8 + key + " g.write((double) " + accessor + ");");
+            case DOUBLE -> pw.println(INDENT_8 + key + SPACE_G_WRITE + accessor + ");");
+            case FLOAT -> pw.println(INDENT_8 + key + SPACE_G_WRITE + floatNumber(accessor) + ");");
             case BOOLEAN -> pw.println(INDENT_8 + key + SPACE_G_WRITE + accessor + ");");
             case DECLARED -> emitWriteDeclared(pw, (DeclaredType) tm, accessor, key, nillable);
             case ARRAY -> emitWriteArray(pw, (ArrayType) tm, accessor, key, nillable);
@@ -937,10 +954,21 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
             case JAVA_LANG_STRING -> G_WRITE + expr + ")";
             case JAVA_LANG_INTEGER, JAVA_LANG_SHORT, JAVA_LANG_BYTE -> G_WRITE + expr + ".intValue())";
             case JAVA_LANG_LONG -> G_WRITE + expr + ".longValue())";
-            case JAVA_LANG_DOUBLE, JAVA_LANG_FLOAT -> G_WRITE + expr + ".doubleValue())";
+            case JAVA_LANG_DOUBLE -> G_WRITE + expr + ".doubleValue())";
+            case JAVA_LANG_FLOAT -> G_WRITE + floatNumber(expr + ".floatValue()") + ")";
             case JAVA_LANG_BOOLEAN -> G_WRITE + expr + ".booleanValue())";
             default -> "g.write(String.valueOf(" + expr + "))";
         };
+    }
+
+    /**
+     * The number the runtime writes for the {@code float} {@code expr}: the decimal value {@code Float.toString}
+     * gives, written as a {@code BigDecimal}, through the binding's {@code __float}; a {@code NaN} or an infinity
+     * refused as the generator refuses a {@code double} one. Widened to {@code double}, {@code 0.1f} was written
+     * {@code 0.10000000149011612} (BUG-20261216-04).
+     */
+    private static String floatNumber(String expr) {
+        return FLOAT_NUMBER + expr + ")";
     }
 
     // ============================================================
@@ -1000,6 +1028,10 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
 
     private void emitReadComponent(PrintWriter pw, RecordComponentElement c, String target) {
         TypeMirror tm = c.asType();
+        if (tm.getKind().isPrimitive()) {
+            // A JSON null cannot go into a primitive: refused as the runtime refuses it (BUG-20261216-04).
+            pw.println(IF_VALUE_NULL_20 + THROW_JSONB + lit(NULL_FOR_PRIMITIVE + jsonbName(c)) + ");");
+        }
         switch (tm.getKind()) {
             case INT -> pw.println(IF_VALUE_NOT_NULL_20 + target + " = " + NUMBER_AT_EV + GET_INT + ";");
             case SHORT -> pw.println(IF_VALUE_NOT_NULL_20 + target + " = (short) " + NUMBER_AT_EV + GET_INT + ";");

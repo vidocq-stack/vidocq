@@ -56,6 +56,13 @@ class RecordCustomisationsTest {
     @jakarta.json.bind.annotation.JsonbPropertyOrder({"c", "a"})
     public record Ordered(String a, String b, String c) {}
 
+    @jakarta.json.bind.annotation.JsonbPropertyOrder({"b", "a"})
+    public record OrderedByJavaName(String a, @jakarta.json.bind.annotation.JsonbProperty("bb") String b) {}
+
+    @jakarta.json.bind.annotation.JsonbPropertyOrder({"b", "a"})
+    public record OrderedNameClash(String a, @jakarta.json.bind.annotation.JsonbProperty("a2") String b,
+                                   @jakarta.json.bind.annotation.JsonbProperty("b") String c) {}
+
     public static class Counted {
         private double value;
 
@@ -147,6 +154,18 @@ class RecordCustomisationsTest {
     @Test
     void aPropertyOrderOnARecordPutsItsComponentsFirst() {
         assertEquals("{\"c\":\"C\",\"a\":\"A\",\"b\":\"B\"}", jsonb.toJson(new Ordered("A", "B", "C")));
+    }
+
+    /** It names a component by its Java name too, as the JSON-B API says (BUG-20261216-04). */
+    @Test
+    void aPropertyOrderOnARecordNamesAComponentByItsJavaName() {
+        assertEquals("{\"bb\":\"B\",\"a\":\"A\"}", jsonb.toJson(new OrderedByJavaName("A", "B")));
+    }
+
+    /** A JSON name wins over the Java name of another component, as on a class (BUG-20261216-04). */
+    @Test
+    void aPropertyOrderOnARecordPrefersAJsonNameToAJavaName() {
+        assertEquals("{\"b\":\"C\",\"a\":\"A\",\"a2\":\"B\"}", jsonb.toJson(new OrderedNameClash("A", "B", "C")));
     }
 
     @Test

@@ -728,7 +728,7 @@ final class RuntimeBindingRegistry {
     };
     private static final BindingWriter FLOAT_ARRAY = (g, v) -> {
         g.writeStartArray();
-        for (float x : (float[]) v) g.write(x);
+        for (float x : (float[]) v) g.write(floatNumber(x));
         g.writeEnd();
     };
     private static final BindingWriter SHORT_ARRAY = (g, v) -> {
@@ -746,10 +746,26 @@ final class RuntimeBindingRegistry {
         for (boolean x : (boolean[]) v) g.write(x);
         g.writeEnd();
     };
+
+    /** What a {@code NaN} or an infinite number is refused with, as the JSON-P generator says it. */
+    private static final String NAN_OR_INFINITY = "JSON does not allow NaN or Infinity";
+
     /** The writers of the arrays of primitives but {@code byte}, by component type. */
     private static final java.util.Map<Class<?>, BindingWriter> PRIMITIVE_ARRAYS = java.util.Map.of(
             int.class, INT_ARRAY, long.class, LONG_ARRAY, double.class, DOUBLE_ARRAY, float.class, FLOAT_ARRAY,
             short.class, SHORT_ARRAY, char.class, CHAR_ARRAY, boolean.class, BOOLEAN_ARRAY);
+
+    /**
+     * The decimal value {@code Float.toString} gives for {@code f}, written as a {@code BigDecimal}: {@code 0.1f}
+     * gives {@code 0.1}, not the {@code double} it widens to ({@code 0.10000000149011612}); {@code 1e10f} gives
+     * {@code 1.0E+10}, {@code 1e-5f} {@code 0.000010}, {@code 16777216f} {@code 16777216} and {@code -0.0f}
+     * {@code 0.0}. A {@code NaN} or an infinity is refused as the generator refuses a {@code double} one
+     * (BUG-20261216-04).
+     */
+    static BigDecimal floatNumber(float f) {
+        if (Float.isNaN(f) || Float.isInfinite(f)) throw new NumberFormatException(NAN_OR_INFINITY);
+        return new BigDecimal(Float.toString(f));
+    }
 
     private BindingWriter arrayWriter(Class<?> componentType) {
         if (componentType == byte.class) return byteArrayWriter();
@@ -875,19 +891,38 @@ final class RuntimeBindingRegistry {
 
     /**
      * {@code @JsonbPropertyOrder} on a record: the components it names first, in its order, the others in their
-     * declaration order (BUG-20261101-11).
+     * declaration order (BUG-20261101-11). A name is matched against the JSON names first, as on a class, then
+     * against the Java names, which the JSON-B API says the annotation lists: a component renamed by
+     * {@code @JsonbProperty} was matched by its JSON name only (BUG-20261216-04).
      */
-    private static void applyRecordPropertyOrder(Class<?> type, List<Property> props) {
+    private void applyRecordPropertyOrder(Class<?> type, List<Property> props) {
         var order = type.getAnnotation(jakarta.json.bind.annotation.JsonbPropertyOrder.class);
         if (order == null) return;
+        java.util.Map<String, String> javaNames = new java.util.HashMap<>();
+        for (RecordComponent c : type.getRecordComponents()) {
+            if (!isJsonbTransient(c)) javaNames.put(jsonbName(c, c.getName()), c.getName());
+        }
+        var remaining = new ArrayList<>(props);
         var ordered = new ArrayList<Property>(props.size());
         for (String n : order.value()) {
-            for (var p : props) {
-                if (p.name.equals(n) && !ordered.contains(p)) ordered.add(p);
+            Property p = firstNamed(remaining, q -> q.name.equals(n));
+            if (p == null) p = firstNamed(remaining, q -> n.equals(javaNames.get(q.name)));
+            if (p != null) {
+                remaining.remove(p);
+                ordered.add(p);
             }
         }
-        props.removeAll(ordered);
-        props.addAll(0, ordered);
+        props.clear();
+        props.addAll(ordered);
+        props.addAll(remaining);
+    }
+
+    /** The first of {@code props} that {@code named} accepts, or {@code null}. */
+    private static Property firstNamed(List<Property> props, java.util.function.Predicate<Property> named) {
+        for (Property p : props) {
+            if (named.test(p)) return p;
+        }
+        return null;
     }
 
     /**
@@ -2370,7 +2405,7 @@ final class RuntimeBindingRegistry {
         static final BindingWriter INT = (g, v) -> g.write(((Number) v).intValue());
         static final BindingWriter LONG = (g, v) -> g.write(((Number) v).longValue());
         static final BindingWriter DOUBLE = (g, v) -> g.write(((Number) v).doubleValue());
-        static final BindingWriter FLOAT = (g, v) -> g.write(new BigDecimal(Float.toString(((Number) v).floatValue())));
+        static final BindingWriter FLOAT = (g, v) -> g.write(floatNumber(((Number) v).floatValue()));
         static final BindingWriter SHORT = (g, v) -> g.write(((Number) v).intValue());
         static final BindingWriter BYTE = (g, v) -> g.write(((Number) v).intValue());
         static final BindingWriter BIG_DECIMAL = (g, v) -> g.write((BigDecimal) v);
