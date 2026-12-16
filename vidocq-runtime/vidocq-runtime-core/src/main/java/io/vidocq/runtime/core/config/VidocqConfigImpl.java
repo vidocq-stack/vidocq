@@ -138,7 +138,7 @@ public final class VidocqConfigImpl implements VidocqConfig {
      * {@inheritDoc}
      *
      * @throws IllegalArgumentException when no converter is registered for {@code type}, or the value is not of it:
-     *         the message names the key and the value
+     *         the message names the key, never the value
      */
     @Override
     public <T> Optional<T> getValue(String key, Class<T> type) {
@@ -147,7 +147,8 @@ public final class VidocqConfigImpl implements VidocqConfig {
             try {
                 return c.convert(raw);
             } catch (RuntimeException e) {
-                throw invalid(key, raw, type.getSimpleName(), e);
+                // cause dropped on purpose: its message quotes the value
+                throw invalid(key, type.getSimpleName(), type, e);
             }
         });
     }
@@ -168,7 +169,8 @@ public final class VidocqConfigImpl implements VidocqConfig {
                             out.add(c.convert(item));
                         }
                     } catch (RuntimeException e) {
-                        throw invalid(key, raw, "list of " + elementType.getSimpleName(), e);
+                        // cause dropped on purpose: its message quotes the value
+                        throw invalid(key, "list of " + elementType.getSimpleName(), elementType, e);
                     }
                     return out;
                 })
@@ -224,10 +226,16 @@ public final class VidocqConfigImpl implements VidocqConfig {
 
     // ---------- helpers ----------
 
-    /** A converter knows the value alone, and says "For input string" of it (BUG-20261205-14). */
-    private static IllegalArgumentException invalid(String key, String raw, String expected, RuntimeException cause) {
-        return new IllegalArgumentException(key + "=" + raw + " is not a valid " + expected + ": "
-                + cause.getMessage(), cause);
+    /**
+     * A converter knows the value alone, and says "For input string" of it (BUG-20261205-14): the failure names the
+     * key, the type, the kind of the converter's failure and what a value of the type looks like. Neither the value
+     * nor the converter's exception, whose message quotes it, go with it: the value may be a password or a private
+     * key (BUG-20261216-09).
+     */
+    private static IllegalArgumentException invalid(String key, String expected, Class<?> type,
+                                                    RuntimeException cause) {
+        return new IllegalArgumentException(key + " is not a valid " + expected + " ("
+                + cause.getClass().getSimpleName() + "): expected " + Converters.expected(type));
     }
 
     /**

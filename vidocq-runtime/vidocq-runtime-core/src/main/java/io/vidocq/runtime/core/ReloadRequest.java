@@ -19,6 +19,8 @@
  */
 package io.vidocq.runtime.core;
 
+import io.vidocq.runtime.spi.report.LineText;
+
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -49,7 +51,12 @@ public sealed interface ReloadRequest permits ReloadRequest.Redefine, ReloadRequ
     /** The content of the reload file for this request, each line ending in {@code \n}. */
     String format(long nanoTime);
 
-    /** Reads a reload file's content. Never fails: anything it does not understand asks for a swap. */
+    /**
+     * Reads a reload file's content. Never fails: anything it does not understand asks for a swap. The reasons,
+     * which the loop logs, come with each control, format or line separator character replaced by {@code ?}: the
+     * lines are split on {@code \R}, which already cuts at a NEL, a line or a paragraph separator, so what is left to
+     * replace is the other C0 and C1 controls and the format characters (bidirectional overrides, zero-width spaces).
+     */
     static ReloadRequest parse(String content) {
         // -1 keeps a trailing empty line: an empty sessions line drops the sessions silently, as a missing one does
         String[] lines = content.split("\\R", -1);
@@ -58,7 +65,7 @@ public sealed interface ReloadRequest permits ReloadRequest.Redefine, ReloadRequ
         }
         String mode = lines[1].strip();
         if (mode.equals(Swap.MODE) || mode.startsWith(Swap.MODE + " ")) {
-            return new Swap(mode.substring(Swap.MODE.length()).strip(),
+            return new Swap(LineText.replaceUnsafe(mode.substring(Swap.MODE.length()).strip()),
                     lines.length > 2 ? Swap.sessions(lines[2].strip()) : Swap.SILENT_DROP);
         }
         if (!mode.equals(Redefine.MODE)) {
@@ -125,13 +132,15 @@ public sealed interface ReloadRequest permits ReloadRequest.Redefine, ReloadRequ
             this(reason, SILENT_DROP);
         }
 
+        /** {@inheritDoc} Each control, format or line separator character of a reason is written {@code ?}. */
         @Override
         public String format(long nanoTime) {
-            String swap = nanoTime + "\n" + (reason.isBlank() ? MODE : MODE + " " + reason.strip()) + "\n";
+            String swap = nanoTime + "\n" + (reason.isBlank() ? MODE : MODE + " " + LineText.replaceUnsafe(
+                    reason.strip())) + "\n";
             if (dropSessions.isEmpty()) {
                 return swap + KEEP + "\n";
             }
-            String why = dropSessions.get().strip();
+            String why = LineText.replaceUnsafe(dropSessions.get().strip());
             return why.isEmpty() ? swap : swap + DROP + " " + why + "\n";
         }
 
@@ -140,7 +149,7 @@ public sealed interface ReloadRequest permits ReloadRequest.Redefine, ReloadRequ
                 return Optional.empty();
             }
             if (line.startsWith(DROP + " ")) {
-                return Optional.of(line.substring(DROP.length() + 1).strip());
+                return Optional.of(LineText.replaceUnsafe(line.substring(DROP.length() + 1).strip()));
             }
             return SILENT_DROP;
         }

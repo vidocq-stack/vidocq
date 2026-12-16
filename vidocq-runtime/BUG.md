@@ -57,6 +57,47 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   (`GrimmOpenApiUiIntegrationTest.swaggerInitializerTurnsTheOnlineValidatorOff`). Full entry, with the Grimm side:
   BUG-20261216-08 in Grimm's `BUG.md`.
 
+## BUG-20261216-09 — Configuration failures quote secret values, and an override key splits the dev reload request
+
+- **Date**: 2026-12-16
+- **Status**: FIXED (`fix/runtime-config-hygiene`)
+- **Module**: `vidocq-runtime-core` (`PropertyExpressions`, `VidocqConfigImpl`, `Converters`, `ReloadRequest`,
+  `StartupReportRenderer`), `vidocq-runtime-spi` (new `report.LineText`), `vidocq-runtime-devconsole-extension`
+  (`ConfigPanel`, `ReloadSignal`, `Texts`)
+- **Symptom**:
+  1. A value read through `VidocqConfig` with a `${` and no closing brace failed with
+     `Unterminated property expression in: <the whole value>`; a value that does not convert failed with
+     `<key>=<value> is not a valid <type>: <the converter's message>`, the converter's exception (which quotes the
+     value again) as its cause. A password or a TLS key password with a `$` or of the wrong type reached the startup
+     failure, its log and its stack trace.
+  2. The dev console's `override` takes a key with a quoted segment, whose pattern refuses the ASCII controls only:
+     a NEL (U+0085), a line or paragraph separator (U+2028, U+2029), a C1 control or a bidirectional override in the
+     key was written as it was into the swap request of the reload file (`swap config override <key>`) and into the
+     log line of the dev reload loop. The loop splits the request on every Unicode line break, so the key could add
+     a line to the request; the other characters reached the log.
+- **Minimal repro**: `PropertyExpressionsTest.anExpressionWithoutItsClosingBraceKeepsTheValueOutOfTheMessage`,
+  `VidocqConfigImplTest.aBooleanThatDoesNotParseKeepsItsValueOutOfTheMessage`,
+  `ConfigPanelOverrideTest.aKeyWithALineSeparatorAControlOrAFormatCharacterIsRefusedWithoutReload`,
+  `ReloadSignalTest.aReasonThatWouldNotStayOnOneLineIsRefused`,
+  `ReloadRequestTest.theReasonsKeepNoControlNorFormatCharacter`.
+- **Cause**: the messages were written for a port or a duration, not for a secret; the key pattern uses
+  `\p{Cntrl}`, which is ASCII only, and nothing between the console and the log checked the reason again.
+- **Fix**:
+  1. The unterminated expression names the key and the index of its `${`
+     (`Unterminated property expression in the value of db.password, at index 7`). A value that does not convert
+     names the key, the type, the kind of failure and a fixed hint of the type (`vidocq.http.port is not a valid
+     Integer (NumberFormatException): expected an integer within the range of Integer`), without the value and
+     without the converter's exception as cause. The other
+     messages of `vidocq-runtime-core` that cite a configuration value were reviewed: `StartupAnomalies.invalidValue`
+     (`VIDOCQ-CFG-001`) quotes the value of `vidocq.launch.mode`, `vidocq.startup.report` and
+     `vidocq.startup.require-frozen-extensions` only, mode words that are no secret, and is kept.
+  2. One predicate, `LineText.unsafe` in `vidocq-runtime-spi` (C0 and C1 controls, format characters, line and
+     paragraph separators), replaces the two copies of the startup report and of the console. The console's
+     `override` refuses a key that holds one, before it sets anything; `ReloadSignal` refuses such a reason; the
+     core writes (`ReloadRequest.Swap.format`) and reads (`ReloadRequest.parse`) the reasons with each one
+     replaced by `?`, so the loop logs none.
+- **Behaviour changes**: the messages above; a value of the wrong type has no cause any more.
+
 ## BUG-20261215-13 — `vidocq:jlink` took a jar's illegal directory names for packages and quoted them raw
 
 - **Date**: 2026-12-15

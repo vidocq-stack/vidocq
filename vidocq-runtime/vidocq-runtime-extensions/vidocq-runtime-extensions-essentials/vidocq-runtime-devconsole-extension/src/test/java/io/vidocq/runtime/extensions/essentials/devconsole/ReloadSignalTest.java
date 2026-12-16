@@ -58,6 +58,13 @@ class ReloadSignalTest {
     }
 
     @Test
+    void aReasonThatWouldNotStayOnOneLineIsRefused() {
+        for (String reason : List.of("a\nb", "a\u0085b", "a\u2028b", "a\u2029b", "a\u009Bb", "a\u202Eb")) {
+            assertThrows(IllegalArgumentException.class, () -> ReloadSignal.content(1, reason), reason);
+        }
+    }
+
+    @Test
     void aSwapReplacesTheFileWholeAndMovesItsTime() throws IOException {
         Path file = dir.resolve(".vidocq-dev-reload");
         Files.writeString(file, "0\n");

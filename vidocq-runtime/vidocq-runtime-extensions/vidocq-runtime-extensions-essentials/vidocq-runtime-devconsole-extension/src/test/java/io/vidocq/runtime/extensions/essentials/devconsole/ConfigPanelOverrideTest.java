@@ -276,6 +276,26 @@ class ConfigPanelOverrideTest {
         assertTrue(properties.isEmpty());
     }
 
+    /**
+     * A quoted segment takes any character but an ASCII control: a NEL, a Unicode line or paragraph separator, a C1
+     * control or an invisible formatting character would reach the request file and the log of the reload loop.
+     */
+    @Test
+    void aKeyWithALineSeparatorAControlOrAFormatCharacterIsRefusedWithoutReload() throws IOException {
+        ConfigPanel panel = panel();
+
+        for (String key : List.of("a.\"b\u0085c\"", "a.\"b\u2028c\"", "a.\"b\u2029c\"", "a.\"b\u009B2Jc\"",
+                "a.\"b\u202Ec\"", "a.\"b\u200Bc\"")) {
+            PanelAction.ActionResult result = action(panel, "override").call()
+                    .apply(Map.of("key", key, "value", "x"));
+            assertTrue(result.error(), key);
+            assertEquals("not overridden: the key holds a control, format or line separator character",
+                    result.summary());
+        }
+        assertTrue(properties.isEmpty());
+        assertEquals(RELOAD_CONTENT, reloadRequest());
+    }
+
     @Test
     void aSwapThatCannotBeAskedForPutsThePropertyBack() throws IOException {
         Files.delete(reloadFile);

@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -102,7 +103,17 @@ class PropertyExpressionsTest {
         PropertyExpressions expressions = expressions(Map.of());
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> expressions.expand("k", "x${port"));
-        assertEquals("Unterminated property expression in: x${port", e.getMessage());
+        assertEquals("Unterminated property expression in the value of k, at index 1", e.getMessage());
+    }
+
+    /** The value may be a password or a key: the message names the key and the position, never the value. */
+    @Test
+    void anExpressionWithoutItsClosingBraceKeepsTheValueOutOfTheMessage() {
+        PropertyExpressions expressions = expressions(Map.of());
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> expressions.expand("db.password", "s3cr3t-${tail"));
+        assertFalse(e.getMessage().contains("s3cr3t"), e.getMessage());
+        assertEquals("Unterminated property expression in the value of db.password, at index 7", e.getMessage());
     }
 
     @Test

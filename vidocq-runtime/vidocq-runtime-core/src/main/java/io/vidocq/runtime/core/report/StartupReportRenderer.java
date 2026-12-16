@@ -26,6 +26,7 @@ import io.vidocq.runtime.core.report.Section.Line;
 import io.vidocq.runtime.core.report.Section.Row;
 import io.vidocq.runtime.core.report.Section.Text;
 import io.vidocq.runtime.spi.report.LaunchMode;
+import io.vidocq.runtime.spi.report.LineText;
 import io.vidocq.runtime.spi.report.Verbosity;
 
 import java.util.ArrayList;
@@ -395,19 +396,13 @@ public final class StartupReportRenderer {
         while (i < value.length() && cleaned.length() < limit) {
             int codePoint = value.codePointAt(i);
             i += Character.charCount(codePoint);
-            if (unsafe(codePoint)) {
+            if (LineText.unsafe(codePoint)) {
                 cleaned.append(REPLACEMENT);
             } else {
                 cleaned.appendCodePoint(codePoint);
             }
         }
         return cleaned.toString();
-    }
-
-    private static boolean unsafe(int codePoint) {
-        int type = Character.getType(codePoint);
-        return Character.isISOControl(codePoint) || type == Character.FORMAT || type == Character.LINE_SEPARATOR
-                || type == Character.PARAGRAPH_SEPARATOR;
     }
 
     /** The first {@value #MAX_ITEMS} items, then {@code ... and N more}. */

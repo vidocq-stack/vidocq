@@ -136,6 +136,26 @@ class ReloadRequestTest {
                 ReloadRequest.parse("1\r\nredefine\r\nio.x.A run\r\n"));
     }
 
+    /**
+     * The loop logs the reasons as the file gives them: a C1 control, a bidirectional override or a line separator
+     * the reader does not split on would reach the log as it is.
+     */
+    @Test
+    void theReasonsKeepNoControlNorFormatCharacter() {
+        var swap = swapOf("1\nswap config override \"a\u009B2J\u202Eb\u200Bc\"\nsessions drop x\u0007y\u2028z\n");
+
+        assertEquals("config override \"a?2J?b?c\"", swap.reason());
+        assertEquals(Optional.of("x?y"), swap.dropSessions());
+    }
+
+    @Test
+    void aSwapIsWrittenOnOneLineWhateverItsReason() {
+        String content = new ReloadRequest.Swap("config override a\u0085sessions keep\u2029b\u202E",
+                Optional.of("why\u2028not")).format(3);
+
+        assertEquals("3\nswap config override a?sessions keep?b?\nsessions drop why?not\n", content);
+    }
+
     @Test
     void aRedefineRequestNeedsAClass() {
         var empty = new LinkedHashMap<String, SequencedSet<String>>();

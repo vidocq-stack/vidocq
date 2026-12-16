@@ -24,6 +24,7 @@ import io.vidocq.runtime.spi.devconsole.DevConsolePanel;
 import io.vidocq.runtime.spi.devconsole.PanelAction;
 import io.vidocq.runtime.spi.devconsole.PanelSample;
 import io.vidocq.runtime.spi.report.LaunchMode;
+import io.vidocq.runtime.spi.report.LineText;
 import io.vidocq.runtime.spi.report.ReportAnomaly;
 import io.vidocq.runtime.spi.report.ReportLine;
 import io.vidocq.runtime.spi.report.ReportSection;
@@ -382,6 +383,11 @@ final class ConfigPanel implements DevConsolePanel {
     PanelAction.ActionResult override(Map<String, String> arguments) {
         String key = arguments.get(KEY);
         String value = arguments.get(VALUE);
+        if (!LineText.safe(key)) {
+            // a quoted segment takes a NEL, a line separator, a C1 control or a bidirectional override: the key
+            // would split the reload request and reach the reload loop's log as it is
+            return refused("not overridden: the key holds a control, format or line separator character");
+        }
         if (reserved(key)) {
             return refused("not overridden: " + key + " is one the dev launch or the console rests on");
         }

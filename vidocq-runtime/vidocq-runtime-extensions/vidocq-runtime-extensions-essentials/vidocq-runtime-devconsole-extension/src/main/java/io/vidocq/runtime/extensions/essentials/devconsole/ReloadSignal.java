@@ -19,6 +19,8 @@
  */
 package io.vidocq.runtime.extensions.essentials.devconsole;
 
+import io.vidocq.runtime.spi.report.LineText;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -64,25 +66,35 @@ final class ReloadSignal {
      * Asks for a swap.
      *
      * @param reason what the loop logs after {@code restarting on a fresh application layer: }; one line
-     * @throws IOException           when the request cannot be written; the file is then left as it was
-     * @throws IllegalStateException when no reload loop reads the file
+     * @throws IOException              when the request cannot be written; the file is then left as it was
+     * @throws IllegalStateException    when no reload loop reads the file
+     * @throws IllegalArgumentException when {@code reason} would not stay on one line; the file is left as it was
      */
     void swap(String reason) throws IOException {
         if (file == null) {
             throw new IllegalStateException("no reload loop: " + PROPERTY + " is not set");
         }
+        String content = content(System.nanoTime(), reason);
         Path parent = file.toAbsolutePath().getParent();
         Path tmp = Files.createTempFile(parent, ".vidocq-console-reload", ".tmp");
         try {
-            Files.writeString(tmp, content(System.nanoTime(), reason));
+            Files.writeString(tmp, content);
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } finally {
             Files.deleteIfExists(tmp);
         }
     }
 
-    /** The content of a swap request asked for at {@code nanoTime}, for {@code reason}. */
+    /**
+     * The content of a swap request asked for at {@code nanoTime}, for {@code reason}.
+     *
+     * @throws IllegalArgumentException when {@code reason} holds a control, format or line separator character: the
+     *                                  loop reads the file line by line, and logs the reason
+     */
     static String content(long nanoTime, String reason) {
+        if (!LineText.safe(reason)) {
+            throw new IllegalArgumentException("the reason of a swap must stay on one line");
+        }
         return nanoTime + "\nswap " + reason + "\nsessions keep\n";
     }
 }

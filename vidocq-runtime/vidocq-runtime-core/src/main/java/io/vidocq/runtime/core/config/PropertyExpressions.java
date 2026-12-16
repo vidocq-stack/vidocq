@@ -35,7 +35,7 @@ import java.util.function.UnaryOperator;
  *   <li>{@code \$} is a literal {@code $}: {@code \${key}} is kept as {@code ${key}}.</li>
  *   <li>An expression without a default whose key has no value leaves the whole property without a value.</li>
  *   <li>An expression that comes back to the key it expands, or a <code>${</code> without its closing brace, is an
- *       {@link IllegalArgumentException}.</li>
+ *       {@link IllegalArgumentException}, whose message names the key, never its value.</li>
  *   <li>{@value #ENABLED_KEY}{@code =false} turns the expansion off: values are read as written.</li>
  * </ul>
  */
@@ -98,7 +98,9 @@ final class PropertyExpressions {
             } else if (text.startsWith("${", i)) {
                 int end = closingBrace(text, i + 2);
                 if (end < 0) {
-                    throw new IllegalArgumentException("Unterminated property expression in: " + text);
+                    // never the value: it may be a password or a private key
+                    throw new IllegalArgumentException("Unterminated property expression in the value of "
+                            + expanding.getLast() + ", at index " + i);
                 }
                 String expanded = expression(text.substring(i + 2, end), expanding);
                 if (expanded == null) {

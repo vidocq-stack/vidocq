@@ -124,7 +124,10 @@ class VidocqConfigImplTest {
         assertEquals(List.of("high", "mid", "low"), names);
     }
 
-    /** {@code For input string: "abc"}, with no word of the key (BUG-20261205-14). */
+    /**
+     * {@code For input string: "abc"}, with no word of the key (BUG-20261205-14); the value, which may be a secret,
+     * stays out of the message and of any cause (BUG-20261216-09).
+     */
     @Test
     void aValueThatDoesNotConvertNamesItsKey() {
         VidocqConfig cfg = new VidocqConfigImpl(List.of(source("s", 100, Map.of("vidocq.http.port", "abc"))));
@@ -132,8 +135,9 @@ class VidocqConfigImplTest {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> cfg.getValue("vidocq.http.port", Integer.class, 8080));
 
-        assertEquals("vidocq.http.port=abc is not a valid Integer: For input string: \"abc\"", e.getMessage());
-        assertInstanceOf(NumberFormatException.class, e.getCause());
+        assertEquals("vidocq.http.port is not a valid Integer (NumberFormatException): expected an integer within"
+                + " the range of Integer", e.getMessage());
+        assertNull(e.getCause());
     }
 
     @Test
@@ -143,7 +147,9 @@ class VidocqConfigImplTest {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> cfg.getValues("ports", Integer.class));
 
-        assertTrue(e.getMessage().startsWith("ports=1,x is not a valid list of Integer: "), e.getMessage());
+        assertEquals("ports is not a valid list of Integer (NumberFormatException): expected an integer within the"
+                + " range of Integer", e.getMessage());
+        assertNull(e.getCause());
     }
 
     @Test
@@ -153,7 +159,41 @@ class VidocqConfigImplTest {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> cfg.getValue("timeout", Duration.class));
 
-        assertTrue(e.getMessage().startsWith("timeout=soon is not a valid Duration: "), e.getMessage());
+        assertEquals("timeout is not a valid Duration (DateTimeParseException): expected an ISO-8601 duration such"
+                + " as PT30S", e.getMessage());
+        assertNull(e.getCause());
+    }
+
+    @Test
+    void aBooleanThatDoesNotParseKeepsItsValueOutOfTheMessage() {
+        VidocqConfig cfg = new VidocqConfigImpl(List.of(source("s", 100, Map.of("tls.key-password", "hunter2"))));
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> cfg.getValue("tls.key-password", Boolean.class));
+
+        assertEquals("tls.key-password is not a valid Boolean (IllegalArgumentException): expected true, false, yes,"
+                + " no, y, n, on, off, 1 or 0", e.getMessage());
+        assertFalse(e.getMessage().contains("hunter2"), e.getMessage());
+        assertNull(e.getCause());
+    }
+
+    /** Each type gives a fixed hint, and none quotes the value that failed. */
+    @Test
+    void theHintOfEachTypeNeverQuotesTheValue() {
+        String value = "s3cr3t-value";
+        Map<Class<?>, String> keys = Map.of(Long.class, "a", Double.class, "b", Float.class, "c", URI.class, "d",
+                Path.class, "e", long.class, "f");
+        VidocqConfig cfg = new VidocqConfigImpl(List.of(source("s", 100, Map.of("a", value, "b", value, "c",
+                value, "d", "s3cr3t value with spaces", "e", "s3cr3t\u0000", "f", value))));
+
+        keys.forEach((type, key) -> {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> cfg.getValue(key, type));
+            assertTrue(e.getMessage().startsWith(key + " is not a valid " + type.getSimpleName() + " ("),
+                    e.getMessage());
+            assertTrue(e.getMessage().contains("): expected "), e.getMessage());
+            assertFalse(e.getMessage().contains("s3cr3t"), e.getMessage());
+            assertNull(e.getCause());
+        });
     }
 
     @Test

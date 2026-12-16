@@ -19,6 +19,8 @@
  */
 package io.vidocq.runtime.extensions.essentials.devconsole;
 
+import io.vidocq.runtime.spi.report.LineText;
+
 /**
  * The text the console shows, cleaned and cut to the limits of the startup report: every string a panel or the
  * report hands it goes through {@link #clean(String)} before it reaches the snapshot.
@@ -85,7 +87,7 @@ final class Texts {
             }
             if (lines && (codePoint == '\n' || codePoint == '\t')) {
                 cleaned.appendCodePoint(codePoint);
-            } else if (unsafe(codePoint)) {
+            } else if (LineText.unsafe(codePoint)) {
                 cleaned.append(REPLACEMENT);
             } else {
                 cleaned.appendCodePoint(codePoint);
@@ -99,11 +101,5 @@ final class Texts {
             end--;
         }
         return cleaned.substring(0, end) + CUT;
-    }
-
-    private static boolean unsafe(int codePoint) {
-        int type = Character.getType(codePoint);
-        return Character.isISOControl(codePoint) || type == Character.FORMAT || type == Character.LINE_SEPARATOR
-                || type == Character.PARAGRAPH_SEPARATOR;
     }
 }

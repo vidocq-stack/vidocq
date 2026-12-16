@@ -67,12 +67,35 @@ final class Converters {
         return (Converter<T>) c;
     }
 
+    /**
+     * What a value of {@code type} looks like, for the failure of a value that does not convert: a fixed text per
+     * type, which never quotes the value.
+     */
+    static String expected(Class<?> type) {
+        if (type == Boolean.class || type == boolean.class) {
+            return "true, false, yes, no, y, n, on, off, 1 or 0";
+        }
+        if (type == Integer.class || type == int.class || type == Long.class || type == long.class) {
+            return "an integer within the range of " + type.getSimpleName();
+        }
+        if (type == Double.class || type == double.class || type == Float.class || type == float.class) {
+            return "a decimal number such as 0.75";
+        }
+        if (type == Duration.class) {
+            return "an ISO-8601 duration such as PT30S";
+        }
+        if (type == URI.class) {
+            return "a URI such as https://example.org/path";
+        }
+        return "a value of type " + type.getSimpleName();
+    }
+
     private static Boolean parseBoolean(String s) {
         String v = s.trim().toLowerCase(java.util.Locale.ROOT);
         return switch (v) {
             case "true", "yes", "y", "on", "1" -> Boolean.TRUE;
             case "false", "no", "n", "off", "0", "" -> Boolean.FALSE;
-            default -> throw new IllegalArgumentException("Invalid boolean: " + s);
+            default -> throw new IllegalArgumentException("Invalid boolean");
         };
     }
 }
