@@ -41,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class FloatWritingTest {
 
+    @SuppressWarnings("ArrayRecordComponent") // the arrays are what the test writes and reads back
     public record Holder(float f, Float boxed, float[] array, Float[] boxedArray, List<Float> list,
                          Map<String, Float> map) {}
 
