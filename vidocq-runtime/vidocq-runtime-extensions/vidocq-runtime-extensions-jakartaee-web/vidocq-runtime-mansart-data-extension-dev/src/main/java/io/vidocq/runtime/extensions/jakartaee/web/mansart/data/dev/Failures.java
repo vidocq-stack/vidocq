@@ -19,6 +19,8 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.web.mansart.data.dev;
 
+import io.vidocq.runtime.spi.SecretValues;
+
 import java.util.regex.Pattern;
 
 /**
@@ -31,14 +33,8 @@ final class Failures {
     /** The longest message shown. */
     static final int MAX_MESSAGE = 500;
 
-    /**
-     * A user and a password before an {@code @}, as a URL carries them; the password runs to the last {@code @} of
-     * its segment, so that one holding an {@code @} is masked whole.
-     */
-    private static final Pattern CREDENTIALS = Pattern.compile("[^\\s/:@]+:[^\\s/]*@");
-
-    /** A password given as a parameter, {@code ;PASSWORD=…} or {@code ?password=…}, up to its separator. */
-    private static final Pattern PASSWORD_PARAMETER = Pattern.compile("(?i)\\b(password|pwd)=[^;&\\s]*");
+    /** What replaces a user and its password. */
+    private static final String CREDENTIALS_MASK = "***:***@";
 
     /** A line break with the blanks around it. */
     private static final Pattern LINE_BREAK = Pattern.compile("\\s*\\R\\s*");
@@ -55,10 +51,65 @@ final class Failures {
         return name + ": " + cut(mask(message), MAX_MESSAGE);
     }
 
-    /** {@code text} with each {@code user:password@} replaced by {@code ***:***@}, and each password parameter. */
+    /**
+     * {@code text} with each {@code user:password@} replaced by {@code ***:***@}, and the secrets
+     * {@link SecretValues#maskText} finds, such as {@code ;PASSWORD=…} or {@code ?password=…}, by {@code ***}.
+     *
+     * <p>A user and a password lie in a segment with no blank and no {@code /}: the user is a run of characters other
+     * than {@code :} and {@code @} followed by {@code :}, and the password runs to the last {@code @} of the segment,
+     * so that one holding an {@code @} is masked whole. Each segment is read once: the time is linear in the length.
+     */
     static String mask(String text) {
-        String masked = CREDENTIALS.matcher(text).replaceAll("***:***@");
-        return PASSWORD_PARAMETER.matcher(masked).replaceAll("$1=***");
+        StringBuilder out = new StringBuilder(text.length());
+        int start = 0;
+        while (start < text.length()) {
+            int end = start;
+            while (end < text.length() && !endsSegment(text.charAt(end))) {
+                end++;
+            }
+            appendSegment(text, start, end, out);
+            if (end < text.length()) {
+                out.append(text.charAt(end));
+            }
+            start = end + 1;
+        }
+        return SecretValues.maskText(out.toString());
+    }
+
+    private static boolean endsSegment(char c) {
+        return c == '/' || Character.isWhitespace(c);
+    }
+
+    /** Appends the segment {@code [from, to)} of {@code text}, its {@code user:password@} masked when it has one. */
+    private static void appendSegment(String text, int from, int to, StringBuilder out) {
+        int lastAt = to - 1;
+        while (lastAt >= from && text.charAt(lastAt) != '@') {
+            lastAt--;
+        }
+        int user = lastAt >= from ? credentialsStart(text, from, lastAt) : -1;
+        if (user < 0) {
+            out.append(text, from, to);
+        } else {
+            out.append(text, from, user).append(CREDENTIALS_MASK).append(text, lastAt + 1, to);
+        }
+    }
+
+    /**
+     * Where the user of a {@code user:password@} starts before {@code lastAt}: the first non-empty run of characters
+     * other than {@code :} and {@code @} that a {@code :} follows; {@code -1} when there is none.
+     */
+    private static int credentialsStart(String text, int from, int lastAt) {
+        int runStart = from;
+        for (int i = from; i < lastAt; i++) {
+            char c = text.charAt(i);
+            if (c == ':' && i > runStart) {
+                return runStart;
+            }
+            if (c == ':' || c == '@') {
+                runStart = i + 1;
+            }
+        }
+        return -1;
     }
 
     /** {@code text} on one line, for a summary: each line break and the blanks around it become one space. */

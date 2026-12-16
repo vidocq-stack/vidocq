@@ -60,6 +60,49 @@ class FailuresTest {
     }
 
     @Test
+    void aPasswordHoldingASeparatorOfTheOtherStyleIsMaskedWhole() {
+        assertEquals("jdbc:sqlserver://db;user=sa;password=***;encrypt=true",
+                Failures.mask("jdbc:sqlserver://db;user=sa;password=Qx7&Wv9;encrypt=true"));
+        assertEquals("jdbc:postgresql://db/x?password=***&ssl=true",
+                Failures.mask("jdbc:postgresql://db/x?password=a;b&c&ssl=true"));
+        assertEquals("jdbc:h2:mem:x;PASSWORD=*** then", Failures.mask("jdbc:h2:mem:x;PASSWORD=a;b then"));
+    }
+
+    @Test
+    void jsonMembersHeadersOptionsAndApiKeysAreMaskedToo() {
+        assertEquals("{\"user\":\"u\",\"password\":\"***\"}",
+                Failures.mask("{\"user\":\"u\",\"password\":\"hunter2\"}"));
+        assertEquals("Authorization: Bearer ***", Failures.mask("Authorization: Bearer abc.def"));
+        assertEquals("--db-password *** --port 1", Failures.mask("--db-password xyz --port 1"));
+        assertEquals("a@***:***@d ***:***@z ::y@z", Failures.mask("a@b:c@d x::y@z ::y@z"),
+                "the user is the first run before a colon");
+        assertEquals("api_key=*** sslkey=*** client_secret=*** end",
+                Failures.mask("api_key=a sslkey=b client_secret=c end"));
+        assertEquals("passage=1 bypass=2 compass=3 keyboard=4",
+                Failures.mask("passage=1 bypass=2 compass=3 keyboard=4"));
+    }
+
+    @Test
+    void aHostileMessageIsMaskedInLinearTime() {
+        for (String shape : new String[] {"&b", "&&", "?password=a&b=c", "%41", "=", ";", "{", "}", "x:", "x@", "a",
+                "a:", "//a", "@", "/", ":", "a://b"}) {
+            long small = fastest(() -> Failures.mask("?password=a" + shape.repeat(4_000)));
+            long large = fastest(() -> Failures.mask("?password=a" + shape.repeat(16_000)));
+            assertTrue(large < 10 * small + 50_000_000L, shape + ": " + small + " ns, then " + large + " ns");
+        }
+    }
+
+    private static long fastest(Runnable masking) {
+        long best = Long.MAX_VALUE;
+        for (int i = 0; i < 3; i++) {
+            long start = System.nanoTime();
+            masking.run();
+            best = Math.min(best, System.nanoTime() - start);
+        }
+        return best;
+    }
+
+    @Test
     void theSummaryIsOneLineAndTheBodyKeepsTheLines() {
         IllegalStateException failure = new IllegalStateException("NULL non permis\nNULL not allowed\r\nSQL: INSERT");
         assertEquals("java.lang.IllegalStateException: NULL non permis NULL not allowed SQL: INSERT",

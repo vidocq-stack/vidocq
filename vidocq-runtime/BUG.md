@@ -50,6 +50,66 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
     `StagedProxyLinks`, `AnnotatedMainClass`, `dev/StartTimeCode` (class models), `vidocq-runtime-tooling`
     `ReflectedPackages` (the application's own classes), and the test-only `MaterializedDeployment.addClassName`.
 
+## BUG-20261215-12 — Dev messages and shown values keep the tail of a password that holds `&`, `;`, `?` or `#`
+
+- **Date**: 2026-12-15
+- **Status**: FIXED (`fix/dev-secret-maskers`)
+- **Modules**: `vidocq-runtime-spi` (new `SecretValues`), `vidocq-runtime-devservices-host` (`SecretMasking`),
+  `vidocq-runtime-devconsole-extension` (`ConfigValues`, so the config panel and the log ring),
+  `vidocq-runtime-mansart-data-extension-dev` (`Failures`), `vidocq-runtime-noether-persistence-extension-dev`
+  (`Failures`), `vidocq-runtime-mansart-pool-extension-dev` (`SqlRunner.masked`),
+  `vidocq-runtime-mansart-pool-extension` (`JdbcUrls`, key rule only)
+- **Symptom**: the maskers of the dev console, of the dev services state file and of the dev failure texts ended a
+  `password=` value at the first `&` or `;` (and `#` for the state file and the config panel), whatever separator the
+  URL used. `jdbc:sqlserver://h;user=sa;password=Qx7&Wv9` showed `;password=***&Wv9`; `?password=a;b&ssl=true`
+  showed `;b`; `?access_token=abc#top` showed `#top`; `?password=a&b` showed `&b`. `SqlRunner.masked` hid the pool's
+  URL, host, user and password, but not a `;password=` value of another URL a driver echoes in its message. The same
+  defect `JdbcUrls` had (BUG-20261215-08).
+- **Minimal repro**: `Failures.mask("jdbc:sqlserver://db;user=sa;password=Qx7&Wv9;encrypt=true")` returned
+  `…;password=***&Wv9;encrypt=true` (both `FailuresTest`s, `SecretMaskingTest`, `ConfigValuesTest`,
+  `SqlRunnerTest.aPasswordSettingADriverEchoesIsMaskedWholeEvenWithASeparatorOfTheOtherStyle`).
+- **Cause**: five regular expressions of the shape `(password|pwd)=[^;&\s]*` or `([?&;])name=([^&;#]*)`, each
+  ending a value at any separator.
+- **Fix**: one rule, `io.vidocq.runtime.spi.SecretValues` (every touched module already reads `io.vidocq.runtime.spi`:
+  no new dependency), a left-to-right scan without a regular expression, in which no character is read more than a
+  few times: its time is linear whatever the text holds (`SecretValuesTest.aHostileInputIsScannedInLinearSteps` counts
+  the characters read; each caller's test compares the time for n and 4n). A key (letters, digits, `_ . - %`, blanks
+  allowed before `=`) is secret when, `%xx` decoded once and in any case, it holds `password`, `passwd`, `pwd`,
+  `secret`, `token`, `credential`, `passcode`, `passphrase`, `apikey`, `api_key`, `api-key`, `access_key`,
+  `private_key`, `privatekey` or `sslkey` (not the bare word `key`). A caller may pass its own rule, which replaces
+  this one: the state file uses its configuration-key rule (last segment ends with `password`, `key`, `token`, ...)
+  or the default; the config panel REPLACES it with its own (the key ends with one of its words). The first `?` or `;`
+  sets the style, as in `JdbcUrls`: a `;` value ends at the next `;` only, a `?` value at the next `&` only; a value
+  that starts with `'` or `"` ends at the matching quote; braces are one value; an unbalanced brace or quote masks the
+  rest; with no `?` or `;` before it a value runs to the end of the word. `maskText` (messages, log lines, config
+  panel) also ends a value and resets the style at a blank; `maskValue` (the state file, whose old pattern ran over
+  blanks) does not. Fail closed: after a masked value, an entry with no `=` or a blank key is masked with everything
+  up to it (`?password=a&x=1&b` keeps only `?password=***`), up to the next entry that holds a secret `key=`; an empty
+  entry does not reset that. Also masked: a secret JSON member (`"password":"x"`, `"token": 123`, the string keeps
+  its quotes), the rest of the line after `Authorization:` or `Proxy-Authorization:` (its `Bearer`, `Basic`, `Digest`
+  or `Token` scheme kept) and after `x-api-key:`, `api-key:` or `apikey:`, and the argument of a long option that
+  names a password, a secret or a token (`--db-password xyz`). `JdbcUrls` keeps its own structural redaction (it
+  removes entries and reads user info) but takes its secret words and key rule from `SecretValues`: one key rule.
+  `SqlRunner.masked` applies `maskText` after its own replacements. The Mansart Data `Failures` reads `user:password@`
+  with a linear scan instead of `[^\s/:@]+:[^\s/]*@`, which was quadratic on a long run without `:`, and the config
+  panel the user info of a URL with one instead of `([A-Za-z][A-Za-z0-9+.:-]*://)[^/\s]*@`, quadratic on a long run
+  of letters. `SecretMasking.USER_INFO` and the Noether `USER` (`//[^/@\s]+@`) start only at a `//` and stop at the
+  next `/`: linear, and tested as such with the same hostile shapes.
+- **Behaviour change**: more is masked, never less: a `#…` after a secret value, quoted values, JSON members,
+  authorization and API key headers, secret long options, keys such as `token`, `secret`, `apikey` or `sslkey` in the
+  dev failure texts (they masked only `password` and `pwd`), and a secret `key=` anywhere in a value, not only after
+  `?`, `&` or `;`.
+- **Not done**: a password that holds a separator of its own style followed by `key=` (`;password=a;b=c` shows
+  `;b=c`), and, in a message, an unquoted password holding a blank (`?password=a b` shows `b`), cannot be told from the
+  text. Over-masking, on purpose (fails closed): the config panel and the state file take any key that ends with
+  `key` or `token` (`monkey=`, `donkey=`, `hotkey=`), and every caller any key that holds a secret word
+  (`tokenizer=`, `max.tokens=`, `passwordPolicy=` in the state file), so such a value is hidden. Left as they are:
+  `password: x` (YAML-like, unquoted key with a colon), `PGPASSWORD`-like environment assignments are masked but
+  `-p xyz` short options are not; Oracle's `user/password@` (`jdbc:oracle:thin:scott/tiger@host`) and user info whose
+  password holds a `/`: the user-info patterns next to these maskers (`SecretMasking.USER_INFO`,
+  `ConfigValues.URL_CREDENTIALS`, the two `Failures`) stop at `/`, so such user info shows, wholly or in part
+  (`JdbcUrls` reads it properly).
+
 ## BUG-20261215-10 — A JDBC span names the user and the password of its URL as its server
 
 - **Date**: 2026-12-15

@@ -19,11 +19,11 @@
  */
 package io.vidocq.runtime.extensions.essentials.devconsole;
 
+import io.vidocq.runtime.spi.SecretValues;
 import io.vidocq.runtime.spi.report.LaunchMode;
 
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -61,14 +61,8 @@ final class ConfigValues {
     /** An index of a list or array key, {@code [0]}. */
     private static final Pattern INDEX = Pattern.compile("\\[\\d+]");
 
-    /**
-     * The user information of a URL, {@code scheme://user:password@}: greedy up to the last {@code @} before the
-     * path, so a password holding an unencoded {@code @} is removed whole.
-     */
-    private static final Pattern URL_CREDENTIALS = Pattern.compile("([A-Za-z][A-Za-z0-9+.:-]*://)[^/\\s]*@");
-
-    /** A {@code name=value} parameter of a query or of a JDBC URL's {@code ;} list. */
-    private static final Pattern PARAMETER = Pattern.compile("([?&;])([^=&;#?\\s]+)=([^&;#\\s]*)");
+    /** What opens the authority of a URL after its scheme's colon. */
+    private static final String AUTHORITY = "//";
 
     private ConfigValues() {
     }
@@ -113,7 +107,10 @@ final class ConfigValues {
 
     /**
      * {@code value} without the user and password of any URL in it, and with the value of every query parameter
-     * that names a secret replaced by {@value #HIDDEN}.
+     * that names a secret replaced by {@value #HIDDEN}. Where a secret value ends is
+     * {@link SecretValues#maskText}'s rule, as the value may be a log line: a {@code ;} setting at the next {@code ;},
+     * a {@code ?} parameter at the next {@code &}, both at a blank, and what follows it that may be the rest of it is
+     * hidden too.
      *
      * @param value the value, or {@code null}
      * @return the value to show, or {@code null}
@@ -122,10 +119,71 @@ final class ConfigValues {
         if (value == null) {
             return null;
         }
-        String withoutUsers = URL_CREDENTIALS.matcher(value).replaceAll(
-                match -> Matcher.quoteReplacement(match.group(1) + HIDDEN + "@"));
-        return PARAMETER.matcher(withoutUsers).replaceAll(match -> Matcher.quoteReplacement(
-                namesSecret(match.group(2)) ? match.group(1) + match.group(2) + "=" + HIDDEN : match.group()));
+        return SecretValues.maskText(withoutUrlUsers(value), ConfigValues::namesSecret);
+    }
+
+    /**
+     * {@code value} with the user information of each URL, {@code scheme://user:password@}, replaced by
+     * {@value #HIDDEN}{@code @}: up to the last {@code @} before the path or a blank, so a password holding an
+     * unencoded {@code @} is removed whole. A scheme is a letter, then letters, digits, {@code +}, {@code .}, {@code :}
+     * or {@code -}, so {@code jdbc:postgresql://} is one. Each run of scheme characters and each authority is read
+     * once or twice, never once per position: the time is linear in the length, whatever the value holds.
+     */
+    private static String withoutUrlUsers(String value) {
+        StringBuilder out = new StringBuilder(value.length());
+        int copied = 0;
+        int i = 0;
+        while (i < value.length()) {
+            int runEnd = i;
+            while (runEnd < value.length() && isSchemeChar(value.charAt(runEnd))) {
+                runEnd++;
+            }
+            int at = runEnd > i ? userInfoEnd(value, i, runEnd) : -1;
+            if (at >= 0) {
+                out.append(value, copied, runEnd + AUTHORITY.length()).append(HIDDEN).append('@');
+                copied = at + 1;
+                i = at + 1;
+            } else {
+                i = Math.max(runEnd, i + 1);
+            }
+        }
+        return out.append(value, copied, value.length()).toString();
+    }
+
+    /**
+     * Where the user information that follows the run of scheme characters {@code [start, end)} ends: its last
+     * {@code @} before a {@code /} or a blank, when the run holds a letter before a final {@code :} that a {@code //}
+     * follows; {@code -1} otherwise.
+     */
+    private static int userInfoEnd(String value, int start, int end) {
+        if (value.charAt(end - 1) != ':' || !value.startsWith(AUTHORITY, end) || !hasLetter(value, start, end - 1)) {
+            return -1;
+        }
+        int lastAt = -1;
+        for (int i = end + AUTHORITY.length(); i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c == '/' || Character.isWhitespace(c)) {
+                break;
+            }
+            if (c == '@') {
+                lastAt = i;
+            }
+        }
+        return lastAt;
+    }
+
+    private static boolean hasLetter(String value, int from, int to) {
+        for (int i = from; i < to; i++) {
+            char c = value.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isSchemeChar(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || "+.:-".indexOf(c) >= 0;
     }
 
     private static boolean namesSecret(String name) {

@@ -154,10 +154,61 @@ class ConfigValuesTest {
                 ConfigValues.withoutCredentials("jdbc:sqlserver://db;databaseName=orders;pwd=s3cr3t"));
         assertEquals("https://api.acme.com/v1?PASSWORD=***",
                 ConfigValues.withoutCredentials("https://api.acme.com/v1?PASSWORD=s3cr3t"));
-        assertEquals("https://api.acme.com/v1?access_token=***#top",
-                ConfigValues.withoutCredentials("https://api.acme.com/v1?access_token=abc#top"));
+        assertEquals("https://api.acme.com/v1?access_token=***",
+                ConfigValues.withoutCredentials("https://api.acme.com/v1?access_token=abc#top"),
+                "a # may be part of the token");
         assertEquals("https://api.acme.com/v1?apiKey=***&page=2",
                 ConfigValues.withoutCredentials("https://api.acme.com/v1?apiKey=abc&page=2"));
+    }
+
+    @Test
+    void aSecretValueHoldingASeparatorOfTheOtherStyleIsMaskedWhole() {
+        assertEquals("jdbc:sqlserver://db;user=sa;password=***;encrypt=true",
+                ConfigValues.withoutCredentials("jdbc:sqlserver://db;user=sa;password=Qx7&Wv9;encrypt=true"));
+        assertEquals("jdbc:postgresql://db/x?password=***&ssl=true",
+                ConfigValues.withoutCredentials("jdbc:postgresql://db/x?password=a;b&c&ssl=true"));
+        assertEquals("jdbc:h2:mem:x;PWD=***", ConfigValues.withoutCredentials("jdbc:h2:mem:x;PWD=a;b"));
+        assertEquals("https://h/?apiKey=***&page=2", ConfigValues.withoutCredentials("https://h/?apiKey=a?b&page=2"));
+    }
+
+    @Test
+    void jsonMembersHeadersAndOptionsAreHiddenToo() {
+        assertEquals("{\"user\":\"u\",\"password\":\"***\"}",
+                ConfigValues.withoutCredentials("{\"user\":\"u\",\"password\":\"hunter2\"}"));
+        assertEquals("Authorization: Basic ***", ConfigValues.withoutCredentials("Authorization: Basic dXNlcjpwYXNz"));
+        assertEquals("x-api-key: ***", ConfigValues.withoutCredentials("x-api-key: abc123"));
+        assertEquals("--db-password *** --port 1", ConfigValues.withoutCredentials("--db-password xyz --port 1"));
+        assertEquals("api_key=*** end", ConfigValues.withoutCredentials("api_key=abc end"));
+        assertEquals("passage=1 bypass=2 compass=3 keyboard=4",
+                ConfigValues.withoutCredentials("passage=1 bypass=2 compass=3 keyboard=4"));
+    }
+
+    @Test
+    void aHostileValueIsHiddenInLinearTime() {
+        for (String shape : new String[] {"&b", "&&", "?password=a&b=c", "%41", "=", ";", "{", "}",
+                "a", "a:", "//a", "@", "/", ":", "a://b"}) {
+            long small = fastest(() -> ConfigValues.withoutCredentials("?password=a" + shape.repeat(4_000)));
+            long large = fastest(() -> ConfigValues.withoutCredentials("?password=a" + shape.repeat(16_000)));
+            assertTrue(large < 10 * small + 50_000_000L, shape + ": " + small + " ns, then " + large + " ns");
+        }
+    }
+
+    private static long fastest(Runnable masking) {
+        long best = Long.MAX_VALUE;
+        for (int i = 0; i < 3; i++) {
+            long start = System.nanoTime();
+            masking.run();
+            best = Math.min(best, System.nanoTime() - start);
+        }
+        return best;
+    }
+
+    @Test
+    void aSchemeStartsAtALetterAndEndsAtTheColonBeforeTheSlashes() {
+        assertEquals("9abc://***@h", ConfigValues.withoutCredentials("9abc://u:p@h"));
+        assertEquals("a://x b://***@h", ConfigValues.withoutCredentials("a://x b://u:p@h"));
+        assertEquals("x://***@h/p@q", ConfigValues.withoutCredentials("x://u@v@h/p@q"));
+        assertEquals("://u@h 1://u@h a:/u@h", ConfigValues.withoutCredentials("://u@h 1://u@h a:/u@h"));
     }
 
     @Test

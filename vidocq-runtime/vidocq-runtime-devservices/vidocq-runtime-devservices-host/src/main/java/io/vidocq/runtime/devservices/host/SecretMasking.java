@@ -19,9 +19,10 @@
  */
 package io.vidocq.runtime.devservices.host;
 
+import io.vidocq.runtime.spi.SecretValues;
+
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -35,9 +36,6 @@ public final class SecretMasking {
             "credential", "credentials", "apikey", "api-key", "private-key");
     private static final Pattern USER_INFO = Pattern.compile("(//)[^/@\\s]+@");
 
-    /** {@code [?&;]name=value} — group 1 the delimiter, group 2 the parameter name, group 3 its value. */
-    private static final Pattern QUERY_PARAM = Pattern.compile("([?&;])([^=&;?#\\s]+)=([^&;#]*)");
-
     private SecretMasking() {}
 
     /** Whether the last dot-separated segment of {@code key}, lower-cased, names a secret (spec §4.2). */
@@ -47,26 +45,20 @@ public final class SecretMasking {
     }
 
     /**
-     * {@code value} without the {@code user:password@} part of a URL and with every secret query parameter's
-     * value replaced by {@code ***}. A parameter is secret under the very same rule as a configuration key
-     * ({@link #isSecret(String)} on its name), so the two can never drift apart; a non-secret parameter (e.g.
-     * {@code user}, {@code ssl}, {@code sslmode}) is left untouched. Returns {@code null} for a {@code null}
-     * value, and any other value unchanged but for those two substitutions.
-     *
-     * <p>Every piece the {@code Function} replacer below returns is wrapped in {@link Matcher#quoteReplacement}:
-     * the {@code Matcher.replaceAll(Function)} overload feeds that string straight into
-     * {@link Matcher#appendReplacement}, which treats an un-quoted {@code $} or {@code \} in it as a group
-     * reference or escape — and a parameter's name or value (echoed verbatim on the pass-through branch) is
-     * attacker/user-controlled data, not a replacement template.</p>
+     * {@code value} without the {@code user:password@} part of a URL and with every secret parameter's value
+     * replaced by {@code ***}. A parameter is secret under the very same rule as a configuration key
+     * ({@link #isSecret(String)} on its name), so the two can never drift apart, or under the runtime's rule for
+     * secret parameters ({@link SecretValues#holdsSecretWord}, on the name decoded); a non-secret parameter (e.g.
+     * {@code user}, {@code ssl}, {@code sslmode}) is left untouched. Where a secret value ends, and the JSON members,
+     * headers and options masked too, are {@link SecretValues#maskValue}'s rule: a {@code ;} setting at the next
+     * {@code ;}, a {@code ?} parameter at the next {@code &}, and what follows it that may be the rest of it is masked
+     * too. Returns {@code null} for a {@code null} value.
      */
     public static String withoutCredentials(String value) {
         if (value == null) {
             return null;
         }
         String out = USER_INFO.matcher(value).replaceAll("$1***@");
-        return QUERY_PARAM.matcher(out).replaceAll(m -> {
-            String masked = isSecret(m.group(2)) ? "***" : m.group(3);
-            return Matcher.quoteReplacement(m.group(1) + m.group(2) + "=" + masked);
-        });
+        return SecretValues.maskValue(out, key -> isSecret(key) || SecretValues.holdsSecretWord(key));
     }
 }

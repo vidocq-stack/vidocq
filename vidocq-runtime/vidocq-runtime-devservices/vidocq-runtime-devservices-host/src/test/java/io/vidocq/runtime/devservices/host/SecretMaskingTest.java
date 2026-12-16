@@ -102,6 +102,48 @@ class SecretMaskingTest {
     }
 
     @Test
+    void aSecretValueHoldingASeparatorOfTheOtherStyleIsMaskedWhole() {
+        assertEquals("jdbc:sqlserver://db;user=sa;password=***;encrypt=true",
+                SecretMasking.withoutCredentials("jdbc:sqlserver://db;user=sa;password=Qx7&Wv9;encrypt=true"));
+        assertEquals("jdbc:postgresql://h/db?password=***&ssl=true",
+                SecretMasking.withoutCredentials("jdbc:postgresql://h/db?password=a;b#c d&e&ssl=true"));
+        assertEquals("jdbc:h2:mem:x;PWD=***", SecretMasking.withoutCredentials("jdbc:h2:mem:x;PWD=a;b"));
+        assertEquals("jdbc:postgresql://h/db?sslkey=***&ssl=true",
+                SecretMasking.withoutCredentials("jdbc:postgresql://h/db?sslkey=a?b&ssl=true"));
+    }
+
+    @Test
+    void jsonMembersHeadersAndOptionsAreMaskedToo() {
+        assertEquals("{\"user\":\"u\",\"db.password\":\"***\"}",
+                SecretMasking.withoutCredentials("{\"user\":\"u\",\"db.password\":\"hunter2\"}"));
+        assertEquals("Authorization: Bearer ***", SecretMasking.withoutCredentials("Authorization: Bearer abc.def"));
+        assertEquals("--db-password *** --port 1", SecretMasking.withoutCredentials("--db-password xyz --port 1"));
+        assertEquals("?api_key=***&a=1", SecretMasking.withoutCredentials("?api_key=abc&a=1"));
+        assertEquals("passage=1 bypass=2 compass=3 keyboard=4",
+                SecretMasking.withoutCredentials("passage=1 bypass=2 compass=3 keyboard=4"));
+    }
+
+    @Test
+    void aHostileValueIsMaskedInLinearTime() {
+        for (String shape : new String[] {"&b", "&&", "?password=a&b=c", "%41", "=", ";", "{", "}",
+                "a", "a:", "//a", "@", "/", ":", "a://b"}) {
+            long small = fastest(() -> SecretMasking.withoutCredentials("?password=a" + shape.repeat(4_000)));
+            long large = fastest(() -> SecretMasking.withoutCredentials("?password=a" + shape.repeat(16_000)));
+            assertTrue(large < 10 * small + 50_000_000L, shape + ": " + small + " ns, then " + large + " ns");
+        }
+    }
+
+    private static long fastest(Runnable masking) {
+        long best = Long.MAX_VALUE;
+        for (int i = 0; i < 3; i++) {
+            long start = System.nanoTime();
+            masking.run();
+            best = Math.min(best, System.nanoTime() - start);
+        }
+        return best;
+    }
+
+    @Test
     void aSecretParameterNameContainingADollarStaysMaskedWithoutThrowing() {
         assertEquals("jdbc:postgresql://h/db?to$password=***",
                 SecretMasking.withoutCredentials("jdbc:postgresql://h/db?to$password=z"));

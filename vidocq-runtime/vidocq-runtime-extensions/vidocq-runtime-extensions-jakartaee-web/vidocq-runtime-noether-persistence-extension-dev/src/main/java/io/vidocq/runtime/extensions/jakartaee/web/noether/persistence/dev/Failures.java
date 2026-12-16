@@ -19,6 +19,8 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.web.noether.persistence.dev;
 
+import io.vidocq.runtime.spi.SecretValues;
+
 import java.util.regex.Pattern;
 
 /**
@@ -32,9 +34,6 @@ final class Failures {
 
     /** How many causes are followed at most, should a chain loop. */
     private static final int MAX_CAUSES = 20;
-
-    /** {@code password=…} or {@code pwd=…}, up to its separator. */
-    private static final Pattern PASSWORD = Pattern.compile("(?i)\\b(password|pwd)=[^;&\\s]*");
 
     /** The user, and its password, of a URL: {@code //user:password@host}. */
     private static final Pattern USER = Pattern.compile("//[^\\s/@]+@");
@@ -68,7 +67,8 @@ final class Failures {
         if (message == null || message.isBlank()) {
             return name;
         }
-        String masked = USER.matcher(PASSWORD.matcher(message).replaceAll("$1=***")).replaceAll("//***@");
+        // the value of a secret parameter, password=… or pwd=…, by the runtime's one rule for where it ends
+        String masked = USER.matcher(SecretValues.maskText(message)).replaceAll("//***@");
         return name + ": " + (masked.length() <= MAX_MESSAGE ? masked : masked.substring(0, MAX_MESSAGE) + "…");
     }
 }

@@ -368,6 +368,48 @@ class SqlRunnerTest {
     }
 
     @Test
+    void aPasswordSettingADriverEchoesIsMaskedWholeEvenWithASeparatorOfTheOtherStyle() {
+        SqlRunner sqlServer = new SqlRunner(pool, '"', 30, "jdbc:sqlserver://db:1433;databaseName=tasks", "sa", null);
+
+        assertEquals("bad connection string databaseName=tasks;password=***;encrypt=true",
+                sqlServer.masked("bad connection string databaseName=tasks;password=Qx7&Wv9;encrypt=true"));
+    }
+
+    @Test
+    void jsonMembersHeadersOptionsAndApiKeysAreMaskedToo() {
+        SqlRunner memory = new SqlRunner(pool, '"', 30, "jdbc:h2:mem:tasks", "app", null);
+
+        assertEquals("{\"user\":\"u\",\"password\":\"***\"}",
+                memory.masked("{\"user\":\"u\",\"password\":\"hunter2\"}"));
+        assertEquals("Authorization: Bearer ***", memory.masked("Authorization: Bearer abc.def"));
+        assertEquals("--db-password *** --port 1", memory.masked("--db-password xyz --port 1"));
+        assertEquals("access_key=*** private_key=*** end", memory.masked("access_key=a private_key=b end"));
+        assertEquals("passage=1 bypass=2 compass=3 keyboard=4",
+                memory.masked("passage=1 bypass=2 compass=3 keyboard=4"));
+    }
+
+    @Test
+    void aHostileMessageIsMaskedInLinearTime() {
+        SqlRunner memory = new SqlRunner(pool, '"', 30, "jdbc:h2:mem:tasks", "app", null);
+        for (String shape : new String[] {"&b", "&&", "?password=a&b=c", "%41", "=", ";", "{", "}",
+                "a", "a:", "//a", "@", "/", ":", "a://b"}) {
+            long small = fastest(() -> memory.masked("?password=a" + shape.repeat(4_000)));
+            long large = fastest(() -> memory.masked("?password=a" + shape.repeat(16_000)));
+            assertTrue(large < 10 * small + 50_000_000L, shape + ": " + small + " ns, then " + large + " ns");
+        }
+    }
+
+    private static long fastest(Runnable masking) {
+        long best = Long.MAX_VALUE;
+        for (int i = 0; i < 3; i++) {
+            long start = System.nanoTime();
+            masking.run();
+            best = Math.min(best, System.nanoTime() - start);
+        }
+        return best;
+    }
+
+    @Test
     void theRoleOrTheUserOfAMessageIsMaskedWhereverItIsQuotedAndSoIsTheHostOfTheUrl() {
         SqlRunner postgres = new SqlRunner(pool, '"', 30, "jdbc:postgresql://db.internal:5432/tasks?ssl=true", "app",
                 "hunter22");

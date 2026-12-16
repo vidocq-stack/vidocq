@@ -19,6 +19,8 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
 
+import io.vidocq.runtime.spi.SecretValues;
+
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -79,13 +81,12 @@ final class JdbcUrls {
     private static final String ELLIPSIS = "…";
     private static final String JDBC_PREFIX = "jdbc:";
 
-    /** What a parameter or setting key holds, ignoring case, when its value is a credential. */
-    private static final List<String> SECRET_KEYS =
-            List.of("password", "passwd", "pwd", "secret", "token", "credential", "passcode", "passphrase");
-
-    /** A secret word, then what a key may hold after it, then {@code =}: the {@code key=} of a secret. */
-    private static final Pattern SECRET_KEY_ASSIGNED =
-            Pattern.compile("(?:" + String.join("|", SECRET_KEYS) + ")[\\w.\\s-]*=", Pattern.CASE_INSENSITIVE);
+    /**
+     * A secret word, the runtime's ({@link SecretValues#secretWords}), then what a key may hold after it, then
+     * {@code =}: the {@code key=} of a secret.
+     */
+    private static final Pattern SECRET_KEY_ASSIGNED = Pattern.compile(
+            "(?:" + String.join("|", SecretValues.secretWords()) + ")[\\w.\\s-]*=", Pattern.CASE_INSENSITIVE);
 
     /**
      * What a parameter or setting key holds, ignoring case, when its value may hold an {@code @} that closes no user
@@ -376,13 +377,7 @@ final class JdbcUrls {
      */
     private static boolean isSecret(String entry) {
         int equals = entry.indexOf('=');
-        String key = decoded(equals < 0 ? entry : entry.substring(0, equals)).toLowerCase(Locale.ROOT);
-        for (String secret : SECRET_KEYS) {
-            if (key.contains(secret)) {
-                return true;
-            }
-        }
-        return false;
+        return SecretValues.isSecretKey(equals < 0 ? entry : entry.substring(0, equals));
     }
 
     /**

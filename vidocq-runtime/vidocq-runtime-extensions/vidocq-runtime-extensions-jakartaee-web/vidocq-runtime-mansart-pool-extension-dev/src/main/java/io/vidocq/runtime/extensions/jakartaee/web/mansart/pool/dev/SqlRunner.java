@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.dev;
 
+import io.vidocq.runtime.spi.SecretValues;
 import io.vidocq.runtime.spi.devconsole.PanelAction.ActionResult;
 import io.vidocq.runtime.spi.devconsole.PanelAction.ActionResult.Column;
 
@@ -436,7 +437,8 @@ final class SqlRunner {
      * {@code text} with the pool's URL, its password, its user and the URL's host or file path replaced by
      * {@code ***}: the user after the word user and wherever it is quoted, between double or single quotes
      * ({@code role "app" does not exist}); the host of the URL, with or without its port, and the path of a file
-     * database, which a connection error names.
+     * database, which a connection error names. Then the value of any secret setting the message echoes, such as a
+     * {@code ;password=} another URL than the pool's carries, by {@link SecretValues#maskText}'s rule.
      */
     String masked(String text) {
         String out = text;
@@ -455,7 +457,7 @@ final class SqlRunner {
             out = Pattern.compile("(?i)(user\\s+\"?)" + name + "(?![\\w])").matcher(out).replaceAll("$1***");
             out = Pattern.compile("([\"'])" + name + "\\1").matcher(out).replaceAll("$1***$1");
         }
-        return out;
+        return SecretValues.maskText(out);
     }
 
     /**
