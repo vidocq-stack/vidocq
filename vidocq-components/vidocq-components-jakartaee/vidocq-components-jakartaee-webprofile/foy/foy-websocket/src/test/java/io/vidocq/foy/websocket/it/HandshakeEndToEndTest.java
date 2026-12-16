@@ -32,6 +32,8 @@ import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import jakarta.servlet.http.HttpSessionEvent;
+import jakarta.servlet.http.HttpSessionListener;
 import jakarta.websocket.ClientEndpointConfig;
 import jakarta.websocket.CloseReason;
 import jakarta.websocket.DeploymentException;
@@ -323,6 +325,30 @@ class HandshakeEndToEndTest {
                 session.invalidate();
             }
             resp.getWriter().write(session == null ? "none" : "invalidated");
+        }
+    }
+
+    /**
+     * Logs the caller out with {@code HttpServletRequest.logout()}, which keeps the HTTP session; with the parameter
+     * {@code invalidate}, then invalidates it.
+     */
+    public static final class SignOutServlet extends HttpServlet {
+        @Override
+        protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
+            req.logout();
+            HttpSession session = req.getSession(false);
+            if (session != null && req.getParameter("invalidate") != null) {
+                session.invalidate();
+            }
+            resp.getWriter().write(session == null ? "none" : "out");
+        }
+    }
+
+    /** An application session listener that fails on every end of a session. */
+    public static final class FailingSessionListener implements HttpSessionListener {
+        @Override
+        public void sessionDestroyed(HttpSessionEvent se) {
+            throw new IllegalStateException("an application listener failed");
         }
     }
 
@@ -848,6 +874,112 @@ class HandshakeEndToEndTest {
     }
 
     @Test
+    void anAuthenticatedWebSocketClosesWith1008WhenItsHttpSessionLogsOut() throws Exception {
+        server = formServer();
+        String cookie = cookie(get("/signin"));
+        var client = new Client();
+        client.connect("/secured/rooms/r1", "Cookie", cookie);
+        Session session = nextSession();
+
+        assertEquals("out", get("/signout", "Cookie", cookie).body());
+
+        assertEquals(CloseReason.CloseCodes.VIOLATED_POLICY.getCode(), client.closeCode());
+        CloseReason heard = CLOSES.poll(WAIT, SECONDS);
+        assertNotNull(heard, "onClose did not run");
+        assertEquals(CloseReason.CloseCodes.CLOSED_ABNORMALLY, heard.getCloseCode(), "a close of the container");
+        assertEquals("the user logged out", heard.getReasonPhrase());
+        assertEquals(null, session.getUserPrincipal(), "the principal ended with the logout");
+        assertEquals("live", get("/check", "Cookie", cookie).body(), "the logout kept the HTTP session");
+    }
+
+    @Test
+    void aLogoutClosesOnlyTheWebSocketsOfItsHttpSession() throws Exception {
+        server = formServer();
+        String leaving = cookie(get("/signin"));
+        String staying = cookie(get("/signin"));
+        var left = new Client();
+        var stays = new Client();
+        left.connect("/secured/rooms/r1", "Cookie", leaving);
+        nextSession();
+        WebSocket ws = stays.connect("/secured/rooms/r1", "Cookie", staying);
+        Session other = nextSession();
+
+        get("/signout", "Cookie", leaving);
+        assertEquals(CloseReason.CloseCodes.VIOLATED_POLICY.getCode(), left.closeCode());
+        ws.sendText("still open", true).get(WAIT, SECONDS);
+
+        assertEquals("still open", stays.next(), "the same user, logged in through another HTTP session");
+        assertEquals("alice", other.getUserPrincipal().getName());
+    }
+
+    @Test
+    void aLogoutThenAnInvalidationClosesTheWebSocketOnce() throws Exception {
+        server = formServer();
+        String cookie = cookie(get("/signin"));
+        var client = new Client();
+        client.connect("/secured/rooms/r1", "Cookie", cookie);
+        nextSession();
+
+        assertEquals("out", get("/signout?invalidate", "Cookie", cookie).body());
+
+        assertEquals(CloseReason.CloseCodes.VIOLATED_POLICY.getCode(), client.closeCode());
+        CloseReason heard = CLOSES.poll(WAIT, SECONDS);
+        assertNotNull(heard, "onClose did not run");
+        assertEquals("the user logged out", heard.getReasonPhrase());
+        assertEquals(null, CLOSES.poll(500, MILLISECONDS), "onClose ran once");
+    }
+
+    @Test
+    void aLoginAsAnotherUserOnTheSameHttpSessionClosesTheWebSocketsOfThePreviousOne() throws Exception {
+        server = formServer();
+        String cookie = cookie(get("/signin"));
+        var alice = new Client();
+        alice.connect("/secured/rooms/r1", "Cookie", cookie);
+        Session aliceSession = nextSession();
+
+        String bobCookie = formLogin(cookie, "bob");
+
+        assertEquals(CloseReason.CloseCodes.VIOLATED_POLICY.getCode(), alice.closeCode());
+        assertEquals(null, aliceSession.getUserPrincipal(), "alice's login ended with bob's");
+        var bob = new Client();
+        WebSocket ws = bob.connect("/secured/rooms/r1", "Cookie", bobCookie);
+        Session bobSession = nextSession();
+        ws.sendText("bob here", true).get(WAIT, SECONDS);
+        assertEquals("bob here", bob.next());
+        assertEquals("bob", bobSession.getUserPrincipal().getName());
+    }
+
+    @Test
+    void aLoginAgainAsTheSameUserKeepsTheWebSocketOpen() throws Exception {
+        server = formServer();
+        String cookie = cookie(get("/signin"));
+        var client = new Client();
+        WebSocket ws = client.connect("/secured/rooms/r1", "Cookie", cookie);
+        Session session = nextSession();
+
+        formLogin(cookie, "alice");
+        ws.sendText("still open", true).get(WAIT, SECONDS);
+
+        assertEquals("still open", client.next());
+        assertEquals("alice", session.getUserPrincipal().getName());
+    }
+
+    @Test
+    void aFailingSessionListenerOfTheApplicationDoesNotKeepTheWebSocketOpen() throws Exception {
+        // Registered after the WebSocket container's own: destroy listeners run in reverse order, so it runs first.
+        server = formServer(ctx -> ctx.addListener(new FailingSessionListener()));
+        String cookie = cookie(get("/signin"));
+        var client = new Client();
+        client.connect("/secured/rooms/r1", "Cookie", cookie);
+        Session session = nextSession();
+
+        assertEquals("invalidated", get("/logout", "Cookie", cookie).body());
+
+        assertEquals(CloseReason.CloseCodes.VIOLATED_POLICY.getCode(), client.closeCode());
+        assertEquals(null, session.getUserPrincipal());
+    }
+
+    @Test
     void aBasicWebSocketStaysOpenWhenAnHttpSessionOfTheApplicationEnds() throws Exception {
         server = WebSocketTestServer.builder(onStart(ctx -> {
             ctx.addServlet("login", new LoginServlet()).addMapping("/secured/login");
@@ -943,18 +1075,41 @@ class HandshakeEndToEndTest {
      * An application under {@link #SECURED_FORM} with alice: {@link WatchedEndpoint} on {@code /secured/rooms/{room}},
      * and on {@code /secured/doomed} with {@link InvalidatingConfigurator}; the unsecured {@code /signin}
      * ({@link SignInServlet}), {@code /logout} ({@link InvalidatingServlet}), {@code /check}
-     * ({@link SessionCheckServlet}) and {@code /rotate} ({@link RotatingServlet}).
+     * ({@link SessionCheckServlet}), {@code /rotate} ({@link RotatingServlet}) and {@code /signout}
+     * ({@link SignOutServlet}).
      */
     private static WebSocketTestServer formServer() throws ServletException {
+        return formServer(ctx -> { });
+    }
+
+    /** {@link #formServer()}, with what {@code extra} adds once the WebSocket container is set up. */
+    private static WebSocketTestServer formServer(Setup extra) throws ServletException {
         return WebSocketTestServer.builder(onStart(ctx -> {
+            extra.run(ctx);
             ctx.addServlet("signin", new SignInServlet()).addMapping("/signin");
+            ctx.addServlet("signout", new SignOutServlet()).addMapping("/signout");
             ctx.addServlet("logout", new InvalidatingServlet()).addMapping("/logout");
             ctx.addServlet("check", new SessionCheckServlet()).addMapping("/check");
             ctx.addServlet("rotate", new RotatingServlet()).addMapping("/rotate");
             container(ctx).addEndpoint(config(WatchedEndpoint.class, "/secured/rooms/{room}"));
             container(ctx).addEndpoint(ServerEndpointConfig.Builder.create(WatchedEndpoint.class, "/secured/doomed")
                     .configurator(new InvalidatingConfigurator()).build());
-        })).descriptor(SECURED_FORM).user("alice", "secret", "member").start();
+        })).descriptor(SECURED_FORM).user("alice", "secret", "member").user("bob", "secret", "member").start();
+    }
+
+    /**
+     * A FORM login of {@code user} through {@code /j_security_check}, on the HTTP session of {@code cookie}; the
+     * session cookie the container sets then, with its new id.
+     */
+    private String formLogin(String cookie, String user) throws IOException, InterruptedException {
+        HttpRequest login = HttpRequest.newBuilder(server.uri("http", "/j_security_check"))
+                .header("Cookie", cookie)
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString("j_username=" + user + "&j_password=secret"))
+                .build();
+        HttpResponse<String> response = HTTP.send(login, HttpResponse.BodyHandlers.ofString());
+        assertEquals(302, response.statusCode(), response.body());
+        return response.headers().firstValue("Set-Cookie").map(c -> c.split(";", 2)[0]).orElse(cookie);
     }
 
     /** A {@code GET} of {@code path} with the given header name and value pairs. */

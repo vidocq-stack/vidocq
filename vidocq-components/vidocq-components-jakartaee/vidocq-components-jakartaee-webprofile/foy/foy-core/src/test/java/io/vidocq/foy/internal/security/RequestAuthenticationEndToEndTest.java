@@ -247,6 +247,35 @@ class RequestAuthenticationEndToEndTest {
         }
     }
 
+    /** {@link Remembering}, whose logout fails, as a remember-me store that cannot be reached. */
+    private static final class FailingToClean extends Remembering {
+        @Override public void cleanSubject(HttpServletRequest request) {
+            throw new IllegalStateException("store unreachable");
+        }
+    }
+
+    /**
+     * A logout whose {@code cleanSubject} throws still ends the login the session holds and tells the container's
+     * session watches (the WebSocket container), then fails the request as before.
+     */
+    @Test
+    void aLogoutWhoseCleanupFailsStillTellsTheSessionWatches() throws Exception {
+        List<HttpSession> loggedOut = new ArrayList<>();
+        try (var app = new SecureApp(model(), with(new FailingToClean()))) {
+            app.deployment.sessionManager().listenerRegistry().register(new io.vidocq.foy.spi.session.SessionWatch() {
+                @Override public void sessionIdChanged(jakarta.servlet.http.HttpSessionEvent event, String oldId) {
+                    // not needed by this test
+                }
+                @Override public void loggedOut(HttpSession session) { loggedOut.add(session); }
+            });
+            assertEquals(302, app.get("/open?login").statusCode());
+
+            assertEquals(500, app.get("/out").statusCode(), "the failure of the cleanup still fails the request");
+
+            assertEquals(1, loggedOut.size());
+        }
+    }
+
     /** {@link TellingLogins}, which also names the caller whose login a session holds. */
     private static final class NamingLogins extends TellingLogins {
         @Override public String loginCaller(HttpSession session) {

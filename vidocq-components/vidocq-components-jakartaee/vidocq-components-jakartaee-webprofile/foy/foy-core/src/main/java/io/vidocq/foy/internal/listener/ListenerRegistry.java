@@ -19,6 +19,7 @@
  */
 package io.vidocq.foy.internal.listener;
 
+import io.vidocq.foy.spi.session.SessionWatch;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletContextAttributeEvent;
 import jakarta.servlet.ServletContextAttributeListener;
@@ -40,6 +41,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EventListener;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Typed register of Servlet listeners discovered at startup.
@@ -61,6 +63,12 @@ public final class ListenerRegistry {
     private final List<HttpSessionListener> sessionListeners = new ArrayList<>();
     private final List<HttpSessionAttributeListener> sessionAttrListeners = new ArrayList<>();
     private final List<HttpSessionIdListener> sessionIdListeners = new ArrayList<>();
+    /**
+     * The container's {@link SessionWatch}es (the WebSocket container's): told of every session event before the
+     * listeners above, and of the logouts that keep a session. Not in {@link #sessionListeners} nor
+     * {@link #sessionIdListeners}.
+     */
+    private final List<SessionWatch> sessionWatches = new ArrayList<>();
 
     /** Tracks listeners added programmatically (ctx.addListener...) —
      *  Servlet 6.1 §4.4.3: they do not have access to dynamic configuration APIs. */
@@ -87,9 +95,13 @@ public final class ListenerRegistry {
         if (listener instanceof ServletContextAttributeListener l) contextAttrListeners.add(l);
         if (listener instanceof ServletRequestListener l) requestListeners.add(l);
         if (listener instanceof ServletRequestAttributeListener l) requestAttrListeners.add(l);
-        if (listener instanceof HttpSessionListener l) sessionListeners.add(l);
+        if (listener instanceof SessionWatch w) {
+            sessionWatches.add(w);
+        } else {
+            if (listener instanceof HttpSessionListener l) sessionListeners.add(l);
+            if (listener instanceof HttpSessionIdListener l) sessionIdListeners.add(l);
+        }
         if (listener instanceof HttpSessionAttributeListener l) sessionAttrListeners.add(l);
-        if (listener instanceof HttpSessionIdListener l) sessionIdListeners.add(l);
         programmatic.put(listener, isProgrammatic);
     }
 
@@ -110,7 +122,8 @@ public final class ListenerRegistry {
      * application's: it sees a request or a new session first and is told last that it ended. A
      * context listener hears {@link #fireContainerContextInitialized} (before the initializers run) and
      * is told last that the context ended. Used for the listeners that drive CDI contexts
-     * ({@code CdiContextListeners}). Call it before the initializers run.
+     * ({@code CdiContextListeners}). Call it before the initializers run. A {@link SessionWatch} stays a watch: it is
+     * told of every session event before the session listeners, the first watch among the watches.
      */
     public void registerFirst(EventListener listener) {
         all.add(0, listener);
@@ -121,7 +134,8 @@ public final class ListenerRegistry {
             requestListeners.add(0, l);
             containerRequestListeners.add(0, l);
         }
-        if (listener instanceof HttpSessionListener l) sessionListeners.add(0, l);
+        if (listener instanceof SessionWatch w) sessionWatches.add(0, w);
+        else if (listener instanceof HttpSessionListener l) sessionListeners.add(0, l);
     }
 
     /**
@@ -252,22 +266,26 @@ public final class ListenerRegistry {
         }
     }
 
+    /**
+     * The context attribute events tell every listener, whatever the ones before it threw; the first
+     * {@code RuntimeException} is rethrown once all were told.
+     */
     public void fireContextAttributeAdded(ServletContext ctx, String name, Object value) {
         if (contextAttrListeners.isEmpty()) return;
         var evt = new ServletContextAttributeEvent(ctx, name, value);
-        for (var l : contextAttrListeners) l.attributeAdded(evt);
+        tellEach(contextAttrListeners, l -> l.attributeAdded(evt));
     }
 
     public void fireContextAttributeReplaced(ServletContext ctx, String name, Object oldValue) {
         if (contextAttrListeners.isEmpty()) return;
         var evt = new ServletContextAttributeEvent(ctx, name, oldValue);
-        for (var l : contextAttrListeners) l.attributeReplaced(evt);
+        tellEach(contextAttrListeners, l -> l.attributeReplaced(evt));
     }
 
     public void fireContextAttributeRemoved(ServletContext ctx, String name, Object value) {
         if (contextAttrListeners.isEmpty()) return;
         var evt = new ServletContextAttributeEvent(ctx, name, value);
-        for (var l : contextAttrListeners) l.attributeRemoved(evt);
+        tellEach(contextAttrListeners, l -> l.attributeRemoved(evt));
     }
 
     // ---- Request lifecycle ----
@@ -321,60 +339,101 @@ public final class ListenerRegistry {
     public void fireRequestAttributeAdded(ServletContext ctx, ServletRequest req, String n, Object v) {
         if (requestAttrListeners.isEmpty()) return;
         var evt = new ServletRequestAttributeEvent(ctx, req, n, v);
-        for (var l : requestAttrListeners) l.attributeAdded(evt);
+        tellEach(requestAttrListeners, l -> l.attributeAdded(evt));
     }
 
     public void fireRequestAttributeReplaced(ServletContext ctx, ServletRequest req, String n, Object oldV) {
         if (requestAttrListeners.isEmpty()) return;
         var evt = new ServletRequestAttributeEvent(ctx, req, n, oldV);
-        for (var l : requestAttrListeners) l.attributeReplaced(evt);
+        tellEach(requestAttrListeners, l -> l.attributeReplaced(evt));
     }
 
     public void fireRequestAttributeRemoved(ServletContext ctx, ServletRequest req, String n, Object v) {
         if (requestAttrListeners.isEmpty()) return;
         var evt = new ServletRequestAttributeEvent(ctx, req, n, v);
-        for (var l : requestAttrListeners) l.attributeRemoved(evt);
+        tellEach(requestAttrListeners, l -> l.attributeRemoved(evt));
     }
 
     // ---- Session lifecycle ----
+    //
+    // Every listener of a session or attribute event is told, whatever the ones before it threw: the first
+    // RuntimeException is rethrown once all were told, the later ones suppressed in it (ListenerFailures). The
+    // SessionWatches of the container are told first, so that no application listener keeps them from hearing an event,
+    // not even one that throws an Error, which propagates at once.
 
+    /** {@code sessionCreated}: the watches, then the listeners in registration order. */
     public void fireSessionCreated(HttpSession session) {
-        if (sessionListeners.isEmpty()) return;
+        if (sessionWatches.isEmpty() && sessionListeners.isEmpty()) return;
         var evt = new HttpSessionEvent(session);
-        for (var l : sessionListeners) l.sessionCreated(evt);
+        var failures = new ListenerFailures();
+        for (var w : sessionWatches) failures.call(() -> w.sessionCreated(evt));
+        for (var l : sessionListeners) failures.call(() -> l.sessionCreated(evt));
+        failures.rethrow();
     }
 
+    /**
+     * {@code sessionDestroyed}: the watches, then the listeners in reverse registration order (the container's own,
+     * {@link #registerFirst}, last).
+     */
     public void fireSessionDestroyed(HttpSession session) {
-        if (sessionListeners.isEmpty()) return;
+        if (sessionWatches.isEmpty() && sessionListeners.isEmpty()) return;
         var evt = new HttpSessionEvent(session);
-        for (int i = sessionListeners.size() - 1; i >= 0; i--) {
-            sessionListeners.get(i).sessionDestroyed(evt);
-        }
+        var failures = new ListenerFailures();
+        for (var w : sessionWatches) failures.call(() -> w.sessionDestroyed(evt));
+        for (var l : sessionListeners.reversed()) failures.call(() -> l.sessionDestroyed(evt));
+        failures.rethrow();
     }
 
-    /** {@code HttpServletRequest.changeSessionId} (Servlet 6.1 section 7.3): fired once per change. */
+    /**
+     * {@code HttpServletRequest.changeSessionId} (Servlet 6.1 section 7.3): fired once per change, to the watches,
+     * then to the listeners in registration order.
+     */
     public void fireSessionIdChanged(HttpSession session, String oldSessionId) {
-        if (sessionIdListeners.isEmpty()) return;
+        if (sessionWatches.isEmpty() && sessionIdListeners.isEmpty()) return;
         var evt = new HttpSessionEvent(session);
-        for (var l : sessionIdListeners) l.sessionIdChanged(evt, oldSessionId);
+        var failures = new ListenerFailures();
+        for (var w : sessionWatches) failures.call(() -> w.sessionIdChanged(evt, oldSessionId));
+        for (var l : sessionIdListeners) failures.call(() -> l.sessionIdChanged(evt, oldSessionId));
+        failures.rethrow();
+    }
+
+    /**
+     * {@code HttpServletRequest.logout()} kept {@code session}: the watches alone hear it, the Servlet API having no
+     * event for it.
+     */
+    public void fireLoggedOut(HttpSession session) {
+        if (sessionWatches.isEmpty()) return;
+        var failures = new ListenerFailures();
+        for (var w : sessionWatches) failures.call(() -> w.loggedOut(session));
+        failures.rethrow();
     }
 
     public void fireSessionAttributeAdded(HttpSession s, String name, Object value) {
         if (sessionAttrListeners.isEmpty()) return;
         var evt = new HttpSessionBindingEvent(s, name, value);
-        for (var l : sessionAttrListeners) l.attributeAdded(evt);
+        tellEach(sessionAttrListeners, l -> l.attributeAdded(evt));
     }
 
     public void fireSessionAttributeReplaced(HttpSession s, String name, Object oldValue) {
         if (sessionAttrListeners.isEmpty()) return;
         var evt = new HttpSessionBindingEvent(s, name, oldValue);
-        for (var l : sessionAttrListeners) l.attributeReplaced(evt);
+        tellEach(sessionAttrListeners, l -> l.attributeReplaced(evt));
     }
 
     public void fireSessionAttributeRemoved(HttpSession s, String name, Object value) {
         if (sessionAttrListeners.isEmpty()) return;
         var evt = new HttpSessionBindingEvent(s, name, value);
-        for (var l : sessionAttrListeners) l.attributeRemoved(evt);
+        tellEach(sessionAttrListeners, l -> l.attributeRemoved(evt));
+    }
+
+    /**
+     * Tells each of {@code listeners}, in order, whatever the ones before it threw; the first
+     * {@code RuntimeException} is rethrown once all were told.
+     */
+    private static <L> void tellEach(List<L> listeners, Consumer<L> call) {
+        var failures = new ListenerFailures();
+        for (L l : listeners) failures.call(() -> call.accept(l));
+        failures.rethrow();
     }
 
     // ---- Accesseurs diagnostic ----

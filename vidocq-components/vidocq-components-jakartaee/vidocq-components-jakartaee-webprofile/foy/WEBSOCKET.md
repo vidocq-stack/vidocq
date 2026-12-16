@@ -465,6 +465,27 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
 - Annotated endpoints: one model of the endpoint shared by the annotation processor and the
   deployment-time Class-File reader, as Foy already does for servlets
   (`ClassFileDescriptorReader`, hidden factories).
-- `logout()` without an invalidation closing protected endpoints with 1008 (spec §7.2,
-  BUG-20261212-11). The invalidation and the expiry of the `HttpSession` of an authenticated
-  handshake close them since BUG-20261212-10.
+
+## 8. Session ends and logouts (spec §7.2)
+
+- The invalidation and the expiry of the `HttpSession` of an authenticated handshake close its
+  WebSockets with 1008 (`the HTTP session ended`) since BUG-20261212-10; `logout()` without an
+  invalidation does too (`the user logged out`) since BUG-20261212-11. Only the WebSockets of that
+  HTTP session close: the same user's WebSockets under another session stay open, and an
+  invalidation after the logout closes nothing again. A container login as another caller on a
+  session that holds one logs the previous caller out first, closing its WebSockets the same way;
+  a login again as the same caller keeps them. A failing `cleanSubject` of the authentication
+  runtime still ends the login and tells the watches, then propagates.
+- The Servlet API has no event for a logout that keeps the session, and `foy-websocket` depends on
+  `foy-api` only, so `foy-api` carries `io.vidocq.foy.spi.session.SessionWatch`: an
+  `HttpSessionListener` and `HttpSessionIdListener` with `loggedOut(HttpSession)`, which
+  `HttpServletRequest.logout()` calls (`WebSecurity.loggedOut`, `HttpSessionImpl.forgetLogin`).
+  The WebSocket container's `HttpSessionWatch` implements it.
+- Foy tells a `SessionWatch` of each session creation, id change and end before the application's
+  session listeners, and every session or attribute listener is told whatever the ones before it
+  threw (the first `RuntimeException` rethrown at the end, an `Error` at once): an application
+  listener cannot make the watch miss an event (BUG-20261216-02).
+- Still open: a handshake that runs while another request logs its session out may open a
+  WebSocket that keeps its principal; a logout on another node of a clustered `SessionStore` is not
+  seen here; a Jakarta Security `@AutoApplySession` mechanism that identifies another caller on a
+  session keeping one (Kerckhoffs replaces its session attribute) tells Foy nothing.

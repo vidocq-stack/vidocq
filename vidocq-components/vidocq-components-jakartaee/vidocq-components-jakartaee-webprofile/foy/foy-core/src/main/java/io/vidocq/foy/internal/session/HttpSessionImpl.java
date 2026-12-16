@@ -19,6 +19,7 @@
  */
 package io.vidocq.foy.internal.session;
 
+import io.vidocq.foy.internal.listener.ListenerFailures;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpSession;
 import jakarta.servlet.http.HttpSessionBindingEvent;
@@ -120,7 +121,11 @@ public final class HttpSessionImpl implements HttpSession {
 
     public Object note(String key) { return notes.get(key); }
     public void setNote(String key, Object value) { notes.put(key, value); }
-    /** Removes a note; removing a login note is a {@linkplain #forgetLogin() logout} of that note. */
+    /**
+     * Removes a note. Removing a login note stops counting the session at the session limits once it holds no login
+     * any more, but is no logout: no {@code SessionWatch} hears it, and the other login note may remain. A logout,
+     * which the watches hear, is {@link #forgetLogin()}.
+     */
     public Object removeNote(String key) {
         Object removed = notes.remove(key);
         if (removed != null && (LOGIN_NOTE.equals(key) || AUTHENTICATED_NOTE.equals(key))) {
@@ -296,12 +301,17 @@ public final class HttpSessionImpl implements HttpSession {
         if (caller != null && manager != null) manager.loggedIn(this, caller);
     }
 
-    /** A logout: the session no longer holds a login of the container nor the mark of an authenticated request. */
+    /**
+     * A logout: the session no longer holds a login of the container nor the mark of an authenticated request. The
+     * container's {@code SessionWatch}es hear it last (the WebSocket container closes the WebSockets this session
+     * authenticated), their failures propagating to the caller of {@code logout()}.
+     */
     public void forgetLogin() {
         notes.remove(LOGIN_NOTE);
         notes.remove(AUTHENTICATED_NOTE);
         loginEnded();
         signalIfSecondChoice();
+        if (manager != null) manager.listenerRegistry().fireLoggedOut(this);
     }
 
     /**
@@ -399,14 +409,15 @@ public final class HttpSessionImpl implements HttpSession {
         for (String name : new ArrayList<>(attributes.keySet())) {
             Object v = attributes.remove(name);
             if (v == null) continue;
-            try {
-                if (v instanceof HttpSessionBindingListener l) {
-                    l.valueUnbound(new HttpSessionBindingEvent(this, name, v));
-                }
-                manager.listenerRegistry().fireSessionAttributeRemoved(this, name, v);
-            } catch (RuntimeException e) {
+            var failures = new ListenerFailures();
+            if (v instanceof HttpSessionBindingListener l) {
+                failures.call(() -> l.valueUnbound(new HttpSessionBindingEvent(this, name, v)));
+            }
+            failures.call(() -> manager.listenerRegistry().fireSessionAttributeRemoved(this, name, v));
+            RuntimeException failure = failures.first();
+            if (failure != null) {
                 LOG.log(System.Logger.Level.WARNING,
-                        "unbinding " + name + " failed for session " + idPrefix(id) + "...", e);
+                        "unbinding " + name + " failed for session " + idPrefix(id) + "...", failure);
             }
         }
         manager.onInvalidated(this);
@@ -478,27 +489,32 @@ public final class HttpSessionImpl implements HttpSession {
         checkValid();
         if (value == null) { removeAttribute(name); return; }
         Object previous = attributes.put(name, value);
-        // HttpSessionBindingListener (spec Servlet 6.1 §7.7.3)
+        // HttpSessionBindingListener (spec Servlet 6.1 §7.7.3). Each listener is told whatever the ones before it
+        // threw; the first failure is rethrown once all were told.
+        var failures = new ListenerFailures();
         if (value instanceof HttpSessionBindingListener l) {
-            l.valueBound(new HttpSessionBindingEvent(this, name, value));
+            failures.call(() -> l.valueBound(new HttpSessionBindingEvent(this, name, value)));
         }
         if (previous instanceof HttpSessionBindingListener l) {
-            l.valueUnbound(new HttpSessionBindingEvent(this, name, previous));
+            failures.call(() -> l.valueUnbound(new HttpSessionBindingEvent(this, name, previous)));
         }
         if (previous == null) {
-            manager.listenerRegistry().fireSessionAttributeAdded(this, name, value);
+            failures.call(() -> manager.listenerRegistry().fireSessionAttributeAdded(this, name, value));
         } else {
-            manager.listenerRegistry().fireSessionAttributeReplaced(this, name, previous);
+            failures.call(() -> manager.listenerRegistry().fireSessionAttributeReplaced(this, name, previous));
         }
+        failures.rethrow();
     }
     @Override public void removeAttribute(String name) {
         checkValid();
         Object previous = attributes.remove(name);
         if (previous == null) return;
+        var failures = new ListenerFailures();
         if (previous instanceof HttpSessionBindingListener l) {
-            l.valueUnbound(new HttpSessionBindingEvent(this, name, previous));
+            failures.call(() -> l.valueUnbound(new HttpSessionBindingEvent(this, name, previous)));
         }
-        manager.listenerRegistry().fireSessionAttributeRemoved(this, name, previous);
+        failures.call(() -> manager.listenerRegistry().fireSessionAttributeRemoved(this, name, previous));
+        failures.rethrow();
     }
 
     @Override public void invalidate() {

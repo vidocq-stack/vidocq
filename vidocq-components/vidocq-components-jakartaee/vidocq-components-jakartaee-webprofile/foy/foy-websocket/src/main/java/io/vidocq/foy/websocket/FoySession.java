@@ -81,7 +81,8 @@ import java.util.concurrent.locks.ReentrantLock;
  *
  * <p>A session whose handshake ran authenticated within an HTTP session follows that HTTP session (Jakarta WebSocket
  * 2.2 section 7.2, BUG-20261212-10): when it is invalidated or expires, {@link #getUserPrincipal()} answers
- * {@code null} and the container closes the session with 1008 ({@link #httpSessionEnded()}).
+ * {@code null} and the container closes the session with 1008 ({@link #httpSessionEnded()}); so it does when that
+ * HTTP session logs out without an invalidation ({@link #loggedOut()}, BUG-20261212-11).
  */
 final class FoySession implements Session, WebSocketListener {
 
@@ -102,6 +103,8 @@ final class FoySession implements Session, WebSocketListener {
     /** The close of a session whose authenticating HTTP session ended, as the peer reads it. */
     private static final CloseReason HTTP_SESSION_ENDED =
             new CloseReason(CloseCodes.VIOLATED_POLICY, "the HTTP session ended");
+    /** The close of a session whose authenticating HTTP session logged out, as the peer reads it. */
+    private static final CloseReason LOGGED_OUT = new CloseReason(CloseCodes.VIOLATED_POLICY, "the user logged out");
     /**
      * How long {@link #onClose} waits at most for the answer of a close in flight. The transport gives that answer
      * once the close gets past the write in progress, if any; with chappe that write can be its automatic Pong of a
@@ -149,8 +152,11 @@ final class FoySession implements Session, WebSocketListener {
      * life of the HTTP session.
      */
     private volatile String watchedUnder;
-    /** The HTTP session that authenticated this session ended: {@link #getUserPrincipal()} answers {@code null}. */
-    private final AtomicBoolean httpSessionEnded = new AtomicBoolean();
+    /**
+     * The HTTP session that authenticated this session ended or logged out: {@link #getUserPrincipal()} answers
+     * {@code null}.
+     */
+    private final AtomicBoolean loginEnded = new AtomicBoolean();
     private final String subprotocol;
     private final InetSocketAddress localAddress;
     private final MessageHandlers handlers = new MessageHandlers();
@@ -816,12 +822,12 @@ final class FoySession implements Session, WebSocketListener {
     }
 
     /**
-     * The principal of the handshake; {@code null} once the HTTP session that authenticated it ended, as the session
-     * then closes with 1008.
+     * The principal of the handshake; {@code null} once the HTTP session that authenticated it ended or logged out,
+     * as the session then closes with 1008.
      */
     @Override
     public Principal getUserPrincipal() {
-        return httpSessionEnded.get() ? null : userPrincipal;
+        return loginEnded.get() ? null : userPrincipal;
     }
 
     // ---------------------------------------------------------------- the HTTP session of the handshake
@@ -847,10 +853,23 @@ final class FoySession implements Session, WebSocketListener {
      * the container. Once: a later call does nothing.
      */
     void httpSessionEnded() {
-        if (!httpSessionEnded.compareAndSet(false, true)) {
+        loginEnded(HTTP_SESSION_ENDED);
+    }
+
+    /**
+     * The HTTP session that authenticated this session logged out and stays valid (BUG-20261212-11): as
+     * {@link #httpSessionEnded()}, with the reason {@code the user logged out}.
+     */
+    void loggedOut() {
+        loginEnded(LOGGED_OUT);
+    }
+
+    /** The principal ends at once, and the session closes with {@code reason} on a thread of its own. Once. */
+    private void loginEnded(CloseReason reason) {
+        if (!loginEnded.compareAndSet(false, true)) {
             return;
         }
-        applicationThread("foy-websocket-session-end-", () -> closeByContainer(HTTP_SESSION_ENDED)).start();
+        applicationThread("foy-websocket-session-end-", () -> closeByContainer(reason)).start();
     }
 
     /** The open sessions of the same registered endpoint configuration, this one included while it is open. */

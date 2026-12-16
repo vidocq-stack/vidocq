@@ -124,6 +124,63 @@ class HttpSessionImplTest {
         assertEquals(ct, s.getCreationTime());
     }
 
+    /** A value whose binding callbacks fail. */
+    static final class FailingBinding implements jakarta.servlet.http.HttpSessionBindingListener {
+        @Override public void valueBound(jakarta.servlet.http.HttpSessionBindingEvent event) {
+            throw new IllegalStateException("bound");
+        }
+        @Override public void valueUnbound(jakarta.servlet.http.HttpSessionBindingEvent event) {
+            throw new IllegalArgumentException("unbound");
+        }
+    }
+
+    @Test
+    void aFailingBindingListenerKeepsNoAttributeListenerFromHearingTheChange() {
+        List<String> heard = new ArrayList<>();
+        var registry = new io.vidocq.foy.internal.listener.ListenerRegistry();
+        registry.register(new jakarta.servlet.http.HttpSessionAttributeListener() {
+            @Override public void attributeAdded(jakarta.servlet.http.HttpSessionBindingEvent e) { heard.add("added"); }
+            @Override public void attributeReplaced(jakarta.servlet.http.HttpSessionBindingEvent e) {
+                heard.add("replaced");
+            }
+            @Override public void attributeRemoved(jakarta.servlet.http.HttpSessionBindingEvent e) {
+                heard.add("removed");
+            }
+        });
+        manager.setListenerRegistry(registry);
+        var s = manager.createNew();
+
+        var first = new FailingBinding();
+        var second = new FailingBinding();
+        var bound = assertThrows(IllegalStateException.class, () -> s.setAttribute("a", first));
+        var replaced = assertThrows(IllegalStateException.class, () -> s.setAttribute("a", second));
+        assertThrows(IllegalArgumentException.class, () -> s.removeAttribute("a"));
+
+        assertEquals("bound", bound.getMessage());
+        assertEquals("unbound", replaced.getSuppressed()[0].getMessage(), "the previous value was unbound too");
+        assertEquals(List.of("added", "replaced", "removed"), heard);
+    }
+
+    @Test
+    void aLogoutTellsTheSessionWatches() {
+        List<jakarta.servlet.http.HttpSession> loggedOut = new ArrayList<>();
+        var registry = new io.vidocq.foy.internal.listener.ListenerRegistry();
+        registry.register(new io.vidocq.foy.spi.session.SessionWatch() {
+            @Override public void sessionIdChanged(jakarta.servlet.http.HttpSessionEvent e, String oldId) {
+                // not needed by this test
+            }
+            @Override public void loggedOut(jakarta.servlet.http.HttpSession session) { loggedOut.add(session); }
+        });
+        manager.setListenerRegistry(registry);
+        var s = manager.createNew();
+        s.markAuthenticated();
+
+        s.forgetLogin();
+
+        assertEquals(List.of(s), loggedOut);
+        assertFalse(s.holdsLogin());
+    }
+
     @Test
     void maxInactiveIntervalIsMutable() {
         var s = manager.createNew();

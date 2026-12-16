@@ -1,5 +1,36 @@
 # BUG.md — foy
 
+## BUG-20261216-02 — A session listener that throws keeps the WebSocket container from closing a logged-out WebSocket
+
+- Date: 2026-12-16.
+- Module: `foy-core` (`ListenerRegistry`, `HttpSessionImpl`), `foy-api` (`SessionWatch`), `foy-websocket`
+  (`HttpSessionWatch`).
+- Symptom: the WebSocket container closes the WebSockets an HTTP session authenticated when that session ends
+  (BUG-20261212-10), through a session listener it registers. Foy called the session listeners one after the other
+  with no isolation, `sessionDestroyed` in reverse order of registration: an application `HttpSessionListener`
+  registered after the WebSocket container's (any listener added by the application's own listeners, for instance)
+  that throws from `sessionDestroyed` kept it from hearing the end, and the WebSocket stayed open with its principal
+  after the logout page invalidated the session. An `HttpSessionIdListener` registered first that throws left the
+  WebSocket filed under the old id, so the end of the session missed it later. The same held for every other event:
+  one throwing `sessionCreated`, attribute (session, context, request) or `HttpSessionBindingListener` callback
+  skipped every listener after it.
+- Repro: `HandshakeEndToEndTest.aFailingSessionListenerOfTheApplicationDoesNotKeepTheWebSocketOpen`
+  (`foy-websocket`): a FORM application that adds an `HttpSessionListener` failing in `sessionDestroyed`; log in,
+  open the WebSocket, invalidate the session: no Close frame came. `ListenerIsolationTest` (`foy-core`) for each
+  event, `HttpSessionImplTest.aFailingBindingListenerKeepsNoAttributeListenerFromHearingTheChange`.
+- Cause: the `fire*` methods of `ListenerRegistry` for session and attribute events, and `HttpSessionImpl`'s
+  binding calls, looped without catching anything; the WebSocket container's listener was an ordinary one.
+- Fix: every session or attribute listener is told whatever the ones before it threw (`ListenerFailures`): the first
+  `RuntimeException` is rethrown once all were told, the later ones suppressed in it, so the callers handle it as
+  before (`sessionCreated` still ends the new session and fails `getSession`, an invalidation still logs and
+  completes, `setAttribute` and `changeSessionId` still throw it); an `Error` propagates at once, as before. A
+  listener implementing the new `foy-api` interface `io.vidocq.foy.spi.session.SessionWatch` is told of each session
+  creation, id change and end before the application's listeners, so not even an `Error` of theirs makes it miss
+  one; the WebSocket container's `HttpSessionWatch` is one. The order among the application's listeners is unchanged
+  (`sessionDestroyed` in reverse, the container's CDI listeners last).
+- Behaviour change: a listener after a failing one is now told of the event, where it was skipped.
+- Status: Fixed.
+
 ## BUG-20261214-28 — WebSocket: the same-origin check could not refuse an `http://` page on a TLS server
 
 - Date: 2026-12-14.
@@ -225,8 +256,27 @@
   request of that session without invalidating it: the WebSocket keeps receiving and sending.
 - Cause: a logout fires no event the WebSocket container can observe through the Servlet API: `foy-websocket`
   depends on the Servlet API and `foy-api` only, and `WebSecurity.loggedOut` (`foy-core`) tells nobody.
-- Status: Open. Workaround: invalidate the session at logout, which closes the WebSocket with 1008. Fix: a
-  container hook through `foy-api` that `loggedOut` calls, which the WebSocket container observes.
+- Status: Fixed (2026-12-16, with BUG-20261216-02). `HttpServletRequest.logout()` (programmatic, or the logout of a
+  Jakarta Security mechanism, which goes through it) calls `HttpSessionImpl.forgetLogin`, which tells the
+  `SessionWatch`es of the application (`ListenerRegistry.fireLoggedOut`, a new `foy-api` interface). The WebSocket
+  container's watch then closes every WebSocket that session authenticated with 1008 `the user logged out`, and
+  their `getUserPrincipal()` answers `null` (`Endpoint.onClose` hears 1006 with that reason). They no longer follow
+  the session: a later invalidation closes nothing again, and a WebSocket opened after a new login is watched anew.
+  WebSockets of the same user under another HTTP session stay open. A runtime `cleanSubject` that throws (an
+  unreachable remember-me store) no longer skips it: the identity and the login are cleared, the watches told, then
+  the failure propagates. A container login as another caller on a session that holds one (a FORM
+  `j_security_check` or `login()` with the session cookie) is a logout of the previous caller first
+  (`WebSecurity.loggedIn`), so that caller's WebSockets close the same way; a login again as the same caller keeps
+  them. `HandshakeEndToEndTest.anAuthenticatedWebSocketClosesWith1008WhenItsHttpSessionLogsOut`,
+  `aLogoutClosesOnlyTheWebSocketsOfItsHttpSession`, `aLogoutThenAnInvalidationClosesTheWebSocketOnce`,
+  `aLoginAsAnotherUserOnTheSameHttpSessionClosesTheWebSocketsOfThePreviousOne`,
+  `aLoginAgainAsTheSameUserKeepsTheWebSocketOpen`, `HttpSessionImplTest.aLogoutTellsTheSessionWatches`,
+  `RequestAuthenticationEndToEndTest.aLogoutWhoseCleanupFailsStillTellsTheSessionWatches`. Not covered: a handshake
+  that runs while another request logs the same session out may open a WebSocket after the logout's watch ran, which
+  keeps its principal; a logout on another node of a clustered `SessionStore` fires nothing on this one; a Jakarta
+  Security mechanism under `@AutoApplySession` that identifies another caller on a session keeping one (Kerckhoffs'
+  `AutoApplySessionSupport` replaces its session attribute) tells Foy nothing, so the WebSockets of the previous
+  caller stay open: Kerckhoffs depends on the Jakarta APIs only and has no hook to Foy for it.
 
 ## BUG-20261212-10 — A WebSocket keeps its principal and stays open after its HTTP session ends
 
@@ -262,9 +312,8 @@
   WebSocket without a principal is left open (`anAnonymousWebSocketStaysOpenWhenItsHttpSessionIsInvalidated`).
   With a clustered or custom `SessionStore`, an invalidation on another node fires no `sessionDestroyed` on this
   one, and its WebSockets here stay open until this node ends the session. `logout()` without an invalidation is
-  BUG-20261212-11. Still open: `ListenerRegistry` does not isolate a failing listener, so an application
-  `HttpSessionListener` that throws before the watch runs (destroy listeners run in reverse order of registration)
-  or an id listener that throws first leaves the WebSocket open under its old session; a session that leaves
+  BUG-20261212-11. A failing application listener that kept the watch from running is BUG-20261216-02 (fixed).
+  Still open: a session that leaves
   through an export or a custom `SessionStore` fires no destroy event, so a closed socket filed under a new id can
   stay in the index for the container's life (small, and closing it again does nothing).
 

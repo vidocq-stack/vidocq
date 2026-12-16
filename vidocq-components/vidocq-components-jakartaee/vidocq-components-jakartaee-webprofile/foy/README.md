@@ -30,7 +30,7 @@ module to become an independent project usable outside the Vidocq Runtime ecosys
 
 | Module | Description |
 | --- | --- |
-| `foy-api` | Public SPI interfaces: `SessionStore`, `IdentityStore`, `Identity`, and the WebSocket takeover SPI (`io.vidocq.foy.spi.websocket`) a WebSocket implementation runs on. Zero dependencies beyond `jakarta.servlet-api`. |
+| `foy-api` | Public SPI interfaces: `SessionStore`, `SessionWatch`, `IdentityStore`, `Identity`, and the WebSocket takeover SPI (`io.vidocq.foy.spi.websocket`) a WebSocket implementation runs on. Zero dependencies beyond `jakarta.servlet-api`. |
 | `foy-core` | Servlet 6.1 engine — dispatcher, filter chain, session, error pages, listeners, security, web.xml, multipart. |
 | `foy-processor` | Build-time annotation processor generating `X$$FoyComponent` companions and indexes. Zero dependency (`java.compiler` only); never shipped in the application. |
 | `foy-cdi-vauban` | Bridge to the [Vauban](https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/vauban) CDI container (`FoyVaubanBootstrap.beanManager()`). Drives Vauban's session context for each request, and provides the `HttpServletRequest`, `HttpSession` and `ServletContext` beans an application injects, with no declaration on its side. |

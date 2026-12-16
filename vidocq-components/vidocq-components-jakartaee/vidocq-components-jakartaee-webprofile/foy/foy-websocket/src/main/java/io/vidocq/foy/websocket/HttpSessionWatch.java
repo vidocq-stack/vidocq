@@ -19,16 +19,18 @@
  */
 package io.vidocq.foy.websocket;
 
+import io.vidocq.foy.spi.session.SessionWatch;
+import jakarta.servlet.http.HttpSession;
 import jakarta.servlet.http.HttpSessionEvent;
-import jakarta.servlet.http.HttpSessionIdListener;
-import jakarta.servlet.http.HttpSessionListener;
 
 /**
- * Tells the WebSocket container of a web application when one of its HTTP sessions ends or changes its id, so that
- * the WebSocket sessions authenticated under it close with 1008 when it ends (Jakarta WebSocket 2.2 section 7.2,
- * BUG-20261212-10). One listener for the whole application: no thread, no polling.
+ * Tells the WebSocket container of a web application when one of its HTTP sessions ends, logs out or changes its id,
+ * so that the WebSocket sessions authenticated under it close with 1008 when it ends or logs out (Jakarta WebSocket
+ * 2.2 section 7.2, BUG-20261212-10, BUG-20261212-11). One listener for the whole application: no thread, no polling.
+ * As a {@link SessionWatch}, Foy tells it of each event before the application's session listeners, so that none of
+ * them can make it miss one (BUG-20261216-02).
  */
-final class HttpSessionWatch implements HttpSessionListener, HttpSessionIdListener {
+final class HttpSessionWatch implements SessionWatch {
 
     private final FoyServerContainer container;
 
@@ -44,5 +46,10 @@ final class HttpSessionWatch implements HttpSessionListener, HttpSessionIdListen
     @Override
     public void sessionIdChanged(HttpSessionEvent event, String oldSessionId) {
         container.httpSessionIdChanged(oldSessionId, event.getSession().getId());
+    }
+
+    @Override
+    public void loggedOut(HttpSession session) {
+        container.httpSessionLoggedOut(session);
     }
 }

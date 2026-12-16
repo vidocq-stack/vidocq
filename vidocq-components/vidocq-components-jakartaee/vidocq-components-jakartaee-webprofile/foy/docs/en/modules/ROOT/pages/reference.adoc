@@ -11,7 +11,7 @@ Consolidated technical reference. Use this page as an anchor for external links 
 | Artefact | Role
 
 | `io.vidocq.foy:foy-api:{project-version}`
-| Public SPI: `SessionStore`, `IdentityStore`, `Identity`, `RequestAuthentication`, `AccessControl`. No dependency outside `jakarta.servlet-api`.
+| Public SPI: `SessionStore`, `SessionWatch`, `IdentityStore`, `Identity`, `RequestAuthentication`, `AccessControl`. No dependency outside `jakarta.servlet-api`.
 
 | `io.vidocq.foy:foy-core:{project-version}`
 | Servlet 6.1 engine — dispatcher, filter chain, sessions, error pages, listeners, security, `web.xml` parser, multipart, and the Chappe bridge (`ChappeServletBridge`, package `io.vidocq.foy.internal.bridge`).
@@ -44,7 +44,7 @@ module io.vidocq.foy.api {
     requires static jakarta.annotation;
     requires static jakarta.cdi;
 
-    exports io.vidocq.foy.spi.session;    // SessionStore
+    exports io.vidocq.foy.spi.session;    // SessionStore, SessionWatch
     exports io.vidocq.foy.spi.security;   // IdentityStore, Identity, RequestAuthentication, AccessControl
     exports io.vidocq.foy.spi.gen;        // WebComponent, WebComponentDescriptor
     exports io.vidocq.foy.spi.cdi;        // CdiWebComponents
@@ -314,6 +314,9 @@ A session id change (`changeSessionId`, a login) keeps the count. A session whos
 | `io.vidocq.foy.spi.session.SessionStore`
 | Session storage backend. Default: `InMemorySessionStore`. Implement to back Redis, Hazelcast, JDBC, etc. Optional default methods: `rename(oldId, session)` (used by `changeSessionId`; default put-then-remove) and `sessions()` (the snapshot scanned by the expiry reaper and invalidated on undeploy; default empty, for stores that expire entries themselves; with the default, sessions expired by the store or left at undeploy fire no `sessionDestroyed`, `valueUnbound` or `attributeRemoved`).
 
+| `io.vidocq.foy.spi.session.SessionWatch` [.tag-new]#NEW#
+| An `HttpSessionListener` and `HttpSessionIdListener` of a container module (Foy's WebSocket container), added with `ServletContext.addListener`. Foy tells it of each session creation, id change and end before the application's session listeners, and of each `logout()` that keeps the session (`loggedOut(session)`, which no Servlet listener hears). A session or attribute listener that throws a `RuntimeException` keeps no other listener from being told: the first failure is rethrown once all were told, the later ones suppressed in it; an `Error` propagates at once (BUG-20261216-02).
+
 | `io.vidocq.foy.spi.security.IdentityStore`
 | The user base behind BASIC, FORM and `HttpServletRequest.login`: `Optional<Identity> validate(String username, char[] password)`. Given to `FoyChappeBoot.Builder.identityStore`; Foy's in-memory store backs `Builder.user`. See <<security>>.
 
@@ -354,7 +357,7 @@ Lot 1 of Jakarta WebSocket 2.2: the programmatic server API. How to use it: xref
 | Maximum text and binary message 64 KiB; maximum idle timeout two minutes, within which the container pings a quiet session and closes one whose peer answers nothing (`io.vidocq.foy.websocket.idle-timeout`, `0` for none); asynchronous send timeout `0`; at most 10,000 asynchronous sends and 16 MiB waiting behind the one being written, beyond which the send fails and the session closes with 1001 (`send queue full`). An expired send timeout fails the send with a `SocketTimeoutException` and closes the session with 1001 (`onClose`: 1006).
 
 | Close codes
-| On the wire: 1001 undeploy (no Close frame when it cuts a connection whose Close a send holds back), idle timeout and asynchronous send timeout; 1009 oversize message; 1011 `onOpen` failure and an `Error` from a message handler; 1002, 1007 or 1009 for a protocol violation of the peer. `onClose` (Jakarta WebSocket 2.2 section 2.1.5): the peer's code when the peer closed first; 1006 for every close above, which the container initiates, with a reason naming the cause (`the application is stopping`, `idle timeout`, `send timeout`, `send queue full`, `text message of N characters, the maximum is M`, `binary message of N bytes, the maximum is M`, `onOpen failed`, `protocol error: …`, `callback failed: …`); the application's own code for its `Session.close(...)`; 1006 with no reason for a TCP cut with no close first. The side that closed first keeps its reason, even when TCP is cut afterwards.
+| On the wire: 1001 undeploy (no Close frame when it cuts a connection whose Close a send holds back), idle timeout and asynchronous send timeout; 1008 when the `HttpSession` that authenticated the handshake ends or logs out (`logout()` without an invalidation) [.tag-new]#NEW#; 1009 oversize message; 1011 `onOpen` failure and an `Error` from a message handler; 1002, 1007 or 1009 for a protocol violation of the peer. `onClose` (Jakarta WebSocket 2.2 section 2.1.5): the peer's code when the peer closed first; 1006 for every close above, which the container initiates, with a reason naming the cause (`the application is stopping`, `the HTTP session ended`, `the user logged out`, `idle timeout`, `send timeout`, `send queue full`, `text message of N characters, the maximum is M`, `binary message of N bytes, the maximum is M`, `onOpen failed`, `protocol error: …`, `callback failed: …`); the application's own code for its `Session.close(...)`; 1006 with no reason for a TCP cut with no close first. The side that closed first keeps its reason, even when TCP is cut afterwards.
 
 | Not in lot 1
 | `@ServerEndpoint` and `@ClientEndpoint`, `addEndpoint(Class)`, `connectToServer` (each throws `DeploymentException` naming the lot), extensions.
@@ -432,7 +435,7 @@ The roles are application role names, used as they are by the constraints and by
 | Validates against the store and sets the configured mechanism as auth type. Under FORM the identity is kept in the session, which is created if needed; under BASIC it lasts for the request. Under CLIENT-CERT it is allowed and goes through the store's password path. A mechanism without password login (the unsupported ones) throws `ServletException`.
 
 | `logout()`
-| Clears the identity of the request and of the session. The session and its attributes stay.
+| Clears the identity of the request and of the session. The session and its attributes stay. The WebSockets whose handshake that session authenticated close with 1008 (`the user logged out`) [.tag-new]#NEW# (BUG-20261212-11), even when the `cleanSubject` of an installed authentication runtime throws (the failure then propagates). A login (FORM action or `login()`) as another caller on a session that holds a login logs the previous caller out first, with the same effect.
 
 | `authenticate()`
 | `true` when the request has an identity; otherwise the mechanism's challenge (`401` BASIC, login page FORM, `403` CLIENT-CERT: no `WWW-Authenticate`) and `false`.

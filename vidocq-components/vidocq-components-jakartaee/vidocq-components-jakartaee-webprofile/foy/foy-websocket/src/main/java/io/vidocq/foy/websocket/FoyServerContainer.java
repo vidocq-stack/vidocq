@@ -351,6 +351,18 @@ final class FoyServerContainer implements ServerContainer {
     }
 
     /**
+     * {@code httpSession} logged out and stays valid ({@code HttpServletRequest.logout()} without an invalidation):
+     * every WebSocket session whose login it held loses its principal and closes with 1008, as when it ends. They no
+     * longer follow it, so its later end closes nothing again; a WebSocket opened after a new login is watched anew.
+     */
+    void httpSessionLoggedOut(HttpSession httpSession) {
+        Set<FoySession> sessions = authenticated.remove(httpSession.getId());
+        if (sessions != null) {
+            sessions.forEach(FoySession::loggedOut);
+        }
+    }
+
+    /**
      * Drops from {@link #ending} the HTTP sessions that now read invalid: a watch that registers from now on sees it
      * itself. What stays is the sessions still running their {@code sessionDestroyed}, and the last ended ones until
      * the next end or watch: a handful of references, no growth.

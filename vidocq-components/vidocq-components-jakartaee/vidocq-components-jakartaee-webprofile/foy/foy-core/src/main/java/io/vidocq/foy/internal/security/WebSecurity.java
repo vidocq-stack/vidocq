@@ -20,6 +20,7 @@
 package io.vidocq.foy.internal.security;
 
 import io.vidocq.foy.internal.bridge.HttpServletRequestImpl;
+import io.vidocq.foy.internal.listener.ListenerFailures;
 import io.vidocq.foy.internal.security.ConstraintTable.Decision;
 import io.vidocq.foy.internal.session.HttpSessionImpl;
 import io.vidocq.foy.internal.webxml.SecurityDefs.LoginConfigDef;
@@ -323,9 +324,11 @@ public final class WebSecurity {
      * A successful login (FORM action or {@code HttpServletRequest.login}). It binds the identity
      * to the request and changes the id of an existing session (session fixation;
      * {@link SecuritySettings#rotateSessionIdOnLogin}). For a session-based mechanism, it then
-     * caches the identity in the session, creating one if needed.
+     * caches the identity in the session, creating one if needed. A session that held the login of another caller
+     * is logged out of it first, so that what followed that login (the WebSockets it authenticated) ends with it.
      */
     public void loggedIn(HttpServletRequestImpl req, Identity identity, String authType) {
+        endLoginOfAnotherCaller(req.sessionForContainer(), identity);
         req.bindIdentity(identity, authType);
         if (req.getSession(false) != null && settings.rotateSessionIdOnLogin()) req.changeSessionId();
         if (authenticator.sessionBased()) {
@@ -336,14 +339,29 @@ public final class WebSecurity {
 
     /**
      * {@code HttpServletRequest.logout}: the request's and the session's identity are cleared, and so is the mark
-     * that keeps a logged-in session at the live session limit; the session stays.
+     * that keeps a logged-in session at the live session limit; the session stays. When the runtime's
+     * {@code cleanSubject} throws, the identity and the login are cleared all the same, then the failure propagates.
      */
     public void loggedOut(HttpServletRequestImpl req) {
         RequestAuthentication hook = settings.requestAuthentication();
-        if (hook != null) hook.cleanSubject(req);
+        var failures = new ListenerFailures();
+        if (hook != null) failures.call(() -> hook.cleanSubject(req));
         req.bindIdentity(null, null);
         if (req.getSession(false) instanceof HttpSessionImpl s) {
-            s.forgetLogin();
+            failures.call(s::forgetLogin);
+        }
+        failures.rethrow();
+    }
+
+    /**
+     * {@code session} holds the container login of a caller other than {@code next}'s: it is logged out of it
+     * ({@link HttpSessionImpl#forgetLogin()}), which ends what followed it. A login again as the same caller keeps it.
+     */
+    private static void endLoginOfAnotherCaller(HttpSessionImpl session, Identity next) {
+        if (session != null
+                && session.note(FormAuthenticator.IDENTITY_NOTE) instanceof CachedIdentity(var previous, _)
+                && !previous.name().equals(next.name())) {
+            session.forgetLogin();
         }
     }
 }
