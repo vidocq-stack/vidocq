@@ -35,7 +35,7 @@ public final class ListenerFailures {
         } catch (RuntimeException e) {
             if (first == null) {
                 first = e;
-            } else if (first != e) {
+            } else if (!first.equals(e)) {
                 first.addSuppressed(e);
             }
         }
