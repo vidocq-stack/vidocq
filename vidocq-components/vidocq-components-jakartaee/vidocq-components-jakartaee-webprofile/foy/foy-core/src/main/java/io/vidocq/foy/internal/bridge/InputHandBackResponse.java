@@ -26,81 +26,106 @@ import io.vidocq.chappe.api.StatusCode;
 
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.concurrent.Flow;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.Future;
 
 /**
- * A response whose body runs a hook once chappe released it ({@link Body#release()}): after the
- * body was written, or the exchange failed. On HTTP/1.1 chappe releases the handler's response
- * body before it drains the unread request body (or closes a failed connection), so the hook is
- * where Foy's {@link ReadPump} lets go of the request body: the response is already delivered, and
- * chappe's drain never reads concurrently with the pump. An optional hook runs before the release:
- * the bridge waits there for the end of a committed response's pipeline (BUG-20261205-87).
+ * A response whose body ends the exchange of its servlet requests once chappe released it
+ * ({@link Body#release()}): after the body was written (trailers included), or the exchange failed.
+ * On HTTP/1.x chappe releases the handler's response body before it drains the unread request body
+ * (or closes a failed connection) and before it reads the next request of the connection into the
+ * {@link io.vidocq.chappe.api.Request} it recycles. So the release is where Foy's {@link ReadPump}
+ * lets go of the request body ({@link HttpServletRequestImpl#handBackInput()}): the response is already
+ * delivered, and chappe's drain never reads concurrently with the pump. It is also where a request that
+ * kept no copy of its own starts reading as ended ({@link HttpServletRequestImpl#endExchange()}): a
+ * thread of the application that outlives the request never reads the next one (BUG-20261216-03). An
+ * optional hook runs before the release: the bridge waits there for the end of a committed response's
+ * pipeline (BUG-20261205-87).
  *
- * <p>The wrapper is a plain {@link Body} to chappe: a {@code FileBody} delegate loses chappe's
- * sendfile path (its bytes are copied through {@link Body#asInputStream()}). The bridge never wraps
- * an upgrade response, which chappe recognises by its type.</p>
+ * <p>The response is its own body, so the hook costs one object. To chappe it is a plain
+ * {@link Body}: a {@code FileBody} delegate loses chappe's sendfile path (its bytes are copied through
+ * {@link Body#asInputStream()}). The bridge never wraps an upgrade response, which chappe recognises by
+ * its type.</p>
  *
  * <p>Everything else (status, headers, trailers, the body's bytes and length) is the delegate's,
  * read lazily, so trailers are still evaluated after the body ({@link FoyResponse}).</p>
  */
-final class InputHandBackResponse implements Response {
+final class InputHandBackResponse implements Response, Body {
 
     private static final Runnable NOTHING = () -> { /* nothing to wait for before the release */ };
 
     private final Response delegate;
-    private final Body body;
+    private final Body delegateBody;
+    private final Runnable beforeRelease;
+    private final List<HttpServletRequestImpl> requests;
+    private final Future<?> pipelineEnded;
+    private boolean released;
 
-    InputHandBackResponse(Response delegate, Runnable afterRelease) {
-        this(delegate, NOTHING, afterRelease);
+    /** A response handed to chappe once the pipeline of {@code requests} ended. */
+    InputHandBackResponse(Response delegate, List<HttpServletRequestImpl> requests) {
+        this(delegate, NOTHING, requests, null);
     }
 
     /**
-     * Same, and {@code beforeRelease} runs first, on chappe's thread, before the delegate's body is
-     * released: while it runs, chappe holds the exchange (an HTTP/1.x connection reads no next
-     * request, the request body is not drained).
+     * Same, for a response handed to chappe while the pipeline may still run: {@code beforeRelease} runs
+     * first, on chappe's thread, before the delegate's body is released. While it runs, chappe holds the
+     * exchange (an HTTP/1.x connection reads no next request, the request body is not drained). The
+     * requests end only when {@code pipelineEnded} is done by then: otherwise chappe closes the
+     * connection, which reads no next request, and the servlet still running keeps reading its own.
      */
-    InputHandBackResponse(Response delegate, Runnable beforeRelease, Runnable afterRelease) {
+    InputHandBackResponse(Response delegate, Runnable beforeRelease, List<HttpServletRequestImpl> requests,
+                          Future<?> pipelineEnded) {
         this.delegate = delegate;
-        this.body = new HookedBody(delegate.body(), beforeRelease, afterRelease);
+        Body body = delegate.body();
+        this.delegateBody = body == null ? Body.empty() : body;
+        this.beforeRelease = beforeRelease;
+        this.requests = requests;
+        this.pipelineEnded = pipelineEnded;
     }
 
     @Override public StatusCode status() { return delegate.status(); }
     @Override public Headers headers() { return delegate.headers(); }
-    @Override public Body body() { return body; }
+    @Override public Body body() { return this; }
     @Override public Headers trailers() { return delegate.trailers(); }
 
-    private static final class HookedBody implements Body {
-        private final Body delegate;
-        private final Runnable beforeRelease;
-        private final Runnable afterRelease;
-        private final AtomicBoolean released = new AtomicBoolean();
+    @Override public long contentLength() { return delegateBody.contentLength(); }
+    @Override public InputStream asInputStream() { return delegateBody.asInputStream(); }
+    @Override public Flow.Publisher<ByteBuffer> asPublisher() { return delegateBody.asPublisher(); }
 
-        HookedBody(Body delegate, Runnable beforeRelease, Runnable afterRelease) {
-            this.delegate = delegate == null ? Body.empty() : delegate;
-            this.beforeRelease = beforeRelease;
-            this.afterRelease = afterRelease;
+    @Override
+    public void release() {
+        if (!firstRelease()) return;
+        try {
+            beforeRelease.run();
+        } catch (RuntimeException _) {
+            // Body.release never throws; the release must happen regardless
         }
-
-        @Override public long contentLength() { return delegate.contentLength(); }
-        @Override public InputStream asInputStream() { return delegate.asInputStream(); }
-        @Override public Flow.Publisher<ByteBuffer> asPublisher() { return delegate.asPublisher(); }
-
-        @Override
-        public void release() {
-            if (!released.compareAndSet(false, true)) return;
-            try {
-                beforeRelease.run();
-            } catch (RuntimeException _) {
-                // Body.release never throws; the release must happen regardless
-            }
-            try {
-                delegate.release();
-            } catch (RuntimeException _) {
-                // Body.release never throws; the hook must run regardless
-            } finally {
-                afterRelease.run();
-            }
+        try {
+            delegateBody.release();
+        } catch (RuntimeException _) {
+            // Body.release never throws; the hook must run regardless
+        } finally {
+            endExchange();
         }
+    }
+
+    /** Whether this is the first release: chappe may release a body more than once, the hook runs once. */
+    private synchronized boolean firstRelease() {
+        if (released) return false;
+        released = true;
+        return true;
+    }
+
+    /**
+     * The request bodies are handed back, and the requests end when their pipeline did: its list is
+     * then complete, and read as it is; a pipeline that still runs may still add to it, so it is copied.
+     */
+    private void endExchange() {
+        boolean ended = pipelineEnded == null || pipelineEnded.isDone();
+        List<HttpServletRequestImpl> served = ended ? requests : List.copyOf(requests);
+        for (int i = 0; i < served.size(); i++) served.get(i).handBackInput();
+        if (!ended) return;
+        for (int i = 0; i < served.size(); i++) served.get(i).endExchange();
     }
 }

@@ -85,8 +85,12 @@ final class ExchangeHold implements Runnable {
         }
     }
 
-    /** The client left: the servlet's next write fails, as when chappe closes the body it writes. */
+    /**
+     * The client left: the servlet's next write fails, as when chappe closes the body it writes. A commit
+     * that failed before its pipe existed has no write left to fail ({@code pipe} is {@code null}).
+     */
     private void failWrites() {
+        if (pipe == null) return;
         try {
             pipe.reader().close();
         } catch (IOException _) {

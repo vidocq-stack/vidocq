@@ -187,6 +187,26 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
     }
 
     /**
+     * Chappe completed the response (trailers included) and released it, on its own thread, before it
+     * recycles its request over HTTP/1.x (BUG-20261216-03): a request that kept no copy of its own
+     * ({@link #keepOwnCopy()}, an async request) reads as ended from now on, every read throwing
+     * {@link IllegalStateException} ({@link EndedRequest}). A thread the application started without an
+     * async cycle, and that outlives {@code service()}, then never reads the next request of the
+     * connection (Servlet 6.1 section 3.13 leaves that use undefined). It costs the uncontended write
+     * lock and one compare-and-set, no allocation; HTTP/2 hands each stream a request nothing recycles,
+     * which is left as it is. Never throws.
+     */
+    void endExchange() {
+        if (chappe == null || chappe.version() == io.vidocq.chappe.api.HttpVersion.HTTP_2) return;
+        long held = sourceSwap.writeLock();
+        try {
+            source.compareAndSet(chappe, EndedRequest.INSTANCE); // a kept copy stays
+        } finally {
+            sourceSwap.unlockWrite(held);
+        }
+    }
+
+    /**
      * The client certificate chain of the connection, leaf first, as the TLS handshake delivered it:
      * a fresh array, empty on a plain connection or when the client sent no certificate. It is read
      * from the connection, never from the request attribute an application can change.

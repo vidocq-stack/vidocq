@@ -31,6 +31,41 @@
 - Behaviour change: a listener after a failing one is now told of the event, where it was skipped.
 - Status: Fixed.
 
+## BUG-20261216-03 — A thread the application keeps past `service()` reads the next request of an HTTP/1.1 connection
+
+- Date: 2026-12-16.
+- Status: fixed on `fix/foy-http1-request-end`. Closes BUG-20261212-16.
+- Module: `foy-core` (`ChappeServletBridge`, `InputHandBackResponse`, `ExchangeHold`, `HttpServletRequestImpl`).
+- Symptom: over HTTP/1.x, a servlet that hands its `HttpServletRequest` to a thread of its own without calling
+  `startAsync()`, and returns, leaves that thread reading Chappe's connection-scoped `Request` live. Once the
+  response was written, Chappe parses the next request of the keep-alive connection into that `Request`: the thread
+  read the next request's method, URI, headers, cookies and parameters (behind a proxy that reuses its connections,
+  another user's `Authorization` or session cookie). Only a request that opened an async cycle kept its own copy
+  (BUG-20261205-87). Worse, when the head of a committing response could not be built (a `RuntimeException` while
+  building it, such as a session cookie whose name the cookie rules refuse), Chappe answered its own 500 at once and
+  kept the connection: the servlet still running, its filters, its `requestDestroyed` listeners and the copy of an
+  async request read the next request.
+- Repro: `StrayThreadAfterTheExchangeEndToEndTest`: `GET /first` with `X-User: alice` starts a virtual thread and
+  returns; `GET /second` with `X-User: bob` follows on the same connection; while it is in service, the thread reads
+  the first request: it got `GET /second bob ... bob` (buffered, committed, 204, with trailer fields, after an error
+  page, after an `Error` that escaped the servlet, through a forward or an include, pipelined in one write). With a
+  failed commit, the servlet itself read `bob` while it still ran
+  (`aFailedCommitHoldsTheNextRequestUntilThePipelineEnded`).
+- Cause: nothing marked the end of a non-async request's exchange. Doing it at the end of the pipeline is too early:
+  a buffered response's trailer supplier runs after the pipeline, when Chappe writes the last chunk, and may still
+  read the request. A failed commit failed the head, so nothing of Foy's held the exchange.
+- Fix: on HTTP/1.x every response of a servlet request is wrapped so that its body's release, which Chappe runs once
+  the response and its trailers went out and before it recycles its `Request`, ends the requests: a request that kept
+  no copy then reads as `EndedRequest`, every read throwing `IllegalStateException`. A committed response's requests
+  end there only once the pipeline ended (otherwise Chappe closes the connection and reads no next request, and the
+  servlet still running keeps its request); when Chappe answers a failed pipeline on its own, the requests end before
+  it gets the failure. A failed commit over HTTP/1.x hands Chappe a 500 held as a committed body is (`ExchangeHold`,
+  which now accepts a missing pipe): the next request waits for the pipeline, then is served. An async request keeps
+  reading its copy; HTTP/2 is unchanged (a request per stream). No Chappe change: `Body.release()` already runs on every exit after a handler returned a response. Cost on the hot path: one
+  wrapper object per buffered HTTP/1.x response (the wrapper is now its own body and holds no lambda nor atomic, and
+  a successful buffered response no longer streams over its requests, so a committed response allocates fewer
+  objects than before), an uncontended write lock and one compare-and-set per request.
+
 ## BUG-20261214-28 — WebSocket: the same-origin check could not refuse an `http://` page on a TLS server
 
 - Date: 2026-12-14.
@@ -412,9 +447,9 @@
   Swapping every HTTP/1.x request to an `EndedRequest` at that point is not enough on its own: a buffered
   response's trailer supplier, which Chappe runs after the pipeline and before it recycles the `Request`, may still
   read the request.
-- Status: Open. Servlet 6.1 section 3.13 leaves the use of a request object outside `service()` (without an async
-  cycle) undefined. Fix: make the request read as ended (`IllegalStateException`) once Chappe released the
-  exchange, from a hook every HTTP/1.x response gets, not at the end of the pipeline.
+- Status: fixed by BUG-20261216-03 (`fix/foy-http1-request-end`). Servlet 6.1 section 3.13 leaves the use of a
+  request object outside `service()` (without an async cycle) undefined: the request now reads as ended
+  (`IllegalStateException`) once Chappe released the response, from a hook every HTTP/1.x response gets.
 
 ## BUG-20261211-24 — Two servlets that one `web.xml` maps on the same pattern are accepted
 

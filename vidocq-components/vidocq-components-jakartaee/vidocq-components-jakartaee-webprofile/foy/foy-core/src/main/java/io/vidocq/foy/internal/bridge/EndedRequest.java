@@ -35,9 +35,10 @@ import java.util.OptionalLong;
 
 /**
  * What a servlet request reads once its exchange ended without a copy of chappe's request
- * ({@link RequestCopy} failed): every read throws {@link IllegalStateException}, so a thread that
- * outlives the request fails cleanly instead of reading the request chappe recycled for the next
- * one of the connection (BUG-20261205-87).
+ * ({@link RequestCopy} failed, or the request opened no async cycle and its response was completed):
+ * every read throws {@link IllegalStateException}, so a thread that outlives the request fails
+ * cleanly instead of reading the request chappe recycled for the next one of the connection
+ * (BUG-20261205-87, BUG-20261216-03).
  */
 final class EndedRequest implements Request {
 

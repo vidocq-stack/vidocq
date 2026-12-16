@@ -277,10 +277,12 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         pipelineEnded.complete(null);
         try {
             if (res.isStreaming()) endLiveBody(res, failure);
-            else deliverBuffered(requests, head, response, failure);
+            else deliverBuffered(request, requests, head, response, failure);
         } finally {
             // Last guard: chappe's thread must never park on a head nobody settles.
-            if (!head.isDone()) head.fail(new IllegalStateException("the response head was never settled"));
+            if (!head.isDone()) {
+                failHead(head, requests, new IllegalStateException("the response head was never settled"));
+            }
         }
     }
 
@@ -309,17 +311,31 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
     /**
      * A response that never committed: the whole response goes out now (or chappe's 500 on
      * failure). A body pump still blocked on a read (a silent client) must not hold the response
-     * back: chappe waits for it only once the response is delivered.
+     * back: chappe waits for it only once the response is delivered. Over HTTP/1.x the requests end
+     * once chappe completed and released the response, before it recycles its request
+     * (BUG-20261216-03); when chappe answers on its own, they end before it gets the failure.
      */
-    private static void deliverBuffered(List<HttpServletRequestImpl> requests, ResponseHead head,
+    private static void deliverBuffered(Request request, List<HttpServletRequestImpl> requests, ResponseHead head,
                                         Response response, Throwable failure) {
-        boolean handBack = requests.stream().anyMatch(HttpServletRequestImpl::needsInputHandBack);
         if (failure != null) {
-            if (handBack) head.complete(handBack(plainInternalServerError(), requests));
-            else head.fail(failure);
+            if (requests.stream().anyMatch(HttpServletRequestImpl::needsInputHandBack)) {
+                head.complete(handBack(plainInternalServerError(), requests));
+            } else {
+                failHead(head, requests, failure);
+            }
         } else if (response != null) {
-            head.complete(handBack ? handBack(response, requests) : response);
+            boolean ends = request.version() != HttpVersion.HTTP_2 && !requests.isEmpty();
+            head.complete(ends ? handBack(response, requests) : response);
         }
+    }
+
+    /**
+     * Chappe answers on its own ({@code failure}): no response of Foy's is released, so the requests end
+     * now, after their pipeline and before chappe may recycle its request (BUG-20261216-03).
+     */
+    private static void failHead(ResponseHead head, List<HttpServletRequestImpl> requests, Throwable failure) {
+        for (int i = 0; i < requests.size(); i++) requests.get(i).endExchange();
+        head.fail(failure);
     }
 
     /** A committed response: its live body ends, or is aborted after a failure. */
@@ -363,20 +379,18 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
             long length = bodyless && http2 ? -1 : res.declaredContentLength();
             response = toChappeResponse(res, Body.of(pipe.reader(), length));
         } catch (RuntimeException e) {
-            // The head cannot be built: chappe answers its plain 500 instead of waiting forever,
-            // and the servlet's writes fail from now on. An Error reaches the pipeline's boundary
-            // (runPipeline), which settles the head or aborts the live body the same way.
+            // An Error reaches the pipeline's boundary (runPipeline), which settles the head or aborts
+            // the live body the same way.
             var failure = new IOException("committing the response failed", e);
-            head.fail(failure);
-            if (pipe == null) res.startStreaming();
-            res.abortBody(failure);
+            failCommit(request, requests, head, pipelineEnded, res, pipe, failure);
             throw failure;
         }
         // A ReadListener may still be set after the commit: on HTTP/1.x the body's release waits for
         // its pump, after the response went out and before chappe drains the request body; and it
         // first waits for the pipeline.
         if (!http2) {
-            response = handBack(response, requests, new ExchangeHold(request, pipe, bodyless, pipelineEnded));
+            response = handBack(response, requests, new ExchangeHold(request, pipe, bodyless, pipelineEnded),
+                    pipelineEnded);
         }
         if (!head.complete(response)) {
             // chappe stopped waiting (server stop): fail the servlet's next write.
@@ -385,31 +399,51 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
     }
 
     /**
+     * The head of a committing response cannot be built: chappe gets a plain 500 instead of waiting
+     * forever, and the servlet's writes fail from now on. Over HTTP/1.x the 500 holds the exchange as a
+     * committed body does ({@link ExchangeHold}, with no pipe when the failure came before it): chappe's
+     * answer of its own kept the connection and read the next request into the {@link Request} the
+     * servlet, its filters and its listeners still read; the requests now end once the pipeline did
+     * (BUG-20261216-03). Over HTTP/2, which hands each stream a request of its own, chappe answers.
+     */
+    private static void failCommit(Request request, List<HttpServletRequestImpl> requests, ResponseHead head,
+                                   CompletableFuture<Void> pipelineEnded, HttpServletResponseImpl res,
+                                   ResponsePipe pipe, IOException failure) {
+        if (request.version() == HttpVersion.HTTP_2) {
+            head.fail(failure);
+        } else {
+            var hold = new ExchangeHold(request, pipe, false, pipelineEnded);
+            head.complete(handBack(plainInternalServerError(), requests, hold, pipelineEnded));
+        }
+        if (pipe == null) res.startStreaming();
+        res.abortBody(failure);
+    }
+
+    /**
      * {@code response}, whose body's release hands the request body back from the pumps of
      * {@code requests} ({@link HttpServletRequestImpl#handBackInput()}). Chappe releases the body
      * after the response was written, or on a failed exit, and before it drains the unread request
      * body or closes the connection: a silent client never holds the response back, chappe never
      * reads the body concurrently with a pump, and a pump still blocked on a read is interrupted
-     * (the connection closes) so nothing waits without bound. An upgrade response
-     * ({@link ConnectionUpgrade}, {@link WebSocketUpgrade}) is never wrapped: chappe recognises it
-     * by its type. The wrapper hides a {@code FileBody} from chappe's sendfile path; it is applied
-     * at every HTTP/1.x commit (a listener may still be set) and to a buffered response only while
-     * a pump is alive.
+     * (the connection closes) so nothing waits without bound. The same release ends the requests
+     * ({@link HttpServletRequestImpl#endExchange()}), once the response and its trailers went out.
+     * An upgrade response ({@link ConnectionUpgrade}, {@link WebSocketUpgrade}) is never wrapped:
+     * chappe recognises it by its type. The wrapper hides a {@code FileBody} from chappe's sendfile
+     * path; it is applied to every HTTP/1.x response of a servlet request, committed or buffered,
+     * never over HTTP/2, which hands each stream a request of its own and has no pump to hand back.
      */
     private static Response handBack(Response response, List<HttpServletRequestImpl> requests) {
         if (response instanceof ConnectionUpgrade || response instanceof WebSocketUpgrade) return response;
-        return new InputHandBackResponse(response, () -> handBackInputs(requests));
+        return new InputHandBackResponse(response, requests);
     }
 
-    /** {@link #handBack(Response, List)}, whose release runs {@code beforeRelease} first, on chappe's thread. */
+    /**
+     * {@link #handBack(Response, List)} at a commit, while the pipeline may still run: the release runs
+     * {@code beforeRelease} first, on chappe's thread, and ends the requests only once {@code pipelineEnded}.
+     */
     private static Response handBack(Response response, List<HttpServletRequestImpl> requests,
-                                     Runnable beforeRelease) {
-        return new InputHandBackResponse(response, beforeRelease, () -> handBackInputs(requests));
-    }
-
-
-    private static void handBackInputs(List<HttpServletRequestImpl> requests) {
-        for (HttpServletRequestImpl r : List.copyOf(requests)) r.handBackInput();
+                                     Runnable beforeRelease, CompletableFuture<Void> pipelineEnded) {
+        return new InputHandBackResponse(response, beforeRelease, requests, pipelineEnded);
     }
 
     /**
