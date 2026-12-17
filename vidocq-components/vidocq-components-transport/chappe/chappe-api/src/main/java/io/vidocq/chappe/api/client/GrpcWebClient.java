@@ -204,7 +204,8 @@ public final class GrpcWebClient {
                 // The scheduled completion is dropped as soon as the body completes otherwise.
                 result.completeOnTimeout(null, saturatedNanos(timeout), TimeUnit.NANOSECONDS);
             }
-            result.thenAccept(bytes -> {
+            // Only the cancellation on a timed-out body matters here: nothing waits on this stage.
+            var _ = result.thenAccept(bytes -> {
                 if (bytes == null) subscription.cancel();
             });
             subscription.request(Long.MAX_VALUE);
