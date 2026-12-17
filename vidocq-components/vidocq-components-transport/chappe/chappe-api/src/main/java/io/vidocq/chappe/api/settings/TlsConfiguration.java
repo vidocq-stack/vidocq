@@ -19,8 +19,6 @@
  */
 package io.vidocq.chappe.api.settings;
 
-import io.vidocq.chappe.api.ClientAuth;
-
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -29,6 +27,8 @@ import java.util.Optional;
 import java.util.TreeSet;
 
 import javax.net.ssl.SSLContext;
+
+import io.vidocq.chappe.api.ClientAuth;
 
 /**
  * The TLS listeners of the configuration: the {@value ListenerSettings#HTTPS} listener of {@code https.*} and
@@ -51,6 +51,7 @@ final class TlsConfiguration {
     static final String KEY_STORE = TLS_PREFIX + TlsMaterial.KEY_STORE;
     /** What the keys of a listener of {@code listeners} start with, its name next. */
     static final String LISTENER_PREFIX = "listener.";
+
     static final String INSECURE_REQUESTS = InsecureRequests.KEY;
     /** The HSTS keys of the {@value ListenerSettings#HTTPS} listener ({@link Hsts}). */
     static final String HSTS_PREFIX = HTTPS_PREFIX + "hsts.";
@@ -75,8 +76,7 @@ final class TlsConfiguration {
      *                    ({@link InsecureRequests})
      * @param hsts        the {@code Strict-Transport-Security} header it adds to every response, {@code null} for none
      */
-    record Https(String host, int port, SSLContext sslContext, ClientAuth clientAuth, boolean httpEnabled,
-                 Hsts hsts) {}
+    record Https(String host, int port, SSLContext sslContext, ClientAuth clientAuth, boolean httpEnabled, Hsts hsts) {}
 
     /** A listener of {@code listeners}, where it binds: its TLS keys are those of its name. */
     record Placed(String name, String host, int port) {}
@@ -143,7 +143,8 @@ final class TlsConfiguration {
             return Optional.empty();
         }
         if (ListenerSettings.DEFAULT.equals(listener.name())) {
-            throw new IllegalArgumentException(TlsMaterial.named(settings, set) + " set, but the " + ListenerSettings.DEFAULT
+            throw new IllegalArgumentException(TlsMaterial.named(settings, set) + " set, but the "
+                    + ListenerSettings.DEFAULT
                     + " listener speaks plain HTTP: the " + ListenerSettings.HTTPS + " listener serves its mounts over"
                     + " TLS, " + new TlsMaterial(settings, TLS_PREFIX).keyMaterialHint());
         }
@@ -154,8 +155,13 @@ final class TlsConfiguration {
                     + "' to speak TLS");
         }
         Hsts hsts = Hsts.read(settings, hstsPrefix).orElse(null);
-        return Optional.of(new Https(listener.host(), listener.port(), tls.get().sslContext(), tls.get().clientAuth(),
-                true, hsts));
+        return Optional.of(new Https(
+                listener.host(),
+                listener.port(),
+                tls.get().sslContext(),
+                tls.get().clientAuth(),
+                true,
+                hsts));
     }
 
     /**
@@ -170,12 +176,14 @@ final class TlsConfiguration {
         String keys = TlsMaterial.named(settings, set);
         if (ListenerSettings.DEFAULT.equals(listener.name())) {
             throw new IllegalArgumentException(keys + " set, but the " + ListenerSettings.DEFAULT + " listener speaks"
-                    + " plain HTTP, where HSTS is ignored: the " + ListenerSettings.HTTPS + " listener serves its mounts"
+                    + " plain HTTP, where HSTS is ignored: the " + ListenerSettings.HTTPS
+                    + " listener serves its mounts"
                     + " over TLS, with " + settings.name(HSTS_PREFIX) + "*");
         }
         throw new IllegalArgumentException(keys + " set, but the listener '" + listener.name() + "' speaks plain"
-                + " HTTP, where HSTS is ignored: " + new TlsMaterial(settings, LISTENER_PREFIX + listener.name()
-                + ".tls.").keyMaterialHint() + ", for it to speak TLS");
+                + " HTTP, where HSTS is ignored: "
+                + new TlsMaterial(settings, LISTENER_PREFIX + listener.name() + ".tls.").keyMaterialHint()
+                + ", for it to speak TLS");
     }
 
     /**
@@ -218,8 +226,8 @@ final class TlsConfiguration {
         } catch (NumberFormatException _) {
             // reported below
         }
-        throw new IllegalArgumentException(settings.name(HTTPS_PORT) + " must be a port, 0 to 65535, got '" + raw.get()
-                + "'");
+        throw new IllegalArgumentException(
+                settings.name(HTTPS_PORT) + " must be a port, 0 to 65535, got '" + raw.get() + "'");
     }
 
     /** The value of {@code key}, trimmed, empty when unset or blank. */

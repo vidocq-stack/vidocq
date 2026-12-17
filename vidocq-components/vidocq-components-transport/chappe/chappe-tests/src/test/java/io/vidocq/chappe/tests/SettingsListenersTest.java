@@ -19,13 +19,9 @@
  */
 package io.vidocq.chappe.tests;
 
-import io.vidocq.chappe.api.Handler;
-import io.vidocq.chappe.api.Response;
-import io.vidocq.chappe.api.Server;
-import io.vidocq.chappe.api.settings.ChappeSettings;
-import io.vidocq.chappe.api.settings.Listeners;
-import io.vidocq.chappe.api.settings.ServerSettings;
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -36,9 +32,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import io.vidocq.chappe.api.Handler;
+import io.vidocq.chappe.api.Response;
+import io.vidocq.chappe.api.Server;
+import io.vidocq.chappe.api.settings.ChappeSettings;
+import io.vidocq.chappe.api.settings.Listeners;
+import io.vidocq.chappe.api.settings.ServerSettings;
+
+import org.junit.jupiter.api.Test;
 
 /**
  * {@code ServerSettings.listen}: an application that uses Chappe alone starts one server per listener of its
@@ -46,14 +47,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class SettingsListenersTest {
 
-    private static final Handler HELLO = request -> Response.ok(request.scheme() + " " + request.remoteAddress()
-            .getAddress().getHostAddress());
+    private static final Handler HELLO = request -> Response.ok(
+            request.scheme() + " " + request.remoteAddress().getAddress().getHostAddress());
 
     @Test
     void eachListenerOfTheSettingsServesTheHandler() throws Exception {
-        ChappeSettings settings = ChappeSettings.of(Map.of("listeners", "default,admin",
-                "http.host", "127.0.0.1", "http.port", "0",
-                "listener.admin.host", "127.0.0.1", "listener.admin.port", "0"));
+        ChappeSettings settings = ChappeSettings.of(Map.of(
+                "listeners",
+                "default,admin",
+                "http.host",
+                "127.0.0.1",
+                "http.port",
+                "0",
+                "listener.admin.host",
+                "127.0.0.1",
+                "listener.admin.port",
+                "0"));
 
         try (Listeners listeners = ServerSettings.read(settings).listen(HELLO)) {
             assertEquals(List.of("default", "admin"), listeners.names());
@@ -74,11 +83,12 @@ class SettingsListenersTest {
     /** {@code http.proxy.trusted}: the handler sees the request as its client sent it to the proxy. */
     @Test
     void aListenerSeesARequestAsItsTrustedProxiesForwardedIt() throws Exception {
-        Map<String, String> values = new HashMap<>(Map.of("http.host", "127.0.0.1", "http.port", "0",
-                "http.max-connections", "50"));
+        Map<String, String> values =
+                new HashMap<>(Map.of("http.host", "127.0.0.1", "http.port", "0", "http.max-connections", "50"));
         Map<String, String> forwarded = Map.of("Forwarded", "for=203.0.113.9;proto=https");
 
-        try (Listeners untrusting = ServerSettings.read(ChappeSettings.of(values)).listen(HELLO)) {
+        try (Listeners untrusting =
+                ServerSettings.read(ChappeSettings.of(values)).listen(HELLO)) {
             untrusting.start();
             Server server = untrusting.server("default").orElseThrow();
             assertEquals("http 127.0.0.1", get(server, forwarded), "nobody is trusted: the header is not read");
@@ -96,7 +106,8 @@ class SettingsListenersTest {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/"))
                 .timeout(Duration.ofSeconds(5));
         headers.forEach(request::header);
-        try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()) {
+        try (HttpClient client =
+                HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()) {
             HttpResponse<String> response = client.send(request.GET().build(), HttpResponse.BodyHandlers.ofString());
             assertEquals(200, response.statusCode());
             return response.body();

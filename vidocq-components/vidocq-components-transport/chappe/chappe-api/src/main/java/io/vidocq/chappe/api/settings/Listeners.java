@@ -19,12 +19,12 @@
  */
 package io.vidocq.chappe.api.settings;
 
-import io.vidocq.chappe.api.Server;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+
+import io.vidocq.chappe.api.Server;
 
 /**
  * The servers of {@link ServerSettings#listen}, one per listener, started and stopped together.

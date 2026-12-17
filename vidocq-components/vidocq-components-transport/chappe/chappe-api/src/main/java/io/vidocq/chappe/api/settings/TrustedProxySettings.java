@@ -19,10 +19,10 @@
  */
 package io.vidocq.chappe.api.settings;
 
+import java.net.InetAddress;
+
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Server;
-
-import java.net.InetAddress;
 
 /**
  * The reverse proxies a listener trusts to say the scheme, the client address and the host of a request:

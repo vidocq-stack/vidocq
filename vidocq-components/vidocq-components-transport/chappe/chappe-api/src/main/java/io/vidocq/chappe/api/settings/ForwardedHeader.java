@@ -149,7 +149,8 @@ final class ForwardedHeader {
         String[] read = new String[READ.size()];
         for (String pair : cut(text, ';')) {
             int equals = pair.indexOf('=');
-            String value = equals < 1 ? null : unquote(pair.substring(equals + 1).trim());
+            String value =
+                    equals < 1 ? null : unquote(pair.substring(equals + 1).trim());
             if (value == null) {
                 return Element.MALFORMED;
             }

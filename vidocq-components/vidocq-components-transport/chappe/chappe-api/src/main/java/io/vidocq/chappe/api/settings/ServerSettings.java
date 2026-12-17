@@ -19,16 +19,16 @@
  */
 package io.vidocq.chappe.api.settings;
 
-import io.vidocq.chappe.api.Handler;
-import io.vidocq.chappe.api.Server;
-import io.vidocq.chappe.api.WebSocketOrigins;
-
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.IntSupplier;
+
+import io.vidocq.chappe.api.Handler;
+import io.vidocq.chappe.api.Server;
+import io.vidocq.chappe.api.WebSocketOrigins;
 
 /**
  * What {@link ChappeSettings} say of the listeners of an application, read and checked once: a mistake in a key is an
@@ -65,6 +65,7 @@ public final class ServerSettings {
     static final String WEBSOCKET_ORIGINS = "websocket.allowed-origins";
     /** {@code true}, the default, makes the server's own origin match the scheme of the connection. */
     static final String WEBSOCKET_SAME_SCHEME = "websocket.require-same-scheme";
+
     static final String LISTENERS = "listeners";
     static final String HTTP_HOST = "http.host";
     static final String HTTP_PORT = "http.port";
@@ -73,6 +74,7 @@ public final class ServerSettings {
     private static final String DEFAULT_HOST = "0.0.0.0";
     /** The port of the {@value ListenerSettings#DEFAULT} listener when the settings name none. */
     private static final int DEFAULT_PORT = 8080;
+
     private static final int MAX_PORT = 65_535;
 
     private final ChappeSettings settings;
@@ -86,17 +88,23 @@ public final class ServerSettings {
         this.settings = settings;
         this.webSocketOrigins = webSocketOrigins(settings);
         List<TlsConfiguration.Placed> placed = placed(settings);
-        String httpHost = placed.stream().filter(listener -> ListenerSettings.DEFAULT.equals(listener.name()))
-                .map(TlsConfiguration.Placed::host).findFirst().orElse(DEFAULT_HOST);
-        TlsConfiguration.Https ofHttps = TlsConfiguration.from(settings, httpHost).orElse(null);
-        this.https = ofHttps == null ? null
-                : new ListenerSettings(ListenerSettings.HTTPS, ofHttps.host(), ofHttps.port(), new TlsSettings(ofHttps));
+        String httpHost = placed.stream()
+                .filter(listener -> ListenerSettings.DEFAULT.equals(listener.name()))
+                .map(TlsConfiguration.Placed::host)
+                .findFirst()
+                .orElse(DEFAULT_HOST);
+        TlsConfiguration.Https ofHttps =
+                TlsConfiguration.from(settings, httpHost).orElse(null);
+        this.https = ofHttps == null
+                ? null
+                : new ListenerSettings(
+                        ListenerSettings.HTTPS, ofHttps.host(), ofHttps.port(), new TlsSettings(ofHttps));
         Map<String, TlsConfiguration.Https> ownTls = TlsConfiguration.ofListeners(settings, placed);
         List<ListenerSettings> all = new ArrayList<>(placed.size());
         for (TlsConfiguration.Placed listener : placed) {
             TlsConfiguration.Https tls = ownTls.get(listener.name());
-            all.add(new ListenerSettings(listener.name(), listener.host(), listener.port(),
-                    tls == null ? null : new TlsSettings(tls)));
+            all.add(new ListenerSettings(
+                    listener.name(), listener.host(), listener.port(), tls == null ? null : new TlsSettings(tls)));
         }
         this.listeners = List.copyOf(all);
         // http.insecure-requests says something once there is an HTTPS listener, which it needs.
@@ -208,7 +216,8 @@ public final class ServerSettings {
             Optional<TrustedProxySettings> trusted = proxies(listener.name());
             Handler served = handler;
             if (isDefault && insecureRequests == InsecureRequests.REDIRECT) {
-                served = redirectToHttps(() -> group.port(ListenerSettings.HTTPS), trusted.isPresent() ? handler : null);
+                served =
+                        redirectToHttps(() -> group.port(ListenerSettings.HTTPS), trusted.isPresent() ? handler : null);
             }
             servers.put(listener.name(), server(listener, served, trusted));
         }
@@ -222,7 +231,9 @@ public final class ServerSettings {
         Handler served = listener.tls().map(tls -> tls.withHsts(handler)).orElse(handler);
         // Outermost: HSTS, the redirect to HTTPS and the handler all read the request the client sent.
         Handler seen = trusted.map(proxies -> proxies.apply(served)).orElse(served);
-        Server.Builder builder = applyLimits(Server.builder()).host(listener.host()).port(listener.port())
+        Server.Builder builder = applyLimits(Server.builder())
+                .host(listener.host())
+                .port(listener.port())
                 .handler(seen);
         trusted.ifPresent(proxies -> proxies.applyTo(builder));
         listener.tls().ifPresent(tls -> tls.applyTo(builder));
@@ -233,7 +244,8 @@ public final class ServerSettings {
         String key = settings.name(WEBSOCKET_ORIGINS);
         WebSocketOrigins origins;
         try {
-            origins = WebSocketOrigins.parse(settings.value(WEBSOCKET_ORIGINS).orElse(null)).configuredBy(key);
+            origins = WebSocketOrigins.parse(settings.value(WEBSOCKET_ORIGINS).orElse(null))
+                    .configuredBy(key);
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException(key + " is invalid: " + e.getMessage(), e);
         }
@@ -246,7 +258,9 @@ public final class ServerSettings {
     /** Where each listener of {@value #LISTENERS} binds. */
     private static List<TlsConfiguration.Placed> placed(ChappeSettings settings) {
         List<String> names = new ArrayList<>();
-        for (String raw : TlsMaterial.value(settings, LISTENERS).orElse(ListenerSettings.DEFAULT).split(",")) {
+        for (String raw : TlsMaterial.value(settings, LISTENERS)
+                .orElse(ListenerSettings.DEFAULT)
+                .split(",")) {
             if (!raw.isBlank()) {
                 names.add(raw.trim());
             }
@@ -263,11 +277,11 @@ public final class ServerSettings {
             String host = TlsMaterial.value(settings, hostKey).orElse(DEFAULT_HOST);
             Optional<String> port = TlsMaterial.value(settings, portKey);
             if (port.isEmpty() && !isDefault) {
-                throw new IllegalStateException("Missing port configuration for listener '" + name + "' ("
-                        + settings.name(portKey) + ")");
+                throw new IllegalStateException(
+                        "Missing port configuration for listener '" + name + "' (" + settings.name(portKey) + ")");
             }
-            placed.add(new TlsConfiguration.Placed(name, host,
-                    port.isEmpty() ? DEFAULT_PORT : port(settings.name(portKey), port.get())));
+            placed.add(new TlsConfiguration.Placed(
+                    name, host, port.isEmpty() ? DEFAULT_PORT : port(settings.name(portKey), port.get())));
         }
         return placed;
     }

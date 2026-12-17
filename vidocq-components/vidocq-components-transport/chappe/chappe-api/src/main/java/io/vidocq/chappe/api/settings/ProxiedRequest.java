@@ -19,13 +19,13 @@
  */
 package io.vidocq.chappe.api.settings;
 
-import io.vidocq.chappe.api.ForwardingRequest;
-import io.vidocq.chappe.api.Headers;
-import io.vidocq.chappe.api.Request;
-
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.util.Optional;
+
+import io.vidocq.chappe.api.ForwardingRequest;
+import io.vidocq.chappe.api.Headers;
+import io.vidocq.chappe.api.Request;
 
 /**
  * A request of a listener that trusts proxies, as the handlers see it ({@link ForwardedRequests}).
@@ -53,8 +53,8 @@ final class ProxiedRequest implements ForwardingRequest {
      * @param forwarded     whether a trusted proxy sent the request; {@code false} for a request of any other
      *                      peer, whose forwarding headers were removed
      */
-    ProxiedRequest(Request delegate, InetSocketAddress remoteAddress, String scheme, Headers headers,
-                   boolean forwarded) {
+    ProxiedRequest(
+            Request delegate, InetSocketAddress remoteAddress, String scheme, Headers headers, boolean forwarded) {
         this.delegate = delegate;
         this.remoteAddress = remoteAddress;
         this.scheme = scheme;
@@ -115,7 +115,10 @@ final class ProxiedRequest implements ForwardingRequest {
         URI received = delegate.uri();
         String host = headers.firstOrNull(HOST);
         String receivedHost = delegate.headers().firstOrNull(HOST);
-        if (!forwarded || received == null || host == null || received.getRawAuthority() == null
+        if (!forwarded
+                || received == null
+                || host == null
+                || received.getRawAuthority() == null
                 || !received.getRawAuthority().equalsIgnoreCase(receivedHost)) {
             return received;
         }

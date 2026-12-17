@@ -19,15 +19,15 @@
  */
 package io.vidocq.chappe.api.settings;
 
-import org.junit.jupiter.api.Test;
-
-import java.net.InetAddress;
-import java.util.List;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.net.InetAddress;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
 
 /** The addresses and CIDR ranges of {@code vidocq.http.proxy.trusted}. */
 class TrustedProxiesTest {
@@ -90,10 +90,20 @@ class TrustedProxiesTest {
 
     @Test
     void anEntryThatIsNoAddressOrRangeIsRefusedWithItsKey() {
-        for (String value : List.of("proxy.example.com", "localhost", "10.0.0.0/33", "::1/129", "10.0.0.0/-1",
-                "10.0.0.0/+8", "10.0.0.0/x", "10.0.0.0/", "10.0.0/8", "*", "[::1]")) {
-            IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-                    () -> TrustedProxies.parse(KEY, value), value);
+        for (String value : List.of(
+                "proxy.example.com",
+                "localhost",
+                "10.0.0.0/33",
+                "::1/129",
+                "10.0.0.0/-1",
+                "10.0.0.0/+8",
+                "10.0.0.0/x",
+                "10.0.0.0/",
+                "10.0.0/8",
+                "*",
+                "[::1]")) {
+            IllegalArgumentException refused =
+                    assertThrows(IllegalArgumentException.class, () -> TrustedProxies.parse(KEY, value), value);
 
             assertTrue(refused.getMessage().startsWith(KEY + ": "), refused.getMessage());
             assertTrue(refused.getMessage().contains("'" + value + "'"), refused.getMessage());
@@ -102,8 +112,8 @@ class TrustedProxiesTest {
 
     @Test
     void anEmptyListIsRefused() {
-        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-                () -> TrustedProxies.parse(KEY, " , "));
+        IllegalArgumentException refused =
+                assertThrows(IllegalArgumentException.class, () -> TrustedProxies.parse(KEY, " , "));
 
         assertTrue(refused.getMessage().startsWith(KEY + " names no address"), refused.getMessage());
     }

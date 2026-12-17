@@ -54,8 +54,10 @@ final class ListenerSslContext extends SSLContext {
      * @param description  what the context speaks, for the startup report
      */
     ListenerSslContext(SSLContext initialised, String[] protocols, String[] cipherSuites, String description) {
-        super(new Restricted(initialised, protocols.clone(), cipherSuites.clone()),
-                initialised.getProvider(), initialised.getProtocol());
+        super(
+                new Restricted(initialised, protocols.clone(), cipherSuites.clone()),
+                initialised.getProvider(),
+                initialised.getProtocol());
         this.description = description;
     }
 

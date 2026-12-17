@@ -19,8 +19,6 @@
  */
 package io.vidocq.chappe.api.settings;
 
-import io.vidocq.chappe.api.ClientAuth;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -58,6 +56,8 @@ import javax.net.ssl.SSLEngine;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
 
+import io.vidocq.chappe.api.ClientAuth;
+
 /**
  * The TLS settings of one listener, read from the keys of one prefix into an {@link SSLContext} with the JDK alone:
  * {@code tls.} for the {@value ListenerSettings#HTTPS} listener, {@code listener.<name>.tls.} for a
@@ -92,13 +92,26 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
     static final String CIPHER_SUITES = "cipher-suites";
 
     /** The keys of a TLS prefix, without it. */
-    static final List<String> KEYS = List.of(CERT, KEY, KEY_PASSWORD, KEY_STORE, KEY_STORE_PASSWORD,
-            KEY_STORE_TYPE, KEY_ALIAS, TRUST_CERT, TRUST_STORE, TRUST_STORE_PASSWORD, TRUST_STORE_TYPE, CLIENT_AUTH,
-            PROTOCOLS, CIPHER_SUITES);
+    static final List<String> KEYS = List.of(
+            CERT,
+            KEY,
+            KEY_PASSWORD,
+            KEY_STORE,
+            KEY_STORE_PASSWORD,
+            KEY_STORE_TYPE,
+            KEY_ALIAS,
+            TRUST_CERT,
+            TRUST_STORE,
+            TRUST_STORE_PASSWORD,
+            TRUST_STORE_TYPE,
+            CLIENT_AUTH,
+            PROTOCOLS,
+            CIPHER_SUITES);
 
     private static final String TLS13 = "TLSv1.3";
     /** The protocols a listener speaks when {@value #PROTOCOLS} is not set, those of them the JDK has not disabled. */
     private static final List<String> DEFAULT_PROTOCOLS = List.of(TLS13, "TLSv1.2");
+
     private static final String DEFAULT_STORE_TYPE = "PKCS12";
     private static final String ED_DSA = "EdDSA";
     /** The algorithms a PKCS#8 key may be of, tried in turn: PKCS#8 names it by an OID the JDK does not map back. */
@@ -177,11 +190,12 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
     static void checkKeys(ChappeSettings settings, String prefix, List<String> known) {
         for (String name : keysSet(settings, prefix)) {
             String key = name.substring(prefix.length());
-            if (known.stream().noneMatch(k -> k.endsWith(".*")
-                    ? key.startsWith(k.substring(0, k.length() - 1)) : k.equals(key))) {
+            if (known.stream()
+                    .noneMatch(
+                            k -> k.endsWith(".*") ? key.startsWith(k.substring(0, k.length() - 1)) : k.equals(key))) {
                 throw new IllegalArgumentException(settings.name(name) + " is not a key of "
-                        + settings.name(prefix) + "*: " + known.stream().map(k -> settings.name(prefix + k))
-                                .collect(Collectors.joining(", ")));
+                        + settings.name(prefix) + "*: "
+                        + known.stream().map(k -> settings.name(prefix + k)).collect(Collectors.joining(", ")));
             }
         }
     }
@@ -195,8 +209,8 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
             return Optional.empty();
         }
         if (keyStore.isPresent() && (cert.isPresent() || key.isPresent())) {
-            throw new IllegalArgumentException("set either " + name(CERT) + " and " + name(KEY) + ", or "
-                    + name(KEY_STORE) + ", not both");
+            throw new IllegalArgumentException(
+                    "set either " + name(CERT) + " and " + name(KEY) + ", or " + name(KEY_STORE) + ", not both");
         }
         if (keyStore.isEmpty() && (cert.isEmpty() || key.isEmpty())) {
             throw new IllegalArgumentException(name(CERT) + " and " + name(KEY) + " go together: set both, the PEM"
@@ -204,8 +218,8 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
         }
         Optional<String> alias = value(KEY_ALIAS);
         if (alias.isPresent() && keyStore.isEmpty()) {
-            throw new IllegalArgumentException(name(KEY_ALIAS) + " names a key entry of " + name(KEY_STORE)
-                    + ": PEM files hold one key");
+            throw new IllegalArgumentException(
+                    name(KEY_ALIAS) + " names a key entry of " + name(KEY_STORE) + ": PEM files hold one key");
         }
         KeyManagerFactory keys = keyStore.isPresent()
                 ? storeKeyManagers(storeFromKeys(KEY_STORE, KEY_STORE_PASSWORD, KEY_STORE_TYPE), alias)
@@ -214,22 +228,28 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
         SSLContext context = context(keys, clientAuth);
         String[] protocols = protocols(context);
         String[] cipherSuites = cipherSuites(context, protocols);
-        StringBuilder description = new StringBuilder(String.join(", ", protocols)).append(", ")
+        StringBuilder description = new StringBuilder(String.join(", ", protocols))
+                .append(", ")
                 .append(cipherSuites.length == 0 ? "the JDK's cipher suites" : String.join(", ", cipherSuites));
-        alias.ifPresent(entry -> description.append(", key entry '").append(entry).append('\''));
+        alias.ifPresent(
+                entry -> description.append(", key entry '").append(entry).append('\''));
         if (clientAuth != ClientAuth.NONE) {
-            description.append(", client certificate ").append(value(CLIENT_AUTH).orElseThrow().toLowerCase(Locale.ROOT));
+            description
+                    .append(", client certificate ")
+                    .append(value(CLIENT_AUTH).orElseThrow().toLowerCase(Locale.ROOT));
         }
-        return Optional.of(new Tls(new ListenerSslContext(context, protocols, cipherSuites, description.toString()),
-                clientAuth));
+        return Optional.of(
+                new Tls(new ListenerSslContext(context, protocols, cipherSuites, description.toString()), clientAuth));
     }
 
     /** The context of the JDK, initialised with the server's keys and the trust material of the configuration. */
     private SSLContext context(KeyManagerFactory keys, ClientAuth clientAuth) {
         Optional<TrustManager[]> trust = trustManagers();
         if (clientAuth != ClientAuth.NONE && trust.isEmpty()) {
-            // A null trust manager array falls back to the JDK's cacerts: any certificate a public CA issued would pass.
-            throw new IllegalArgumentException(name(CLIENT_AUTH) + "=" + value(CLIENT_AUTH).orElseThrow()
+            // A null trust manager array falls back to the JDK's cacerts: any certificate a public CA issued would
+            // pass.
+            throw new IllegalArgumentException(name(CLIENT_AUTH) + "="
+                    + value(CLIENT_AUTH).orElseThrow()
                     + " needs the certificates a client may present, or their CA: set " + name(TRUST_STORE) + " or "
                     + name(TRUST_CERT));
         }
@@ -240,7 +260,8 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
             context.init(keys.getKeyManagers(), trust.orElse(null), null);
             return context;
         } catch (GeneralSecurityException e) {
-            throw new IllegalArgumentException("cannot build the TLS context of " + settings.name(prefix) + "*: " + e.getMessage(), e);
+            throw new IllegalArgumentException(
+                    "cannot build the TLS context of " + settings.name(prefix) + "*: " + e.getMessage(), e);
         }
     }
 
@@ -252,10 +273,12 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
         List<String> enabled = List.of(serverEngine(context).getEnabledProtocols());
         Optional<String> raw = value(PROTOCOLS);
         if (raw.isEmpty()) {
-            List<String> defaults = DEFAULT_PROTOCOLS.stream().filter(enabled::contains).toList();
+            List<String> defaults =
+                    DEFAULT_PROTOCOLS.stream().filter(enabled::contains).toList();
             if (defaults.isEmpty()) {
-                throw new IllegalArgumentException("the JDK's security properties disable " + String.join(" and ",
-                        DEFAULT_PROTOCOLS) + ": no protocol is left for " + settings.name(prefix) + "*");
+                throw new IllegalArgumentException(
+                        "the JDK's security properties disable " + String.join(" and ", DEFAULT_PROTOCOLS)
+                                + ": no protocol is left for " + settings.name(prefix) + "*");
             }
             return defaults.toArray(String[]::new);
         }
@@ -268,7 +291,8 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
             }
             if (!enabled.contains(protocol)) {
                 throw new IllegalArgumentException(name(PROTOCOLS) + ": '" + protocol + "' is disabled by the JDK's"
-                        + " security properties (jdk.tls.disabledAlgorithms), which leave " + String.join(", ", enabled));
+                        + " security properties (jdk.tls.disabledAlgorithms), which leave "
+                        + String.join(", ", enabled));
             }
         }
         return asked.toArray(String[]::new);
@@ -288,17 +312,22 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
         List<String> supported = List.of(context.getSupportedSSLParameters().getCipherSuites());
         for (String suite : asked) {
             if (!supported.contains(suite)) {
-                throw new IllegalArgumentException(name(CIPHER_SUITES) + ": " + (knownToTheJdk(context, suite)
-                        ? "'" + suite + "' is disabled by the JDK's security properties (jdk.tls.disabledAlgorithms)"
-                        : "unknown cipher suite '" + suite + "'") + "; the JDK offers " + String.join(", ", supported));
+                throw new IllegalArgumentException(name(CIPHER_SUITES) + ": "
+                        + (knownToTheJdk(context, suite)
+                                ? "'" + suite
+                                        + "' is disabled by the JDK's security properties (jdk.tls.disabledAlgorithms)"
+                                : "unknown cipher suite '" + suite + "'")
+                        + "; the JDK offers " + String.join(", ", supported));
             }
         }
         // A suite of TLS 1.3 names no key exchange (TLS_AES_128_GCM_SHA256); one of an older version has _WITH_.
         boolean tls13 = List.of(protocols).contains(TLS13) && asked.stream().anyMatch(s -> !s.contains("_WITH_"));
-        boolean older = !List.of(protocols).equals(List.of(TLS13)) && asked.stream().anyMatch(s -> s.contains("_WITH_"));
+        boolean older =
+                !List.of(protocols).equals(List.of(TLS13)) && asked.stream().anyMatch(s -> s.contains("_WITH_"));
         if (!tls13 && !older) {
-            throw new IllegalArgumentException(name(CIPHER_SUITES) + " lists no cipher suite of " + String.join(" or ",
-                    protocols) + ", the protocols of " + name(PROTOCOLS) + ": no handshake would succeed");
+            throw new IllegalArgumentException(
+                    name(CIPHER_SUITES) + " lists no cipher suite of " + String.join(" or ", protocols)
+                            + ", the protocols of " + name(PROTOCOLS) + ": no handshake would succeed");
         }
         return asked.toArray(String[]::new);
     }
@@ -321,8 +350,11 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
 
     /** The entries of a comma-separated value, trimmed, one at least. */
     private List<String> list(String key, String raw) {
-        List<String> entries = Arrays.stream(raw.split(",", -1)).map(String::trim).filter(e -> !e.isEmpty())
-                .distinct().toList();
+        List<String> entries = Arrays.stream(raw.split(",", -1))
+                .map(String::trim)
+                .filter(e -> !e.isEmpty())
+                .distinct()
+                .toList();
         if (entries.isEmpty()) {
             throw new IllegalArgumentException(name(key) + " lists nothing: '" + raw + "'");
         }
@@ -335,8 +367,9 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
             case "none" -> ClientAuth.NONE;
             case "request" -> ClientAuth.WANT;
             case "required" -> ClientAuth.NEED;
-            default -> throw new IllegalArgumentException(name(CLIENT_AUTH) + " is one of none, request, required,"
-                    + " got '" + raw.orElseThrow() + "'");
+            default ->
+                throw new IllegalArgumentException(
+                        name(CLIENT_AUTH) + " is one of none, request, required," + " got '" + raw.orElseThrow() + "'");
         };
     }
 
@@ -375,9 +408,11 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
             }
             return keyManagers(key, chain);
         } catch (GeneralSecurityException e) {
-            throw new IllegalArgumentException(name(KEY_STORE) + ": cannot read the private key '" + entry + "' of "
-                    + store.file() + " with " + name(KEY_STORE_PASSWORD)
-                    + " (a key protected by another password is not supported)", e);
+            throw new IllegalArgumentException(
+                    name(KEY_STORE) + ": cannot read the private key '" + entry + "' of "
+                            + store.file() + " with " + name(KEY_STORE_PASSWORD)
+                            + " (a key protected by another password is not supported)",
+                    e);
         } finally {
             Arrays.fill(password, '\0');
         }
@@ -395,14 +430,15 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
             Collections.sort(entries);
             if (alias.isPresent()) {
                 if (!store.keyStore().entryInstanceOf(alias.get(), KeyStore.PrivateKeyEntry.class)) {
-                    throw new IllegalArgumentException(name(KEY_ALIAS) + ": no key entry '" + alias.get() + "' in "
-                            + store.file() + ", which holds " + (entries.isEmpty() ? "none" : String.join(", ", entries)));
+                    throw new IllegalArgumentException(
+                            name(KEY_ALIAS) + ": no key entry '" + alias.get() + "' in " + store.file()
+                                    + ", which holds " + (entries.isEmpty() ? "none" : String.join(", ", entries)));
                 }
                 return alias.get();
             }
         } catch (GeneralSecurityException e) {
-            throw new IllegalArgumentException(name(KEY_STORE) + ": cannot list the entries of " + store.file() + ": "
-                    + e.getMessage(), e);
+            throw new IllegalArgumentException(
+                    name(KEY_STORE) + ": cannot list the entries of " + store.file() + ": " + e.getMessage(), e);
         }
         if (entries.isEmpty()) {
             throw new IllegalArgumentException(name(KEY_STORE) + ": " + store.file() + " holds no key entry, only"
@@ -467,14 +503,16 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
         Optional<String> trustStore = value(TRUST_STORE);
         Optional<String> trustCert = value(TRUST_CERT);
         if (trustStore.isEmpty() && trustCert.isEmpty()) {
-            if (value(TRUST_STORE_PASSWORD).isPresent() || value(TRUST_STORE_TYPE).isPresent()) {
-                throw new IllegalArgumentException(name(TRUST_STORE_PASSWORD) + " and " + name(TRUST_STORE_TYPE)
-                        + " need " + name(TRUST_STORE));
+            if (value(TRUST_STORE_PASSWORD).isPresent()
+                    || value(TRUST_STORE_TYPE).isPresent()) {
+                throw new IllegalArgumentException(
+                        name(TRUST_STORE_PASSWORD) + " and " + name(TRUST_STORE_TYPE) + " need " + name(TRUST_STORE));
             }
             return Optional.empty();
         }
         KeyStore trusted = trustStore.isPresent()
-                ? storeFromKeys(TRUST_STORE, TRUST_STORE_PASSWORD, TRUST_STORE_TYPE).keyStore()
+                ? storeFromKeys(TRUST_STORE, TRUST_STORE_PASSWORD, TRUST_STORE_TYPE)
+                        .keyStore()
                 : emptyStore();
         trustCert.ifPresent(files -> trust(trusted, files));
         try {
@@ -482,8 +520,10 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
             factory.init(trusted);
             return Optional.of(factory.getTrustManagers());
         } catch (GeneralSecurityException e) {
-            throw new IllegalArgumentException("cannot read the trust material of " + name(TRUST_STORE) + "/"
-                    + name(TRUST_CERT) + ": " + e.getMessage(), e);
+            throw new IllegalArgumentException(
+                    "cannot read the trust material of " + name(TRUST_STORE) + "/" + name(TRUST_CERT) + ": "
+                            + e.getMessage(),
+                    e);
         }
     }
 
@@ -497,8 +537,8 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
                 try {
                     trusted.setCertificateEntry("chappe-trusted-" + i++, c);
                 } catch (GeneralSecurityException e) {
-                    throw new IllegalArgumentException(name(TRUST_CERT) + ": cannot trust a certificate of " + file
-                            + ": " + e.getMessage(), e);
+                    throw new IllegalArgumentException(
+                            name(TRUST_CERT) + ": cannot trust a certificate of " + file + ": " + e.getMessage(), e);
                 }
             }
         }
@@ -510,8 +550,10 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
     private Store storeFromKeys(String fileKey, String passwordKey, String typeKey) {
         String file = value(fileKey).orElseThrow();
         String type = value(typeKey).orElse(DEFAULT_STORE_TYPE);
-        char[] password = value(passwordKey).map(String::toCharArray).orElseThrow(
-                () -> new IllegalArgumentException(name(fileKey) + " needs its password: set " + name(passwordKey)));
+        char[] password = value(passwordKey)
+                .map(String::toCharArray)
+                .orElseThrow(() ->
+                        new IllegalArgumentException(name(fileKey) + " needs its password: set " + name(passwordKey)));
         try (InputStream in = Files.newInputStream(Path.of(file))) {
             KeyStore store = KeyStore.getInstance(type);
             store.load(in, password);
@@ -522,8 +564,10 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
             throw new IllegalArgumentException(name(typeKey) + ": unknown key store type '" + type + "'", e);
         } catch (IOException | GeneralSecurityException e) {
             // A wrong password and a damaged file both land here; the JDK's message names neither the password.
-            throw new IllegalArgumentException(name(fileKey) + ": cannot read " + file + " as a " + type
-                    + " key store with " + name(passwordKey) + " (wrong password, wrong type or damaged file)", e);
+            throw new IllegalArgumentException(
+                    name(fileKey) + ": cannot read " + file + " as a " + type + " key store with " + name(passwordKey)
+                            + " (wrong password, wrong type or damaged file)",
+                    e);
         } finally {
             Arrays.fill(password, '\0');
         }
@@ -542,13 +586,14 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
     /** The X.509 certificates of a PEM (or DER) file, in file order; {@code key} is the full name of its key. */
     private static List<Certificate> certificates(String key, String file) {
         try (InputStream in = Files.newInputStream(Path.of(file))) {
-            Collection<? extends Certificate> read = CertificateFactory.getInstance("X.509").generateCertificates(in);
+            Collection<? extends Certificate> read =
+                    CertificateFactory.getInstance("X.509").generateCertificates(in);
             return List.copyOf(read);
         } catch (NoSuchFileException _) {
             throw new IllegalArgumentException(key + ": no file " + file);
         } catch (IOException | GeneralSecurityException e) {
-            throw new IllegalArgumentException(key + ": cannot read the certificates of " + file + ": "
-                    + e.getMessage(), e);
+            throw new IllegalArgumentException(
+                    key + ": cannot read the certificates of " + file + ": " + e.getMessage(), e);
         }
     }
 
@@ -579,15 +624,19 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
     }
 
     private PKCS8EncodedKeySpec decrypt(String file, byte[] der) {
-        char[] password = value(KEY_PASSWORD).map(String::toCharArray).orElseThrow(
-                () -> new IllegalArgumentException(name(KEY) + ": " + file + " is encrypted: set " + name(KEY_PASSWORD)));
+        char[] password = value(KEY_PASSWORD)
+                .map(String::toCharArray)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        name(KEY) + ": " + file + " is encrypted: set " + name(KEY_PASSWORD)));
         try {
             EncryptedPrivateKeyInfo info = new EncryptedPrivateKeyInfo(der);
             SecretKeyFactory factory = SecretKeyFactory.getInstance(info.getAlgName());
             return info.getKeySpec(factory.generateSecret(new PBEKeySpec(password)));
         } catch (IOException | GeneralSecurityException e) {
-            throw new IllegalArgumentException(name(KEY) + ": cannot decrypt " + file + " with " + name(KEY_PASSWORD)
-                    + " (wrong password, or an encryption the JDK does not support)", e);
+            throw new IllegalArgumentException(
+                    name(KEY) + ": cannot decrypt " + file + " with " + name(KEY_PASSWORD)
+                            + " (wrong password, or an encryption the JDK does not support)",
+                    e);
         } finally {
             Arrays.fill(password, '\0');
         }

@@ -26,7 +26,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.vidocq.noether.jpa.core.spi.PersistenceUnitDeclaration;
 import io.vidocq.runtime.extensions.jakartaee.web.noether.persistence.units.VidocqPersistenceUnits;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import jakarta.persistence.PersistenceException;
 import java.util.List;
 import java.util.Map;
@@ -64,14 +63,23 @@ class UnitKeysWiringTest {
     /** The value of a key is the one the configuration resolves, an environment variable included. */
     @Test
     void the_value_of_a_key_is_the_resolved_one() {
-        extension.configure(new VidocqConfiguration() {
+        extension.configure(new io.vidocq.runtime.spi.config.VidocqConfig() {
+            @Override public <T> java.util.Optional<T> getValue(String key, Class<T> type) {
+                return getValue(key).map(type::cast);
+            }
+            @Override public <T> java.util.List<T> getValues(String key, Class<T> elementType) {
+                return java.util.List.of();
+            }
+            @Override public Iterable<io.vidocq.runtime.spi.config.ConfigSource> getConfigSources() {
+                return java.util.List.of();
+            }
             @Override
-            public Optional<String> property(String key) {
+            public Optional<String> getValue(String key) {
                 return Optional.of(key.endsWith(".datasource") ? "from-the-environment" : "x");
             }
 
             @Override
-            public Iterable<String> propertyNames() {
+            public Iterable<String> getPropertyNames() {
                 return List.of("vidocq.persistence.ledger.datasource");
             }
         });
@@ -113,15 +121,24 @@ class UnitKeysWiringTest {
         return UnitKeysWiringTest.class.getClassLoader();
     }
 
-    private static VidocqConfiguration configuration(Map<String, String> keys) {
-        return new VidocqConfiguration() {
+    private static io.vidocq.runtime.spi.config.VidocqConfig configuration(Map<String, String> keys) {
+        return new io.vidocq.runtime.spi.config.VidocqConfig() {
+            @Override public <T> java.util.Optional<T> getValue(String key, Class<T> type) {
+                return getValue(key).map(type::cast);
+            }
+            @Override public <T> java.util.List<T> getValues(String key, Class<T> elementType) {
+                return java.util.List.of();
+            }
+            @Override public Iterable<io.vidocq.runtime.spi.config.ConfigSource> getConfigSources() {
+                return java.util.List.of();
+            }
             @Override
-            public Optional<String> property(String key) {
+            public Optional<String> getValue(String key) {
                 return Optional.ofNullable(keys.get(key));
             }
 
             @Override
-            public Iterable<String> propertyNames() {
+            public Iterable<String> getPropertyNames() {
                 return keys.keySet();
             }
         };

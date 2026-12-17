@@ -19,11 +19,11 @@
  */
 package io.vidocq.chappe.api.settings;
 
-import io.vidocq.chappe.api.Handler;
-
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+
+import io.vidocq.chappe.api.Handler;
 
 /**
  * The reverse proxies of a listener: who is trusted to say where a request comes from, and in which headers.
@@ -49,6 +49,7 @@ record ProxySettings(TrustedProxies trusted, Style style) {
 
     /** The keys of the {@value ListenerSettings#DEFAULT} and {@value ListenerSettings#HTTPS} listeners. */
     static final String HTTP_PREFIX = "http.proxy.";
+
     static final String TRUSTED_KEY = "trusted";
     static final String HEADERS_KEY = "headers";
 
@@ -132,9 +133,10 @@ record ProxySettings(TrustedProxies trusted, Style style) {
                     + ": the headers are read from the proxies it lists, such as 10.0.0.0/8, ::1");
         }
         Style style = TlsMaterial.value(settings, prefix + HEADERS_KEY)
-                .map(raw -> Style.read(settings.name(prefix + HEADERS_KEY), raw)).orElse(Style.FORWARDED);
-        return Optional.of(new ProxySettings(
-                TrustedProxies.parse(settings.name(prefix + TRUSTED_KEY), trusted.get()), style));
+                .map(raw -> Style.read(settings.name(prefix + HEADERS_KEY), raw))
+                .orElse(Style.FORWARDED);
+        return Optional.of(
+                new ProxySettings(TrustedProxies.parse(settings.name(prefix + TRUSTED_KEY), trusted.get()), style));
     }
 
     /** What the startup report says: {@code Forwarded from 10.0.0.0/8, ::1}. */

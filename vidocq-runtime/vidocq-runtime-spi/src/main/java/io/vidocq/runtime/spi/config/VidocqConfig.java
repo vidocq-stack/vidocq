@@ -73,8 +73,8 @@ public interface VidocqConfig {
     Iterable<String> getPropertyNames();
 
     /**
-     * The configuration sources, sorted by descending ordinal: a read-only view of each MicroProfile source. Under a
-     * profile, a source is there twice, the first time for its {@code %<profile>.} keys, one ordinal higher.
+     * The configuration sources, sorted by descending ordinal: a read-only view of each MicroProfile source, as it
+     * holds its keys. Under a profile, a source holds a profiled key as {@code %<profile>.<key>}.
      */
     Iterable<ConfigSource> getConfigSources();
 

@@ -19,16 +19,16 @@
  */
 package io.vidocq.chappe.api.settings;
 
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.InetAddress;
 import java.util.Map;
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
 
 /** The keys of {@code vidocq.http.proxy.*} and {@code vidocq.chappe.listener.<name>.proxy.*}, without sockets. */
 class ProxySettingsTest {
@@ -57,8 +57,9 @@ class ProxySettingsTest {
 
         assertEquals(ProxySettings.Style.X_FORWARDED, settings.style());
         assertEquals("X-Forwarded-* from 127.0.0.1", settings.describe());
-        assertEquals(ProxySettings.Style.FORWARDED, read(Map.of(TRUSTED, "::1", HEADERS, "forwarded"), "default")
-                .style());
+        assertEquals(
+                ProxySettings.Style.FORWARDED,
+                read(Map.of(TRUSTED, "::1", HEADERS, "forwarded"), "default").style());
     }
 
     @Test
@@ -70,9 +71,13 @@ class ProxySettingsTest {
 
     @Test
     void anotherListenerHasItsOwnProxiesAndNoneOfTheDefaultOnes() {
-        Map<String, String> config = Map.of(TRUSTED, "10.0.0.0/8",
-                "vidocq.chappe.listener.admin.proxy.trusted", "192.168.0.1",
-                "vidocq.chappe.listener.admin.proxy.headers", "x-forwarded");
+        Map<String, String> config = Map.of(
+                TRUSTED,
+                "10.0.0.0/8",
+                "vidocq.chappe.listener.admin.proxy.trusted",
+                "192.168.0.1",
+                "vidocq.chappe.listener.admin.proxy.headers",
+                "x-forwarded");
 
         assertEquals("X-Forwarded-* from 192.168.0.1", read(config, "admin").describe());
         assertEquals("Forwarded from 10.0.0.0/8", read(config, "default").describe());
@@ -84,29 +89,42 @@ class ProxySettingsTest {
         for (String name : new String[] {"default", "https"}) {
             String key = "vidocq.chappe.listener." + name + ".proxy.trusted";
 
-            assertEquals(key + " set, but the proxies of the default and https listeners are those of"
-                    + " vidocq.http.proxy.*", refused(Map.of(key, "10.0.0.0/8"), name));
+            assertEquals(
+                    key + " set, but the proxies of the default and https listeners are those of"
+                            + " vidocq.http.proxy.*",
+                    refused(Map.of(key, "10.0.0.0/8"), name));
         }
     }
 
     @Test
     void headersWithoutTrustedProxiesIsRefused() {
-        assertEquals(HEADERS + " set, but no " + TRUSTED + ": the headers are read from the proxies it lists, such"
-                + " as 10.0.0.0/8, ::1", refused(Map.of(HEADERS, "x-forwarded"), "default"));
+        assertEquals(
+                HEADERS + " set, but no " + TRUSTED + ": the headers are read from the proxies it lists, such"
+                        + " as 10.0.0.0/8, ::1",
+                refused(Map.of(HEADERS, "x-forwarded"), "default"));
     }
 
     @Test
     void aStyleThatIsNeitherIsRefused() {
-        assertEquals(HEADERS + " is one of forwarded, x-forwarded, got 'both'",
+        assertEquals(
+                HEADERS + " is one of forwarded, x-forwarded, got 'both'",
                 refused(Map.of(TRUSTED, "::1", HEADERS, "both"), "default"));
-        assertEquals("vidocq.chappe.listener.admin.proxy.headers is one of forwarded, x-forwarded, got"
-                + " 'forwarded,x-forwarded'", refused(Map.of("vidocq.chappe.listener.admin.proxy.trusted", "::1",
-                "vidocq.chappe.listener.admin.proxy.headers", "forwarded,x-forwarded"), "admin"));
+        assertEquals(
+                "vidocq.chappe.listener.admin.proxy.headers is one of forwarded, x-forwarded, got"
+                        + " 'forwarded,x-forwarded'",
+                refused(
+                        Map.of(
+                                "vidocq.chappe.listener.admin.proxy.trusted",
+                                "::1",
+                                "vidocq.chappe.listener.admin.proxy.headers",
+                                "forwarded,x-forwarded"),
+                        "admin"));
     }
 
     @Test
     void anUnknownKeyIsRefused() {
-        assertEquals("vidocq.http.proxy.trust is not a key of the trusted proxies: " + TRUSTED + ", " + HEADERS,
+        assertEquals(
+                "vidocq.http.proxy.trust is not a key of the trusted proxies: " + TRUSTED + ", " + HEADERS,
                 refused(Map.of("vidocq.http.proxy.trust", "::1"), "default"));
     }
 
@@ -124,17 +142,20 @@ class ProxySettingsTest {
                 "VIDOCQ_CHAPPE_LISTENER_ADMIN_PROXY_TRUSTED", "192.168.0.1",
                 "VIDOCQ_CHAPPE_LISTENER_ADMIN_PROXY_HEADERS", "x-forwarded"));
 
-        assertEquals("Forwarded from 10.0.0.0/8", ProxySettings.ofListener(config, "default").orElseThrow().describe());
-        assertEquals("X-Forwarded-* from 192.168.0.1", ProxySettings.ofListener(config, "admin").orElseThrow()
-                .describe());
+        assertEquals(
+                "Forwarded from 10.0.0.0/8",
+                ProxySettings.ofListener(config, "default").orElseThrow().describe());
+        assertEquals(
+                "X-Forwarded-* from 192.168.0.1",
+                ProxySettings.ofListener(config, "admin").orElseThrow().describe());
     }
 
     @Test
     void aListenerKeyOfTheDefaultListenerInTheEnvironmentIsRefused() {
         TestConfig config = TestConfig.ofEnvironment(Map.of("VIDOCQ_CHAPPE_LISTENER_DEFAULT_PROXY_TRUSTED", "::1"));
 
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> ProxySettings.ofListener(config, "default"));
+        IllegalArgumentException e =
+                assertThrows(IllegalArgumentException.class, () -> ProxySettings.ofListener(config, "default"));
         assertTrue(e.getMessage().startsWith("vidocq.chappe.listener.default.proxy.trusted set"), e.getMessage());
     }
 

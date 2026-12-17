@@ -36,8 +36,8 @@ import java.util.TreeSet;
  *
  * <p><b>Which keys.</b> Those of the {@code vidocq.*} and {@code mp.*} namespaces, whatever source sets them, and
  * those the application's own sources define: every source but the system properties and the environment, told
- * apart by their names ({@code SystemProperties} and {@code Environment} for Vidocq's native sources,
- * {@code SystemPropertiesConfigSource} and {@code EnvironmentVariablesConfigSource} for Ravel's). A system property
+ * apart by their names ({@code SystemPropertiesConfigSource} and {@code EnvironmentVariablesConfigSource}, Ravel's).
+ * A system property
  * or an environment variable is thus listed only when it overrides a key of the application, or is a Vidocq or
  * MicroProfile key: the hundreds of {@code java.*} properties and variables such as {@code PATH} are not. A key the
  * console {@linkplain ConfigOverrides overrode} is listed too: it is a system property, and may be in no file.
@@ -47,7 +47,7 @@ import java.util.TreeSet;
  * variable {@code DB_USER}; asking every source by key, not by its property names, finds it. Under the
  * {@linkplain VidocqConfig#activeProfile() active profile}, a source is asked for {@code %<profile>.<key>} first, and a
  * profiled key also gives a row under its plain name, which names the source that wins. The value is the raw
- * one of the source: under Ravel, before its profiles and its {@code ${...}} expressions, so an expression that names
+ * one of the source, before the {@code ${...}} expressions are expanded, so an expression that names
  * a secret is shown as the expression, never expanded.
  *
  * <p><b>Order.</b> The application's keys first, then {@code vidocq.*}, then {@code mp.*}, each by name; the first

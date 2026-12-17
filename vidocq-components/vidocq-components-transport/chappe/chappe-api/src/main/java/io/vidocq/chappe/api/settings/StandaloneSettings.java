@@ -72,8 +72,8 @@ final class StandaloneSettings implements ChappeSettings {
      * @param workingDir  the directory whose {@code chappe.properties} is read
      * @param loader      finds the resource {@code chappe.properties}; {@code null} for none
      */
-    static StandaloneSettings load(Map<String, String> system, UnaryOperator<String> environment, Path workingDir,
-                                   ClassLoader loader) {
+    static StandaloneSettings load(
+            Map<String, String> system, UnaryOperator<String> environment, Path workingDir, ClassLoader loader) {
         Set<String> systemKeys = new LinkedHashSet<>();
         for (String name : system.keySet()) {
             if (name.startsWith(PREFIX) && name.length() > PREFIX.length()) {
@@ -128,7 +128,8 @@ final class StandaloneSettings implements ChappeSettings {
             char c = exact.charAt(i);
             sanitized.append(Character.isLetterOrDigit(c) ? c : '_');
         }
-        for (String name : List.of(exact, sanitized.toString(), sanitized.toString().toUpperCase(Locale.ROOT))) {
+        for (String name :
+                List.of(exact, sanitized.toString(), sanitized.toString().toUpperCase(Locale.ROOT))) {
             String value = environment.apply(name);
             if (value != null) {
                 return value;
@@ -170,7 +171,8 @@ final class StandaloneSettings implements ChappeSettings {
     /** UTF-8, the encoding of a project, without its byte order mark; ISO-8859-1 when the bytes are not valid UTF-8. */
     private static String decode(byte[] bytes) {
         try {
-            String text = StandardCharsets.UTF_8.newDecoder()
+            String text = StandardCharsets.UTF_8
+                    .newDecoder()
                     .onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
                     .decode(ByteBuffer.wrap(bytes))

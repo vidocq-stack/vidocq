@@ -6,6 +6,85 @@
 
 ---
 
+## 2026-12-17 — Start-up once Ravel is the only configuration engine (#925, after)
+
+The same four applications as the entry below, built again on the branch of #925, where `vidocq-runtime-core` brings
+Ravel: the application created with `webserver-chappe` alone now has MicroProfile Config. The distributions of the
+entry below (*before*, `main` at `63fb09e4f`) were started again in the same run, in turn with the new ones, so that
+both see the same machine.
+
+### Setup
+
+| Field    | Value |
+|----------|-------|
+| Hardware | AMD Ryzen 7 5800H, 8 cores / 16 threads, 28 GB RAM, Linux 6.8.0-138; the machine also hosts the CI runner (load average 6.2 at the start of the runs, 2.8 at the end) |
+| JVM      | Temurin 25 (`Temurin-25+36-LTS`), default flags |
+| Code     | *before*: `main` at `63fb09e4f`; *after*: branch `refactor/config-ravel-only` at `73e9cf8fd` plus its working tree (the commit that carries this entry), 0.6.0-SNAPSHOT, built into a scratch local repository |
+| Apps     | as below: `vidocq:create -Dname=benchapp -DgroupId=com.example -Dextensions=webserver-chappe` (*Chappe*) and `-Dextensions=webserver-chappe,config-ravel` (*Chappe + config-ravel*); the *one bean* variants add one `@ApplicationScoped` class |
+| Build    | `./mvnw -o -DskipTests package`. After, the four applications report `cdi extensions  1 extension frozen at build`: Ravel's, without `config-ravel` too |
+| Start    | `JAVA_OPTS="-Dvidocq.http.port=0" target/benchapp-1.0.0-SNAPSHOT/bin/benchapp.sh`, stopped once it logs `Started in` |
+| AOT      | one training start with `JAVA_OPTS="-XX:AOTCacheOutput=<app>.aot -Dvidocq.http.port=0"`, stopped after 4 s; then starts with `-XX:AOTCache=<app>.aot`. The caches of the *before* distributions are those of the entry below |
+| Runs     | 15 starts per shape, the eight distributions started in turn |
+
+### Results
+
+Medians of 15 starts of `Started in`, minimum and maximum in brackets; `process` is the JVM uptime printed beside it.
+
+| Application | cold, before | cold, after | AOT cache, before | AOT cache, after |
+|-------------|--------------|-------------|-------------------|------------------|
+| Chappe (the default application) | 173.9 ms (167.7 to 179.0) | 242.3 ms (233.8 to 281.1) | 47.7 ms (46.4 to 56.5) | 86.4 ms (82.3 to 100.9) |
+| Chappe + config-ravel | 247.2 ms (237.4 to 297.1) | 239.6 ms (235.5 to 289.8) | 83.5 ms (81.4 to 97.7) | 84.8 ms (82.5 to 96.2) |
+| Chappe, one bean | 202.5 ms (198.1 to 218.2) | 249.6 ms (240.1 to 286.7) | 66.0 ms (62.3 to 75.4) | 93.6 ms (87.5 to 112.3) |
+| Chappe + config-ravel, one bean | 254.2 ms (245.7 to 651.1) | 249.7 ms (241.9 to 294.0) | 94.8 ms (89.3 to 104.5) | 91.9 ms (88.7 to 98.4) |
+
+| Application | cold process, before | cold process, after | AOT cache process, before | AOT cache process, after |
+|-------------|----------------------|---------------------|---------------------------|--------------------------|
+| Chappe (the default application) | 298 ms | 369 ms | 103 ms | 146 ms |
+| Chappe + config-ravel | 382 ms | 368 ms | 143 ms | 143 ms |
+| Chappe, one bean | 331 ms | 379 ms | 123 ms | 155 ms |
+| Chappe + config-ravel, one bean | 386 ms | 379 ms | 156 ms | 154 ms |
+
+Phases of one cold start of each new distribution (`-Dvidocq.startup.report=detailed`): configure 64 to 73 ms, scan 10
+to 15 ms, build 112 to 118 ms, extensions 27 to 28 ms. With and without `config-ravel` they are the same application
+now.
+
+### Raw results (`Started in` ms / process ms, in run order)
+
+```
+cold before Chappe                           178.431/305 179.027/307 173.675/300 177.872/302 170.166/299 172.474/297 167.721/291 175.004/297 173.850/298 167.853/290 169.951/295 174.883/297 169.030/294 177.561/314 176.688/301
+cold before Chappe + config-ravel            257.706/388 247.171/379 248.465/455 239.220/367 245.986/377 254.383/387 239.130/364 238.844/363 256.354/392 237.354/361 246.841/373 250.799/383 241.442/382 297.087/434 251.861/383
+cold before Chappe, one bean                 208.614/336 211.929/337 198.664/324 198.094/323 200.286/327 199.078/324 199.172/327 202.436/331 204.755/333 213.427/337 198.839/323 214.137/345 202.466/331 218.248/362 205.033/336
+cold before Chappe + config-ravel, one bean  250.835/384 262.543/405 245.684/375 261.916/399 248.894/384 254.170/384 253.736/389 248.912/380 249.572/378 255.180/386 253.095/381 287.266/443 309.576/478 256.642/396 651.056/785
+cold after  Chappe                           236.112/369 257.971/406 238.768/362 243.261/367 244.277/371 240.901/365 238.175/362 241.566/370 233.759/358 236.246/363 255.305/384 273.686/414 281.097/422 249.905/386 242.317/369
+cold after  Chappe + config-ravel            237.035/371 248.148/386 243.575/368 258.052/382 238.891/366 238.178/362 235.516/360 236.642/362 239.274/364 239.221/364 239.607/363 289.758/439 286.530/439 245.307/376 250.793/385
+cold after  Chappe, one bean                 258.496/396 244.942/374 259.783/393 242.070/371 244.086/375 257.263/392 249.589/378 249.128/379 243.656/378 240.094/367 250.299/379 274.340/422 286.678/427 245.534/399 258.374/395
+cold after  Chappe + config-ravel, one bean  248.401/376 247.623/378 241.865/368 252.073/379 245.046/374 243.830/372 260.338/390 249.706/385 246.154/374 265.862/401 251.681/379 262.924/391 294.031/446 244.963/378 289.839/425
+aot  before Chappe                           54.730/113 56.487/123 46.877/101 47.302/103 46.645/100 47.331/102 47.909/104 46.853/102 46.354/102 46.651/105 53.364/108 50.166/108 47.771/103 48.105/103 47.710/102
+aot  before Chappe + config-ravel            97.668/163 84.699/144 82.808/146 81.828/140 81.390/141 83.146/142 87.054/148 83.951/143 83.504/143 86.003/145 83.626/143 83.102/142 82.177/141 88.309/151 82.430/142
+aot  before Chappe, one bean                 75.418/143 67.670/125 70.564/131 65.284/124 65.968/123 71.594/135 63.623/121 63.482/121 63.172/123 67.053/125 70.511/131 66.208/123 62.301/120 64.112/122 65.470/122
+aot  before Chappe + config-ravel, one bean  93.268/163 104.497/167 95.610/158 90.801/151 97.395/161 89.276/150 96.409/156 92.297/152 93.188/153 101.602/164 92.969/154 94.939/155 97.339/158 94.754/155 93.805/163
+aot  after  Chappe                           100.947/169 89.671/149 85.247/145 94.186/155 87.853/147 82.668/142 88.291/146 86.129/144 89.785/151 85.315/144 86.605/144 82.258/141 82.601/141 86.448/148 85.847/147
+aot  after  Chappe + config-ravel            96.169/154 89.751/152 85.893/143 84.801/143 83.715/143 83.529/141 87.926/147 83.676/144 94.794/157 85.529/149 83.050/141 84.718/143 83.697/142 86.432/145 82.519/142
+aot  after  Chappe, one bean                 112.265/184 93.516/153 97.896/161 99.158/160 88.899/152 90.307/151 94.378/163 93.601/166 96.568/158 88.985/148 94.352/155 88.107/148 94.062/156 89.811/152 87.468/147
+aot  after  Chappe + config-ravel, one bean  91.859/154 96.936/159 96.076/159 91.451/151 90.462/152 96.166/157 98.353/162 89.265/151 91.618/152 91.388/151 96.895/159 97.665/162 88.740/149 90.922/152 95.492/155
+```
+
+### Delta vs previous run
+
+Against the *before* of the same run:
+
+- the default application, which had no MicroProfile Config: +68.5 ms cold (+39 %), +38.7 ms with an AOT cache (+81 %);
+  with one bean, +47.1 ms (+23 %) and +27.6 ms (+42 %). It starts as an application with `config-ravel` did: that is
+  the cost the entry below measured, and the maintainer accepted it on 2026-12-17;
+- an application that declared `config-ravel`: -7.6 ms cold and +1.3 ms with an AOT cache without a bean, -4.5 ms and
+  -2.9 ms with one, all within the spread of the runs. Removing the native engine neither costs nor gains start-up
+  time.
+
+The *before* medians of this run are within 6 ms of those of the entry below (176.0, 250.9, 207.7 and 255.1 ms cold;
+47.4, 85.5, 64.1 and 91.9 ms with an AOT cache).
+
+---
+
 ## 2026-12-17 — Start-up of an application with the Chappe extension, with and without Ravel (#925, step 1)
 
 The measurement #925 asks for before the runtime takes Ravel as its only configuration engine: what an application
@@ -82,7 +161,7 @@ No previous entry for this shape. The 2026-10-25 entry (REST + Health, another m
 
 Step 1 of #925 says to speed up Ravel's start before going on when the gap is too large. On the application the
 issue names, the gap is +43 % cold and +80 % with an AOT cache. The work stopped here, before step 2, for the
-maintainer to decide.
+maintainer to decide. He accepted the cost the same day; the entry above measures the result.
 
 ---
 

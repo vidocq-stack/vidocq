@@ -60,7 +60,8 @@ final class ArchitectureRules {
             "module-info.java of vidocq-runtime-spi; CLAUDE.md, zero runtime dependency");
 
     /**
-     * Module descriptor of vidocq-runtime-core: the SPI, Vauban and the Jakarta CDI APIs, nothing else. The one
+     * Module descriptor of vidocq-runtime-core: the SPI, Vauban, the Jakarta CDI APIs, and MicroProfile Config with
+     * Ravel's SPI, the one configuration engine of the runtime (Vidocq/vidocq#925), nothing else. The one
      * exception is the dev agent, {@code requires static}: only {@code AgentRedefiner} names it, loaded once
      * {@code vidocq:dev} started the child with the agent (hot swap design §4), and no other launch has it. The dev
      * SPI ({@code io.vidocq.runtime.spi.devconsole}, under the SPI's packages) is {@code requires static} the same way:
@@ -75,9 +76,11 @@ final class ArchitectureRules {
                     "jakarta.inject..",
                     "jakarta.annotation..",
                     "io.vidocq.runtime.dev.agent..",
+                    "org.eclipse.microprofile.config..",
+                    "io.vidocq.ravel.spi..",
                     SPI,
                     CORE),
-            "module-info.java of vidocq-runtime-core; CLAUDE.md, zero runtime dependency in the core");
+            "module-info.java of vidocq-runtime-core; CLAUDE.md, zero third-party runtime dependency in the core");
 
     /**
      * CLAUDE.md, Extension model: an extension implements the SPI and nothing of the runtime itself; the core

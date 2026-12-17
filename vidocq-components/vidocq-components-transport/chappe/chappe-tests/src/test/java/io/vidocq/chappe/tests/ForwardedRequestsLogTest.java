@@ -19,20 +19,21 @@
  */
 package io.vidocq.chappe.tests;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.settings.ChappeSettings;
 import io.vidocq.chappe.api.settings.ServerSettings;
 import io.vidocq.chappe.tests.log.CapturingLoggerFinder;
+
 import org.junit.jupiter.api.Test;
-
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.atomic.AtomicReference;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * What a listener that trusts proxies logs of a forwarding header it cannot read: at DEBUG, and the request is served
@@ -47,33 +48,37 @@ class ForwardedRequestsLogTest {
     @Test
     void aClientThatIsNoAddressIsLoggedAtDebugAndNeverFails() {
         int before = CapturingLoggerFinder.RECORDS.size();
-        Request seen = forwarded(ProxyRequest.from(PROXY, HOST, "internal:8080",
-                "Forwarded", "for=client.example;proto=https"));
+        Request seen = forwarded(
+                ProxyRequest.from(PROXY, HOST, "internal:8080", "Forwarded", "for=client.example;proto=https"));
 
         assertEquals("https|true|10.0.0.1:40000|internal:8080", view(seen));
-        assertEquals(List.of("A trusted proxy named a client that is no address: the remote address is the last"
-                + " hop that has one, 10.0.0.1"), debugSince(before));
+        assertEquals(
+                List.of("A trusted proxy named a client that is no address: the remote address is the last"
+                        + " hop that has one, 10.0.0.1"),
+                debugSince(before));
     }
 
     @Test
     void aSchemeOrAHostThatIsNoneIsLeftOutWithADebugLog() {
         int before = CapturingLoggerFinder.RECORDS.size();
-        Request seen = forwarded(ProxyRequest.from(PROXY, HOST, "internal:8080",
-                "Forwarded", "for=203.0.113.9;proto=gopher;host=\"evil.example/path\""));
+        Request seen = forwarded(ProxyRequest.from(
+                PROXY, HOST, "internal:8080", "Forwarded", "for=203.0.113.9;proto=gopher;host=\"evil.example/path\""));
 
         assertEquals("http|false|203.0.113.9:0|internal:8080", view(seen));
-        assertEquals(List.of("Forwarded: the scheme is neither http nor https, the scheme of the connection is"
-                        + " kept",
-                "Forwarded: the host is not a host name or an address with an optional port, the Host header is"
-                        + " kept"), debugSince(before));
+        assertEquals(
+                List.of(
+                        "Forwarded: the scheme is neither http nor https, the scheme of the connection is" + " kept",
+                        "Forwarded: the host is not a host name or an address with an optional port, the Host header is"
+                                + " kept"),
+                debugSince(before));
     }
 
     @Test
     void aPortThatIsNoneIsLeftOutWithADebugLog() {
         int before = CapturingLoggerFinder.RECORDS.size();
         for (String port : List.of("0", "65536", "443x", "-1", "123456")) {
-            Request seen = xForwarded(ProxyRequest.from(PROXY, HOST, "internal:8080",
-                    "X-Forwarded-Proto", "wss", "X-Forwarded-Port", port));
+            Request seen = xForwarded(ProxyRequest.from(
+                    PROXY, HOST, "internal:8080", "X-Forwarded-Proto", "wss", "X-Forwarded-Port", port));
 
             assertEquals("https|true|10.0.0.1:40000|internal:8080", view(seen), port);
         }
@@ -85,7 +90,8 @@ class ForwardedRequestsLogTest {
     private static List<String> debugSince(int before) {
         return CapturingLoggerFinder.RECORDS.subList(before, CapturingLoggerFinder.RECORDS.size()).stream()
                 .filter(entry -> LOGGER.equals(entry.logger()) && entry.level() == System.Logger.Level.DEBUG)
-                .map(CapturingLoggerFinder.Entry::message).toList();
+                .map(CapturingLoggerFinder.Entry::message)
+                .toList();
     }
 
     private static Request forwarded(Request request) {
@@ -99,9 +105,10 @@ class ForwardedRequestsLogTest {
     /** {@code request}, as the handler behind the trusted proxies of the settings sees it. */
     private static Request seenThrough(String style, Request request) {
         AtomicReference<Request> seen = new AtomicReference<>();
-        Handler behindProxies = ServerSettings.read(ChappeSettings.of(
-                        Map.of("http.proxy.trusted", "10.0.0.0/8", "http.proxy.headers", style)))
-                .proxies("default").orElseThrow()
+        Handler behindProxies = ServerSettings.read(
+                        ChappeSettings.of(Map.of("http.proxy.trusted", "10.0.0.0/8", "http.proxy.headers", style)))
+                .proxies("default")
+                .orElseThrow()
                 .apply(served -> {
                     seen.set(served);
                     return Response.ok("next");
@@ -118,7 +125,8 @@ class ForwardedRequestsLogTest {
     private static String view(Request request) {
         var remote = request.remoteAddress();
         String address = remote.getAddress().getHostAddress();
-        return request.scheme() + "|" + request.isSecure() + "|" + (address.contains(":") ? "[" + address + "]"
-                : address) + ":" + remote.getPort() + "|" + request.header("Host").orElse(null);
+        return request.scheme() + "|" + request.isSecure() + "|"
+                + (address.contains(":") ? "[" + address + "]" : address) + ":" + remote.getPort() + "|"
+                + request.header("Host").orElse(null);
     }
 }

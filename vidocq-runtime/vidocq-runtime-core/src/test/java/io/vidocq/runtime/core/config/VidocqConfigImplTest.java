@@ -389,6 +389,18 @@ class VidocqConfigImplTest {
         assertEquals(Optional.empty(), new VidocqConfigImpl(List.of(source("empty", 100, Map.of()))).activeProfile());
     }
 
+    /** Ravel reads a source through a twin for its profiled keys: the sources are listed once each. */
+    @Test
+    void underAProfileEachSourceIsListedOnceUnderItsOwnNameAndOrdinal() {
+        ConfigSource sys = source("sys", 400, Map.of("vidocq.profile", "dev"));
+        ConfigSource file = source("file", 100, Map.of("k", "plain", "%dev.k", "dev"));
+        List<String> sources = new ArrayList<>();
+        new VidocqConfigImpl(List.of(file, sys)).getConfigSources()
+                .forEach(s -> sources.add(s.getName() + " " + s.getOrdinal() + " " + s.getValue("%dev.k")));
+
+        assertEquals(List.of("VidocqProfileConfigSource 1000 null", "sys 400 null", "file 100 dev"), sources);
+    }
+
     @Test
     void theActiveProfileExposesItsKeysUnderTheirPlainNames() {
         ConfigSource file = source("file", 100,

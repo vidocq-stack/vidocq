@@ -22,7 +22,6 @@ package io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.dev;
 import io.vidocq.mansart.pool.core.MansartDataSource;
 import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.MansartPoolExtension;
 import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.live.MansartPoolsLive;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 
 import java.sql.Connection;
@@ -70,14 +69,23 @@ final class TestPools implements AutoCloseable {
             data.put(keysAndValues[i], keysAndValues[i + 1]);
         }
         TestPools pools = new TestPools();
-        pools.extension.configure(new VidocqConfiguration() {
+        pools.extension.configure(new io.vidocq.runtime.spi.config.VidocqConfig() {
+            @Override public <T> java.util.Optional<T> getValue(String key, Class<T> type) {
+                return getValue(key).map(type::cast);
+            }
+            @Override public <T> java.util.List<T> getValues(String key, Class<T> elementType) {
+                return java.util.List.of();
+            }
+            @Override public Iterable<io.vidocq.runtime.spi.config.ConfigSource> getConfigSources() {
+                return java.util.List.of();
+            }
             @Override
-            public Optional<String> property(String key) {
+            public Optional<String> getValue(String key) {
                 return Optional.ofNullable(data.get(key));
             }
 
             @Override
-            public Iterable<String> propertyNames() {
+            public Iterable<String> getPropertyNames() {
                 return data.keySet();
             }
         });

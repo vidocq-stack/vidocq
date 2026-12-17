@@ -35,7 +35,7 @@ class FakeExtensionContextTest {
 
     @Test
     void aTestDoubleWrittenBeforeTheReportViewExistedHasNoReport() {
-        // FakeExtensionContext implements the three original methods only
+        // FakeExtensionContext implements the original methods only
         ExtensionContext context = new FakeExtensionContext(TestConfig.of(Map.of()));
 
         Supplier<Optional<StartupReportView>> report = context.startupReport();

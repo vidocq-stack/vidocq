@@ -22,10 +22,10 @@ List indexed from the existing sources:
 | Type | Role
 
 | `VidocqExtension`
-| The extension point — lifecycle interface with `name()`, `priority()` (lower runs first, default 1000), `configure(VidocqConfiguration)`, `beforeStart(VaubanContainerBuilder)`, `onStart(ExtensionContext)`, `onStop()` and `configKeys()`. Discovered via `ServiceLoader`.
+| The extension point — lifecycle interface with `name()`, `priority()` (lower runs first, default 1000), `configure(VidocqConfig)`, `beforeStart(VaubanContainerBuilder)`, `onStart(ExtensionContext)`, `onStop()` and `configKeys()`. Discovered via `ServiceLoader`.
 
 | `ExtensionContext`
-| Handed to `onStart` — `container()` (Vauban), `beanManager()`, `configuration()` (legacy string API), `config()` (typed API), `launchMode()`(<<launch-mode-api>>), `startupReport()`(<<startup-report-view>>), `suspendables()`(<<suspendable>>).
+| Handed to `onStart` — `container()` (Vauban), `beanManager()`, `config()`, `launchMode()`(<<launch-mode-api>>), `startupReport()`(<<startup-report-view>>), `suspendables()`(<<suspendable>>).
 
 | `Suspendable`
 |Implemented by an extension that holds what a process snapshot cannot: `suspend()` before a CRaC checkpoint, `resume()` after the restore (<<suspendable>>).
@@ -33,17 +33,14 @@ List indexed from the existing sources:
 | `event.Checkpoint` / `event.Restore`
 |The CDI events an application observes around a checkpoint (xref:crac.adoc#application-events[Checkpoint and restore]).
 
-| `VidocqConfiguration`
-| String-property view passed to `configure` — `property(key)` returns `Optional<String>`, plus `property(key, default)` and `portFor(extensionName, defaultPort)`.
-
 | `config.VidocqConfig`
-| Typed configuration API aligned with MicroProfile Config concepts — `getValue(key, type)` returns `Optional<T>`, `getValue(key, type, default)`, `getValues(key, elementType)`.
+| The configuration of the application, passed to `configure` and given by `ExtensionContext.config()` — `getValue(key)`, `getValue(key, type)` returns `Optional<T>`, `getValue(key, type, default)`, `getValues(key, elementType)`, `getPropertyNames()`, `activeProfile()`. A facade over the MicroProfile `Config` of the application: the sources, the profiles, the expressions and the conversions are {spec-mp-config}'s, and the extension does not depend on MicroProfile.
 
-| `config.ConfigSource` / `config.ConfigSourceProvider`
-| Pluggable configuration sources (analogous to MicroProfile), also discovered via `ServiceLoader`.
+| `config.ConfigSource`
+| A source as `VidocqConfig.getConfigSources()` shows it: name, ordinal, values. Read-only: a source is added as a MicroProfile `ConfigSource` (<<configuration-spi>>).
 
-| `config.Converter<T>`
-| Typed conversion of configuration values.
+| `VidocqConfiguration`
+| Deprecated since 0.6.0: the same configuration as text, `property(key)`. `configure(VidocqConfiguration)` is still called, before `configure(VidocqConfig)`.
 
 | `VidocqApp` / `@VidocqMain`
 | Application-side entry points — the class run inside the Vauban application layer by `Vidocq.run(Class, args)`, and the annotation of the optional trampoline `main` (an application needs none, see xref:usage.adoc#entry-point[The application entry point]).
@@ -81,7 +78,7 @@ An extension overrides only the hooks it needs; every lifecycle method has an em
 package com.example.greeting;
 
 import io.vidocq.runtime.spi.VidocqExtension;
-import io.vidocq.runtime.spi.VidocqConfiguration;
+import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.ExtensionContext;
 
 public class GreetingExtension implements VidocqExtension {
@@ -94,9 +91,9 @@ public class GreetingExtension implements VidocqExtension {
     }
 
     @Override
-    public void configure(VidocqConfiguration config) {
+    public void configure(VidocqConfig config) {
         // called before CDI boot — read your keys
-        this.prefix = config.property("vidocq.greeting.prefix", "Hello");
+        this.prefix = config.getValue("vidocq.greeting.prefix").orElse("Hello");
     }
 
     @Override
@@ -126,6 +123,20 @@ module com.example.greeting {
 ----
 
 That is all. At startup the runtime's `ExtensionLoader` discovers the `provides` directive through `java.util.ServiceLoader`, sorts all extensions by ascending `priority()`, and `VidocqBootstrap` drives the lifecycle: `configure` → `beforeStart` → `onStart`, then `onStop` in reverse order at shutdown.
+
+[#configuration-spi]
+== Reading the configuration, adding a source
+
+An extension reads `VidocqConfig`: `configure(VidocqConfig)` before the container exists, `ExtensionContext.config()`
+after. It is the MicroProfile `Config` of the application behind a facade, so the extension needs no dependency on
+MicroProfile, and reads what `@Inject @ConfigProperty` reads.
+
+[.tag-new]#NEW# From 0.6.0 the runtime no longer looks for `io.vidocq.runtime.spi.config.ConfigSource` services, and
+`ConfigSourceProvider` and `Converter` are gone: they belonged to the engine the runtime had before
+(xref:migration.adoc#one-configuration-engine[One configuration engine]). To add a source, provide a MicroProfile
+`org.eclipse.microprofile.config.spi.ConfigSource` (`provides … with …` and `META-INF/services`), with the ordinal
+that places it in xref:configuration.adoc#sources[the table of sources]; to convert a type of yours, a MicroProfile
+`Converter`. `config.ConfigSource` stays as the read-only view `VidocqConfig.getConfigSources()` returns.
 
 == Ordering with `priority()`
 

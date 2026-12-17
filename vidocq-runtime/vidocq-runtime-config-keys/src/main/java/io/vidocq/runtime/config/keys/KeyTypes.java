@@ -31,9 +31,14 @@ import java.util.function.Consumer;
 /**
  * The types of the format, and what a value has against one of them.
  *
- * <p>A value is read the way the runtime converts it: these are the conversions of
- * {@code io.vidocq.runtime.core.config.Converters}, the splitting of a list of {@code VidocqConfigImpl} and the
- * expressions of {@code PropertyExpressions}, copied because this module requires nothing.
+ * <p>A value is read the way the runtime converts it, which is the way of MicroProfile Config (Vidocq/vidocq#925):
+ * its conversions, its splitting of a list, which drops the empty items, and its property expressions, written again
+ * here because this module requires nothing.
+ *
+ * <p>One check is stricter than the runtime, on purpose. MicroProfile Config reads a boolean as true for
+ * {@code true}, {@code yes}, {@code y}, {@code on} and {@code 1}, and as false for <em>anything</em> else, without a
+ * word: {@code ture} is false. A value that is none of the ten words below is reported, since it is false whatever
+ * its author meant.
  */
 final class KeyTypes {
 
@@ -50,7 +55,7 @@ final class KeyTypes {
     private static final Set<String> OF_THE_FORMAT =
             Set.of(KeyDescription.STRING, BOOLEAN, INT, LONG, DOUBLE, DURATION);
 
-    /** How the runtime reads a boolean, whatever the case. */
+    /** The words of a boolean, whatever the case: the five the runtime reads as true, and five that say false. */
     private static final List<String> BOOLEANS = List.of("true", "yes", "y", "on", "1", "false", "no", "n", "off", "0");
 
     private KeyTypes() {}

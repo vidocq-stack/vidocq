@@ -73,10 +73,40 @@ class HumboldtStartTest {
         GlobalOpenTelemetry.resetForTest();
     }
 
+    /** A configuration that holds {@code properties} and nothing else. */
+    private static io.vidocq.runtime.spi.config.VidocqConfig config(Map<String, String> properties) {
+        return new io.vidocq.runtime.spi.config.VidocqConfig() {
+            @Override
+            public Optional<String> getValue(String key) {
+                return Optional.ofNullable(properties.get(key));
+            }
+
+            @Override
+            public <T> Optional<T> getValue(String key, Class<T> type) {
+                return getValue(key).map(type::cast);
+            }
+
+            @Override
+            public <T> java.util.List<T> getValues(String key, Class<T> elementType) {
+                return java.util.List.of();
+            }
+
+            @Override
+            public Iterable<String> getPropertyNames() {
+                return properties.keySet();
+            }
+
+            @Override
+            public Iterable<io.vidocq.runtime.spi.config.ConfigSource> getConfigSources() {
+                return java.util.List.of();
+            }
+        };
+    }
+
     /** Whether a start with {@code properties} says that the pipeline is active. */
     private boolean saysThePipelineIsActive(Map<String, String> properties) {
         HumboldtExtension extension = new HumboldtExtension();
-        extension.configure(key -> Optional.ofNullable(properties.get(key)));
+        extension.configure(config(properties));
         extension.onStart(null);
         extension.onStop();
         return messages.stream().anyMatch(message -> message.contains("pipeline active"));
@@ -116,7 +146,7 @@ class HumboldtStartTest {
                 "otel.metrics.exporter", NONE, "otel.logs.exporter", NONE, "otel.exporter.otlp.protocol", "grpc",
                 "otel.exporter.otlp.endpoint", "http://otlp:s3cr3t@collector:4317");
         HumboldtExtension extension = new HumboldtExtension();
-        extension.configure(key -> Optional.ofNullable(properties.get(key)));
+        extension.configure(config(properties));
 
         RuntimeException e = assertThrows(RuntimeException.class, () -> extension.onStart(null));
 

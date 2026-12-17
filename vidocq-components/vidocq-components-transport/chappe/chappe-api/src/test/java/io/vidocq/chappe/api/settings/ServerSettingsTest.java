@@ -19,17 +19,17 @@
  */
 package io.vidocq.chappe.api.settings;
 
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
 
 /** {@link ServerSettings}: the listeners, the limits, the origins and the mounts of {@link ChappeSettings}. */
 class ServerSettingsTest {
@@ -38,7 +38,8 @@ class ServerSettingsTest {
     void withoutASettingThereIsOneListenerOnPort8080() {
         ServerSettings server = ServerSettings.read(ChappeSettings.of(Map.of()));
 
-        assertEquals(List.of("default http://0.0.0.0:8080"),
+        assertEquals(
+                List.of("default http://0.0.0.0:8080"),
                 server.listeners().stream().map(ListenerSettings::toString).toList());
         assertEquals(Optional.empty(), server.https().map(ListenerSettings::name));
         assertEquals(InsecureRequests.ENABLED, server.insecureRequests());
@@ -48,19 +49,28 @@ class ServerSettingsTest {
 
     @Test
     void theAliasesPlaceTheDefaultListenerAndEachOtherListenerHasItsKeys() {
-        ServerSettings server = ServerSettings.read(ChappeSettings.of(Map.of("listeners", "default, admin",
-                "http.host", "127.0.0.1", "http.port", "9090",
-                "listener.admin.host", "::1", "listener.admin.port", "0")));
+        ServerSettings server = ServerSettings.read(ChappeSettings.of(Map.of(
+                "listeners",
+                "default, admin",
+                "http.host",
+                "127.0.0.1",
+                "http.port",
+                "9090",
+                "listener.admin.host",
+                "::1",
+                "listener.admin.port",
+                "0")));
 
-        assertEquals(List.of("default http://127.0.0.1:9090", "admin http://::1:0"),
+        assertEquals(
+                List.of("default http://127.0.0.1:9090", "admin http://::1:0"),
                 server.listeners().stream().map(ListenerSettings::toString).toList());
     }
 
     /** One source for both: the key of the listener wins over its alias, being the more specific. */
     @Test
     void theKeyOfTheDefaultListenerWinsOverItsAliasInOneSource() {
-        ServerSettings server = ServerSettings.read(ChappeSettings.of(
-                Map.of("http.port", "9090", "listener.default.port", "9191")));
+        ServerSettings server =
+                ServerSettings.read(ChappeSettings.of(Map.of("http.port", "9090", "listener.default.port", "9191")));
 
         assertEquals(9191, server.listeners().getFirst().port());
     }
@@ -81,12 +91,18 @@ class ServerSettingsTest {
             }
         };
 
-        assertEquals(9090, ServerSettings.read(aliasOnTheCommandLine).listeners().getFirst().port());
+        assertEquals(
+                9090,
+                ServerSettings.read(aliasOnTheCommandLine)
+                        .listeners()
+                        .getFirst()
+                        .port());
     }
 
     @Test
     void aListenerOtherThanTheDefaultOneNeedsItsPort() {
-        IllegalStateException e = assertThrows(IllegalStateException.class,
+        IllegalStateException e = assertThrows(
+                IllegalStateException.class,
                 () -> ServerSettings.read(ChappeSettings.of(Map.of("listeners", "admin"))));
 
         assertEquals("Missing port configuration for listener 'admin' (listener.admin.port)", e.getMessage());
@@ -95,45 +111,63 @@ class ServerSettingsTest {
     @Test
     void aPortThatIsNoneFailsNamingItsKeyAsTheSettingsWriteIt() {
         for (String port : List.of("abc", "-1", "65536")) {
-            IllegalArgumentException standalone = assertThrows(IllegalArgumentException.class,
+            IllegalArgumentException standalone = assertThrows(
+                    IllegalArgumentException.class,
                     () -> ServerSettings.read(ChappeSettings.of(Map.of("http.port", port))));
             assertEquals("http.port must be a port, 0 to 65535, got '" + port + "'", standalone.getMessage());
 
-            IllegalArgumentException written = assertThrows(IllegalArgumentException.class,
+            IllegalArgumentException written = assertThrows(
+                    IllegalArgumentException.class,
                     () -> ServerSettings.read(TestConfig.of(Map.of("vidocq.chappe.listener.default.port", port))));
-            assertEquals("vidocq.chappe.listener.default.port must be a port, 0 to 65535, got '" + port + "'",
+            assertEquals(
+                    "vidocq.chappe.listener.default.port must be a port, 0 to 65535, got '" + port + "'",
                     written.getMessage());
         }
     }
 
     @Test
     void aLimitThatIsNoneFailsNamingItsKey() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+        IllegalArgumentException e = assertThrows(
+                IllegalArgumentException.class,
                 () -> ServerSettings.read(ChappeSettings.of(Map.of("http.max-connections", "0"))));
 
-        assertEquals("http.max-connections is a positive number of connections, or -1 for no limit, got '0'",
+        assertEquals(
+                "http.max-connections is a positive number of connections, or -1 for no limit, got '0'",
                 e.getMessage());
     }
 
     @Test
     void theOriginsOfTheWebSocketRoutesAreRead() {
-        ServerSettings server = ServerSettings.read(ChappeSettings.of(
-                Map.of("websocket.allowed-origins", "https://shop.example")));
+        ServerSettings server =
+                ServerSettings.read(ChappeSettings.of(Map.of("websocket.allowed-origins", "https://shop.example")));
         assertTrue(server.webSocketOrigins().toString().contains("shop.example"), server.webSocketOrigins()::toString);
 
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> ServerSettings.read(
-                TestConfig.of(Map.of("vidocq.websocket.allowed-origins", "not an origin"))));
+        IllegalArgumentException e = assertThrows(
+                IllegalArgumentException.class,
+                () -> ServerSettings.read(TestConfig.of(Map.of("vidocq.websocket.allowed-origins", "not an origin"))));
         assertTrue(e.getMessage().startsWith("vidocq.websocket.allowed-origins is invalid: "), e.getMessage());
     }
 
     @Test
     void theProxiesOfAListenerAreThoseOfItsKeys() {
-        ServerSettings server = ServerSettings.read(ChappeSettings.of(Map.of("listeners", "default,admin",
-                "listener.admin.port", "9443", "http.proxy.trusted", "10.0.0.0/8",
-                "listener.admin.proxy.trusted", "::1", "listener.admin.proxy.headers", "x-forwarded")));
+        ServerSettings server = ServerSettings.read(ChappeSettings.of(Map.of(
+                "listeners",
+                "default,admin",
+                "listener.admin.port",
+                "9443",
+                "http.proxy.trusted",
+                "10.0.0.0/8",
+                "listener.admin.proxy.trusted",
+                "::1",
+                "listener.admin.proxy.headers",
+                "x-forwarded")));
 
-        assertEquals("Forwarded from 10.0.0.0/8", server.proxies("default").orElseThrow().description());
-        assertEquals("Forwarded from 10.0.0.0/8", server.proxies("https").orElseThrow().description());
+        assertEquals(
+                "Forwarded from 10.0.0.0/8",
+                server.proxies("default").orElseThrow().description());
+        assertEquals(
+                "Forwarded from 10.0.0.0/8",
+                server.proxies("https").orElseThrow().description());
         TrustedProxySettings admin = server.proxies("admin").orElseThrow();
         assertEquals("X-Forwarded-* from ::1", admin.description());
         assertEquals("::1", admin.ranges());
@@ -145,14 +179,30 @@ class ServerSettingsTest {
     @Test
     void theMountsAreReadTheHighestPriorityFirst() {
         ServerSettings server = ServerSettings.read(ChappeSettings.of(Map.of(
-                "http.mount.ui.path", "/", "http.mount.ui.type", "static", "http.mount.ui.classpath", "static",
-                "http.mount.api.path", "/api/", "http.mount.api.type", "restful", "http.mount.api.listener", "admin",
-                "http.mount.first.path", "/x", "http.mount.first.priority", "100")));
+                "http.mount.ui.path",
+                "/",
+                "http.mount.ui.type",
+                "static",
+                "http.mount.ui.classpath",
+                "static",
+                "http.mount.api.path",
+                "/api/",
+                "http.mount.api.type",
+                "restful",
+                "http.mount.api.listener",
+                "admin",
+                "http.mount.first.path",
+                "/x",
+                "http.mount.first.priority",
+                "100")));
 
         List<MountSettings> mounts = server.mounts();
 
-        assertEquals(List.of("first /x default 100", "api /api admin 4", "ui  default 0"), mounts.stream()
-                .map(m -> m.name() + " " + m.path() + " " + m.listener() + " " + m.priority()).toList());
+        assertEquals(
+                List.of("first /x default 100", "api /api admin 4", "ui  default 0"),
+                mounts.stream()
+                        .map(m -> m.name() + " " + m.path() + " " + m.listener() + " " + m.priority())
+                        .toList());
         assertEquals(Optional.of("restful"), mounts.get(1).type());
         assertEquals(Optional.of("static"), mounts.get(2).value("classpath"));
         assertEquals("http.mount.ui.classpath", mounts.get(2).keyName("classpath"));
@@ -160,44 +210,64 @@ class ServerSettingsTest {
 
     @Test
     void theKeysOfAMountWithoutItsPathFail() {
-        IllegalStateException e = assertThrows(IllegalStateException.class, () -> MountSettings.read(TestConfig.of(
-                Map.of("vidocq.http.mount.ui.type", "static", "vidocq.http.mount.ui.classpath", "static"))));
+        IllegalStateException e = assertThrows(
+                IllegalStateException.class,
+                () -> MountSettings.read(TestConfig.of(
+                        Map.of("vidocq.http.mount.ui.type", "static", "vidocq.http.mount.ui.classpath", "static"))));
 
-        assertEquals("Mount 'ui' has no vidocq.http.mount.ui.path, the key that declares a mount, so"
-                + " vidocq.http.mount.ui.classpath, vidocq.http.mount.ui.type would be ignored. Add"
-                + " vidocq.http.mount.ui.path (/ for the root). A mount name has no dot.", e.getMessage());
+        assertEquals(
+                "Mount 'ui' has no vidocq.http.mount.ui.path, the key that declares a mount, so"
+                        + " vidocq.http.mount.ui.classpath, vidocq.http.mount.ui.type would be ignored. Add"
+                        + " vidocq.http.mount.ui.path (/ for the root). A mount name has no dot.",
+                e.getMessage());
     }
 
     @Test
     void aPriorityThatIsNoNumberFailsNamingItsKey() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> MountSettings.read(
-                ChappeSettings.of(Map.of("http.mount.ui.path", "/", "http.mount.ui.priority", "high"))));
+        IllegalArgumentException e = assertThrows(
+                IllegalArgumentException.class,
+                () -> MountSettings.read(
+                        ChappeSettings.of(Map.of("http.mount.ui.path", "/", "http.mount.ui.priority", "high"))));
 
         assertEquals("http.mount.ui.priority is a whole number, got 'high'", e.getMessage());
     }
 
     @Test
     void aFlagOfAMountIsTrueOrFalseInTheWordsAnApplicationWrites() {
-        MountSettings mount = MountSettings.of(ChappeSettings.of(Map.of("http.mount.ui.a", "YES",
-                "http.mount.ui.b", "off", "http.mount.ui.c", "1", "http.mount.ui.d", "maybe")), "ui");
+        MountSettings mount = MountSettings.of(
+                ChappeSettings.of(Map.of(
+                        "http.mount.ui.a",
+                        "YES",
+                        "http.mount.ui.b",
+                        "off",
+                        "http.mount.ui.c",
+                        "1",
+                        "http.mount.ui.d",
+                        "maybe")),
+                "ui");
 
         assertTrue(mount.flag("a", false));
         assertFalse(mount.flag("b", true));
         assertTrue(mount.flag("c", false));
         assertTrue(mount.flag("unset", true));
-        assertEquals("http.mount.ui.d is true or false, got 'maybe'",
-                assertThrows(IllegalArgumentException.class, () -> mount.flag("d", false)).getMessage());
+        assertEquals(
+                "http.mount.ui.d is true or false, got 'maybe'",
+                assertThrows(IllegalArgumentException.class, () -> mount.flag("d", false))
+                        .getMessage());
     }
 
     @Test
     void aStaticMountNeedsOneOfItsTwoRoots() {
         MountSettings neither = MountSettings.of(TestConfig.of(Map.of("vidocq.http.mount.ui.path", "/")), "ui");
-        assertEquals("Mount 'ui' (type=static) requires either vidocq.http.mount.ui.classpath or .filesystem",
+        assertEquals(
+                "Mount 'ui' (type=static) requires either vidocq.http.mount.ui.classpath or .filesystem",
                 assertThrows(IllegalStateException.class, neither::staticFiles).getMessage());
 
-        MountSettings both = MountSettings.of(ChappeSettings.of(Map.of("http.mount.ui.classpath", "static",
-                "http.mount.ui.filesystem", "/var/www")), "ui");
-        assertEquals("Mount 'ui' declares both classpath and filesystem — pick one.",
+        MountSettings both = MountSettings.of(
+                ChappeSettings.of(Map.of("http.mount.ui.classpath", "static", "http.mount.ui.filesystem", "/var/www")),
+                "ui");
+        assertEquals(
+                "Mount 'ui' declares both classpath and filesystem — pick one.",
                 assertThrows(IllegalStateException.class, both::staticFiles).getMessage());
     }
 

@@ -19,12 +19,12 @@
  */
 package io.vidocq.chappe.api.settings;
 
-import io.vidocq.chappe.api.Server;
-import io.vidocq.chappe.api.ServerConfig;
-
 import java.time.Duration;
 import java.time.format.DateTimeParseException;
 import java.util.Optional;
+
+import io.vidocq.chappe.api.Server;
+import io.vidocq.chappe.api.ServerConfig;
 
 /**
  * The limits every listener's Chappe server applies, each listener on its own (BUG-20261210-81, BUG-20261210-84,
@@ -97,16 +97,16 @@ record ServerLimits(int maxConnections, Duration streamIdleTimeout, int maxConne
     }
 
     private static IllegalArgumentException notAMaximum(String key, String raw, NumberFormatException cause) {
-        return new IllegalArgumentException(key + " is a positive number of connections, or -1 for no limit, got '"
-                + raw + "'", cause);
+        return new IllegalArgumentException(
+                key + " is a positive number of connections, or -1 for no limit, got '" + raw + "'", cause);
     }
 
     private static Duration streamIdleTimeout(String key, String raw) {
         try {
             return Duration.parse(raw);
         } catch (DateTimeParseException e) {
-            throw new IllegalArgumentException(key + " is an ISO-8601 duration such as PT5M, or"
-                    + " PT0S for no bound, got '" + raw + "'", e);
+            throw new IllegalArgumentException(
+                    key + " is an ISO-8601 duration such as PT5M, or" + " PT0S for no bound, got '" + raw + "'", e);
         }
     }
 }

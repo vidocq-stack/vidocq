@@ -347,6 +347,10 @@ class ConfigPanelTest {
 
             @Override
             public String getValue(String key) {
+                // MicroProfile Config asks every source for its own keys when it is built
+                if (key.startsWith("mp.config.") || key.equals("vidocq.profile")) {
+                    return null;
+                }
                 throw new IllegalStateException("unreadable");
             }
 

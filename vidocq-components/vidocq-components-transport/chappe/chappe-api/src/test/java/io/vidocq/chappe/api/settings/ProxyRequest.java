@@ -19,16 +19,16 @@
  */
 package io.vidocq.chappe.api.settings;
 
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.util.Map;
+
 import io.vidocq.chappe.api.Body;
 import io.vidocq.chappe.api.Headers;
 import io.vidocq.chappe.api.HttpMethod;
 import io.vidocq.chappe.api.HttpVersion;
 import io.vidocq.chappe.api.Request;
-
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.net.URI;
-import java.util.Map;
 
 /**
  * A request as a listener receives it, for the tests of the trusted proxies: {@code GET /path} from a peer, over

@@ -15,7 +15,7 @@ Every setting of Chappe, by the way you use it. A setting that needs more than o
 | xref:https.adoc[HTTPS and reverse proxies], a page of its own
 
 | starting Chappe from a `main`
-| <<standalone>>: the Java API
+| <<standalone>>: the Java API, or <<settings-keys>> in `chappe.properties`
 
 | serving a folder with the `chappe serve` command
 | <<cli>>: flags, environment variables and the YAML file
@@ -70,7 +70,7 @@ The `vidocq.http.*`, `vidocq.chappe.*` and `vidocq.websocket.*` keys are read by
 [#with-vidocq]
 == With Vidocq
 
-The keys of this section are read by the Vidocq runtime only: Chappe started from a `main` or with `chappe serve` does not see them. The extension is `vidocq-runtime-chappe-webserver-extension`. The REST and Servlet extensions bring it; xref:integration.adoc#vidocq[Integration, Vidocq] says when to add it yourself. Its keys go in `src/main/resources/vidocq.properties`, or in any other MicroProfile Config source. No key is required: without any, the server answers on `http://localhost:8080/`.
+[.tag-new]#NEW# Chappe reads and checks these keys itself, and the Vidocq runtime gives them to it from the configuration of the application: the key Chappe calls `http.port` is `vidocq.http.port` there, and `listener.<name>.*` is `vidocq.chappe.listener.<name>.*` (<<settings-keys>>). The names below, and what they do, are unchanged. Chappe started from a `main` reads the same keys without `vidocq.`, from `chappe.properties`; `chappe serve` has its own flags and file. The extension is `vidocq-runtime-chappe-webserver-extension`. The REST and Servlet extensions bring it; xref:integration.adoc#vidocq[Integration, Vidocq] says when to add it yourself. Its keys go in `src/main/resources/vidocq.properties`, or in any other MicroProfile Config source. No key is required: without any, the server answers on `http://localhost:8080/`.
 
 [#vidocq-port]
 === Port and address
@@ -662,7 +662,84 @@ The client's address, the user, the date, the request, the status, the size of t
 [#standalone]
 == Standalone
 
-Without Vidocq there is no configuration file, and no `vidocq.*` key is read: the settings are given in Java, to `Server.builder()`, `StaticFileHandler.builder()` and the `Router`.
+Without Vidocq no `vidocq.*` key is read. The settings are given in Java, to `Server.builder()`, `StaticFileHandler.builder()` and the `Router`, or, [.tag-new]#NEW#, read by Chappe from `chappe.properties`, the environment and the system properties.
+
+[#settings-keys]
+=== The settings: `chappe.properties`
+
+[source,java]
+----
+try (Listeners listeners = ServerSettings.read(ChappeSettings.load()).listen(router)) {
+    listeners.start();
+}
+----
+
+`ChappeSettings.load()` reads, the first that has a key giving its value: the system property `chappe.<key>`
+(`-Dchappe.http.port=9090`), the environment variable `CHAPPE_<KEY>` (`CHAPPE_HTTP_PORT`), the file
+`chappe.properties` of the working directory, then the `chappe.properties` of the class path or of the module path. In
+both files a key has no prefix:
+
+[source,properties]
+----
+http.port = 9090
+tls.cert = conf/server.pem
+tls.key = conf/server-key.pem
+http.insecure-requests = redirect
+----
+
+[cols="2,3,2"]
+|===
+| Key | What it sets | In a Vidocq application
+
+| `listeners`
+| the names of the listeners, comma-separated; `default` alone when unset
+| `vidocq.chappe.listeners`
+
+| `listener.<name>.host`, `listener.<name>.port`
+| where a listener binds: every address; 8080 for `default`, required for another one
+| `vidocq.chappe.listener.<name>.host`, `.port`
+
+| `http.host`, `http.port`
+| aliases of `listener.default.host` and `listener.default.port`
+| `vidocq.http.host`, `vidocq.http.port`
+
+| `tls.*`, `https.host`, `https.port`, `https.hsts.*`
+| the `https` listener, which serves over TLS what `default` serves (xref:https.adoc[HTTPS and reverse proxies])
+| `vidocq.tls.*`, `vidocq.https.*`
+
+| `http.insecure-requests`
+| what `default` does next to `https`: `enabled`, `redirect`, `disabled`
+| `vidocq.http.insecure-requests`
+
+| `listener.<name>.tls.*`, `listener.<name>.hsts.*`, `listener.<name>.proxy.*`
+| the TLS, the HSTS header and the trusted proxies of another listener
+| `vidocq.chappe.listener.<name>.*`
+
+| `http.proxy.trusted`, `http.proxy.headers`
+| the reverse proxies `default` and `https` trust
+| `vidocq.http.proxy.*`
+
+| `http.max-connections`, `http.max-connections-per-address`, `http.stream-idle-timeout`
+| the limits of every listener
+| `vidocq.http.*`
+
+| `websocket.allowed-origins`, `websocket.require-same-scheme`
+| the origins a WebSocket handshake may come from
+| `vidocq.websocket.*`
+
+| `http.mount.<name>.path`, `.type`, `.listener`, `.priority`, and for `type=static` `.classpath`, `.filesystem`,
+  `.index`, `.clean-urls`, `.cache-control`, `.cache-in-memory`
+| the mounts
+| `vidocq.http.mount.<name>.*`
+|===
+
+The rule of the third column: `vidocq.` followed by Chappe's key, except for the listeners, whose keys are under
+`vidocq.chappe.`. The values, the defaults and the failures are those of <<with-vidocq>> and of
+xref:https.adoc[HTTPS and reverse proxies]: one parser reads both. A failure names the key as it is written,
+`http.port` here and `vidocq.http.port` there. The API: xref:reference.adoc#settings[Reference, Settings].
+
+`listen(handler)` serves one handler on every listener. Of the mounts, Chappe serves the type `static` itself
+(`MountSettings.staticFiles()`); the types `restful`, `servlet` and `websocket` are the Vidocq runtime's.
 
 [#server-builder]
 === `Server.builder()`

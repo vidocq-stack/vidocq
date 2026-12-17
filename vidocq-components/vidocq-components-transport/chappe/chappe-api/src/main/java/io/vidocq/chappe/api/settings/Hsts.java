@@ -19,6 +19,12 @@
  */
 package io.vidocq.chappe.api.settings;
 
+import java.time.Duration;
+import java.time.format.DateTimeParseException;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+
 import io.vidocq.chappe.api.Body;
 import io.vidocq.chappe.api.ConnectionUpgrade;
 import io.vidocq.chappe.api.GrpcDispatch;
@@ -28,12 +34,6 @@ import io.vidocq.chappe.api.Headers;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.StatusCode;
 import io.vidocq.chappe.api.WebSocketUpgrade;
-
-import java.time.Duration;
-import java.time.format.DateTimeParseException;
-import java.util.List;
-import java.util.Locale;
-import java.util.Optional;
 
 /**
  * HTTP Strict Transport Security (RFC 6797) of a TLS listener: the {@code Strict-Transport-Security} header it adds
@@ -102,8 +102,9 @@ record Hsts(Duration maxAge, boolean includeSubDomains, boolean preload) {
         boolean includeSubDomains = flag(settings, prefix + INCLUDE_SUB_DOMAINS_KEY);
         boolean preload = flag(settings, prefix + PRELOAD_KEY);
         if (preload && !includeSubDomains) {
-            throw new IllegalArgumentException(settings.name(prefix + PRELOAD_KEY) + " needs "
-                    + settings.name(prefix + INCLUDE_SUB_DOMAINS_KEY) + "=true, as the preload lists of the browsers do");
+            throw new IllegalArgumentException(
+                    settings.name(prefix + PRELOAD_KEY) + " needs " + settings.name(prefix + INCLUDE_SUB_DOMAINS_KEY)
+                            + "=true, as the preload lists of the browsers do");
         }
         if (preload && maxAge.compareTo(ONE_YEAR) < 0) {
             throw new IllegalArgumentException(settings.name(prefix + PRELOAD_KEY) + " needs a "
@@ -123,8 +124,8 @@ record Hsts(Duration maxAge, boolean includeSubDomains, boolean preload) {
         } catch (DateTimeParseException _) {
             // reported below
         }
-        throw new IllegalArgumentException(key + " is an ISO-8601 duration, zero or more, such as P365D or PT1H,"
-                + " got '" + raw + "'");
+        throw new IllegalArgumentException(
+                key + " is an ISO-8601 duration, zero or more, such as P365D or PT1H," + " got '" + raw + "'");
     }
 
     /**
@@ -151,8 +152,8 @@ record Hsts(Duration maxAge, boolean includeSubDomains, boolean preload) {
         return switch (raw.get().toLowerCase(Locale.ROOT)) {
             case "true" -> true;
             case "false" -> false;
-            default -> throw new IllegalArgumentException(settings.name(key) + " is true or false, got '" + raw.get()
-                    + "'");
+            default ->
+                throw new IllegalArgumentException(settings.name(key) + " is true or false, got '" + raw.get() + "'");
         };
     }
 
@@ -186,8 +187,10 @@ record Hsts(Duration maxAge, boolean includeSubDomains, boolean preload) {
 
     /** Whether the transport hands the connection or the stream over instead of writing the response as such. */
     private static boolean handsOver(Response response) {
-        return response instanceof WebSocketUpgrade || response instanceof ConnectionUpgrade
-                || response instanceof GrpcDispatch || response instanceof GrpcWebDispatch;
+        return response instanceof WebSocketUpgrade
+                || response instanceof ConnectionUpgrade
+                || response instanceof GrpcDispatch
+                || response instanceof GrpcWebDispatch;
     }
 
     /**

@@ -19,8 +19,8 @@
  */
 package io.vidocq.chappe.api.settings;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.URL;
@@ -33,8 +33,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * {@link ChappeSettings#load()}: the system properties {@code chappe.*}, then the variables {@code CHAPPE_*}, then
@@ -147,11 +147,15 @@ class ChappeSettingsLoadTest {
 
     @Test
     void aFileIsReadAsUtf8AndAsIso88591WhenItIsNotUtf8() throws IOException {
-        Files.writeString(workingDir.resolve("chappe.properties"), "http.mount.ui.index=accueil-é€.html\n",
+        Files.writeString(
+                workingDir.resolve("chappe.properties"),
+                "http.mount.ui.index=accueil-é€.html\n",
                 StandardCharsets.UTF_8);
         assertEquals(Optional.of("accueil-é€.html"), load().value("http.mount.ui.index"));
 
-        Files.writeString(workingDir.resolve("chappe.properties"), "http.mount.ui.index=accueil-é.html\n",
+        Files.writeString(
+                workingDir.resolve("chappe.properties"),
+                "http.mount.ui.index=accueil-é.html\n",
                 StandardCharsets.ISO_8859_1);
         assertEquals(Optional.of("accueil-é.html"), load().value("http.mount.ui.index"));
     }
@@ -172,7 +176,8 @@ class ChappeSettingsLoadTest {
     }
 
     private ChappeSettings load() throws IOException {
-        try (URLClassLoader loader = new URLClassLoader(new URL[] {classPath.toUri().toURL()}, null)) {
+        try (URLClassLoader loader =
+                new URLClassLoader(new URL[] {classPath.toUri().toURL()}, null)) {
             return StandaloneSettings.load(system, environment::get, workingDir, loader);
         }
     }

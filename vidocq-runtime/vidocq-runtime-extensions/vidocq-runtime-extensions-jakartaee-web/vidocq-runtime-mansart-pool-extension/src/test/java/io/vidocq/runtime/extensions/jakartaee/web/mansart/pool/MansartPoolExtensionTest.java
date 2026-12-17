@@ -301,7 +301,7 @@ class MansartPoolExtensionTest {
         assertThrows(IllegalStateException.class, () -> NamedDataSourceRegistry.require("audit"));
     }
 
-    /** Test-only fake for the legacy {@link VidocqConfiguration} backed by a plain map. */
+    /** Test-only fake for the legacy {@code VidocqConfig} backed by a plain map. */
     private record MapConfig(Map<String, String> data) implements VidocqConfig {
         @Override public <T> Optional<T> getValue(String key, Class<T> type) {
             return getValue(key).map(type::cast);

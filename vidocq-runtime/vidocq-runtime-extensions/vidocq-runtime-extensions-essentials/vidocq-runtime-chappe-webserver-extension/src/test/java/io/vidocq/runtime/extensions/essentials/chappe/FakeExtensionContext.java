@@ -21,7 +21,6 @@ package io.vidocq.runtime.extensions.essentials.chappe;
 
 import io.vidocq.vauban.core.container.VaubanContainer;
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 
 import java.util.Optional;
@@ -38,13 +37,6 @@ final class FakeExtensionContext implements ExtensionContext {
     @Override
     public VaubanContainer container() {
         return null;
-    }
-
-    @Override
-    public VidocqConfiguration configuration() {
-        return new VidocqConfiguration() {
-            @Override public Optional<String> property(String key) { return config.getValue(key); }
-        };
     }
 
     @Override

@@ -65,7 +65,7 @@ class PoolsLivePanelTest {
         return "jdbc:h2:mem:live-" + name + "-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
     }
 
-    /** A {@link VidocqConfiguration} backed by a map. */
+    /** A {@code VidocqConfig} backed by a map. */
     private record MapConfig(Map<String, String> data) implements VidocqConfig {
         @Override public <T> Optional<T> getValue(String key, Class<T> type) {
             return getValue(key).map(type::cast);

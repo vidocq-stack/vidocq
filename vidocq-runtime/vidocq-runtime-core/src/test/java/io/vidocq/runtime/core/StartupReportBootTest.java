@@ -23,7 +23,6 @@ import io.vidocq.runtime.core.report.Phase;
 import io.vidocq.runtime.core.report.Section;
 import io.vidocq.runtime.core.report.StartupReport;
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.report.LaunchMode;
 import io.vidocq.runtime.spi.report.Verbosity;
@@ -328,7 +327,7 @@ class StartupReportBootTest {
         IllegalStateException boom = new IllegalStateException("boom");
         VidocqExtension broken = new Named("broken", 10) {
             @Override
-            public void configure(VidocqConfiguration config) {
+            public void configure(io.vidocq.runtime.spi.config.VidocqConfig config) {
                 throw boom;
             }
         };

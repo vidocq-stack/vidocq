@@ -19,7 +19,6 @@
  */
 package io.vidocq.chappe.api.settings;
 
-
 import java.util.Locale;
 
 /**
@@ -48,8 +47,9 @@ public enum InsecureRequests {
             case "enabled" -> ENABLED;
             case "redirect" -> REDIRECT;
             case "disabled" -> DISABLED;
-            default -> throw new IllegalArgumentException(settings.name(KEY)
-                    + " is one of enabled, redirect, disabled, got '" + raw + "'");
+            default ->
+                throw new IllegalArgumentException(
+                        settings.name(KEY) + " is one of enabled, redirect, disabled, got '" + raw + "'");
         };
     }
 }

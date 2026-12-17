@@ -19,13 +19,13 @@
  */
 package io.vidocq.chappe.api.settings;
 
-import io.vidocq.chappe.api.ClientAuth;
-import io.vidocq.chappe.api.Handler;
-import io.vidocq.chappe.api.Server;
-
 import java.util.Optional;
 
 import javax.net.ssl.SSLContext;
+
+import io.vidocq.chappe.api.ClientAuth;
+import io.vidocq.chappe.api.Handler;
+import io.vidocq.chappe.api.Server;
 
 /**
  * What a listener speaks over TLS: the server's key material and the trust material that checks a client

@@ -19,18 +19,18 @@
  */
 package io.vidocq.chappe.api.settings;
 
-import io.vidocq.chappe.api.settings.ForwardedHeader.Element;
-import io.vidocq.chappe.api.settings.ForwardedHeader.Node;
-
-import org.junit.jupiter.api.Test;
-
-import java.net.InetAddress;
-import java.util.List;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.net.InetAddress;
+import java.util.List;
+
+import io.vidocq.chappe.api.settings.ForwardedHeader.Element;
+import io.vidocq.chappe.api.settings.ForwardedHeader.Node;
+
+import org.junit.jupiter.api.Test;
 
 /** The {@code Forwarded} header of RFC 7239 and its nodes, without sockets. */
 class ForwardedHeaderTest {
@@ -44,26 +44,33 @@ class ForwardedHeaderTest {
 
     @Test
     void theParameterNamesIgnoreCaseAndTheSpacesAroundTheSeparators() {
-        assertEquals(List.of(new Element(node("192.0.2.43", 0), "http", null)),
-                parse("  For=192.0.2.43 ; PROTO=http  "));
+        assertEquals(
+                List.of(new Element(node("192.0.2.43", 0), "http", null)), parse("  For=192.0.2.43 ; PROTO=http  "));
     }
 
     @Test
     void aQuotedStringLosesItsQuotesAndItsBackslashes() {
-        assertEquals(List.of(new Element(node("192.0.2.43", 0), "https", "example.com:8443")),
+        assertEquals(
+                List.of(new Element(node("192.0.2.43", 0), "https", "example.com:8443")),
                 parse("for=\"192.0.2.43\";proto=\"https\";host=\"exam\\ple.com:8443\""));
     }
 
     @Test
     void anIpv6NodeIsBracketedAndQuotedWithOrWithoutAPort() {
         assertEquals(node("::1", 443), parse("for=\"[::1]:443\"").getFirst().node());
-        assertEquals(node("2001:db8:cafe::17", 4711), parse("For=\"[2001:db8:cafe::17]:4711\"").getFirst().node());
-        assertEquals(node("2001:db8::17", 0), parse("for=\"[2001:db8::17]\"").getFirst().node());
+        assertEquals(
+                node("2001:db8:cafe::17", 4711),
+                parse("For=\"[2001:db8:cafe::17]:4711\"").getFirst().node());
+        assertEquals(
+                node("2001:db8::17", 0),
+                parse("for=\"[2001:db8::17]\"").getFirst().node());
     }
 
     @Test
     void anIpv4NodeMayCarryAPort() {
-        assertEquals(node("192.0.2.43", 47011), parse("for=\"192.0.2.43:47011\"").getFirst().node());
+        assertEquals(
+                node("192.0.2.43", 47011),
+                parse("for=\"192.0.2.43:47011\"").getFirst().node());
     }
 
     @Test
@@ -73,21 +80,29 @@ class ForwardedHeaderTest {
         assertEquals(Node.UNKNOWN, parse("for=unknown").getFirst().node());
         assertEquals(Node.UNKNOWN, parse("for=UNKNOWN").getFirst().node());
         // an element that says only the scheme
-        assertEquals(new Element(Node.UNKNOWN, "https", null), parse("proto=https").getFirst());
+        assertEquals(
+                new Element(Node.UNKNOWN, "https", null), parse("proto=https").getFirst());
     }
 
     @Test
     void anObfuscatedPortIsNoPort() {
-        assertEquals(node("192.0.2.43", 0), parse("for=\"192.0.2.43:_port\"").getFirst().node());
-        assertEquals(node("2001:db8::17", 0), parse("for=\"[2001:db8::17]:_port\"").getFirst().node());
-        assertEquals(node("192.0.2.43", 0), parse("for=\"192.0.2.43:99999\"").getFirst().node());
+        assertEquals(
+                node("192.0.2.43", 0),
+                parse("for=\"192.0.2.43:_port\"").getFirst().node());
+        assertEquals(
+                node("2001:db8::17", 0),
+                parse("for=\"[2001:db8::17]:_port\"").getFirst().node());
+        assertEquals(
+                node("192.0.2.43", 0),
+                parse("for=\"192.0.2.43:99999\"").getFirst().node());
     }
 
     @Test
     void theHopsAreInTheOrderTheProxiesWroteThem() {
         List<Element> elements = parse("for=192.0.2.43, for=198.51.100.17;proto=https , for=\"[2001:db8::1]\"");
 
-        assertEquals(List.of(node("192.0.2.43", 0), node("198.51.100.17", 0), node("2001:db8::1", 0)),
+        assertEquals(
+                List.of(node("192.0.2.43", 0), node("198.51.100.17", 0), node("2001:db8::1", 0)),
                 elements.stream().map(Element::node).toList());
         assertEquals("https", elements.get(1).proto());
     }
@@ -96,7 +111,8 @@ class ForwardedHeaderTest {
     void severalHeaderLinesAreOneList() {
         List<Element> elements = ForwardedHeader.parse(List.of("for=192.0.2.43", "for=198.51.100.17, for=10.0.0.1"));
 
-        assertEquals(List.of(node("192.0.2.43", 0), node("198.51.100.17", 0), node("10.0.0.1", 0)),
+        assertEquals(
+                List.of(node("192.0.2.43", 0), node("198.51.100.17", 0), node("10.0.0.1", 0)),
                 elements.stream().map(Element::node).toList());
     }
 
@@ -109,8 +125,16 @@ class ForwardedHeaderTest {
 
     @Test
     void anElementThatCannotBeReadNamesNobodyAndTheOthersAreStillRead() {
-        for (String broken : List.of("for", "=192.0.2.43", "for=", "for=\"192.0.2.43", "for=192.0.2.43\"",
-                "for=\"a\"b\"", "for=192.0.2.43;for=192.0.2.44", "proto=http;proto=https", "host=a;host=b",
+        for (String broken : List.of(
+                "for",
+                "=192.0.2.43",
+                "for=",
+                "for=\"192.0.2.43",
+                "for=192.0.2.43\"",
+                "for=\"a\"b\"",
+                "for=192.0.2.43;for=192.0.2.44",
+                "proto=http;proto=https",
+                "host=a;host=b",
                 "garbage")) {
             List<Element> elements = parse(broken + ", for=198.51.100.17;proto=https");
 
@@ -131,8 +155,19 @@ class ForwardedHeaderTest {
 
     @Test
     void aNodeThatIsNoAddressIsMalformed() {
-        for (String value : List.of("example.com", "localhost", "10.1", "167772161", "1.2.3.4.5", "256.1.1.1",
-                "[192.0.2.43]", "[::1", "[::1]443", "::g", "fe80::1%eth0", "")) {
+        for (String value : List.of(
+                "example.com",
+                "localhost",
+                "10.1",
+                "167772161",
+                "1.2.3.4.5",
+                "256.1.1.1",
+                "[192.0.2.43]",
+                "[::1",
+                "[::1]443",
+                "::g",
+                "fe80::1%eth0",
+                "")) {
             Node node = Node.parse(value);
 
             assertTrue(node.malformed(), value);

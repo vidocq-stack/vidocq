@@ -114,7 +114,7 @@ class ServletModeStartTest {
 
     private void start(Map<String, String> settings) {
         ExtensionContext context = new SettingsContext(container, settings);
-        cassini.configure(context.configuration());
+        cassini.configure(context.config());
         cassini.onStart(context);
     }
 

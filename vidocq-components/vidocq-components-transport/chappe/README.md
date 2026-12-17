@@ -171,6 +171,24 @@ Server.builder()
     .build()
 ```
 
+### Settings: `chappe.properties`, the environment, system properties
+
+Chappe reads its own settings, with one parser that checks them before anything listens: listeners, TLS material,
+HSTS, trusted proxies, limits, mounts. A key has no prefix (`http.port`, `tls.cert`, `listener.admin.port`).
+
+```java
+ChappeSettings settings = ChappeSettings.load();
+try (Listeners listeners = ServerSettings.read(settings).listen(router)) {
+    listeners.start();   // one server per listener: default, https, and those of `listeners`
+}
+```
+
+`ChappeSettings.load()` reads, highest priority first: the system properties `chappe.*` (`-Dchappe.http.port=9090`),
+the environment variables `CHAPPE_*` (`CHAPPE_HTTP_PORT`), the `chappe.properties` of the working directory, then the
+one of the class path or module path. `ChappeSettings` is a lookup, `key -> Optional<String>`: a runtime that has its
+own configuration gives Chappe its keys through it, as Vidocq does with its `vidocq.*` keys. The keys and the API are
+in the documentation: Configuration, "The settings", and Reference, "Settings".
+
 ### Middlewares (Filters)
 ```java
 Filter logging = next -> request -> {
@@ -426,7 +444,7 @@ Chappe's goal is a transport that holds under load and over time; no ranking aga
 
 | Module | Description |
 |---|---|
-| `chappe-api` | Public API: routing, handling, static files, filters, `Accept-Encoding` negotiation, extension SPI |
+| `chappe-api` | Public API: routing, handling, static files, filters, `Accept-Encoding` negotiation, extension SPI, settings (`ChappeSettings`) |
 | `chappe-http` | HTTP/1.1 and HTTP/2 protocols, TLS, buffer pool |
 | `chappe-core` | Server engine, virtual threads, protocol detection |
 | `chappe-grpc-client` | gRPC unary client over HTTP/2 (h2c prior knowledge or TLS with ALPN `h2`), on `chappe-http` |

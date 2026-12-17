@@ -60,6 +60,7 @@ In text mode the body may be a run of Base64 segments, each with its own padding
 | `io.vidocq.chappe.api`
 | `requires java.net.http;` +
 `exports io.vidocq.chappe.api;` +
+`exports io.vidocq.chappe.api.settings;` +
 `exports io.vidocq.chappe.api.client;` +
 `exports io.vidocq.chappe.api.internal to io.vidocq.chappe.http;` +
 `uses io.vidocq.chappe.api.ServerProvider;`
@@ -487,6 +488,133 @@ public record TlsInfo(String protocol, String cipherSuite, byte[] sessionId,
 ----
 
 `TlsInfo` is immutable: the constructor copies `sessionId` and `peerCertificates`, `sessionId()` returns a copy, and `equals`/`hashCode` compare the session id by content. `peerCertificates()` is empty under `NONE`. Wrappers built on `ForwardingRequest` forward `tls()`, `connectionId()` and `streamId()`.
+
+[#settings]
+== Settings (`io.vidocq.chappe.api.settings`)
+
+[.tag-new]#NEW# Chappe reads its own settings: a key, a value as text, and one parser that checks them, whoever
+gives them. An application that uses Chappe alone loads them with `ChappeSettings.load()`; the Vidocq runtime gives
+Chappe the `vidocq.*` keys of the application through the same interface. The keys and their values are on
+xref:configuration.adoc#settings-keys[Configuration, the settings].
+
+[source,java]
+----
+ChappeSettings settings = ChappeSettings.load();
+try (Listeners listeners = ServerSettings.read(settings).listen(router)) {
+    listeners.start();
+    // one server per listener of the settings: default, https, and those of `listeners`
+}
+----
+
+=== `ChappeSettings`
+
+[source,java]
+----
+@FunctionalInterface
+public interface ChappeSettings {
+    Optional<String> value(String key);                    // "http.port" -> "8080"
+    default Set<String> keys();                            // the keys that are set, where the sources list them
+    default String name(String key);                       // how a message names a key
+    default String preferred(String key, String alias);    // which of a key and its alias to read
+
+    static ChappeSettings load();                          // an application that uses Chappe alone
+    static ChappeSettings load(ClassLoader loader);
+    static ChappeSettings of(Map<String, String> values);
+}
+----
+
+A key has no prefix: `http.port`, `tls.cert`, `listener.admin.port`. Only `value` must be implemented; a lambda is
+settings.
+
+`load()` reads, the first that has the key giving its value:
+
+[cols="1,3,3"]
+|===
+| | Source | `http.port`
+
+| 1
+| the system properties `chappe.<key>`
+| `-Dchappe.http.port=9090`
+
+| 2
+| the environment variables `CHAPPE_<KEY>`, looked up as MicroProfile Config looks a variable
+  up: the name as it is, then each character that is neither a letter nor a digit as `_`, then the same in upper case
+| `CHAPPE_HTTP_PORT=9090`
+
+| 3
+| the file `chappe.properties` of the working directory, its keys without a prefix
+| `http.port=9090`
+
+| 4
+| the resource `chappe.properties` of the class path or of the module path, read through the context class loader
+| `http.port=9090`
+|===
+
+Both files are read as UTF-8, or as ISO-8859-1 when they are not valid UTF-8. They are read once, by `load()`.
+
+The three default methods are for settings that come from layered sources:
+
+* `keys()` lists the keys that are set. A source that cannot list its keys, such as the environment, leaves them
+  out. It is how a key nobody knows under `tls.` is refused, and how the mounts are found. Empty by default.
+* `name(key)` is how a failure names a key: the key itself by default; `vidocq.http.port` for the Vidocq runtime,
+  which writes it so. It is asked the start of a key too, `tls.` for instance.
+* `preferred(key, alias)` says which of `listener.default.port` and its alias `http.port` to read when both are set:
+  the one the source of highest priority sets, so that the alias given on the command line wins over the key written
+  in a file; within one source, the key. `load()` follows that rule over its four sources. By default, which knows no
+  source: the key when it is set, else the alias.
+
+=== `ServerSettings`
+
+[source,java]
+----
+public final class ServerSettings {
+    public static ServerSettings read(ChappeSettings settings);
+    public List<ListenerSettings> listeners();              // those of `listeners`; `default` alone when unset
+    public Optional<ListenerSettings> https();              // the listener of tls.* and https.*
+    public InsecureRequests insecureRequests();             // ENABLED, REDIRECT, DISABLED
+    public Optional<TrustedProxySettings> proxies(String listenerName);
+    public Server.Builder applyLimits(Server.Builder builder);
+    public WebSocketOrigins webSocketOrigins();
+    public List<MountSettings> mounts();
+    public static Handler redirectToHttps(IntSupplier httpsPort, Handler forwardedAsHttps);
+    public Listeners listen(Handler handler);
+}
+----
+
+`read` checks every key before anything listens. A mistake is an `IllegalArgumentException` whose message names the
+key as `ChappeSettings.name` writes it, and never the value of a password; a listener without its port is an
+`IllegalStateException`. The proxies and the mounts are read when asked.
+
+[cols="2,3"]
+|===
+| Type | What it gives
+
+| `ListenerSettings`
+| `name()`, `host()`, `port()`, `tls()`. The names `DEFAULT` (`default`) and `HTTPS` (`https`).
+
+| `TlsSettings`
+| `sslContext()`, `clientAuth()`, `description()` (protocols, cipher suites, client certificate), `hstsHeader()`,
+  `withHsts(Handler)`, `applyTo(Server.Builder)`.
+
+| `TrustedProxySettings`
+| `trusts(InetAddress)`, `trustsEveryAddress()`, `ranges()`, `description()`, `apply(Handler)` (the handler sees the
+  request as its client sent it to the first trusted proxy), `applyTo(Server.Builder)` (the proxies are exempt from
+  the limit of connections per address).
+
+| `MountSettings`
+| One mount of `http.mount.<name>.*`: `name()`, `path()`, `listener()`, `priority()`, `type()`, `value(suffix)`,
+  `flag(suffix, whenUnset)`, `keyName(suffix)`, and `staticFiles()`, the handler of a mount of type `static`.
+  `MountSettings.read(settings)` lists them, the highest priority first.
+
+| `Listeners`
+| What `listen(handler)` returns: one `Server` per listener, all serving the handler. `names()`, `server(name)`,
+  `start()`, `stop()`; `AutoCloseable`.
+|===
+
+`listen` gives each server the limits, its TLS and its HSTS header, and the view of its trusted proxies. Under
+`http.insecure-requests=redirect` the `default` listener answers a 308 to the `https` one; under `disabled` it is left
+out. An application that needs one router per listener builds its servers itself from `listeners()`, `https()` and
+`proxies(name)`, as the Vidocq runtime does.
 
 == `chappe serve` CLI configuration
 

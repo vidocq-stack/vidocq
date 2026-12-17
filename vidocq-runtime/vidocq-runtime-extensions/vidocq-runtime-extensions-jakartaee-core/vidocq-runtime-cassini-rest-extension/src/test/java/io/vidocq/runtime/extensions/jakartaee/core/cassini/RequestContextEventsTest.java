@@ -149,8 +149,8 @@ class RequestContextEventsTest {
         container = VaubanContainer.builder().lookup(MethodHandles.lookup()).addBeanClass(RequestObserver.class)
                 .addBeanClass(ObservedResource.class).build();
         ExtensionContext context = new StartedContext(container);
-        new ChappeEngineExtension().configure(context.configuration());
-        cassini.configure(context.configuration());
+        new ChappeEngineExtension().configure(context.config());
+        cassini.configure(context.config());
         cassini.onStart(context);
         // What ChappeMountConfigExtension does of vidocq.http.mount.declared.type=restful
         ChappeMountPoint.instance().mount("/declared", new CassiniMountHandlerProvider().create(

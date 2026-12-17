@@ -20,7 +20,6 @@
 package io.vidocq.runtime.core;
 
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.config.StartProperties;
 import org.junit.jupiter.api.AfterEach;
@@ -80,7 +79,7 @@ class StartPropertiesOfABootTest {
         VidocqBootstrap bootstrap = VidocqBootstrap.create().banner(BannerMode.OFF)
                 .extensions(List.of(new Probe(false) {
                     @Override
-                    public void configure(VidocqConfiguration configuration) {
+                    public void configure(io.vidocq.runtime.spi.config.VidocqConfig configuration) {
                         throw new IllegalStateException("probe refuses its configuration");
                     }
                 }))

@@ -24,7 +24,7 @@ import io.vidocq.runtime.spi.config.VidocqConfig;
 import java.util.Map;
 import java.util.Optional;
 
-/** A {@link VidocqConfiguration} over a map. */
+/** A {@code VidocqConfig} over a map. */
 record MapConfiguration(Map<String, String> values) implements VidocqConfig {
     @Override public <T> Optional<T> getValue(String key, Class<T> type) {
         return getValue(key).map(type::cast);

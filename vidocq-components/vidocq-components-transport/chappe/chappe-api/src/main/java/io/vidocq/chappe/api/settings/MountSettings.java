@@ -19,9 +19,6 @@
  */
 package io.vidocq.chappe.api.settings;
 
-import io.vidocq.chappe.api.Handler;
-import io.vidocq.chappe.api.StaticFileHandler;
-
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -30,6 +27,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+
+import io.vidocq.chappe.api.Handler;
+import io.vidocq.chappe.api.StaticFileHandler;
 
 /**
  * One mount of the settings, {@code http.mount.<name>.*}: something served under a path of a listener.
@@ -81,7 +81,9 @@ public final class MountSettings {
         for (String key : settings.keys()) {
             int dot = key.startsWith(PREFIX) ? key.indexOf('.', PREFIX.length()) : -1;
             if (dot > PREFIX.length()) {
-                keysByName.computeIfAbsent(key.substring(PREFIX.length(), dot), _ -> new ArrayList<>()).add(key);
+                keysByName
+                        .computeIfAbsent(key.substring(PREFIX.length(), dot), _ -> new ArrayList<>())
+                        .add(key);
             }
         }
         List<MountSettings> mounts = new ArrayList<>();
@@ -105,8 +107,11 @@ public final class MountSettings {
         String start = PREFIX + name;
         String path = normalize(settings.value(start + PATH).orElse("/"));
         String listener = settings.value(start + ".listener").orElse(ListenerSettings.DEFAULT);
-        int priority = settings.value(start + ".priority").map(String::trim).filter(raw -> !raw.isEmpty())
-                .map(raw -> number(settings.name(start + ".priority"), raw)).orElse(path.length());
+        int priority = settings.value(start + ".priority")
+                .map(String::trim)
+                .filter(raw -> !raw.isEmpty())
+                .map(raw -> number(settings.name(start + ".priority"), raw))
+                .orElse(path.length());
         return new MountSettings(settings, name, path, listener, priority);
     }
 
@@ -164,8 +169,8 @@ public final class MountSettings {
         return switch (raw.get().toLowerCase(Locale.ROOT)) {
             case "true", "yes", "y", "on", "1" -> true;
             case "false", "no", "n", "off", "0" -> false;
-            default -> throw new IllegalArgumentException(keyName(suffix) + " is true or false, got '" + raw.get()
-                    + "'");
+            default ->
+                throw new IllegalArgumentException(keyName(suffix) + " is true or false, got '" + raw.get() + "'");
         };
     }
 
@@ -188,8 +193,8 @@ public final class MountSettings {
             throw new IllegalStateException(MOUNT + name + "' declares both classpath and filesystem — pick one.");
         }
         if (classpath.isEmpty() && filesystem.isEmpty()) {
-            throw new IllegalStateException(MOUNT + name + "' (type=static) requires either "
-                    + keyName("classpath") + " or .filesystem");
+            throw new IllegalStateException(
+                    MOUNT + name + "' (type=static) requires either " + keyName("classpath") + " or .filesystem");
         }
         classpath.ifPresent(files::addClasspath);
         filesystem.ifPresent(directory -> files.addPath(Path.of(directory)));

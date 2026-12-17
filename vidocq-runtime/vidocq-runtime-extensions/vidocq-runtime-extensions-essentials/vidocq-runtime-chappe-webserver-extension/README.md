@@ -4,6 +4,11 @@ HTTP engine foundation for Vidocq. Exposes a single attachment point — `Chappe
 
 One Chappe server (`fr.vidocq.chappe.api.Server`) is started per declared listener.
 
+The settings of the listeners (ports, TLS, trusted proxies, limits, mounts) are read and checked by Chappe itself
+(`ChappeSettings` and `ServerSettings` of `chappe-api`). The extension gives Chappe the keys of the application: a key
+Chappe asks for is `vidocq.` followed by that key, except `listeners` and `listener.<name>.*`, which are
+`vidocq.chappe.listeners` and `vidocq.chappe.listener.<name>.*` (`VidocqChappeSettings`).
+
 ## Lifecycle
 
 | Phase | Extension | Priority | Action |

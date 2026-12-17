@@ -19,14 +19,14 @@
  */
 package io.vidocq.chappe.api.settings;
 
+import java.util.Optional;
+import java.util.function.IntPredicate;
+import java.util.function.IntSupplier;
+
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.StatusCode;
-
-import java.util.Optional;
-import java.util.function.IntPredicate;
-import java.util.function.IntSupplier;
 
 /**
  * The handler of the plain HTTP listener under {@code http.insecure-requests=redirect}: every request is
@@ -79,18 +79,29 @@ final class HttpsRedirect implements Handler {
         String path = request.path();
         String query = request.query();
         // The path must start with '/', or "https://host:port" + "@evil/x" would make the host userinfo.
-        if (host.isEmpty() || path == null || !path.startsWith("/") || !isPrintable(path)
+        if (host.isEmpty()
+                || path == null
+                || !path.startsWith("/")
+                || !isPrintable(path)
                 || (query != null && !isPrintable(query))) {
-            return refuse(StatusCode.BAD_REQUEST, "This server answers over HTTPS only, and the request names no"
-                    + " host or target it can redirect to.");
+            return refuse(
+                    StatusCode.BAD_REQUEST,
+                    "This server answers over HTTPS only, and the request names no"
+                            + " host or target it can redirect to.");
         }
         String location = "https://" + host.get() + (port == DEFAULT_HTTPS_PORT ? "" : ":" + port) + path
                 + (query == null ? "" : "?" + query);
-        return Response.builder().status(StatusCode.PERMANENT_REDIRECT).header("Location", location).build();
+        return Response.builder()
+                .status(StatusCode.PERMANENT_REDIRECT)
+                .header("Location", location)
+                .build();
     }
 
     private static Response refuse(StatusCode status, String reason) {
-        return Response.builder().status(status).header("Content-Type", "text/plain; charset=utf-8").body(reason)
+        return Response.builder()
+                .status(status)
+                .header("Content-Type", "text/plain; charset=utf-8")
+                .body(reason)
                 .build();
     }
 
@@ -122,7 +133,8 @@ final class HttpsRedirect implements Handler {
         if (from == value.length()) {
             return true;
         }
-        return value.charAt(from) == ':' && value.length() - from <= 6
+        return value.charAt(from) == ':'
+                && value.length() - from <= 6
                 && allMatch(value, from + 1, value.length(), c -> c >= '0' && c <= '9');
     }
 

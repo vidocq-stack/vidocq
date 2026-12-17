@@ -99,7 +99,7 @@ How to add one: xref:integration.adoc#vidocq-add[Integration, Add an extension].
 
 | `vidocq-runtime-ravel-config-extension`
 | `microprofile`
-| {spec-mp-config} via xref:{page-component-version}@ravel::index.adoc[Ravel]: the files, the environment, profiles, typed conversion, `@ConfigProperty`. How it meets `vidocq.properties`: xref:{page-component-version}@ravel::configuration.adoc#with-vidocq[Ravel, Configuration]. [[ravel-config-codegen]]What it does at compilation: xref:{page-component-version}@ravel::vidocq-extension.adoc#ravel-config-codegen[injection points checked by the build]. [[ravel-config-release]]What it does at a reload: xref:{page-component-version}@ravel::vidocq-extension.adoc#ravel-config-release[a configuration released with its application].
+| {spec-mp-config} via xref:{page-component-version}@ravel::index.adoc[Ravel]: the files, the environment, profiles, typed conversion, `@ConfigProperty`. [.tag-new]#NEW# From 0.6.0 the runtime brings all of it by itself (xref:migration.adoc#one-configuration-engine[One configuration engine]): this extension is still accepted, and no longer needed. How it meets `vidocq.properties`: xref:{page-component-version}@ravel::configuration.adoc#with-vidocq[Ravel, Configuration]. [[ravel-config-codegen]]What it does at compilation: xref:{page-component-version}@ravel::vidocq-extension.adoc#ravel-config-codegen[injection points checked by the build]. [[ravel-config-release]]What it does at a reload: xref:{page-component-version}@ravel::vidocq-extension.adoc#ravel-config-release[a configuration released with its application].
 
 | `vidocq-runtime-knock-health-extension`
 | `microprofile`
@@ -138,7 +138,8 @@ module `requires transitive` the Config extension's, so `@Inject @ConfigProperty
 of them. Their descriptors name `config-ravel` in `requires-extensions`: `vidocq extension add health-knock` and
 `vidocq create -x health-knock` declare `config-ravel` too, with its codegen bundle, and `vidocq doctor` warns on a
 project that declares a MicroProfile extension without it. The Swagger UI extension serves static files, reads no
-key, and goes with the OpenAPI extension, which brings Ravel.
+key, and goes with the OpenAPI extension, which brings Ravel. From 0.6.0 the runtime brings Ravel in every
+application, so the dependency is no longer what makes those keys read; the descriptors still name `config-ravel`.
 
 CDI (xref:vauban::index.adoc[Vauban]) and JSON (xref:champollion::index.adoc[Champollion]) are not standalone extensions: Vauban is the engine built into `vidocq-runtime-core`, and Champollion ships transitively with the REST extension.
 

@@ -28,7 +28,6 @@ import io.vidocq.runtime.extensions.jakartaee.web.noether.persistence.VidocqPers
 import io.vidocq.runtime.extensions.jakartaee.web.noether.persistence.VidocqPersistenceUnitBootstrapTest.Manager;
 import io.vidocq.runtime.extensions.jakartaee.web.noether.persistence.VidocqPersistenceUnitBootstrapTest.Pool;
 import io.vidocq.runtime.extensions.jakartaee.web.noether.persistence.VidocqPersistenceUnitBootstrapTest.Registry;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import jakarta.persistence.PersistenceException;
 import java.util.Map;
 import java.util.Optional;
@@ -105,15 +104,24 @@ class PoolOfOneConnectionTest {
                 new Beans<>(new Registry()));
     }
 
-    private static VidocqConfiguration configuration(Map<String, String> keys) {
-        return new VidocqConfiguration() {
+    private static io.vidocq.runtime.spi.config.VidocqConfig configuration(Map<String, String> keys) {
+        return new io.vidocq.runtime.spi.config.VidocqConfig() {
+            @Override public <T> java.util.Optional<T> getValue(String key, Class<T> type) {
+                return getValue(key).map(type::cast);
+            }
+            @Override public <T> java.util.List<T> getValues(String key, Class<T> elementType) {
+                return java.util.List.of();
+            }
+            @Override public Iterable<io.vidocq.runtime.spi.config.ConfigSource> getConfigSources() {
+                return java.util.List.of();
+            }
             @Override
-            public Optional<String> property(String key) {
+            public Optional<String> getValue(String key) {
                 return Optional.ofNullable(keys.get(key));
             }
 
             @Override
-            public Iterable<String> propertyNames() {
+            public Iterable<String> getPropertyNames() {
                 return keys.keySet();
             }
         };

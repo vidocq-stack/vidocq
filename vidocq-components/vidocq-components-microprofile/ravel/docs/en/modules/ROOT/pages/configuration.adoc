@@ -57,7 +57,7 @@ The three keys of the specification are read by Ravel itself: they are the same 
 [#with-vidocq]
 == With Vidocq
 
-The files and the profile key of this section are read by Vidocq only; the keys of <<mp-keys>> work here too. The extension is `vidocq-runtime-ravel-config-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It has no key of its own, and nothing is required: put your settings in `src/main/resources/vidocq.properties`, read them with `@ConfigProperty`.
+The files and the profile key of this section are read by Vidocq only; the keys of <<mp-keys>> work here too. [.tag-new]#NEW# From 0.6.0 Ravel is the configuration engine of the Vidocq runtime, in every application: there is nothing to add (xref:{page-component-version}@vidocq::migration.adoc#one-configuration-engine[One configuration engine]). The extension `config-ravel` (`vidocq-runtime-ravel-config-extension`) is still accepted and no longer needed. Put your settings in `src/main/resources/vidocq.properties`, read them with `@ConfigProperty`.
 
 [#vidocq-sources]
 === Where a value comes from
@@ -82,7 +82,7 @@ With the extension, the keys of Vidocq (`vidocq.http.port`) and yours (`greeting
 
 | `105`
 | `vidocq.properties`
-| `greeting.message=Hi`. <<vidocq-properties-explained,With or without Ravel?>>
+| `greeting.message=Hi`. <<vidocq-properties-explained,Who reads it?>>
 
 | `100`
 | `application.properties`
@@ -96,25 +96,21 @@ With the extension, the keys of Vidocq (`vidocq.http.port`) and yours (`greeting
 All the files are in `src/main/resources`. They are read once, when the application starts: an edit is seen at the next start, and `vidocq dev` restarts the application for you. With the same key in two sources of the same ordinal, write it in one of them only.
 
 [#vidocq-properties-explained%collapsible]
-.vidocq.properties: what does the extension change?
+.vidocq.properties: who reads it?
 ====
-*Why it exists.* Without the Config extension, Vidocq reads its own files with its own code, and the application has neither `ConfigProvider` nor `@ConfigProperty`. With it, Ravel answers everybody: the runtime, the other extensions and your beans get the same value for a key.
+*Why it matters.* Ravel answers everybody: the runtime, its extensions and your beans get the same value for a key. Up to 0.5.0 that was so only with the Config extension; without it the runtime read its own files with its own code, and the application had neither `ConfigProvider` nor `@ConfigProperty`.
 
-*What you observe.* `@ConfigProperty(name = "greeting.message")` reads `vidocq.properties`. `vidocq.http.port=9000` works in `META-INF/microprofile-config.properties`, which is not read at all without the extension. The startup report says who answers:
+*What you observe.* `@ConfigProperty(name = "greeting.message")` reads `vidocq.properties`. `vidocq.http.port=9000` works in `META-INF/microprofile-config.properties`. The startup report names the sources:
 
 [source,text]
 ----
 configuration
-  sources     VidocqProfileConfigSource 1000, SystemPropertiesConfigSource 400,
-              EnvironmentVariablesConfigSource 300, VidocqPropertiesConfigSource 105,
-              ApplicationPropertiesConfigSource 100
-  provider    io.vidocq.runtime.extensions.microprofile.ravel.RavelConfigSourceProvider (replaces the
-              native sources)
+  sources     VidocqProfileConfigSource 1000, StartProperties 450, SystemPropertiesConfigSource 400,
+              EnvironmentVariablesConfigSource 300, ExternalFile(absent) 250,
+              VidocqPropertiesConfigSource 105, ApplicationPropertiesConfigSource 100
 ----
 
-*When it matters.* Every MicroProfile extension of Vidocq brings this one (xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#microprofile-requires-config[Ravel comes with each one]): an application with Health or Metrics is in this case even if it never asked for Config.
-
-*What it does not cover.* The external `vidocq.properties` of a packaged application, in its `conf` folder or in the one `VIDOCQ_CONFIG_DIR` names, is *not* read with the extension, and nothing says so. To change a packaged application without rebuilding it, use environment variables or `-D`.
+*The file outside the application.* The external `vidocq.properties` of a packaged application, in its `conf` folder or in the one `VIDOCQ_CONFIG_DIR` names, is read at 250, above the files of the application: xref:{page-component-version}@vidocq::configuration.adoc#sources[the table of sources].
 ====
 
 [#profile-explained%collapsible]

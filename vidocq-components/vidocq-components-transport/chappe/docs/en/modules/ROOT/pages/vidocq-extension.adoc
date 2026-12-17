@@ -88,6 +88,30 @@ The server opens its ports last, when everything that serves requests is ready:
 | runs the hooks of `ChappeMountPoint.addBeforeStopHook(Runnable)` while every listener still serves, then shuts the servers down cleanly, then runs the `addAfterStopHook` ones
 |===
 
+[#settings-mapping]
+[.tag-new]#NEW# `ChappeServerBootstrap` no longer parses the keys of the listeners: Chappe does, through
+xref:reference.adoc#settings[`ChappeSettings`], and the extension gives it the configuration of the application. A key
+Chappe asks for is read as `vidocq.` followed by that key, with one exception that keeps the names applications
+already write:
+
+[cols="2,3"]
+|===
+| Chappe asks for | The application writes
+
+| `http.*`, `https.*`, `tls.*`, `websocket.*`
+| `vidocq.http.*`, `vidocq.https.*`, `vidocq.tls.*`, `vidocq.websocket.*`
+
+| `listeners`
+| `vidocq.chappe.listeners`
+
+| `listener.<name>.*`
+| `vidocq.chappe.listener.<name>.*`
+|===
+
+What stays the extension's: the mount point and the mounts of the other extensions, the listeners an extension
+declares for itself, the types of mount other than `static`, and `vidocq.chappe.listener.default.port-file`, the file
+the test launchers read the port from.
+
 A class of the application that implements `VidocqExtension` takes part in it, as the xref:configuration.adoc#http-filters[access log] and the xref:configuration.adoc#single-page-app[single-page application] of the Configuration page do. `ChappeMountPoint.instance()` is its entry point:
 
 [cols="2,4"]

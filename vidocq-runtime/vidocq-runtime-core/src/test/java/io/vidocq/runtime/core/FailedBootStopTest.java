@@ -20,7 +20,6 @@
 package io.vidocq.runtime.core;
 
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.vauban.core.container.VaubanContainer;
 import io.vidocq.vauban.core.container.VaubanContainerBuilder;
@@ -85,7 +84,7 @@ class FailedBootStopTest {
     void aFailingConfigureStopsNothing() {
         VidocqExtension failing = new Probe("broken", 10) {
             @Override
-            public void configure(VidocqConfiguration config) {
+            public void configure(io.vidocq.runtime.spi.config.VidocqConfig config) {
                 throw new IllegalStateException("boom");
             }
         };

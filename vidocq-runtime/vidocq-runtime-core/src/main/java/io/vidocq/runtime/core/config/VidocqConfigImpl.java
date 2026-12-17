@@ -185,12 +185,18 @@ public final class VidocqConfigImpl implements VidocqConfig {
         return config.getPropertyNames();
     }
 
-    /** {@inheritDoc} Each one is a read-only view of a MicroProfile source. */
+    /**
+     * {@inheritDoc} Each one is a read-only view of a MicroProfile source. Under a profile Ravel reads each source
+     * through a twin that answers its {@code %<profile>.} keys, one ordinal higher: the twins are left out, so that a
+     * source is listed once, under its own name and ordinal.
+     */
     @Override
     public Iterable<ConfigSource> getConfigSources() {
         List<ConfigSource> views = new ArrayList<>();
         for (org.eclipse.microprofile.config.spi.ConfigSource source : config.getConfigSources()) {
-            views.add(new SourceView(source));
+            if (!source.getName().startsWith(PROFILED_SOURCE)) {
+                views.add(new SourceView(source));
+            }
         }
         return views;
     }

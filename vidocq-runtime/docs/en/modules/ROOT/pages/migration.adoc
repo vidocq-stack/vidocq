@@ -450,6 +450,81 @@ every request. Without such a class at all, the start logs a WARNING, where it s
 Servlet (BUG-20261211-71). See xref:modules/vidocq-runtime-extensions.adoc#rest-as-servlet-needs[what REST as a Servlet
 needs].
 
+[#one-configuration-engine]
+== One configuration engine: MicroProfile Config, in every application
+
+Up to 0.5.0 the runtime had two configuration engines: its own, and Ravel ({spec-mp-config}), which replaced the
+sources of the first when an application declared `config-ravel`. Each rule was written twice, and the two drifted
+apart. From 0.6.0 there is one, Ravel, which `vidocq-runtime-core` brings (Vidocq/vidocq#925):
+
+* `@Inject @ConfigProperty` and `ConfigProvider.getConfig()` work in every application. `config-ravel` is still
+  accepted in a pom, a `module-info.java` and `vidocq extension add`, and no longer needs to be declared. A module that
+  injects a property `requires org.eclipse.microprofile.config`.
+* The sources are in xref:configuration.adoc#sources[one table]. The external `vidocq.properties`,
+  `vidocq.properties`, `application.properties` and `vidocq.profile` are read as before.
+* The extensions read `VidocqConfig`, a facade over the same configuration.
+
+*What changes for an application that did not declare `config-ravel`.* An application that declared it, or any
+MicroProfile extension, already had these rules.
+
+[cols="2,2,2"]
+|===
+| | Up to 0.5.0, without `config-ravel` | From 0.6.0
+
+| A key with an empty value, `vidocq.http.host=`
+| an empty string
+| no value: the default applies
+
+| A boolean, `maybe`
+| `IllegalArgumentException`
+| `false`: `true`, `1`, `yes`, `y` and `on` are true, in any case, anything else is false
+
+| A list, `a,,b,`
+| `[a, , b, ]`
+| `[a, b]`: an empty item is dropped
+
+| `META-INF/microprofile-config.properties`
+| not read
+| read, at 100, with `application.properties`
+|===
+
+The keys of the Chappe web server are stricter than a plain boolean and unchanged: a flag such as
+`vidocq.https.hsts.preload` or `vidocq.http.mount.<name>.clean-urls` still stops the start on a value that is neither
+true nor false. One message changes: a port that is not a number now reads
+`vidocq.http.port must be a port, 0 to 65535, got 'eighty'`.
+
+*What changes for an extension, or for code that used the runtime's classes.* 0.6.0 is not binary compatible here.
+
+[cols="2,3"]
+|===
+| Before | From 0.6.0
+
+| `VidocqExtension.configure(VidocqConfiguration)`
+| `configure(VidocqConfig)`. The old method is deprecated and still called, just before the new one, so an extension
+  compiled for 0.5.0 that only overrides it keeps working. `property(key)` is `getValue(key)`, `propertyNames()` is
+  `getPropertyNames()`.
+
+| `ExtensionContext.configuration()`
+| deprecated: `config()`
+
+| a `io.vidocq.runtime.spi.config.ConfigSource` service
+| no longer loaded: provide a MicroProfile `ConfigSource`
+  (xref:modules/vidocq-runtime-spi.adoc#configuration-spi[Adding a source])
+
+| `ConfigSourceProvider`, `Converter` of `io.vidocq.runtime.spi.config`
+| removed. A MicroProfile `ConfigSourceProvider` or `Converter` does the same
+
+| `io.vidocq.runtime.core.config`: `SystemPropertiesConfigSource`, `EnvConfigSource`, `ExternalFileConfigSource`,
+  `PropertiesFileConfigSource`, `StartPropertiesConfigSource`
+| removed: the sources are MicroProfile's and Ravel's. `VidocqConfigImpl` stays, with the same two constructors, as
+  the facade
+
+| the classes of `io.vidocq.runtime.extensions.microprofile.ravel`
+| removed: the module of `config-ravel` holds no class any more
+|===
+
+`VidocqConfig.getValue(key, type)` now converts every type {spec-mp-config} converts, and `java.nio.file.Path`.
+
 == Next steps
 
 * xref:getting-started.adoc[Getting started]

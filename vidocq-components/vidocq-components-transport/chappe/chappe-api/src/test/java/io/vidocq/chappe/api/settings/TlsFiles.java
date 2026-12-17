@@ -77,19 +77,55 @@ final class TlsFiles {
         this.dir = dir;
         serverStore = dir.resolve("server.p12");
         clientStore = dir.resolve("client.p12");
-        keytool("-genkeypair", "-alias", "server", "-keyalg", "RSA", "-keysize", "2048", "-validity", "2",
-                "-dname", "CN=localhost, O=Vidocq", "-ext", "san=ip:127.0.0.1,dns:localhost",
-                "-storetype", "PKCS12", "-keystore", serverStore.toString(),
-                "-storepass", PASSWORD, "-keypass", PASSWORD);
-        keytool("-genkeypair", "-alias", "client", "-keyalg", "EC", "-groupname", "secp256r1", "-validity", "2",
-                "-dname", CLIENT_DN, "-storetype", "PKCS12", "-keystore", clientStore.toString(),
-                "-storepass", PASSWORD, "-keypass", PASSWORD);
+        keytool(
+                "-genkeypair",
+                "-alias",
+                "server",
+                "-keyalg",
+                "RSA",
+                "-keysize",
+                "2048",
+                "-validity",
+                "2",
+                "-dname",
+                "CN=localhost, O=Vidocq",
+                "-ext",
+                "san=ip:127.0.0.1,dns:localhost",
+                "-storetype",
+                "PKCS12",
+                "-keystore",
+                serverStore.toString(),
+                "-storepass",
+                PASSWORD,
+                "-keypass",
+                PASSWORD);
+        keytool(
+                "-genkeypair",
+                "-alias",
+                "client",
+                "-keyalg",
+                "EC",
+                "-groupname",
+                "secp256r1",
+                "-validity",
+                "2",
+                "-dname",
+                CLIENT_DN,
+                "-storetype",
+                "PKCS12",
+                "-keystore",
+                clientStore.toString(),
+                "-storepass",
+                PASSWORD,
+                "-keypass",
+                PASSWORD);
         KeyStore server = load(serverStore);
         serverCertificate = (X509Certificate) server.getCertificate("server");
         PrivateKey key = (PrivateKey) server.getKey("server", PASSWORD.toCharArray());
         serverCert = write(dir.resolve("server.crt"), pem("CERTIFICATE", serverCertificate.getEncoded()));
         serverKey = write(dir.resolve("server.key"), pem("PRIVATE KEY", key.getEncoded()));
-        serverEncryptedKey = write(dir.resolve("server-encrypted.key"),
+        serverEncryptedKey = write(
+                dir.resolve("server-encrypted.key"),
                 pem("ENCRYPTED PRIVATE KEY", encrypt(key.getEncoded(), KEY_PASSWORD.toCharArray())));
         clientCertificate = (X509Certificate) load(clientStore).getCertificate("client");
         clientCert = write(dir.resolve("client.crt"), pem("CERTIFICATE", clientCertificate.getEncoded()));
@@ -144,7 +180,8 @@ final class TlsFiles {
 
     static String pem(String type, byte[] der) {
         return "-----BEGIN " + type + "-----\n"
-                + Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.US_ASCII)).encodeToString(der)
+                + Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.US_ASCII))
+                        .encodeToString(der)
                 + "\n-----END " + type + "-----\n";
     }
 
@@ -153,8 +190,9 @@ final class TlsFiles {
     }
 
     /** The DER of the PBES2 object identifier, 1.2.840.113549.1.5.13. */
-    private static final byte[] PBES2_OID = {0x06, 0x09, 0x2a, (byte) 0x86, 0x48, (byte) 0x86, (byte) 0xf7, 0x0d, 0x01,
-        0x05, 0x0d};
+    private static final byte[] PBES2_OID = {
+        0x06, 0x09, 0x2a, (byte) 0x86, 0x48, (byte) 0x86, (byte) 0xf7, 0x0d, 0x01, 0x05, 0x0d
+    };
 
     /**
      * {@code pkcs8} encrypted as {@code openssl pkcs8 -topk8 -v2 aes-256-cbc} does: PBES2, PBKDF2 and AES. The JDK
@@ -235,9 +273,23 @@ final class TlsFiles {
     /** Copies the server key store as a JKS one, for the key store type key. */
     Path serverJks() throws Exception {
         Path jks = dir.resolve("server.jks");
-        keytool("-importkeystore", "-srckeystore", serverStore.toString(), "-srcstoretype", "PKCS12",
-                "-srcstorepass", PASSWORD, "-destkeystore", jks.toString(), "-deststoretype", "JKS",
-                "-deststorepass", PASSWORD, "-destkeypass", PASSWORD, "-noprompt");
+        keytool(
+                "-importkeystore",
+                "-srckeystore",
+                serverStore.toString(),
+                "-srcstoretype",
+                "PKCS12",
+                "-srcstorepass",
+                PASSWORD,
+                "-destkeystore",
+                jks.toString(),
+                "-deststoretype",
+                "JKS",
+                "-deststorepass",
+                PASSWORD,
+                "-destkeypass",
+                PASSWORD,
+                "-noprompt");
         return jks;
     }
 
@@ -252,9 +304,28 @@ final class TlsFiles {
         Path two = dir.resolve("two-keys.p12");
         if (!Files.exists(two)) {
             Files.copy(serverStore, two);
-            keytool("-genkeypair", "-alias", SECOND_ALIAS, "-keyalg", "EC", "-groupname", "secp256r1", "-validity", "2",
-                    "-dname", "CN=second, O=Vidocq", "-ext", "san=ip:127.0.0.1,dns:localhost",
-                    "-storetype", "PKCS12", "-keystore", two.toString(), "-storepass", PASSWORD, "-keypass", PASSWORD);
+            keytool(
+                    "-genkeypair",
+                    "-alias",
+                    SECOND_ALIAS,
+                    "-keyalg",
+                    "EC",
+                    "-groupname",
+                    "secp256r1",
+                    "-validity",
+                    "2",
+                    "-dname",
+                    "CN=second, O=Vidocq",
+                    "-ext",
+                    "san=ip:127.0.0.1,dns:localhost",
+                    "-storetype",
+                    "PKCS12",
+                    "-keystore",
+                    two.toString(),
+                    "-storepass",
+                    PASSWORD,
+                    "-keypass",
+                    PASSWORD);
         }
         return two;
     }
@@ -266,7 +337,9 @@ final class TlsFiles {
 
     /** The PKCS#8 file of a new key pair of {@code algorithm}, which belongs to no certificate of this directory. */
     Path foreignKey(String algorithm) throws Exception {
-        return write(dir.resolve("foreign-" + algorithm + ".key"), pem("PRIVATE KEY", newKey(algorithm).getEncoded()));
+        return write(
+                dir.resolve("foreign-" + algorithm + ".key"),
+                pem("PRIVATE KEY", newKey(algorithm).getEncoded()));
     }
 
     /** A key store whose {@code server} entry holds the server certificate and the key of another one. */
@@ -284,13 +357,34 @@ final class TlsFiles {
     /** A PEM certificate of a new key pair of {@code algorithm}, and its key. */
     Pair pair(String algorithm) throws Exception {
         Path file = dir.resolve(algorithm + ".p12");
-        keytool("-genkeypair", "-alias", "pair", "-keyalg", algorithm, "-validity", "2", "-dname", "CN=" + algorithm,
-                "-storetype", "PKCS12", "-keystore", file.toString(), "-storepass", PASSWORD, "-keypass", PASSWORD);
+        keytool(
+                "-genkeypair",
+                "-alias",
+                "pair",
+                "-keyalg",
+                algorithm,
+                "-validity",
+                "2",
+                "-dname",
+                "CN=" + algorithm,
+                "-storetype",
+                "PKCS12",
+                "-keystore",
+                file.toString(),
+                "-storepass",
+                PASSWORD,
+                "-keypass",
+                PASSWORD);
         KeyStore store = load(file);
         return new Pair(
-                write(dir.resolve(algorithm + ".crt"), pem("CERTIFICATE", store.getCertificate("pair").getEncoded())),
-                write(dir.resolve(algorithm + ".key"),
-                        pem("PRIVATE KEY", store.getKey("pair", PASSWORD.toCharArray()).getEncoded())));
+                write(
+                        dir.resolve(algorithm + ".crt"),
+                        pem("CERTIFICATE", store.getCertificate("pair").getEncoded())),
+                write(
+                        dir.resolve(algorithm + ".key"),
+                        pem(
+                                "PRIVATE KEY",
+                                store.getKey("pair", PASSWORD.toCharArray()).getEncoded())));
     }
 
     record Pair(Path cert, Path key) {}
@@ -303,8 +397,19 @@ final class TlsFiles {
     Path certificateStore() throws Exception {
         Path store = dir.resolve("certificates.p12");
         if (!Files.exists(store)) {
-            keytool("-importcert", "-alias", "server", "-file", serverCert.toString(), "-storetype", "PKCS12",
-                    "-keystore", store.toString(), "-storepass", PASSWORD, "-noprompt");
+            keytool(
+                    "-importcert",
+                    "-alias",
+                    "server",
+                    "-file",
+                    serverCert.toString(),
+                    "-storetype",
+                    "PKCS12",
+                    "-keystore",
+                    store.toString(),
+                    "-storepass",
+                    PASSWORD,
+                    "-noprompt");
         }
         return store;
     }

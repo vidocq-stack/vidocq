@@ -109,7 +109,7 @@ what exists elsewhere.
 | Module | Contents
 
 | `io.vidocq.runtime.spi`
-| Public SPI interfaces (`VidocqExtension`, `ExtensionContext`, `VidocqConfiguration`, `config.*`, `report.*`). Must be declared `requires` in any extension, and in any startup report contributor.
+| Public SPI interfaces (`VidocqExtension`, `ExtensionContext`, `config.VidocqConfig`, `report.*`). Must be declared `requires` in any extension, and in any startup report contributor.
 
 | `io.vidocq.runtime.spi.devconsole`
 | The dev console panel SPI, `requires transitive io.vidocq.runtime.spi`. Must be declared `requires` in an extension that implements `DevConsolePanel`. Its name keeps it in the boot layer across dev reloads, with the console.
@@ -169,12 +169,14 @@ A `vidocq.*` key that nothing reads has no effect, and the start says so: xref:c
 
 The priority of the sources: xref:configuration.adoc#priority[Which one wins].
 
-[[properties-files-order]]A key set in both `vidocq.properties` and `application.properties` takes its `vidocq.properties` value. Ravel orders them
-the same way (`vidocq.properties` at 105, `application.properties` at 100), and so do the build-time readers of the
-two files, such as the persistence units `vidocq:generate` freezes: one key resolves to one value with and without
-`config-ravel` (Vidocq/vidocq#829). Up to 0.4.0, without Ravel, `application.properties` won.
+[[properties-files-order]]A key set in both `vidocq.properties` and `application.properties` takes its `vidocq.properties` value
+(`vidocq.properties` at 105, `application.properties` at 100), and so do the build-time readers of the two files, such
+as the persistence units `vidocq:generate` freezes (Vidocq/vidocq#829). Up to 0.4.0, without `config-ravel`,
+`application.properties` won.
 
-The external file keeps its place, 250, with `config-ravel` too. Up to 0.5.0, it was read only without it. [.tag-new]#NEW# `-Dvidocq.config.file=<file>`, which `vidocq run --config <file>` sets, names that file itself, of any name, in place of the `vidocq.properties` of `vidocq.config.dir`, `VIDOCQ_CONFIG_DIR` or `conf/`; a file that does not exist stops the start (xref:configuration.adoc#external-file-explained[A file outside the application]).
+The file outside the application has the ordinal 250. `-Dvidocq.config.file=<file>`, which `vidocq run --config <file>` sets, names that file itself, of any name, in place of the `vidocq.properties` of `vidocq.config.dir`, `VIDOCQ_CONFIG_DIR` or `conf/`; a file that does not exist stops the start (xref:configuration.adoc#external-file-explained[A file outside the application]).
+
+[.tag-new]#NEW# The sources are those of {spec-mp-config}, in every application: xref:configuration.adoc#sources[the one table of sources]. The runtime no longer has an engine of its own (xref:migration.adoc#one-configuration-engine[One configuration engine]).
 
 [#configuration-key-descriptions]
 == Configuration key descriptions
@@ -528,16 +530,16 @@ Source: `vidocq-runtime-spi/src/main/java/io/vidocq/runtime/spi/`.
 | Type | Role
 
 | `VidocqExtension`
-| Lifecycle interface — `name()`, `priority()` (lower runs first, default 1000), `configure(VidocqConfiguration)`, `beforeStart(VaubanContainerBuilder)`, `onStart(ExtensionContext)`, `onStop()`, `configKeys()`. Registered with `provides … with …` in `module-info.java` (or `META-INF/services`), discovered via `ServiceLoader`.
+| Lifecycle interface — `name()`, `priority()` (lower runs first, default 1000), `configure(VidocqConfig)`, `beforeStart(VaubanContainerBuilder)`, `onStart(ExtensionContext)`, `onStop()`, `configKeys()`. Registered with `provides … with …` in `module-info.java` (or `META-INF/services`), discovered via `ServiceLoader`.
 
 | `ExtensionContext`
-| Passed to `onStart` — `container()`, `beanManager()`, `configuration()` (legacy), `config()` (typed), `launchMode()`, `startupReport()`.
+| Passed to `onStart` — `container()`, `beanManager()`, `config()`, `launchMode()`, `startupReport()`; `configuration()` is deprecated.
 
 | `VidocqConfiguration`
-| String-property configuration passed to `configure` — `property(key)` returns `Optional<String>`, `property(key, default)`, `portFor(extensionName, defaultPort)`.
+| Deprecated since 0.6.0: the configuration as text, `property(key)`. Read `config.VidocqConfig`.
 
 | `config.VidocqConfig`
-| Typed configuration API aligned with MicroProfile Config concepts — `getValue(key, type)` returns `Optional<T>`, `getValues(key, elementType)`; extensible via `config.ConfigSource`, `config.ConfigSourceProvider` and `config.Converter<T>`.
+| Typed configuration API aligned with MicroProfile Config concepts — `getValue(key, type)` returns `Optional<T>`, `getValues(key, elementType)`, `getConfigSources()`; a facade over the MicroProfile `Config` of the application, which an extension reads without depending on MicroProfile.
 
 | `VidocqApp`
 | Interface for the application entry class re-loaded inside the Vauban application layer by `Vidocq.run(Class, args)`.

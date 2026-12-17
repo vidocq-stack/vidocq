@@ -78,9 +78,18 @@ class NamingExtensionTest {
     }
 
     /** A configuration with these keys only. */
-    private record Config(Map<String, String> keys) implements io.vidocq.runtime.spi.VidocqConfiguration {
-        @Override public java.util.Optional<String> property(String key) { return java.util.Optional.ofNullable(keys.get(key)); }
-        @Override public Iterable<String> propertyNames() { return keys.keySet(); }
+    private record Config(Map<String, String> keys) implements io.vidocq.runtime.spi.config.VidocqConfig {
+        @Override public <T> java.util.Optional<T> getValue(String key, Class<T> type) {
+            return getValue(key).map(type::cast);
+        }
+        @Override public <T> java.util.List<T> getValues(String key, Class<T> elementType) {
+            return java.util.List.of();
+        }
+        @Override public Iterable<io.vidocq.runtime.spi.config.ConfigSource> getConfigSources() {
+            return java.util.List.of();
+        }
+        @Override public java.util.Optional<String> getValue(String key) { return java.util.Optional.ofNullable(keys.get(key)); }
+        @Override public Iterable<String> getPropertyNames() { return keys.keySet(); }
     }
 
     @Test

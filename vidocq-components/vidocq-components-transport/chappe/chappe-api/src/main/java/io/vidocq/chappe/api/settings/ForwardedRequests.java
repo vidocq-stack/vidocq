@@ -19,19 +19,19 @@
  */
 package io.vidocq.chappe.api.settings;
 
-import io.vidocq.chappe.api.Handler;
-import io.vidocq.chappe.api.Headers;
-import io.vidocq.chappe.api.Request;
-import io.vidocq.chappe.api.Response;
-import io.vidocq.chappe.api.settings.ForwardedHeader.Element;
-import io.vidocq.chappe.api.settings.ForwardedHeader.Node;
-
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+
+import io.vidocq.chappe.api.Handler;
+import io.vidocq.chappe.api.Headers;
+import io.vidocq.chappe.api.Request;
+import io.vidocq.chappe.api.Response;
+import io.vidocq.chappe.api.settings.ForwardedHeader.Element;
+import io.vidocq.chappe.api.settings.ForwardedHeader.Node;
 
 /**
  * The handler of a listener that trusts proxies ({@link ProxySettings}): it hands the next one each request as its
@@ -69,8 +69,13 @@ final class ForwardedRequests implements Handler {
     static final String X_FORWARDED_PREFIX = "X-Forwarded-Prefix";
 
     /** The headers only a proxy writes: removed from the request of any other peer. */
-    static final List<String> FORWARDING_HEADERS = List.of(ForwardedHeader.NAME, X_FORWARDED_FOR, X_FORWARDED_PROTO,
-            X_FORWARDED_HOST, X_FORWARDED_PORT, X_FORWARDED_PREFIX);
+    static final List<String> FORWARDING_HEADERS = List.of(
+            ForwardedHeader.NAME,
+            X_FORWARDED_FOR,
+            X_FORWARDED_PROTO,
+            X_FORWARDED_HOST,
+            X_FORWARDED_PORT,
+            X_FORWARDED_PREFIX);
 
     private static final String HOST = "Host";
     private static final String HTTP = "http";
@@ -160,8 +165,11 @@ final class ForwardedRequests implements Handler {
         }
         Node node = nodes.get(index);
         if (node.malformed()) {
-            LOG.log(System.Logger.Level.DEBUG, "A trusted proxy named a client that is no address: the remote"
-                    + " address is the last hop that has one, {0}", nearest.getAddress().getHostAddress());
+            LOG.log(
+                    System.Logger.Level.DEBUG,
+                    "A trusted proxy named a client that is no address: the remote"
+                            + " address is the last hop that has one, {0}",
+                    nearest.getAddress().getHostAddress());
         }
         return new Client(node.address() == null ? nearest : socket(node), nodes.size() - 1 - index);
     }
@@ -178,8 +186,11 @@ final class ForwardedRequests implements Handler {
             if (HttpsRedirect.hostOf(said.host()).isPresent()) {
                 host = said.host().trim();
             } else {
-                LOG.log(System.Logger.Level.DEBUG, "{0}: the host is not a host name or an address with an optional"
-                        + " port, the Host header is kept", style);
+                LOG.log(
+                        System.Logger.Level.DEBUG,
+                        "{0}: the host is not a host name or an address with an optional"
+                                + " port, the Host header is kept",
+                        style);
             }
         }
         if (said.port() != null) {
@@ -202,8 +213,10 @@ final class ForwardedRequests implements Handler {
                 return Optional.of(HTTPS);
             }
             default -> {
-                LOG.log(System.Logger.Level.DEBUG, "{0}: the scheme is neither http nor https, the scheme of the"
-                        + " connection is kept", style);
+                LOG.log(
+                        System.Logger.Level.DEBUG,
+                        "{0}: the scheme is neither http nor https, the scheme of the" + " connection is kept",
+                        style);
                 return Optional.empty();
             }
         }
@@ -213,11 +226,15 @@ final class ForwardedRequests implements Handler {
     private static String withPort(String host, String rawPort, String scheme, String style) {
         String value = rawPort.trim();
         Optional<String> name = host == null ? Optional.empty() : HttpsRedirect.hostOf(host);
-        boolean digits = !value.isEmpty() && value.length() <= 5 && value.chars().allMatch(c -> c >= '0' && c <= '9');
+        boolean digits =
+                !value.isEmpty() && value.length() <= 5 && value.chars().allMatch(c -> c >= '0' && c <= '9');
         int port = digits ? Integer.parseInt(value) : -1;
         if (name.isEmpty() || port < 1 || port > 65_535) {
-            LOG.log(System.Logger.Level.DEBUG, "{0}: the port is not a port, or the request names no host to put it"
-                    + " on: the Host header is kept", style);
+            LOG.log(
+                    System.Logger.Level.DEBUG,
+                    "{0}: the port is not a port, or the request names no host to put it"
+                            + " on: the Host header is kept",
+                    style);
             return host;
         }
         boolean defaultPort = port == (HTTPS.equals(scheme) ? 443 : 80);

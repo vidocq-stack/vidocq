@@ -19,12 +19,10 @@
  */
 package io.vidocq.chappe.api.settings;
 
-import io.vidocq.chappe.api.ClientAuth;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -34,10 +32,13 @@ import java.util.Optional;
 
 import javax.net.ssl.SSLEngine;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import io.vidocq.chappe.api.ClientAuth;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** What {@code vidocq.https.*} and {@code vidocq.tls.*} turn into, and what they refuse, before any socket. */
 class TlsConfigurationTest {
@@ -62,8 +63,9 @@ class TlsConfigurationTest {
     @Test
     void pemCertificateAndKeyEnableHttpsOnPort8443OfTheHttpHost() {
         TlsConfiguration.Https https = resolve(Map.of(
-                "vidocq.tls.cert", files.serverCert.toString(),
-                "vidocq.tls.key", files.serverKey.toString())).orElseThrow();
+                        "vidocq.tls.cert", files.serverCert.toString(),
+                        "vidocq.tls.key", files.serverKey.toString()))
+                .orElseThrow();
 
         assertEquals(8443, https.port());
         assertEquals("10.0.0.7", https.host());
@@ -75,9 +77,10 @@ class TlsConfigurationTest {
     @Test
     void anEncryptedPemKeyIsReadWithItsPassword() {
         assertTrue(resolve(Map.of(
-                "vidocq.tls.cert", files.serverCert.toString(),
-                "vidocq.tls.key", files.serverEncryptedKey.toString(),
-                "vidocq.tls.key-password", TlsFiles.KEY_PASSWORD)).isPresent());
+                        "vidocq.tls.cert", files.serverCert.toString(),
+                        "vidocq.tls.key", files.serverEncryptedKey.toString(),
+                        "vidocq.tls.key-password", TlsFiles.KEY_PASSWORD))
+                .isPresent());
     }
 
     @Test
@@ -101,10 +104,14 @@ class TlsConfigurationTest {
     @Test
     void aPkcs12KeyStoreEnablesHttps() {
         Optional<TlsConfiguration.Https> https = resolve(Map.of(
-                "vidocq.tls.key-store", files.serverStore.toString(),
-                "vidocq.tls.key-store-password", TlsFiles.PASSWORD,
-                "vidocq.https.port", "9443",
-                "vidocq.https.host", "127.0.0.1"));
+                "vidocq.tls.key-store",
+                files.serverStore.toString(),
+                "vidocq.tls.key-store-password",
+                TlsFiles.PASSWORD,
+                "vidocq.https.port",
+                "9443",
+                "vidocq.https.host",
+                "127.0.0.1"));
 
         assertEquals(9443, https.orElseThrow().port());
         assertEquals("127.0.0.1", https.orElseThrow().host());
@@ -113,31 +120,35 @@ class TlsConfigurationTest {
     @Test
     void aJksKeyStoreIsReadWithItsType() throws Exception {
         assertTrue(resolve(Map.of(
-                "vidocq.tls.key-store", files.serverJks().toString(),
-                "vidocq.tls.key-store-type", "JKS",
-                "vidocq.tls.key-store-password", TlsFiles.PASSWORD)).isPresent());
+                        "vidocq.tls.key-store",
+                        files.serverJks().toString(),
+                        "vidocq.tls.key-store-type",
+                        "JKS",
+                        "vidocq.tls.key-store-password",
+                        TlsFiles.PASSWORD))
+                .isPresent());
     }
 
     @Test
     void aWrongKeyStorePasswordFailsWithoutPrintingIt() {
         IllegalArgumentException e = refused(Map.of(
-                "vidocq.tls.key-store", files.serverStore.toString(),
-                "vidocq.tls.key-store-password", "wrong-store-secret-99"));
+                "vidocq.tls.key-store",
+                files.serverStore.toString(),
+                "vidocq.tls.key-store-password",
+                "wrong-store-secret-99"));
         assertTrue(e.getMessage().contains("vidocq.tls.key-store"), e.getMessage());
         assertFalse(fullText(e).contains("wrong-store-secret-99"), fullText(e));
     }
 
     @Test
     void aKeyStoreWithoutPasswordFails() {
-        IllegalArgumentException e = refused(Map.of(
-                "vidocq.tls.key-store", files.serverStore.toString()));
+        IllegalArgumentException e = refused(Map.of("vidocq.tls.key-store", files.serverStore.toString()));
         assertTrue(e.getMessage().contains("vidocq.tls.key-store-password"), e.getMessage());
     }
 
     @Test
     void aCertificateWithoutItsKeyFails() {
-        IllegalArgumentException e = refused(Map.of(
-                "vidocq.tls.cert", files.serverCert.toString()));
+        IllegalArgumentException e = refused(Map.of("vidocq.tls.cert", files.serverCert.toString()));
         assertTrue(e.getMessage().contains("vidocq.tls.key"), e.getMessage());
     }
 
@@ -181,9 +192,21 @@ class TlsConfigurationTest {
                 "vidocq.tls.key", files.serverKey.toString(),
                 "vidocq.tls.trust-cert", files.clientCert.toString());
 
-        assertEquals(ClientAuth.WANT, resolve(with(base, "vidocq.tls.client-auth", "request")).orElseThrow().clientAuth());
-        assertEquals(ClientAuth.NEED, resolve(with(base, "vidocq.tls.client-auth", "REQUIRED")).orElseThrow().clientAuth());
-        assertEquals(ClientAuth.NONE, resolve(with(base, "vidocq.tls.client-auth", "none")).orElseThrow().clientAuth());
+        assertEquals(
+                ClientAuth.WANT,
+                resolve(with(base, "vidocq.tls.client-auth", "request"))
+                        .orElseThrow()
+                        .clientAuth());
+        assertEquals(
+                ClientAuth.NEED,
+                resolve(with(base, "vidocq.tls.client-auth", "REQUIRED"))
+                        .orElseThrow()
+                        .clientAuth());
+        assertEquals(
+                ClientAuth.NONE,
+                resolve(with(base, "vidocq.tls.client-auth", "none"))
+                        .orElseThrow()
+                        .clientAuth());
     }
 
     @Test
@@ -208,20 +231,26 @@ class TlsConfigurationTest {
 
     @Test
     void aTrustStoreIsAcceptedAsTrustMaterial() {
-        assertEquals(ClientAuth.NEED, resolve(Map.of(
-                "vidocq.tls.cert", files.serverCert.toString(),
-                "vidocq.tls.key", files.serverKey.toString(),
-                "vidocq.tls.client-auth", "required",
-                "vidocq.tls.trust-store", files.clientStore.toString(),
-                "vidocq.tls.trust-store-password", TlsFiles.PASSWORD)).orElseThrow().clientAuth());
+        assertEquals(
+                ClientAuth.NEED,
+                resolve(Map.of(
+                                "vidocq.tls.cert", files.serverCert.toString(),
+                                "vidocq.tls.key", files.serverKey.toString(),
+                                "vidocq.tls.client-auth", "required",
+                                "vidocq.tls.trust-store", files.clientStore.toString(),
+                                "vidocq.tls.trust-store-password", TlsFiles.PASSWORD))
+                        .orElseThrow()
+                        .clientAuth());
     }
 
     @Test
     void insecureRequestsDisabledTurnsTheHttpListenerOff() {
         assertFalse(resolve(Map.of(
-                "vidocq.tls.cert", files.serverCert.toString(),
-                "vidocq.tls.key", files.serverKey.toString(),
-                "vidocq.http.insecure-requests", "disabled")).orElseThrow().httpEnabled());
+                        "vidocq.tls.cert", files.serverCert.toString(),
+                        "vidocq.tls.key", files.serverKey.toString(),
+                        "vidocq.http.insecure-requests", "disabled"))
+                .orElseThrow()
+                .httpEnabled());
     }
 
     @Test
@@ -241,16 +270,19 @@ class TlsConfigurationTest {
     @Test
     void insecureRequestsRedirectKeepsTheHttpListener() {
         assertTrue(resolve(Map.of(
-                "vidocq.tls.cert", files.serverCert.toString(),
-                "vidocq.tls.key", files.serverKey.toString(),
-                "vidocq.http.insecure-requests", " Redirect ")).orElseThrow().httpEnabled());
+                        "vidocq.tls.cert", files.serverCert.toString(),
+                        "vidocq.tls.key", files.serverKey.toString(),
+                        "vidocq.http.insecure-requests", " Redirect "))
+                .orElseThrow()
+                .httpEnabled());
     }
 
     @Test
     void insecureRequestsRedirectWithoutHttpsFails() {
         // The redirect would lead nowhere.
         IllegalArgumentException e = refused(Map.of("vidocq.http.insecure-requests", "redirect"));
-        assertTrue(e.getMessage().contains("vidocq.http.insecure-requests=redirect has nowhere to redirect to"),
+        assertTrue(
+                e.getMessage().contains("vidocq.http.insecure-requests=redirect has nowhere to redirect to"),
                 e.getMessage());
         assertTrue(e.getMessage().contains("vidocq.tls.cert"), e.getMessage());
     }
@@ -267,8 +299,10 @@ class TlsConfigurationTest {
     @Test
     void aKeyStoreOfSeveralKeyEntriesWithoutAliasFailsNamingThem() throws Exception {
         IllegalArgumentException e = refused(Map.of(
-                "vidocq.tls.key-store", files.twoKeyStore().toString(),
-                "vidocq.tls.key-store-password", TlsFiles.PASSWORD));
+                "vidocq.tls.key-store",
+                files.twoKeyStore().toString(),
+                "vidocq.tls.key-store-password",
+                TlsFiles.PASSWORD));
         assertTrue(e.getMessage().contains("vidocq.tls.key-alias"), e.getMessage());
         assertTrue(e.getMessage().contains("second, server"), e.getMessage());
     }
@@ -276,20 +310,25 @@ class TlsConfigurationTest {
     @Test
     void aKeyAliasPicksTheKeyEntry() throws Exception {
         TlsConfiguration.Https https = resolve(Map.of(
-                "vidocq.tls.key-store", files.twoKeyStore().toString(),
-                "vidocq.tls.key-store-password", TlsFiles.PASSWORD,
-                "vidocq.tls.key-alias", TlsFiles.SECOND_ALIAS)).orElseThrow();
+                        "vidocq.tls.key-store", files.twoKeyStore().toString(),
+                        "vidocq.tls.key-store-password", TlsFiles.PASSWORD,
+                        "vidocq.tls.key-alias", TlsFiles.SECOND_ALIAS))
+                .orElseThrow();
 
-        assertTrue(TlsMaterial.describe(https.sslContext()).contains("key entry 'second'"),
+        assertTrue(
+                TlsMaterial.describe(https.sslContext()).contains("key entry 'second'"),
                 TlsMaterial.describe(https.sslContext()));
     }
 
     @Test
     void anUnknownKeyAliasFailsNamingTheEntries() throws Exception {
         IllegalArgumentException e = refused(Map.of(
-                "vidocq.tls.key-store", files.twoKeyStore().toString(),
-                "vidocq.tls.key-store-password", TlsFiles.PASSWORD,
-                "vidocq.tls.key-alias", "third"));
+                "vidocq.tls.key-store",
+                files.twoKeyStore().toString(),
+                "vidocq.tls.key-store-password",
+                TlsFiles.PASSWORD,
+                "vidocq.tls.key-alias",
+                "third"));
         assertTrue(e.getMessage().contains("vidocq.tls.key-alias"), e.getMessage());
         assertTrue(e.getMessage().contains("'third'"), e.getMessage());
         assertTrue(e.getMessage().contains("second, server"), e.getMessage());
@@ -305,8 +344,10 @@ class TlsConfigurationTest {
     @Test
     void aKeyStoreWithoutKeyEntryFails() throws Exception {
         IllegalArgumentException e = refused(Map.of(
-                "vidocq.tls.key-store", files.certificateStore().toString(),
-                "vidocq.tls.key-store-password", TlsFiles.PASSWORD));
+                "vidocq.tls.key-store",
+                files.certificateStore().toString(),
+                "vidocq.tls.key-store-password",
+                TlsFiles.PASSWORD));
         assertTrue(e.getMessage().contains("no key entry"), e.getMessage());
     }
 
@@ -332,12 +373,14 @@ class TlsConfigurationTest {
     void aKeyStoreEntryWhoseKeyIsOfAnotherCertificateFailsNamingIt() throws Exception {
         Path store = files.mismatchedStore();
 
-        IllegalArgumentException e = refused(Map.of(
-                "vidocq.tls.key-store", store.toString(),
-                "vidocq.tls.key-store-password", TlsFiles.PASSWORD));
+        IllegalArgumentException e = refused(
+                Map.of("vidocq.tls.key-store", store.toString(), "vidocq.tls.key-store-password", TlsFiles.PASSWORD));
 
-        assertTrue(e.getMessage().startsWith("vidocq.tls.key-store: the private key 'server' of " + store
-                + " does not go with its certificate"), e.getMessage());
+        assertTrue(
+                e.getMessage()
+                        .startsWith("vidocq.tls.key-store: the private key 'server' of " + store
+                                + " does not go with its certificate"),
+                e.getMessage());
     }
 
     /** Ignored without a word (BUG-20261205-13): {@code client-authentication} left the listener open to everyone. */
@@ -345,7 +388,8 @@ class TlsConfigurationTest {
     void anUnknownTlsKeyFailsNamingItAndTheAcceptedOnes() {
         IllegalArgumentException e = refused(with(pem(), "vidocq.tls.client-authentication", "required"));
 
-        assertTrue(e.getMessage().startsWith("vidocq.tls.client-authentication is not a key of vidocq.tls.*: "),
+        assertTrue(
+                e.getMessage().startsWith("vidocq.tls.client-authentication is not a key of vidocq.tls.*: "),
                 e.getMessage());
         assertTrue(e.getMessage().contains("vidocq.tls.client-auth, "), e.getMessage());
     }
@@ -354,8 +398,10 @@ class TlsConfigurationTest {
     void anUnknownHttpsKeyFailsNamingItAndTheAcceptedOnes() {
         IllegalArgumentException e = refused(with(pem(), "vidocq.https.prot", "9443"));
 
-        assertEquals("vidocq.https.prot is not a key of vidocq.https.*: vidocq.https.port, vidocq.https.host,"
-                + " vidocq.https.hsts.*", e.getMessage());
+        assertEquals(
+                "vidocq.https.prot is not a key of vidocq.https.*: vidocq.https.port, vidocq.https.host,"
+                        + " vidocq.https.hsts.*",
+                e.getMessage());
     }
 
     @Test
@@ -373,16 +419,20 @@ class TlsConfigurationTest {
                 "vidocq.chappe.listener.admin.tls.key", files.serverKey.toString(),
                 "vidocq.chappe.listener.admin.tls.protocol", "TLSv1.3"));
 
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> TlsConfiguration.ofListener(config, admin));
-        assertTrue(e.getMessage().startsWith("vidocq.chappe.listener.admin.tls.protocol is not a key of "),
+        IllegalArgumentException e =
+                assertThrows(IllegalArgumentException.class, () -> TlsConfiguration.ofListener(config, admin));
+        assertTrue(
+                e.getMessage().startsWith("vidocq.chappe.listener.admin.tls.protocol is not a key of "),
                 e.getMessage());
     }
 
     private static void assertNotAPair(Path cert, Path key) {
         IllegalArgumentException e = refused(pem(cert, key));
-        assertTrue(e.getMessage().startsWith("vidocq.tls.key: the key of " + key
-                + " does not go with the certificate of " + cert), e.getMessage());
+        assertTrue(
+                e.getMessage()
+                        .startsWith(
+                                "vidocq.tls.key: the key of " + key + " does not go with the certificate of " + cert),
+                e.getMessage());
     }
 
     @Test
@@ -395,8 +445,13 @@ class TlsConfigurationTest {
         SSLEngine engine = engine(with(pem(), "vidocq.tls.protocols", " TLSv1.3 "));
 
         assertEquals(List.of("TLSv1.3"), List.of(engine.getEnabledProtocols()));
-        assertEquals(List.of("TLSv1.3"), List.of(resolve(with(pem(), "vidocq.tls.protocols", "TLSv1.3")).orElseThrow()
-                .sslContext().getDefaultSSLParameters().getProtocols()));
+        assertEquals(
+                List.of("TLSv1.3"),
+                List.of(resolve(with(pem(), "vidocq.tls.protocols", "TLSv1.3"))
+                        .orElseThrow()
+                        .sslContext()
+                        .getDefaultSSLParameters()
+                        .getProtocols()));
     }
 
     @Test
@@ -425,21 +480,24 @@ class TlsConfigurationTest {
         SSLEngine jdk = files.anonymousClient().createSSLEngine();
         jdk.setUseClientMode(false);
 
-        assertEquals(List.of(jdk.getEnabledCipherSuites()), List.of(engine(pem()).getEnabledCipherSuites()));
+        assertEquals(
+                List.of(jdk.getEnabledCipherSuites()), List.of(engine(pem()).getEnabledCipherSuites()));
     }
 
     @Test
     void theCipherSuitesOfTheConfigurationAreTheOnlyOnesAnEngineOffers() {
-        SSLEngine engine = engine(with(pem(), "vidocq.tls.cipher-suites",
-                "TLS_AES_256_GCM_SHA384, TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"));
+        SSLEngine engine = engine(with(
+                pem(), "vidocq.tls.cipher-suites", "TLS_AES_256_GCM_SHA384, TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"));
 
-        assertEquals(List.of("TLS_AES_256_GCM_SHA384", "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"),
+        assertEquals(
+                List.of("TLS_AES_256_GCM_SHA384", "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"),
                 List.of(engine.getEnabledCipherSuites()));
     }
 
     @Test
     void anUnknownCipherSuiteFails() {
-        IllegalArgumentException e = refused(with(pem(), "vidocq.tls.cipher-suites", "TLS_AES_256_GCM_SHA384,TLS_NOPE"));
+        IllegalArgumentException e =
+                refused(with(pem(), "vidocq.tls.cipher-suites", "TLS_AES_256_GCM_SHA384,TLS_NOPE"));
         assertTrue(e.getMessage().contains("vidocq.tls.cipher-suites"), e.getMessage());
         assertTrue(e.getMessage().contains("'TLS_NOPE'"), e.getMessage());
         assertTrue(e.getMessage().contains("unknown"), e.getMessage());
@@ -455,8 +513,8 @@ class TlsConfigurationTest {
     @Test
     void cipherSuitesThatFitNoneOfTheProtocolsFail() {
         Map<String, String> tls13Only = with(pem(), "vidocq.tls.protocols", "TLSv1.3");
-        IllegalArgumentException e = refused(with(tls13Only, "vidocq.tls.cipher-suites",
-                "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"));
+        IllegalArgumentException e =
+                refused(with(tls13Only, "vidocq.tls.cipher-suites", "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"));
         assertTrue(e.getMessage().contains("vidocq.tls.cipher-suites"), e.getMessage());
         assertTrue(e.getMessage().contains("vidocq.tls.protocols"), e.getMessage());
 
@@ -477,18 +535,27 @@ class TlsConfigurationTest {
     @Test
     void aNamedListenerTakesItsOwnKeyMaterial() {
         TlsConfiguration.Placed admin = new TlsConfiguration.Placed("admin", "127.0.0.1", 9443);
-        TlsConfiguration.Https https = TlsConfiguration.ofListener(TestConfig.of(Map.of(
-                "vidocq.chappe.listener.admin.tls.key-store", files.serverStore.toString(),
-                "vidocq.chappe.listener.admin.tls.key-store-password", TlsFiles.PASSWORD,
-                "vidocq.chappe.listener.admin.tls.client-auth", "required",
-                "vidocq.chappe.listener.admin.tls.trust-cert", files.clientCert.toString(),
-                "vidocq.chappe.listener.admin.tls.protocols", "TLSv1.3")), admin).orElseThrow();
+        TlsConfiguration.Https https = TlsConfiguration.ofListener(
+                        TestConfig.of(Map.of(
+                                "vidocq.chappe.listener.admin.tls.key-store",
+                                files.serverStore.toString(),
+                                "vidocq.chappe.listener.admin.tls.key-store-password",
+                                TlsFiles.PASSWORD,
+                                "vidocq.chappe.listener.admin.tls.client-auth",
+                                "required",
+                                "vidocq.chappe.listener.admin.tls.trust-cert",
+                                files.clientCert.toString(),
+                                "vidocq.chappe.listener.admin.tls.protocols",
+                                "TLSv1.3")),
+                        admin)
+                .orElseThrow();
 
         assertEquals("127.0.0.1", https.host());
         assertEquals(9443, https.port());
         assertEquals(ClientAuth.NEED, https.clientAuth());
         assertTrue(https.httpEnabled());
-        assertEquals(List.of("TLSv1.3"), List.of(https.sslContext().createSSLEngine().getEnabledProtocols()));
+        assertEquals(
+                List.of("TLSv1.3"), List.of(https.sslContext().createSSLEngine().getEnabledProtocols()));
     }
 
     @Test
@@ -503,8 +570,8 @@ class TlsConfigurationTest {
         TlsConfiguration.Placed admin = new TlsConfiguration.Placed("admin", "127.0.0.1", 9090);
         TestConfig config = TestConfig.of(Map.of("vidocq.chappe.listener.admin.tls.client-auth", "required"));
 
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> TlsConfiguration.ofListener(config, admin));
+        IllegalArgumentException e =
+                assertThrows(IllegalArgumentException.class, () -> TlsConfiguration.ofListener(config, admin));
         assertTrue(e.getMessage().contains("vidocq.chappe.listener.admin.tls.client-auth"), e.getMessage());
         assertTrue(e.getMessage().contains("vidocq.chappe.listener.admin.tls.cert"), e.getMessage());
     }
@@ -512,11 +579,11 @@ class TlsConfigurationTest {
     @Test
     void aFailureOfANamedListenerNamesItsOwnKeys() {
         TlsConfiguration.Placed admin = new TlsConfiguration.Placed("admin", "127.0.0.1", 9090);
-        TestConfig config = TestConfig.of(Map.of(
-                "vidocq.chappe.listener.admin.tls.key-store", files.serverStore.toString()));
+        TestConfig config =
+                TestConfig.of(Map.of("vidocq.chappe.listener.admin.tls.key-store", files.serverStore.toString()));
 
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> TlsConfiguration.ofListener(config, admin));
+        IllegalArgumentException e =
+                assertThrows(IllegalArgumentException.class, () -> TlsConfiguration.ofListener(config, admin));
         assertTrue(e.getMessage().contains("vidocq.chappe.listener.admin.tls.key-store-password"), e.getMessage());
     }
 
@@ -528,8 +595,8 @@ class TlsConfigurationTest {
                 "vidocq.chappe.listener.default.tls.cert", files.serverCert.toString(),
                 "vidocq.chappe.listener.default.tls.key", files.serverKey.toString()));
 
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> TlsConfiguration.ofListener(config, byDefault));
+        IllegalArgumentException e =
+                assertThrows(IllegalArgumentException.class, () -> TlsConfiguration.ofListener(config, byDefault));
         assertTrue(e.getMessage().contains("vidocq.tls.cert"), e.getMessage());
     }
 
@@ -542,7 +609,8 @@ class TlsConfigurationTest {
                 "VIDOCQ_CHAPPE_LISTENER_ADMIN_TLS_KEY", files.serverKey.toString(),
                 "VIDOCQ_CHAPPE_LISTENER_ADMIN_HSTS_MAX_AGE", "P365D"));
 
-        TlsConfiguration.Https https = TlsConfiguration.ofListener(config, admin).orElseThrow();
+        TlsConfiguration.Https https =
+                TlsConfiguration.ofListener(config, admin).orElseThrow();
 
         assertEquals("TLSv1.3", https.sslContext().getProtocol());
         assertEquals("max-age=31536000", https.hsts().header());
@@ -551,11 +619,11 @@ class TlsConfigurationTest {
     @Test
     void aTlsKeyOfANamedListenerInTheEnvironmentWithoutKeyMaterialFails() {
         TlsConfiguration.Placed admin = new TlsConfiguration.Placed("admin", "127.0.0.1", 9090);
-        TestConfig config = TestConfig.ofEnvironment(Map.of(
-                "VIDOCQ_CHAPPE_LISTENER_ADMIN_TLS_KEY_STORE_PASSWORD", TlsFiles.PASSWORD));
+        TestConfig config = TestConfig.ofEnvironment(
+                Map.of("VIDOCQ_CHAPPE_LISTENER_ADMIN_TLS_KEY_STORE_PASSWORD", TlsFiles.PASSWORD));
 
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> TlsConfiguration.ofListener(config, admin));
+        IllegalArgumentException e =
+                assertThrows(IllegalArgumentException.class, () -> TlsConfiguration.ofListener(config, admin));
         assertTrue(e.getMessage().contains("vidocq.chappe.listener.admin.tls.key-store-password"), e.getMessage());
         assertFalse(e.getMessage().contains(TlsFiles.PASSWORD), e.getMessage());
     }
@@ -565,18 +633,22 @@ class TlsConfigurationTest {
         TlsConfiguration.Placed admin = new TlsConfiguration.Placed("admin", "127.0.0.1", 9090);
         TestConfig config = TestConfig.ofEnvironment(Map.of("VIDOCQ_CHAPPE_LISTENER_ADMIN_HSTS_MAX_AGE", "P365D"));
 
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> TlsConfiguration.ofListener(config, admin));
+        IllegalArgumentException e =
+                assertThrows(IllegalArgumentException.class, () -> TlsConfiguration.ofListener(config, admin));
         assertTrue(e.getMessage().contains("vidocq.chappe.listener.admin.hsts.max-age"), e.getMessage());
     }
 
     @Test
     void theHttpsListenerTakesItsHstsFromEnvironmentVariables() {
         TestConfig config = TestConfig.ofEnvironment(Map.of(
-                "VIDOCQ_TLS_CERT", files.serverCert.toString(),
-                "VIDOCQ_TLS_KEY", files.serverKey.toString(),
-                "VIDOCQ_HTTPS_HSTS_MAX_AGE", "P365D",
-                "VIDOCQ_HTTPS_HSTS_INCLUDE_SUB_DOMAINS", "true"));
+                "VIDOCQ_TLS_CERT",
+                files.serverCert.toString(),
+                "VIDOCQ_TLS_KEY",
+                files.serverKey.toString(),
+                "VIDOCQ_HTTPS_HSTS_MAX_AGE",
+                "P365D",
+                "VIDOCQ_HTTPS_HSTS_INCLUDE_SUB_DOMAINS",
+                "true"));
 
         TlsConfiguration.Https https = TlsConfiguration.from(config, "10.0.0.7").orElseThrow();
 
@@ -587,8 +659,8 @@ class TlsConfigurationTest {
     void aKeyOfTheHttpsListenerInTheEnvironmentWithoutKeyMaterialFails() {
         TestConfig config = TestConfig.ofEnvironment(Map.of("VIDOCQ_TLS_CLIENT_AUTH", "required"));
 
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> TlsConfiguration.from(config, "10.0.0.7"));
+        IllegalArgumentException e =
+                assertThrows(IllegalArgumentException.class, () -> TlsConfiguration.from(config, "10.0.0.7"));
         assertTrue(e.getMessage().contains("vidocq.tls.client-auth"), e.getMessage());
     }
 
@@ -596,8 +668,8 @@ class TlsConfigurationTest {
     void anHttpsPortInTheEnvironmentWithoutKeyMaterialFails() {
         TestConfig config = TestConfig.ofEnvironment(Map.of("VIDOCQ_HTTPS_PORT", "8443"));
 
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> TlsConfiguration.from(config, "10.0.0.7"));
+        IllegalArgumentException e =
+                assertThrows(IllegalArgumentException.class, () -> TlsConfiguration.from(config, "10.0.0.7"));
         assertTrue(e.getMessage().startsWith("vidocq.https.port set, but no server certificate"), e.getMessage());
         assertFalse(e.getMessage().contains("8443"), e.getMessage());
     }
@@ -606,8 +678,8 @@ class TlsConfigurationTest {
     void anHttpsHostInTheEnvironmentWithoutKeyMaterialFails() {
         TestConfig config = TestConfig.ofEnvironment(Map.of("VIDOCQ_HTTPS_HOST", "192.0.2.10"));
 
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> TlsConfiguration.from(config, "10.0.0.7"));
+        IllegalArgumentException e =
+                assertThrows(IllegalArgumentException.class, () -> TlsConfiguration.from(config, "10.0.0.7"));
         assertTrue(e.getMessage().startsWith("vidocq.https.host set, but no server certificate"), e.getMessage());
         assertFalse(e.getMessage().contains("192.0.2.10"), e.getMessage());
     }
