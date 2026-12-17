@@ -5,6 +5,31 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261216-19 — A `@Dependent` authentication mechanism of the application is made for each request and never destroyed
+
+- **Date**: 2026-12-16
+- **Status**: FIXED (`fix/kerckhoffs-servlet-mechanism`)
+- **Module**: `vidocq-runtime-kerckhoffs-security-extension` (`KerckhoffsServletAuthentication`,
+  `LentMechanismAuthentication`)
+- **Symptom**: an application's `@Dependent` `HttpAuthenticationMechanism`, or `HttpAuthenticationMechanismHandler`,
+  was created for every request and every logout, and its `@PreDestroy` never ran, nor the destruction of its own
+  dependent beans. Not a memory leak: nothing kept the instance, which became garbage. Kerckhoffs's own mechanisms
+  (`@Singleton`) and normal-scoped mechanisms were not affected.
+- **Minimal repro**: a container holding a `@Dependent` mechanism that counts its `@PostConstruct` and `@PreDestroy`;
+  five `validateRequest` calls on the `RequestAuthentication` the extension hands Foy made five mechanisms and
+  destroyed none (`DependentMechanismTest`).
+- **Cause**: `KerckhoffsServletAuthentication.mechanism()` called `BeanManager.getReference` at each request with a
+  new creational context that nothing kept, so nothing could destroy the instance afterwards.
+- **Fix**: the hook Foy receives is now `LentMechanismAuthentication`, which resolves the handler, or else the
+  mechanism, through `Instance.getHandle()` for each `validateRequest` and `cleanSubject`, and releases the handle
+  when the call returns, also when it throws or when the bean cannot be made: a `@Dependent` bean is destroyed, a
+  bean of another scope is left as it is (the release Kerckhoffs's `DependentInstances` applies to the identity store
+  handler and the remember-me store). The bean is still resolved inside `MechanismRequestAuthentication`, so an
+  ambiguous mechanism or one whose creation fails still fails the request with a `ServletException`, and a logout
+  with an `IllegalStateException`.
+- **Not done**: a `@Dependent` mechanism is still created once per request, as its scope asks; it is not kept
+  across requests.
+
 ## BUG-20261216-05 — A named Chappe listener whose TLS keys come from environment variables starts in plain HTTP
 
 - **Date**: 2026-12-16

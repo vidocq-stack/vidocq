@@ -54,9 +54,10 @@ sequenceDiagram
 ....
 
 . **Authentication.** Foy asks the `RequestAuthentication` hook for *every* request, with `mandatory` set when a
-constraint protects the resource. `MechanismRequestAuthentication` asks the container for the mechanism (so a
-request-scoped or dependent mechanism is a new one when its scope says so), wraps it in a server authentication
-module, `HttpAuthenticationMechanismModule`, and runs it through the `ServletContainerProfile`.
+constraint protects the resource. The Vidocq runtime asks the container for the mechanism (so a request-scoped or
+dependent mechanism is a new one when its scope says so, and a dependent one is destroyed when the authentication
+returns, whether it succeeds or fails); `MechanismRequestAuthentication` wraps it in a server authentication module,
+`HttpAuthenticationMechanismModule`, and runs it through the `ServletContainerProfile`.
 . **The mechanism.** It reads the request, asks the `IdentityStoreHandler` when it holds credentials, and answers
 through its `HttpMessageContext`: `notifyContainerAboutLogin` reports the caller and its groups to the profile through
 the callback handler of Jakarta Authentication; `responseUnauthorized`, `redirect` or `forward` answer the request

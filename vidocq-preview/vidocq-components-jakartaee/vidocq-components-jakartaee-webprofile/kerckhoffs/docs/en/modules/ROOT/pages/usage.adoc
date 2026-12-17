@@ -90,10 +90,12 @@ xref:reference.adoc#built-in-beans[Built-in beans].
 === Your own mechanism
 
 A bean of the application that implements `HttpAuthenticationMechanism` is the mechanism, whatever its scope: it is
-asked of the container for each request, so a `@RequestScoped` or `@Dependent` mechanism behaves as the
-specification says. It reports a caller through `HttpMessageContext.notifyContainerAboutLogin(...)`, usually after
-asking the `IdentityStoreHandler`, as in this sketch (the TCK applications `app-custom` and `app-custom-session` run
-mechanisms of this kind):
+asked of the container for each request, so a `@RequestScoped` or `@Dependent` mechanism behaves as the specification
+says. A `@Dependent` mechanism, or a `@Dependent` `HttpAuthenticationMechanismHandler`, is made for each authentication
+of a request, or each logout, and destroyed when it returns, before the target of the request runs: its `@PreDestroy`
+runs, and its own dependent beans are destroyed with it. The mechanism reports a caller through
+`HttpMessageContext.notifyContainerAboutLogin(...)`, usually after asking the `IdentityStoreHandler`, as in this sketch
+(the TCK applications `app-custom` and `app-custom-session` run mechanisms of this kind):
 
 [source,java]
 ----
