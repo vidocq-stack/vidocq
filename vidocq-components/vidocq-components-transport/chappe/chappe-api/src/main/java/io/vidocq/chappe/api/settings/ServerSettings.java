@@ -260,7 +260,7 @@ public final class ServerSettings {
         List<String> names = new ArrayList<>();
         for (String raw : TlsMaterial.value(settings, LISTENERS_KEY)
                 .orElse(ListenerSettings.DEFAULT)
-                .split(",")) {
+                .split(",", -1)) {
             if (!raw.isBlank()) {
                 names.add(raw.trim());
             }
