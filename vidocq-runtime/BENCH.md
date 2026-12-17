@@ -6,6 +6,86 @@
 
 ---
 
+## 2026-12-17 — Start-up of an application with the Chappe extension, with and without Ravel (#925, step 1)
+
+The measurement #925 asks for before the runtime takes Ravel as its only configuration engine: what an application
+that has no MicroProfile Config today would pay. Measured on `main` as it is, where `config-ravel` is still opt-in.
+
+### Setup
+
+| Field    | Value |
+|----------|-------|
+| Hardware | AMD Ryzen 7 5800H, 8 cores / 16 threads, 28 GB RAM, Linux 6.8.0-138; the machine also hosts the CI runner (load average 2.3 to 3.2 during the runs) |
+| JVM      | Temurin 25 (`Temurin-25+36-LTS`), default flags |
+| Code     | `main` at `63fb09e4f`, 0.6.0-SNAPSHOT, built into a scratch local repository |
+| Apps     | `vidocq:create -Dname=benchapp -DgroupId=com.example -Dextensions=webserver-chappe` (*Chappe*) and `-Dextensions=webserver-chappe,config-ravel` (*Chappe + Ravel*): no class, `vidocq.properties` as created. The *one bean* variants add one `@ApplicationScoped` class with one method to each |
+| Build    | `./mvnw -o -DskipTests package`: the `vidocq:package` distribution, the CDI extensions frozen at build (`cdi extensions  1 extension frozen at build` with Ravel) |
+| Start    | `JAVA_OPTS="-Dvidocq.http.port=0" target/benchapp-1.0.0-SNAPSHOT/bin/benchapp.sh`, stopped once it logs `Started in` |
+| AOT      | one training start with `JAVA_OPTS="-XX:AOTCacheOutput=<app>.aot -Dvidocq.http.port=0"`, stopped after 4 s; then starts with `-XX:AOTCache=<app>.aot` |
+| Runs     | 15 starts per shape, the four applications started in turn so that the load of the machine falls on all of them alike |
+
+### Results
+
+`Started in` is the runtime's own line (bootstrap to ready); `process` is the JVM uptime it prints beside it. Medians
+of 15 starts, minimum and maximum in brackets.
+
+| Application | cold `Started in` | cold process | AOT cache `Started in` | AOT cache process |
+|-------------|-------------------|--------------|------------------------|-------------------|
+| Chappe | 176.0 ms (167.5 to 210.5) | 305 ms (289 to 352) | 47.4 ms (45.7 to 51.4) | 102 ms (100 to 109) |
+| Chappe + Ravel | 250.9 ms (237.0 to 315.4) | 385 ms (363 to 464) | 85.5 ms (80.8 to 99.3) | 147 ms (138 to 160) |
+| Chappe, one bean | 207.7 ms (196.0 to 265.4) | 336 ms (324 to 414) | 64.1 ms (62.9 to 70.6) | 122 ms (120 to 131) |
+| Chappe + Ravel, one bean | 255.1 ms (241.9 to 285.3) | 392 ms (368 to 988) | 91.9 ms (90.0 to 99.4) | 152 ms (149 to 163) |
+
+What Ravel adds:
+
+| Application | cold `Started in` | cold process | AOT cache `Started in` | AOT cache process |
+|-------------|-------------------|--------------|------------------------|-------------------|
+| no bean  | +74.9 ms (+43 %) | +80 ms (+26 %) | +38.1 ms (+80 %) | +45 ms (+44 %) |
+| one bean | +47.4 ms (+23 %) | +56 ms (+17 %) | +27.8 ms (+43 %) | +30 ms (+25 %) |
+
+Where it goes, from one start of each with `-Dvidocq.startup.report=detailed` (cold):
+
+| Application | configure | scan | build | extensions |
+|-------------|-----------|------|-------|------------|
+| Chappe | 54 ms | 9 ms | 48 ms | 33 ms |
+| Chappe + Ravel | 70 ms | 10 ms | 110 ms | 27 ms |
+| Chappe, one bean | 56 ms | 10 ms | 82 ms | 31 ms |
+| Chappe + Ravel, one bean | 66 ms | 14 ms | 110 ms | 28 ms |
+
+- `configure`, where the configuration is built and first read: +10 to +16 ms. That is the engine itself
+  (`ravel-core`, the MicroProfile Config API, the five sources of the extension).
+- `build`, the container: +62 ms without a bean, +28 ms with one. Ravel's CDI side (`ravel-cdi-vauban`) brings the
+  first bean of an application that has none (`RavelConfigProducer`), so that application pays there the bean
+  machinery of Vauban that any bean costs (34 ms: 48 ms to 82 ms), and in both the check of the frozen extension
+  record and Ravel's own classes.
+- Classes loaded (`-Xlog:class+load`): 2502 without Ravel and 2856 with it, no bean; 2671 and 2868 with one bean,
+  68 of them Ravel's and the MicroProfile Config API's.
+
+### Raw results (`Started in` ms / process ms, in run order)
+
+```
+cold  Chappe                   168.181/293 167.492/289 174.020/300 169.186/293 180.653/313 180.530/305 207.920/339 210.483/352 183.569/320 173.138/300 175.172/298 175.999/319 170.524/294 188.659/330 182.874/312
+cold  Chappe + Ravel           244.292/370 250.886/375 245.591/372 236.967/363 246.800/385 315.351/449 308.956/464 286.555/427 266.100/401 244.943/374 250.436/378 269.788/410 257.277/386 259.821/389 237.347/363
+cold  Chappe, one bean         204.446/334 207.698/333 200.401/328 196.017/327 208.444/336 265.440/406 254.330/414 239.962/392 217.785/345 202.595/334 197.663/363 212.746/350 216.016/350 203.345/332 200.212/324
+cold  Chappe + Ravel, one bean 253.797/380 265.043/400 255.106/392 244.351/372 241.934/368 281.565/428 277.371/418 271.300/417 254.027/402 256.157/988 256.714/389 253.217/385 285.254/427 243.664/371 244.412/375
+aot   Chappe                   48.500/103 47.260/101 50.748/107 45.921/101 46.298/100 45.655/103 51.431/108 47.010/102 47.734/102 50.351/109 46.176/100 47.770/102 47.128/101 47.414/102 49.270/107
+aot   Chappe + Ravel           85.628/147 83.399/142 91.866/158 89.242/150 88.502/148 99.309/160 82.981/144 85.688/149 91.733/151 83.434/142 80.795/138 81.407/140 85.465/148 84.765/143 82.453/140
+aot   Chappe, one bean         63.519/122 64.378/125 66.117/123 65.310/127 62.945/120 68.501/131 63.482/120 64.075/122 63.344/121 64.904/122 70.625/131 63.198/120 62.989/120 63.690/120 64.800/122
+aot   Chappe + Ravel, one bean 92.452/154 91.075/150 90.298/150 99.359/163 92.895/152 91.789/152 91.468/150 90.559/151 93.122/154 91.931/151 91.085/152 95.379/157 96.847/157 89.972/149 94.081/154
+```
+
+### Delta vs previous run
+
+No previous entry for this shape. The 2026-10-25 entry (REST + Health, another machine) is not comparable.
+
+### Decision input for #925
+
+Step 1 of #925 says to speed up Ravel's start before going on when the gap is too large. On the application the
+issue names, the gap is +43 % cold and +80 % with an AOT cache. The work stopped here, before step 2, for the
+maintainer to decide.
+
+---
+
 ## 2026-11-18 — `vidocq:dev` on macOS: from a save to the recompile, the JDK's watcher against the file times read every 200 ms (#651)
 
 - **Hardware/JVM**: Apple M5 Max (18 cores, 128 GB), macOS 27.2 (Darwin 27.2.0 arm64), Temurin 25+36, Maven 3.10.0, private local repository, offline. Other sessions ran builds on the machine at the same time.
