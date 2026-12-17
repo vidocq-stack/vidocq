@@ -12,9 +12,10 @@
 
     <artifactId>vidocq-runtime-ravel-config-extension</artifactId>
     <name>Vidocq :: Core Extensions :: Config (Ravel)</name>
-    <description>Opt-in MicroProfile Config 3.1 integration. Plugs Ravel as a ConfigSourceProvider
-        for vidocq-runtime-core (replaces the native ConfigSource ServiceLoader when present)
-        and brings @ConfigProperty CDI injection via the transitive ravel-cdi-vauban BCE.</description>
+    <description>MicroProfile Config 3.1 as the extension config-ravel of the catalogue. Since 0.6.0
+        vidocq-runtime-core brings Ravel itself, its one configuration engine (Vidocq/vidocq#925): this
+        module holds no class, stays accepted in an application that declares it, and still gives the
+        MicroProfile Config API and ravel-cdi-vauban to the module that requires it.</description>
 
     <!--
         Ravel is intentionally NOT a transitive dependency of vidocq-runtime-core.

@@ -81,7 +81,6 @@ public final class ChappeMountConfigExtension implements VidocqExtension {
     private static final System.Logger LOG = System.getLogger(ChappeMountConfigExtension.class.getName());
 
     private static final String PREFIX = "vidocq.http.mount.";
-    private static final String SUFFIX_PATH = ".path";
     private static final String MOUNT = "Mount '";
 
     /**
@@ -113,14 +112,14 @@ public final class ChappeMountConfigExtension implements VidocqExtension {
         Map<String, MountHandlerProvider> providers = loadProviders();
         List<MountConfig> mounts = new ArrayList<>();
         Map<String, MountKeys> keysByMount = new HashMap<>();
+        Map<String, MountSettings> settingsByMount = new HashMap<>();
 
-        for (MountSettings mount : declared) {
+        for (MountSettings declaration : declared) {
             MountKeys keys = new MountKeys(config);
-            keysByMount.put(mount.name(), keys);
-            // Chappe read them: not keys nobody knows
-            for (String suffix : List.of(SUFFIX_PATH, ".listener", ".priority")) {
-                keys.getValue(PREFIX + mount.name() + suffix);
-            }
+            keysByMount.put(declaration.name(), keys);
+            // The mount as Chappe reads it, through the configuration that remembers the keys it was asked for.
+            MountSettings mount = MountSettings.of(VidocqChappeSettings.of(keys), declaration.name());
+            settingsByMount.put(mount.name(), mount);
             mounts.add(new MountConfig(mount.name(), mount.path(), mount.listener(), mount.priority(), keys, context));
         }
 
@@ -144,7 +143,8 @@ public final class ChappeMountConfigExtension implements VidocqExtension {
             // strip-prefix=false → routing-only mount: the handler sees the full path, so resources
             // with absolute @Path (e.g. MicroProfile Health @Path("/health")) match at the prefix
             // without the path doubling, while sibling prefixes (static /, /api) stay routable.
-            boolean stripPrefix = m.property("strip-prefix", Boolean.class, provider.stripPrefix());
+            // true or false, as the other flags of a mount: another word stops the start, naming the key.
+            boolean stripPrefix = settingsByMount.get(m.name()).flag("strip-prefix", provider.stripPrefix());
             int order = m.property("order", Integer.class, provider.order());
             ChappeMountPoint.instance().mount(m.listener(), m.prefix(), handler, stripPrefix, m.priority(),
                     PREFIX + m.name(), order);

@@ -489,9 +489,10 @@ MicroProfile extension, already had these rules.
 |===
 
 The keys of the Chappe web server are stricter than a plain boolean and unchanged: a flag such as
-`vidocq.https.hsts.preload` or `vidocq.http.mount.<name>.clean-urls` still stops the start on a value that is neither
-true nor false. One message changes: a port that is not a number now reads
-`vidocq.http.port must be a port, 0 to 65535, got 'eighty'`.
+`vidocq.https.hsts.preload`, `vidocq.http.mount.<name>.strip-prefix` or `vidocq.http.mount.<name>.clean-urls` still
+stops the start on a value that is neither true nor false. Two messages change: a port that is not a number now reads
+`vidocq.http.port must be a port, 0 to 65535, got 'eighty'`, and a priority that is not one
+`vidocq.http.mount.ui.priority is a whole number, got 'high'`.
 
 *What changes for an extension, or for code that used the runtime's classes.* 0.6.0 is not binary compatible here.
 

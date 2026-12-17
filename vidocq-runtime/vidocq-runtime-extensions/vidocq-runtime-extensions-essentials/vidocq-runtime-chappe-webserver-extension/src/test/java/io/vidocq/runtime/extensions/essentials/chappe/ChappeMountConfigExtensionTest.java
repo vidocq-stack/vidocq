@@ -74,6 +74,27 @@ class ChappeMountConfigExtensionTest {
         assertDoesNotThrow(() -> new ChappeMountConfigExtension().onStart(new FakeExtensionContext(config)));
     }
 
+    /** MicroProfile Config alone reads any other word as false: Chappe refuses it, as the native engine did. */
+    @Test
+    void aStripPrefixThatIsNeitherTrueNorFalseStopsTheStartNamingItsKey() {
+        new ChappeEngineExtension().configure(TestConfig.of(java.util.Map.of()));
+        try {
+            var extension = new ChappeMountConfigExtension();
+            var context = new FakeExtensionContext(TestConfig.of(Map.of(
+                    "vidocq.http.mount.ui.path", "/",
+                    "vidocq.http.mount.ui.type", "static",
+                    "vidocq.http.mount.ui.classpath", "shared-a",
+                    "vidocq.http.mount.ui.strip-prefix", "maybe")));
+
+            IllegalArgumentException e =
+                    assertThrows(IllegalArgumentException.class, () -> extension.onStart(context));
+
+            assertEquals("vidocq.http.mount.ui.strip-prefix is true or false, got 'maybe'", e.getMessage());
+        } finally {
+            ChappeMountPoint.uninstall();
+        }
+    }
+
     /** A misspelled key was ignored without a word (BUG-20261205-13). */
     @Test
     void aKeyNoMountReadsIsNamedAtWarning() {
