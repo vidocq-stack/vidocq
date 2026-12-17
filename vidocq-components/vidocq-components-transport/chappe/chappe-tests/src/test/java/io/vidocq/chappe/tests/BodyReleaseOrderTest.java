@@ -235,7 +235,9 @@ class BodyReleaseOrderTest {
             public void release() {
                 events.add("release " + req.method() + " " + req.path() + " "
                         + req.headers().firstOrNull("X-Probe")
-                        + (Thread.currentThread() == connectionThread ? ON_CONNECTION_THREAD : " on another thread"));
+                        + (Thread.currentThread().equals(connectionThread)
+                                ? ON_CONNECTION_THREAD
+                                : " on another thread"));
             }
         };
     }
