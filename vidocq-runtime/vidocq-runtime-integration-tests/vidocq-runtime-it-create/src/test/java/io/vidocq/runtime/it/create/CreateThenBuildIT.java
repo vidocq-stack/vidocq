@@ -112,26 +112,6 @@ class CreateThenBuildIT {
             Pattern.compile("cdi extensions\\s+[1-9]\\d* extensions? frozen at build");
 
     /**
-     * What {@code vidocq:generate} logs when every bean archive of the deployment was processed at compile: the
-     * extensions ran then, and the start runs none of them (Vidocq BUG-20261115-05, Vauban BUG-20261115-07).
-     */
-    private static final String RAN_AT_COMPILE =
-            "[INFO] Vauban: nothing to freeze: every build compatible extension of the deployment ran at compile.";
-
-    /**
-     * The {@code cdi extensions} row of the startup report, whatever it says: a start that neither ran an extension
-     * nor loaded a record has none.
-     */
-    private static final Pattern CDI_EXTENSIONS_ROW = Pattern.compile("^\\s+cdi extensions\\s", Pattern.MULTILINE);
-
-    /**
-     * The {@code weaving} row of the {@code layer} section of the detailed startup report, which the {@code cdi
-     * extensions} row follows when there is one: the report was printed, so a missing row is really missing. Not the
-     * {@code weaving 4 ms} of the {@code phases} row.
-     */
-    private static final Pattern WEAVING_ROW = Pattern.compile("^\\s+weaving\\s+(?!\\d)\\S", Pattern.MULTILINE);
-
-    /**
      * The prefix of the anomalies of a start that misses what the build step did: no {@code vidocq:generate} index
      * ({@code VIDOCQ-GEN-001}), no processor output ({@code -002}), no usable record of the extensions ({@code -003}).
      */
@@ -431,15 +411,16 @@ class CreateThenBuildIT {
     }
 
     /**
-     * The created servlet applications. With REST's extensions, whose archives make {@code vidocq:generate} freeze
-     * every extension, Foy's included, the start must load that record. Foy's extensions alone all run when the
-     * application compiles: the build has nothing to freeze and says so, and the start, required to run on a record
-     * all the same, runs none of them (BUG-20261115-05, fixed in Vauban: BUG-20261115-07).
+     * The created servlet applications, with REST and without. {@code vidocq:generate} freezes every extension of
+     * both, Foy's included, and the start must load that record: every application has Ravel's extension since
+     * MicroProfile Config is the configuration of the runtime (Vidocq/vidocq#925), and its archive, like REST's,
+     * makes the build freeze. Before, Foy's extensions alone all ran when the application compiled and the build had
+     * nothing to freeze (BUG-20261115-05): the tests of Vauban's Maven plugin still cover that build.
      */
     static Stream<Arguments> servletApplications() {
         return Stream.of(
-                Arguments.of("servlet-rest", Set.of("servlet-foy", "rest-cassini"), true),
-                Arguments.of("servlet", Set.of("servlet-foy"), false));
+                Arguments.of("servlet-rest", Set.of("servlet-foy", "rest-cassini")),
+                Arguments.of("servlet", Set.of("servlet-foy")));
     }
 
     /**
@@ -447,14 +428,13 @@ class CreateThenBuildIT {
      * {@code HttpServletRequest}, the {@code HttpSession} and the {@code ServletContext}, and an application
      * {@code ServletContextListener} uses the injected context in {@code contextInitialized}. The packaged
      * application starts under {@code vidocq.startup.require-frozen-extensions=true}: on the record
-     * {@code vidocq:generate} wrote when it froze the extensions, or, when they all ran at compile, without running
-     * any. The three beans answer over HTTP, and the container generates no class at run time: their client proxies
+     * {@code vidocq:generate} wrote when it froze the extensions. The three beans answer over HTTP, and the container generates no class at run time: their client proxies
      * come from Foy's build.
      */
     @ParameterizedTest(name = "{0}")
     @MethodSource("servletApplications")
     void aPackagedServletApplicationInjectsTheRequestTheSessionAndTheContext(
-            String name, Set<String> extensions, boolean frozen, @TempDir Path dir) throws Exception {
+            String name, Set<String> extensions, @TempDir Path dir) throws Exception {
         String version = System.getProperty("it.version");
         ProjectScaffolder.scaffold(new ProjectSpec("demo-app", "com.acme", "com.acme.demo.app",
                 extensions, null, false), dir, version, SILENT);
@@ -465,16 +445,12 @@ class CreateThenBuildIT {
         String output = build(project, "create-" + name + ".log", "verify");
         List<String> warnings = BuildWarnings.warningsOf(output, outerRepositoryUrl());
         assertEquals(List.of(), warnings, "the created " + name + " project builds with warnings:\n" + output);
-        if (frozen) {
-            assertTheBuildFrozeItsExtensions(project, output);
-            String frozenRecord = Files.readString(project.resolve("target/classes/" + FROZEN_RECORD));
-            for (String extension : List.of("io.vidocq.foy.cdi.vauban.FoyWebExtension",
-                    "io.vidocq.vauban.webcontexts.WebContextsExtension")) {
-                assertTrue(frozenRecord.contains(extension),
-                        extension + " is not in the record of the build:\n" + frozenRecord);
-            }
-        } else {
-            assertTheBuildHadNothingToFreeze(project, output);
+        assertTheBuildFrozeItsExtensions(project, output);
+        String frozenRecord = Files.readString(project.resolve("target/classes/" + FROZEN_RECORD));
+        for (String extension : List.of("io.vidocq.foy.cdi.vauban.FoyWebExtension",
+                "io.vidocq.vauban.webcontexts.WebContextsExtension", "io.vidocq.ravel.cdi.ConfigCdiExtension")) {
+            assertTrue(frozenRecord.contains(extension),
+                    extension + " is not in the record of the build:\n" + frozenRecord);
         }
 
         Path launcher = project.resolve("target/demo-app-1.0.0-SNAPSHOT/bin/demo-app.sh");
@@ -484,17 +460,8 @@ class CreateThenBuildIT {
         try {
             // Started under require-frozen-extensions: no extension ran at start without the record of the build.
             String boot = awaitStarted(application, log);
-            if (frozen) {
-                assertTrue(FROZEN_AT_BUILD.matcher(boot).find(),
-                        launcher + " did not start on the extensions frozen at build:\n" + boot);
-            } else {
-                // Vidocq BUG-20261115-05, Vauban BUG-20261115-07: every archive was processed at compile, and the
-                // application layer sees their markers: the start runs no extension and has no record to load.
-                assertTrue(WEAVING_ROW.matcher(boot).find(),
-                        launcher + " printed no layer section of the detailed startup report:\n" + boot);
-                assertFalse(CDI_EXTENSIONS_ROW.matcher(boot).find(),
-                        launcher + " ran, or loaded, extensions that all ran at compile:\n" + boot);
-            }
+            assertTrue(FROZEN_AT_BUILD.matcher(boot).find(),
+                    launcher + " did not start on the extensions frozen at build:\n" + boot);
             assertFalse(boot.contains(GENERATE_ANOMALY),
                     launcher + " reports a build step it did not miss:\n" + boot);
             URI whoAmI = URI.create("http://127.0.0.1:" + boundPort(boot) + CONTEXT_PATH + "/whoami");
@@ -894,17 +861,6 @@ class CreateThenBuildIT {
                 "vidocq:generate wrote no record of the build compatible extensions:\n" + output);
         assertTrue(FROZE.matcher(output).find(),
                 "vidocq:generate did not freeze the build compatible extensions:\n" + output);
-    }
-
-    /**
-     * Vidocq BUG-20261115-05, Vauban BUG-20261115-07: every bean archive of the deployment was processed at compile,
-     * so {@code vidocq:generate} has nothing to freeze, writes no record, and says why, without a warning.
-     */
-    private static void assertTheBuildHadNothingToFreeze(Path project, String output) {
-        assertFalse(Files.exists(project.resolve("target/classes/" + FROZEN_RECORD)),
-                "vidocq:generate froze extensions the compilation already ran:\n" + output);
-        assertTrue(output.lines().anyMatch(RAN_AT_COMPILE::equals),
-                "vidocq:generate did not say that every extension ran at compile:\n" + output);
     }
 
     /**

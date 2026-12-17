@@ -40,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class UnitsPerModuleIT {
 
     private static final String DUPLICATE = "Persistence unit ledger is declared 2 times";
+    private static final String FROZEN = "Vauban: froze 3 build compatible extension(s)";
 
     @Test
     void eachUnitManagesTheEntitiesOfItsOwnModule(@TempDir Path dir) throws Exception {
@@ -47,8 +48,9 @@ class UnitsPerModuleIT {
         String cache = Fixture.cacheDir("units");
         Path install = Fixture.logs().resolve("units-install.log");
         Fixture.install(project, install, cache);
-        // Noether's extension and Mansart Transactions' ran at build: the start loads what they did.
-        assertEquals(1, Fixture.lines(install, "Vauban: froze 2 build compatible extension(s)").size(),
+        // Noether's extension, Mansart Transactions' and Ravel's, which every application has (Vidocq/vidocq#925), ran
+        // at build: the start loads what they did.
+        assertEquals(1, Fixture.lines(install, FROZEN).size(),
                 Fixture.read(install));
 
         Path log = Fixture.logs().resolve("units-run.log");
@@ -77,7 +79,7 @@ class UnitsPerModuleIT {
         String cache = Fixture.cacheDir("keys");
         Path install = Fixture.logs().resolve("keys-install.log");
         Fixture.install(project, install, cache);
-        assertEquals(1, Fixture.lines(install, "Vauban: froze 2 build compatible extension(s)").size(),
+        assertEquals(1, Fixture.lines(install, FROZEN).size(),
                 Fixture.read(install));
 
         Path log = Fixture.logs().resolve("keys-run.log");
