@@ -353,8 +353,37 @@ class Http2SlowPeerTest {
     }
 
     /**
+     * A window opened just enough for two small writes at a time: one write waits for it, the next goes through
+     * without waiting. 40 empty gRPC messages, 5 bytes each on the wire, the window opened 10 bytes every 300 ms with
+     * a {@code writeTimeout} of 400 ms. Each write that went through used to start a new wait, so the call held its
+     * stream for as long as the client went on (BUG-20261216-20).
+     */
+    @Test
+    void aWindowOpenedJustEnoughForEveryOtherWriteIsCut() throws Exception {
+        var sends = new AtomicInteger();
+        GrpcHandler streamer = call -> {
+            for (int i = 0; i < 40; i++) {
+                call.send(new byte[0]);
+                sends.incrementAndGet();
+            }
+        };
+        try (var peer =
+                new H2Peer(_ -> new GrpcDispatch(streamer), config(ROOMY, TIGHT), SETTINGS_INITIAL_WINDOW_SIZE, 0)) {
+            peer.send(windowUpdate(0, 10 << 20));
+            peer.send(grpcCall());
+            peer.send(data(1, 5, true));
+            every(300, peer, windowUpdate(1, 10));
+
+            var reset = peer.await(reset(1), WAIT);
+            assertNotNull(reset, "the stream should be reset: two writes per 300 ms; sent " + sends.get());
+            assertEquals(CANCEL, reset.errorCode());
+            assertTrue(sends.get() < 40, "messages sent: " + sends.get());
+        }
+    }
+
+    /**
      * A stream whose writes wait now and then is not cut, whatever it sends in all: each write that went through
-     * without waiting starts afresh, so its stalls never add up to {@code writeTimeout}.
+     * without waiting starts afresh, and its stalls stay well under twice {@code writeTimeout} per KiB.
      */
     @Test
     void writesThatWaitNowAndThenAreServedToTheEnd() throws Exception {
@@ -368,8 +397,9 @@ class Http2SlowPeerTest {
             peer.send(windowUpdate(0, 10 << 20));
             peer.send(grpcCall());
             peer.send(data(1, 5, true));
-            // three messages per opening of the window, an opening every 50 ms: most writes go through without waiting
-            every(50, peer, windowUpdate(1, 300));
+            // three messages per opening of the window, an opening every 25 ms: most writes go through without waiting,
+            // and the others wait at most 25 ms, a few of them per KiB, far from the 800 ms allowed per KiB
+            every(25, peer, windowUpdate(1, 300));
 
             assertNotNull(peer.await(grpcStatus(1, "0"), WAIT), "the call should end OK");
             assertEquals(20 * 100, peer.dataBytes(1));

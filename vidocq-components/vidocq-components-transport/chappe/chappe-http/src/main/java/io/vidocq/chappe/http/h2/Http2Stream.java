@@ -669,6 +669,8 @@ public final class Http2Stream {
     // Sending threads: what the response waited for its stream send window, and sent, since it last made progress.
     private final AtomicLong sendStallNanos = new AtomicLong();
     private final AtomicLong sentSinceProgress = new AtomicLong();
+    // What the writes that went through without waiting forgave of those waits, since the response last made progress.
+    private final AtomicLong forgivenStallNanos = new AtomicLong();
     // Whether the write under way waited for the stream send window.
     private final AtomicBoolean writeWaited = new AtomicBoolean();
 
@@ -731,24 +733,36 @@ public final class Http2Stream {
         writeWaited.set(true);
     }
 
-    /** What the response waited for its stream send window since it last made progress, in nanoseconds. */
-    long sendStallNanos() {
-        return sendStallNanos.get();
+    /**
+     * How long the response may still wait for its stream send window, for a budget of {@code budgetNanos} ({@code
+     * writeTimeout}): the budget, less what it waited since its last write that went through without waiting, and
+     * less what the writes that went through forgave past one more budget since it last sent {@link
+     * #MIN_PROGRESS_BYTES}. So it waits at most the budget at a time, and twice the budget in all per 1 KiB sent,
+     * however its writes alternate between waiting and not (BUG-20261210-82, BUG-20261216-20).
+     */
+    long sendStallLeft(long budgetNanos) {
+        long forgivenPastBudget = Math.max(0, forgivenStallNanos.get() - budgetNanos);
+        return budgetNanos - sendStallNanos.get() - forgivenPastBudget;
     }
 
     /**
      * The response sent {@code n} bytes; {@code writeDone} when that ends a write of the application. Progress, which
-     * clears the time waited, is {@link #MIN_PROGRESS_BYTES} sent since the last progress, or a write done that never
-     * waited for the stream window: a stream that only stalls now and then (Server-Sent Events) starts afresh at each
-     * write that went through, while small writes that each wait for a window opened a few bytes at a time add their
-     * waits up (BUG-20261210-82).
+     * clears every wait, is {@link #MIN_PROGRESS_BYTES} sent since the last progress. A write done that never waited
+     * for the stream window starts a new wait, so that a stream that only stalls now and then (Server-Sent Events) is
+     * not cut, but the waits it forgives add up until the next progress and count once past a budget (see {@link
+     * #sendStallLeft}): a window opened just enough for every other write to go through used to start a new wait at
+     * each of them (BUG-20261216-20), and small writes that each wait for a window opened a few bytes at a time add
+     * their waits up (BUG-20261210-82).
      */
     void sent(int n, boolean writeDone) {
         markActivity();
         boolean doneWithoutWaiting = writeDone && !writeWaited.getAndSet(false);
-        if (sentSinceProgress.addAndGet(n) >= MIN_PROGRESS_BYTES || doneWithoutWaiting) {
+        if (sentSinceProgress.addAndGet(n) >= MIN_PROGRESS_BYTES) {
             sentSinceProgress.set(0);
             sendStallNanos.set(0);
+            forgivenStallNanos.set(0);
+        } else if (doneWithoutWaiting) {
+            forgivenStallNanos.addAndGet(sendStallNanos.getAndSet(0));
         }
     }
 

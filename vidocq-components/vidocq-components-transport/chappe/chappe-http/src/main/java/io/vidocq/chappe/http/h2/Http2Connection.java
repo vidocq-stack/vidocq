@@ -2248,21 +2248,22 @@ public final class Http2Connection {
     }
 
     /**
-     * How long {@code stream} may still wait for its stream send window: {@code writeTimeout} in all, less what it
-     * waited since it last sent {@link Http2Stream#MIN_PROGRESS_BYTES} or ended a write that never waited
-     * (BUG-20261210-82).
+     * How long {@code stream} may still wait for its stream send window: {@code writeTimeout} since it last sent
+     * {@link Http2Stream#MIN_PROGRESS_BYTES} or ended a write that never waited, and twice {@code writeTimeout} in all
+     * since it last sent {@link Http2Stream#MIN_PROGRESS_BYTES} (BUG-20261210-82, BUG-20261216-20).
      */
     private long sendStallLeft(Http2Stream stream) {
-        return windowWaitNanos - stream.sendStallNanos();
+        return stream.sendStallLeft(windowWaitNanos);
     }
 
     /**
-     * The stream waited {@code writeTimeout} in all for its stream send window without sending {@link
-     * Http2Stream#MIN_PROGRESS_BYTES} or ending a write that never waited: the peer left its window closed, or opened it a few
-     * bytes at a time, the HTTP/2 twin of a socket that refuses the bytes sent to it. The stream is reset with
-     * CANCEL, its response body released, and the response thread freed; the connection and its other streams
-     * go on (BUG-20261203-19, BUG-20261210-82). A reader that keeps reading opens it by more than that well
-     * within the timeout, and is never cut.
+     * The stream waited {@code writeTimeout} for its stream send window without sending {@link
+     * Http2Stream#MIN_PROGRESS_BYTES} or ending a write that never waited, or twice {@code writeTimeout} in all without
+     * sending {@link Http2Stream#MIN_PROGRESS_BYTES}: the peer left its window closed, or opened it a few bytes at a
+     * time, or just enough for every other write, the HTTP/2 twin of a socket that refuses the bytes sent to it. The
+     * stream is reset with CANCEL, its response body released, and the response thread freed; the connection and its
+     * other streams go on (BUG-20261203-19, BUG-20261210-82, BUG-20261216-20). A reader that keeps reading opens it by
+     * more than that well within the timeout, and is never cut.
      */
     private void streamStalled(Http2Stream stream) throws IOException {
         resetStream(stream, Http2ErrorCode.CANCEL);

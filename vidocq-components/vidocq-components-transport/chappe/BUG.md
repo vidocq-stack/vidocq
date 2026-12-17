@@ -5,6 +5,34 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261216-20 — HTTP/2: a window opened just enough for every other write gave each write a new wait
+
+- **Date**: 2026-12-16
+- **Status**: FIXED on `fix/chappe-window-stall-decay`
+- **Module**: `chappe-http` (`Http2Stream.sent`, `Http2Stream.sendStallLeft`, `Http2Connection.awaitStreamWindow`)
+- **Symptom**: the gap BUG-20261210-82 left open. A response written in small writes waited for its stream window
+  `writeTimeout` in all while it sent fewer than 1 KiB, but each write that went through without waiting started a
+  new wait. A client that opened the window just enough for two writes, just under `writeTimeout` apart, made one
+  write wait and let the next through, and held the response, its thread and its body for as long as it liked: about
+  two small writes per `writeTimeout`, on every stream of every connection (100 streams times `maxConnections`).
+- **Minimal repro**: `Http2SlowPeerTest.aWindowOpenedJustEnoughForEveryOtherWriteIsCut`: a gRPC handler sends 40
+  empty messages (5 bytes each on the wire), `SETTINGS_INITIAL_WINDOW_SIZE` 0, the stream window opened 10 bytes
+  every 300 ms, `writeTimeout` 400 ms: all 40 went out and the call ended OK, never reset. `Http2StreamSendStallTest`
+  checks the accounting without a clock.
+- **Cause**: `Http2Stream.sent` cleared the time waited at the end of each write that did not wait, as it does when
+  1 KiB was sent: what it cleared was forgotten.
+- **Fix**: a write that goes through without waiting still starts a new wait of `writeTimeout`, so a stream whose
+  writes wait now and then (Server-Sent Events, a gRPC stream under backpressure) is not cut; but the waits it
+  forgives add up until the stream sends 1 KiB, and what they add up to past one `writeTimeout` counts against the
+  time left for every later wait. A stream thus waits at most `writeTimeout` at a time, and at most twice
+  `writeTimeout` in all per 1 KiB it sends, however its writes alternate. Past it the stream is reset with
+  `RST_STREAM(CANCEL)`, as before. What a client must let through for a response of small writes: 1 KiB per
+  `writeTimeout` of waiting, or per twice `writeTimeout` when writes alternate between waiting and not, instead of two
+  writes per `writeTimeout`; for writes of 1 KiB or more, 1 KiB per `writeTimeout` of waiting, unchanged. No new
+  setting: the bound follows `writeTimeout`, and a slow reader of a large response is not affected, as each 1 KiB it
+  reads starts afresh. Not changed: a client that credits 1 KiB per `writeTimeout` still holds a stream; the
+  connection window is bounded as before (it has no wait a write can clear).
+
 ## BUG-20261216-12 — gRPC client: a response field holding CR, LF or NUL reached the caller
 
 - **Date**: 2026-12-16
@@ -1260,9 +1288,9 @@ cause hypothesis, and status.
   threshold is fixed, not the peer-controlled send floor. What holds: a response written in writes of 1 KiB or more
   must get about 34 bytes a second at the default `writeTimeout`; one written in smaller writes, about two of its
   writes per `writeTimeout`, as a client that opens the window just enough for one write in two to go through
-  without waiting starts a new wait each time. A first version started a new wait at the end of every write, so 40
-  gRPC messages of 25 bytes, the window opened 25 bytes every 300 ms, were never cut with `writeTimeout` 400 ms
-  (`smallWritesThatEachWaitForTheWindowAreCut`). Changed behaviour: two tests of `Http2StreamLimitsTest` that
+  without waiting starts a new wait each time (fixed since by BUG-20261216-20). A first version started a new wait at
+  the end of every write, so 40 gRPC messages of 25 bytes, the window opened 25 bytes every 300 ms, were never cut
+  with `writeTimeout` 400 ms (`smallWritesThatEachWaitForTheWindowAreCut`). Changed behaviour: two tests of `Http2StreamLimitsTest` that
   credited 100 and 500 bytes every 150 ms with `writeTimeout` 500 ms now credit 1 KiB. No API change.
 
 ## BUG-20261210-81 — Chappe had no limit on the connections it handles at once
