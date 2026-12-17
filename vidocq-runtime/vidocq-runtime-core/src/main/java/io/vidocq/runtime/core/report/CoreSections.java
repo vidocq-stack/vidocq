@@ -188,19 +188,15 @@ public final class CoreSections {
     }
 
     /**
-     * The {@value #CONFIGURATION} section, detailed report only: the sources in lookup order, the provider that
-     * replaced the native ones, the audited namespaces. Never a value.
+     * The {@value #CONFIGURATION} section, detailed report only: the sources in lookup order and the audited
+     * namespaces. Never a value.
      *
-     * @param sources   {@code <name> <ordinal>} per source, in lookup order
-     * @param providers the configuration source providers whose sources replaced the native ones, if any
-     * @param audited   the audited namespaces, {@code vidocq.startup.*}
+     * @param sources {@code <name> <ordinal>} per source, in lookup order
+     * @param audited the audited namespaces, {@code vidocq.startup.*}
      */
-    public static Section configuration(List<String> sources, List<String> providers, List<String> audited) {
+    public static Section configuration(List<String> sources, List<String> audited) {
         List<Line> lines = new ArrayList<>();
         lines.add(new Items("sources", sources));
-        if (!providers.isEmpty()) {
-            lines.add(new Row("provider", String.join(", ", providers) + " (replaces the native sources)"));
-        }
         lines.add(new Items("audited", audited));
         return new Section(CONFIGURATION, null, null, lines, -1);
     }

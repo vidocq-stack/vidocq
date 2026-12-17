@@ -30,7 +30,7 @@ import io.vidocq.runtime.extensions.essentials.chappe.spi.MountOrder;
 import io.vidocq.runtime.extensions.jakartaee.core.cassini.live.RestMount;
 import io.vidocq.runtime.extensions.jakartaee.core.cassini.live.RestMounts;
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.runtime.spi.VidocqConfiguration;
+import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.report.StartupReportContext;
 import io.vidocq.runtime.spi.report.StartupReportContributor;
@@ -113,11 +113,11 @@ public final class CassiniExtension implements VidocqExtension, StartupReportCon
     }
 
     @Override
-    public void configure(VidocqConfiguration config) {
-        this.contextPath = config.property("vidocq.rest.context-path", "/");
-        this.listener = config.property("vidocq.rest.listener", ChappeListener.DEFAULT);
-        this.restMode = config.property(RestMode.PROPERTY, "");
-        this.order = parseOrder(config.property(ORDER_KEY, String.valueOf(MountOrder.RESTFUL)));
+    public void configure(VidocqConfig config) {
+        this.contextPath = config.getValue("vidocq.rest.context-path").orElse("/");
+        this.listener = config.getValue("vidocq.rest.listener").orElse(ChappeListener.DEFAULT);
+        this.restMode = config.getValue(RestMode.PROPERTY).orElse("");
+        this.order = parseOrder(config.getValue(ORDER_KEY).orElse(String.valueOf(MountOrder.RESTFUL)));
     }
 
     /** The key of the rank of the automatic mount among the mounts of its prefix. */

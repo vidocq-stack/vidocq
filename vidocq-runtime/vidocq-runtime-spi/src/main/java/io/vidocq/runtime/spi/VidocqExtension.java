@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.spi;
 
+import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 
 /**
@@ -53,8 +54,18 @@ public interface VidocqExtension {
     }
 
     /**
-     * Configuration phase: called before CDI boot.
+     * Configuration phase: called before CDI boot, with the configuration of the application.
      */
+    default void configure(VidocqConfig config) {}
+
+    /**
+     * Configuration phase, as extensions written before 0.6.0 override it; the runtime calls it just before
+     * {@link #configure(VidocqConfig)}.
+     *
+     * @deprecated override {@link #configure(VidocqConfig)}: {@link VidocqConfiguration} is the same configuration
+     *     with fewer operations
+     */
+    @Deprecated(since = "0.6.0")
     default void configure(VidocqConfiguration config) {}
 
     /**

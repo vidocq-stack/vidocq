@@ -24,7 +24,7 @@ import io.vidocq.noether.jpa.core.spi.UnitDescription;
 import io.vidocq.runtime.extensions.jakartaee.web.noether.persistence.live.NoetherPersistenceLive;
 import io.vidocq.runtime.extensions.jakartaee.web.noether.persistence.units.VidocqPersistenceUnits;
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.runtime.spi.VidocqConfiguration;
+import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.report.StartupReportContext;
 import io.vidocq.runtime.spi.report.StartupReportContributor;
@@ -83,11 +83,11 @@ public final class NoetherPersistenceExtension implements VidocqExtension, Start
     }
 
     @Override
-    public void configure(VidocqConfiguration configuration) {
+    public void configure(VidocqConfig configuration) {
         Map<String, String> keys = new HashMap<>();
-        for (String name : configuration.propertyNames()) {
+        for (String name : configuration.getPropertyNames()) {
             if (name.startsWith(KEYS)) {
-                configuration.property(name).ifPresent(value -> keys.put(name, value));
+                configuration.getValue(name).ifPresent(value -> keys.put(name, value));
             }
         }
         VidocqPersistenceUnits.start(keys, new ApplicationModules());

@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.web.naming;
 
-import io.vidocq.runtime.spi.VidocqConfiguration;
+import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.report.StartupReportContext;
 import io.vidocq.runtime.spi.report.StartupReportContributor;
@@ -70,12 +70,12 @@ public final class NamingExtension implements VidocqExtension, StartupReportCont
      * @throws IllegalStateException for a key under {@code vidocq.naming.} outside the four namespaces, such as
      *                               {@code vidocq.naming.comp.env.toto}
      */
-    static Map<String, String> declarations(VidocqConfiguration config) {
+    static Map<String, String> declarations(VidocqConfig config) {
         Map<String, String> names = new TreeMap<>();
         if (config == null) {
             return names;
         }
-        for (String key : config.propertyNames()) {
+        for (String key : config.getPropertyNames()) {
             if (!key.startsWith(PREFIX)) {
                 continue;
             }
@@ -84,13 +84,13 @@ public final class NamingExtension implements VidocqExtension, StartupReportCont
                 throw new IllegalStateException("Unknown naming key " + key + ": a name starts with comp/, module/, "
                         + "app/ or global/, such as vidocq.naming.comp/env/jdbc/orders for java:comp/env/jdbc/orders");
             }
-            config.property(key).ifPresent(target -> names.put("java:" + name, target.strip()));
+            config.getValue(key).ifPresent(target -> names.put("java:" + name, target.strip()));
         }
         return names;
     }
 
     @Override
-    public void configure(VidocqConfiguration config) {
+    public void configure(VidocqConfig config) {
         declared.set(declarations(config));
         ConfiguredNames.declare(declared.get());
         installed = JavaNaming.installAsDefault(Thread.currentThread().getContextClassLoader());

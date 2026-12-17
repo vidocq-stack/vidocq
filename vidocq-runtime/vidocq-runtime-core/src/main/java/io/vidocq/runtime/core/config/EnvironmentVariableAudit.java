@@ -133,7 +133,12 @@ public final class EnvironmentVariableAudit {
 
     /** The variable a key is looked up in, in the form every source accepts. */
     private static String variable(String key) {
-        return EnvConfigSource.sanitize(key).toUpperCase(Locale.ROOT);
+        StringBuilder name = new StringBuilder(key.length());
+        for (int i = 0; i < key.length(); i++) {
+            char c = key.charAt(i);
+            name.append(Character.isLetterOrDigit(c) ? c : '_');
+        }
+        return name.toString().toUpperCase(Locale.ROOT);
     }
 
     private static Set<NamedKey> namedKeys(ClassLoader loader) {

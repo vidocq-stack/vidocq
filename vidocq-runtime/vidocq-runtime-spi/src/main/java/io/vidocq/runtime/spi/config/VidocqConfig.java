@@ -23,12 +23,14 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Access point to Vidocq configuration.
+ * The configuration of the application, as an extension reads it.
  *
- * <p>Properties are resolved by querying registered {@link ConfigSource} instances,
- * sorted by descending {@link ConfigSource#ordinal()} (first wins).</p>
+ * <p>It is a facade over the MicroProfile {@code Config} of the application, which Ravel builds and the runtime always
+ * brings (Vidocq/vidocq#925): the sources and their ordinals, the profiles, the property expressions, the conversions
+ * and the lists are MicroProfile Config's, and {@code ConfigProvider.getConfig()} gives the same values. An extension
+ * that reads this interface does not depend on MicroProfile.</p>
  *
- * <p>The API is intentionally aligned with MicroProfile Config to ease future migration.</p>
+ * <p>A key whose value is empty has no value.</p>
  */
 public interface VidocqConfig {
 
@@ -40,9 +42,13 @@ public interface VidocqConfig {
     Optional<String> getValue(String key);
 
     /**
-     * Retrieves a typed value.
+     * Retrieves a typed value: any type MicroProfile Config converts (its built-in converters, an enum, a class with
+     * a {@code of}, {@code valueOf} or {@code parse} method or a constructor of a {@code String}, a converter of the
+     * application), and {@link java.nio.file.Path}. A {@code Boolean} is {@code true} for {@code true}, {@code 1},
+     * {@code yes}, {@code y} and {@code on}, in any case, and {@code false} for anything else.
      *
-     * <p>A {@link Converter} must be registered for {@code type}.</p>
+     * @throws IllegalArgumentException when the value is not of {@code type}, or nothing converts to it: the message
+     *         names the key, never the value
      */
     <T> Optional<T> getValue(String key, Class<T> type);
 
@@ -56,7 +62,8 @@ public interface VidocqConfig {
     /**
      * Retrieves a list of typed values.
      *
-     * <p>Values are comma-separated; use {@code \,} to escape a comma.</p>
+     * <p>Values are comma-separated; use {@code \,} to escape a comma. An empty item is dropped: {@code a,,b,} is
+     * {@code [a, b]}.</p>
      */
     <T> List<T> getValues(String key, Class<T> elementType);
 
@@ -66,7 +73,8 @@ public interface VidocqConfig {
     Iterable<String> getPropertyNames();
 
     /**
-     * Currently registered configuration sources, sorted by descending ordinal.
+     * The configuration sources, sorted by descending ordinal: a read-only view of each MicroProfile source. Under a
+     * profile, a source is there twice, the first time for its {@code %<profile>.} keys, one ordinal higher.
      */
     Iterable<ConfigSource> getConfigSources();
 

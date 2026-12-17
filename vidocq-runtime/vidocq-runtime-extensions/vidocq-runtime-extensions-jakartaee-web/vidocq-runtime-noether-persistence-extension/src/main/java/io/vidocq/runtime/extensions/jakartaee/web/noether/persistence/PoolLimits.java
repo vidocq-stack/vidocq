@@ -20,7 +20,7 @@
 package io.vidocq.runtime.extensions.jakartaee.web.noether.persistence;
 
 import io.vidocq.noether.jpa.core.spi.ConnectionLimit;
-import io.vidocq.runtime.spi.VidocqConfiguration;
+import io.vidocq.runtime.spi.config.VidocqConfig;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -31,12 +31,12 @@ import java.util.concurrent.atomic.AtomicReference;
 final class PoolLimits {
 
     private static final String PREFIX = "vidocq.pool.";
-    private static final AtomicReference<VidocqConfiguration> CONFIGURATION = new AtomicReference<>();
+    private static final AtomicReference<VidocqConfig> CONFIGURATION = new AtomicReference<>();
 
     private PoolLimits() {
     }
 
-    static void start(VidocqConfiguration configuration) {
+    static void start(VidocqConfig configuration) {
         CONFIGURATION.set(configuration);
     }
 
@@ -49,12 +49,12 @@ final class PoolLimits {
      * pool, its {@code DataSource} then comes from the application, or leaves it at its default size.
      */
     static Optional<ConnectionLimit> of(String name) {
-        VidocqConfiguration configuration = CONFIGURATION.get();
+        VidocqConfig configuration = CONFIGURATION.get();
         String pool = name == null ? PREFIX : PREFIX + name + ".";
-        if (configuration == null || configuration.property(pool + "url").filter(url -> !url.isBlank()).isEmpty()) {
+        if (configuration == null || configuration.getValue(pool + "url").filter(url -> !url.isBlank()).isEmpty()) {
             return Optional.empty();
         }
         String setting = pool + "maxSize";
-        return configuration.property(setting).map(size -> new ConnectionLimit(Integer.parseInt(size), setting));
+        return configuration.getValue(setting).map(size -> new ConnectionLimit(Integer.parseInt(size), setting));
     }
 }

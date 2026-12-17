@@ -20,19 +20,16 @@
 package io.vidocq.runtime.it.ravelconfig;
 
 import io.vidocq.runtime.core.VidocqBootstrap;
-import io.vidocq.runtime.core.config.PropertiesFileConfigSource;
 import io.vidocq.runtime.core.config.VidocqConfigImpl;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import jakarta.enterprise.inject.spi.CDI;
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * BUG-20261209-140 and BUG-20261209-141 (Vidocq/vidocq#1005): the files of the application, written in UTF-8 as the
- * project is, read as written, without Ravel and with it, through {@link VidocqConfig} and {@code @ConfigProperty}.
+ * project is, read as written, through {@link VidocqConfig} and {@code @ConfigProperty}.
  */
 class ConfigFileEncodingTest {
 
@@ -41,15 +38,7 @@ class ConfigFileEncodingTest {
     private static final String PASTRY = "Crème brûlée";
 
     @Test
-    void theFilesOfTheApplicationReadAsWrittenWithoutRavel() {
-        VidocqConfig nativeSources = new VidocqConfigImpl(List.of(new PropertiesFileConfigSource()));
-
-        assertEquals(CHEF, nativeSources.getValue("shop.chef").orElseThrow(), "vidocq.properties");
-        assertEquals(CITY, nativeSources.getValue("shop.city").orElseThrow(), "application.properties");
-    }
-
-    @Test
-    void theFilesOfTheApplicationReadAsWrittenWithRavel() {
+    void theFilesOfTheApplicationReadAsWritten() {
         VidocqBootstrap bootstrap = VidocqBootstrap.create().configure().start();
         try {
             MenuService menu = CDI.current().select(MenuService.class).get();
@@ -57,12 +46,11 @@ class ConfigFileEncodingTest {
             assertEquals(CITY, menu.city(), "@ConfigProperty, application.properties");
             assertEquals(PASTRY, menu.pastry(), "@ConfigProperty, META-INF/microprofile-config.properties");
 
-            VidocqConfig onRavel = new VidocqConfigImpl();
-            assertEquals(CHEF, onRavel.getValue("shop.chef").orElseThrow(), "VidocqConfig on Ravel, vidocq.properties");
-            assertEquals(CITY, onRavel.getValue("shop.city").orElseThrow(),
-                    "VidocqConfig on Ravel, application.properties");
-            assertEquals(PASTRY, onRavel.getValue("shop.pastry").orElseThrow(),
-                    "VidocqConfig on Ravel, microprofile-config.properties");
+            VidocqConfig config = new VidocqConfigImpl();
+            assertEquals(CHEF, config.getValue("shop.chef").orElseThrow(), "VidocqConfig, vidocq.properties");
+            assertEquals(CITY, config.getValue("shop.city").orElseThrow(), "VidocqConfig, application.properties");
+            assertEquals(PASTRY, config.getValue("shop.pastry").orElseThrow(),
+                    "VidocqConfig, microprofile-config.properties");
         } finally {
             bootstrap.shutdown();
         }

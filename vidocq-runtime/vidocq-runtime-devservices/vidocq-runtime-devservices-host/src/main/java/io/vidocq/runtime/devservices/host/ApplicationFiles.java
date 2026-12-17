@@ -19,9 +19,7 @@
  */
 package io.vidocq.runtime.devservices.host;
 
-import io.vidocq.runtime.core.config.ExternalFileConfigSource;
-import io.vidocq.runtime.core.config.PropertiesFileConfigSource;
-import io.vidocq.runtime.spi.config.ConfigSource;
+import io.vidocq.runtime.core.config.ApplicationConfigFiles;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -123,20 +121,20 @@ public final class ApplicationFiles {
         // Lowest precedence first: a later source overwrites.
         copy(classpathSource(classesDir), keys, values);
         // The external file the application will read, searched from where it is started (BUG-20261205-93).
-        copy(ExternalFileConfigSource.asApplicationReads(key -> Optional.ofNullable(systemProperties.get(key))
+        copy(ApplicationConfigFiles.external(key -> Optional.ofNullable(systemProperties.get(key))
                 .orElseGet(() -> System.getProperty(key)), workingDir), keys, values);
         Map<String, String> frozen = Map.copyOf(values);
         return key -> Optional.ofNullable(frozen.get(key));
     }
 
     /** {@code vidocq.properties} and {@code application.properties} of {@code classesDir} only, never the plugin's. */
-    private static ConfigSource classpathSource(Path classesDir) {
+    private static Map<String, String> classpathSource(Path classesDir) {
         Thread thread = Thread.currentThread();
         ClassLoader previous = thread.getContextClassLoader();
         try (URLClassLoader loader =
                 new URLClassLoader(new URL[] {classesDir.toUri().toURL()}, ClassLoader.getPlatformClassLoader())) {
             thread.setContextClassLoader(loader);
-            return new PropertiesFileConfigSource();
+            return ApplicationConfigFiles.ofClassPath();
         } catch (IOException e) {
             throw new UncheckedIOException("cannot read the application's files in " + classesDir, e);
         } finally {
@@ -144,14 +142,11 @@ public final class ApplicationFiles {
         }
     }
 
-    private static void copy(ConfigSource source, Predicate<String> keys, Map<String, String> into) {
-        for (String key : source.getPropertyNames()) {
+    private static void copy(Map<String, String> entries, Predicate<String> keys, Map<String, String> into) {
+        entries.forEach((key, value) -> {
             if (keys.test(key)) {
-                String value = source.getValue(key);
-                if (value != null) {
-                    into.put(key, value);
-                }
+                into.put(key, value);
             }
-        }
+        });
     }
 }

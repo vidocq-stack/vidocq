@@ -29,7 +29,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * BUG-20261123-46: {@code vidocq:dev} sets {@code -Dvidocq.profile=dev}. With Ravel present, the {@code %dev.} keys of
+ * BUG-20261123-46: {@code vidocq:dev} sets {@code -Dvidocq.profile=dev}. The {@code %dev.} keys of
  * {@code vidocq.properties} and of {@code microprofile-config.properties} apply, through Vidocq's configuration and
  * through MicroProfile Config alike.
  */

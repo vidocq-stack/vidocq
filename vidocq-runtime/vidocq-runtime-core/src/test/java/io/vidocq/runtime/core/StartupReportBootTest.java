@@ -194,7 +194,7 @@ class StartupReportBootTest {
             bootstrap.shutdown();
 
             String report = records.messages(REPORT_LOGGER, Level.INFO).getFirst();
-            assertTrue(report.contains("SystemProperties 400"), report);
+            assertTrue(report.contains("SystemPropertiesConfigSource 400"), report);
             assertFalse(report.contains("a secret value"), report);
             assertTrue(report.contains("\n  VIDOCQ-CFG-003  Configuration key 'vidocq.startup.reprot' is read by"
                     + " nothing and has no effect."), report);

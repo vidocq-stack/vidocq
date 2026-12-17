@@ -59,7 +59,7 @@ class NamingExtensionTest {
     void configure_installs_the_factory_and_stop_removes_it() {
         var extension = new NamingExtension();
 
-        extension.configure(null);
+        extension.configure((io.vidocq.runtime.spi.config.VidocqConfig) null);
         assertEquals(JavaNaming.INITIAL_CONTEXT_FACTORY, System.getProperty(Context.INITIAL_CONTEXT_FACTORY));
 
         extension.onStop();
@@ -71,7 +71,7 @@ class NamingExtensionTest {
         System.setProperty(Context.INITIAL_CONTEXT_FACTORY, APPLICATION_FACTORY);
         var extension = new NamingExtension();
 
-        extension.configure(null);
+        extension.configure((io.vidocq.runtime.spi.config.VidocqConfig) null);
         extension.onStop();
 
         assertEquals(APPLICATION_FACTORY, System.getProperty(Context.INITIAL_CONTEXT_FACTORY));
@@ -108,7 +108,7 @@ class NamingExtensionTest {
     @Test
     void the_report_says_which_factory_answers_java_names() {
         var installed = new NamingExtension();
-        installed.configure(null);
+        installed.configure((io.vidocq.runtime.spi.config.VidocqConfig) null);
         var section = new Section();
         installed.contribute(null, section);
         installed.onStop();
@@ -118,7 +118,7 @@ class NamingExtensionTest {
 
         System.setProperty(Context.INITIAL_CONTEXT_FACTORY, APPLICATION_FACTORY);
         var kept = new NamingExtension();
-        kept.configure(null);
+        kept.configure((io.vidocq.runtime.spi.config.VidocqConfig) null);
         var keptSection = new Section();
         kept.contribute(null, keptSection);
 

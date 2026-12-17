@@ -48,13 +48,13 @@
             <optional>true</optional>
         </dependency>
 
-        <!--
-            Ravel (MicroProfile Config 3.1) is deliberately EXCLUDED from the core.
-            To enable @ConfigProperty or custom MP sources, add the opt-in
-            vidocq-runtime-ravel-config-extension to the application pom.
-            The core stays agnostic of the chosen configuration engine —
-            VidocqConfigImpl discovers the ConfigSourceProvider implementations via ServiceLoader.
-        -->
+        <dependency>
+            <!-- The one configuration engine of the runtime (Vidocq/vidocq#925): MicroProfile Config 3.1 by Ravel.
+                 ravel-cdi-vauban brings ravel-core, ravel-api and the repackaged org.eclipse.microprofile.config
+                 module, and the build compatible extension behind @ConfigProperty. -->
+            <groupId>io.vidocq.ravel</groupId>
+            <artifactId>ravel-cdi-vauban</artifactId>
+        </dependency>
 
         <dependency>
             <groupId>org.junit.jupiter</groupId>

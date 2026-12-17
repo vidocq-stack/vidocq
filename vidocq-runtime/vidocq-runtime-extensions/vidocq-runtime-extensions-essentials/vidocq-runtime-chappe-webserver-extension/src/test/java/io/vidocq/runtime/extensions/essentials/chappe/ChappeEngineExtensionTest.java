@@ -33,7 +33,7 @@ class ChappeEngineExtensionTest {
 
     @Test
     void configureInstallsMountPoint() {
-        new ChappeEngineExtension().configure(null);
+        new ChappeEngineExtension().configure(TestConfig.of(java.util.Map.of()));
         assertNotNull(ChappeMountPoint.instance());
     }
 

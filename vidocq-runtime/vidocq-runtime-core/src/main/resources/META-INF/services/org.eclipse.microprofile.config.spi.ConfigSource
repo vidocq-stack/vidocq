@@ -1,0 +1,5 @@
+io.vidocq.runtime.core.config.sources.StartPropertiesConfigSource
+io.vidocq.runtime.core.config.sources.ExternalFileConfigSource
+io.vidocq.runtime.core.config.sources.VidocqPropertiesConfigSource
+io.vidocq.runtime.core.config.sources.ApplicationPropertiesConfigSource
+io.vidocq.runtime.core.config.sources.VidocqProfileConfigSource

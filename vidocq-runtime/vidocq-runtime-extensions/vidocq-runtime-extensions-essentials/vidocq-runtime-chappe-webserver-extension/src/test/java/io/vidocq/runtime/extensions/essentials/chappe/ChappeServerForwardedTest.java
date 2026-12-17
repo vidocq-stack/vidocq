@@ -70,7 +70,7 @@ class ChappeServerForwardedTest {
 
     @BeforeEach
     void setUp() {
-        new ChappeEngineExtension().configure(null);
+        new ChappeEngineExtension().configure(TestConfig.of(java.util.Map.of()));
         bootstrap = new ChappeServerBootstrap();
         ChappeMountPoint.instance().router(ChappeListener.DEFAULT).get("/seen", request -> Response.ok(String.join("|",
                 request.scheme(), String.valueOf(request.isSecure()),

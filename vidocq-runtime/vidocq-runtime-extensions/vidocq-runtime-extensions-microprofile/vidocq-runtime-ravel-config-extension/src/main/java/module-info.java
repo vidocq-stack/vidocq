@@ -17,49 +17,16 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-import io.vidocq.runtime.extensions.microprofile.ravel.ApplicationPropertiesConfigSource;
-import io.vidocq.runtime.extensions.microprofile.ravel.ExternalFileConfigSource;
-import io.vidocq.runtime.extensions.microprofile.ravel.RavelConfigExtension;
-import io.vidocq.runtime.extensions.microprofile.ravel.RavelConfigSourceProvider;
-import io.vidocq.runtime.extensions.microprofile.ravel.StartPropertiesMpConfigSource;
-import io.vidocq.runtime.extensions.microprofile.ravel.VidocqProfileConfigSource;
-import io.vidocq.runtime.extensions.microprofile.ravel.VidocqPropertiesConfigSource;
-
 /**
- * Vidocq Runtime extension that plugs Ravel (MicroProfile Config 3.1) as the
- * config source provider for the runtime, and brings @ConfigProperty CDI
- * injection via the transitive {@code io.vidocq.ravel.cdi.vauban} BCE.
+ * MicroProfile Config for an application, as the extension {@code config-ravel} of the catalogue.
  *
- * <p>When this module is on the module path, {@code vidocq-runtime-core}'s
- * {@code VidocqConfigImpl} picks up {@link RavelConfigSourceProvider} via
- * {@link java.util.ServiceLoader} and routes all config reads through Ravel —
- * including the user's MP custom sources, profiles, and {@code ${}}
- * expressions.</p>
+ * <p>Since 0.6.0 the runtime itself brings Ravel: MicroProfile Config is its one configuration engine
+ * (Vidocq/vidocq#925), {@code vidocq-runtime-core} holds the sources and {@code @Inject @ConfigProperty} works in every
+ * application. Declaring this extension is no longer needed. It stays so that an application that declares it keeps
+ * building: its module still gives the MicroProfile Config API and Ravel's CDI module to the module that requires
+ * it.</p>
  */
 module io.vidocq.runtime.extensions.microprofile.ravel {
-    requires io.vidocq.runtime.spi;
-    // Transitive so downstream modules can use @Inject @ConfigProperty without
-    // re-declaring the Ravel CDI module themselves.
+    // Transitive so that a module that requires this one uses @Inject @ConfigProperty without another requires.
     requires transitive io.vidocq.ravel.cdi.vauban;
-
-    exports io.vidocq.runtime.extensions.microprofile.ravel;
-
-    // Vidocq runtime SPI: discovered by VidocqConfigImpl at boot. When this
-    // provider is registered, the native ConfigSource ServiceLoader of
-    // vidocq-runtime-core is bypassed entirely — Ravel takes over.
-    provides io.vidocq.runtime.spi.config.ConfigSourceProvider
-            with RavelConfigSourceProvider;
-
-    // Releases the configuration of the application layer when the layer stops: Ravel's registry lives as long
-    // as the JVM, so without it every dev hot reload kept one more stopped layer reachable.
-    provides io.vidocq.runtime.spi.VidocqExtension
-            with RavelConfigExtension;
-
-    // MP Config SPI: backwards-compatibility for the historical Vidocq files
-    // (vidocq.properties, application.properties) and the external vidocq.properties of a deployment — Ravel
-    // doesn't read them by default, this restores the legacy behavior at the MP ordinal level. VidocqProfileConfigSource hands
-    // vidocq.profile to Ravel as mp.config.profile, so vidocq:dev applies the %dev. keys of every source.
-    provides org.eclipse.microprofile.config.spi.ConfigSource
-            with ExternalFileConfigSource, VidocqPropertiesConfigSource, ApplicationPropertiesConfigSource,
-                    VidocqProfileConfigSource, StartPropertiesMpConfigSource;
 }

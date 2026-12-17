@@ -52,7 +52,7 @@ class ChappeServerSuspendTest {
      */
     @BeforeEach
     void setUp() {
-        new ChappeEngineExtension().configure(null);
+        new ChappeEngineExtension().configure(TestConfig.of(java.util.Map.of()));
         bootstrap = new ChappeServerBootstrap();
         ChappeMountPoint.instance().router(ChappeListener.DEFAULT).get("/hello", _ -> Response.ok("hi"));
         bootstrap.onStart(new FakeExtensionContext(TestConfig.of(Map.of(

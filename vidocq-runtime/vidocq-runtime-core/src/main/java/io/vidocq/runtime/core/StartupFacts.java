@@ -20,7 +20,6 @@
 package io.vidocq.runtime.core;
 
 import io.vidocq.runtime.core.config.ConfigKeyAudit;
-import io.vidocq.runtime.core.config.VidocqConfigImpl;
 import io.vidocq.runtime.core.report.CoreSections;
 import io.vidocq.runtime.core.report.DisplayPaths;
 import io.vidocq.runtime.core.report.Section;
@@ -202,10 +201,9 @@ final class StartupFacts {
         }
     }
 
-    /** The configuration sources in lookup order, the provider that replaced the native ones, the audit. */
+    /** The configuration sources in lookup order, and the audit. */
     static Section configuration(VidocqConfig config, List<VidocqExtension> extensions, DisplayPaths paths) {
         List<String> sources = new ArrayList<>();
-        List<String> providers = List.of();
         if (config != null) {
             try {
                 for (ConfigSource source : config.getConfigSources()) {
@@ -213,9 +211,6 @@ final class StartupFacts {
                 }
             } catch (RuntimeException _) {
                 sources.add("not readable");
-            }
-            if (config instanceof VidocqConfigImpl vidocq) {
-                providers = vidocq.sourceProviders();
             }
         }
         List<String> audited;
@@ -225,7 +220,7 @@ final class StartupFacts {
             // an extension whose configKeys() throws: the audit reported it as VIDOCQ-CFG-002
             audited = List.of();
         }
-        return CoreSections.configuration(sources, providers, audited);
+        return CoreSections.configuration(sources, audited);
     }
 
     /**

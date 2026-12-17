@@ -36,7 +36,7 @@ import java.util.function.Supplier;
  * Implementation of the extension context provided during {@code onStart}.
  *
  * @param container     the built container
- * @param configuration the legacy configuration
+ * @param configuration the configuration in its form before 0.6.0
  * @param config        the configuration
  * @param launchMode    the launch mode the bootstrap resolved for this boot
  * @param startupReport the startup report of this boot, read-only: empty until the bootstrap has written it, and
@@ -45,6 +45,7 @@ import java.util.function.Supplier;
  * @param devHandover   the handover store of the reload loop of {@code vidocq:dev}, empty in any other boot; never
  *                      {@code null}
  */
+@SuppressWarnings("deprecation")
 record ExtensionContextImpl(
         VaubanContainer container,
         VidocqConfiguration configuration,

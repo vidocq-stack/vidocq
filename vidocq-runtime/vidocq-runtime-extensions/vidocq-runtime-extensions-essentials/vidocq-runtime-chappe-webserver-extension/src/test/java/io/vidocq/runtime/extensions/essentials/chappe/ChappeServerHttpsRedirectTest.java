@@ -71,7 +71,7 @@ class ChappeServerHttpsRedirectTest {
 
     @BeforeEach
     void setUp() {
-        new ChappeEngineExtension().configure(null);
+        new ChappeEngineExtension().configure(TestConfig.of(java.util.Map.of()));
         bootstrap = new ChappeServerBootstrap();
         ChappeMountPoint.instance().router(ChappeListener.DEFAULT)
                 .get("/who", request -> Response.ok(request.tls().isPresent() ? "tls" : "plain"))

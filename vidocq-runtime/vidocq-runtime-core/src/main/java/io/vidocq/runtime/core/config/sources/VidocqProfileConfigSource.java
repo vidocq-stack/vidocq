@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.runtime.extensions.microprofile.ravel;
+package io.vidocq.runtime.core.config.sources;
 
 import java.util.Locale;
 import java.util.Map;
@@ -29,7 +29,7 @@ import java.util.function.UnaryOperator;
  * Ravel applies the {@code %<profile>.} keys of every source under the profile {@code vidocq:dev} and the CLI set
  * (BUG-20261123-46).
  *
- * <p>Ravel discovers it as a MicroProfile {@code ConfigSource}. It holds the one key {@code mp.config.profile}, and
+ * <p>Ravel discovers it as a MicroProfile {@code ConfigSource}, from {@code vidocq-runtime-core}. It holds the one key {@code mp.config.profile}, and
  * only when {@code vidocq.profile} has a value, read from the system properties, then the environment
  * ({@code VIDOCQ_PROFILE}), then the external {@code vidocq.properties}, then {@code vidocq.properties} and
  * {@code application.properties} of the application. Its ordinal,
@@ -56,7 +56,7 @@ public final class VidocqProfileConfigSource implements org.eclipse.microprofile
     /**
      * @param lookup gives the value of a key, {@code null} when it has none
      */
-    VidocqProfileConfigSource(UnaryOperator<String> lookup) {
+    public VidocqProfileConfigSource(UnaryOperator<String> lookup) {
         String value = lookup.apply(PROFILE_KEY);
         this.profile = value == null || value.isBlank() ? null : value.strip();
     }

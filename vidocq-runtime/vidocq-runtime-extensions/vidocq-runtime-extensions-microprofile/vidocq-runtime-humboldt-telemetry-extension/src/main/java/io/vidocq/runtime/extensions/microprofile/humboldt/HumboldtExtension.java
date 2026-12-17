@@ -27,7 +27,7 @@ import io.vidocq.humboldt.runtime.EnvConfig;
 import io.vidocq.humboldt.runtime.HumboldtAutoConfigure;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.Suspendable;
-import io.vidocq.runtime.spi.VidocqConfiguration;
+import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 
@@ -36,6 +36,8 @@ import java.lang.System.Logger.Level;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -47,7 +49,7 @@ import java.util.concurrent.TimeUnit;
  * ready to receive spans from the first call.</p>
  *
  * <h3>Configuration</h3>
- * <p>Reads all standard OTel env vars via {@link VidocqConfiguration}:</p>
+ * <p>Reads all standard OTel env vars via {@link VidocqConfig}:</p>
  * <ul>
  *   <li>{@code OTEL_SERVICE_NAME} — default {@code "vidocq-app"}</li>
  *   <li>{@code OTEL_RESOURCE_ATTRIBUTES} — {@code k=v} pairs separated by commas</li>
@@ -72,7 +74,7 @@ public final class HumboldtExtension implements VidocqExtension, Suspendable {
 
     private static final Logger LOG = System.getLogger(HumboldtExtension.class.getName());
 
-    private VidocqConfiguration cfg;
+    private VidocqConfig cfg;
     private AutoConfiguredHumboldt humboldt;
     private boolean disabled;
     /** Whether this boot put {@link #humboldt} in {@code GlobalOpenTelemetry}: then its stop takes it out. */
@@ -89,10 +91,10 @@ public final class HumboldtExtension implements VidocqExtension, Suspendable {
     }
 
     @Override
-    public void configure(VidocqConfiguration config) {
+    public void configure(VidocqConfig config) {
         this.cfg = config;
         this.disabled = "true".equalsIgnoreCase(
-                config.property("MP_TELEMETRY_SDK_DISABLED", "false"));
+                config.getValue("MP_TELEMETRY_SDK_DISABLED").orElse("false"));
     }
 
     @Override
@@ -117,7 +119,7 @@ public final class HumboldtExtension implements VidocqExtension, Suspendable {
         if (disabled) {
             return;
         }
-        Map<String, String> otelEnv = bridgeFromVidocqConfig(cfg);
+        Map<String, String> otelEnv = bridgeFromVidocqConfig(cfg::getValue);
         // Discover OTel SDK autoconfigure SPI providers (span/metric exporters,
         // samplers, propagators, resources, customizers) on the deployment's TCCL
         // and bridge them to the Humboldt SDK. This is how the MP Telemetry TCK
@@ -235,7 +237,7 @@ public final class HumboldtExtension implements VidocqExtension, Suspendable {
 
     /**
      * Bridge Vidocq → OTel env map — OTel keys are resolved via
-     * {@link VidocqConfiguration} (which consults system properties + env vars +
+     * {@link VidocqConfig} (which consults system properties + env vars +
      * vidocq.properties) rather than via {@code System.getenv()} directly.
      *
      * <p>The property form ({@code otel.traces.exporter}) decides: the Vidocq
@@ -248,7 +250,7 @@ public final class HumboldtExtension implements VidocqExtension, Suspendable {
      * {@link OtelSpiAutoConfiguration#discover(Map, ClassLoader)} and
      * {@link EnvConfig#of(Map, Map)}.</p>
      */
-    static Map<String, String> bridgeFromVidocqConfig(VidocqConfiguration cfg) {
+    static Map<String, String> bridgeFromVidocqConfig(Function<String, Optional<String>> cfg) {
         Map<String, String> env = new LinkedHashMap<>();
         // MP Telemetry §Configuration: every otel.* key is read through
         // MicroProfile Config when an implementation is assembled — including
@@ -268,7 +270,7 @@ public final class HumboldtExtension implements VidocqExtension, Suspendable {
         }
         for (String key : OTEL_KEYS_TO_BRIDGE) {
             String propKey = key.toLowerCase(Locale.ROOT).replace('_', '.');
-            cfg.property(propKey).or(() -> cfg.property(key)).ifPresent(v -> env.put(key, v));
+            cfg.apply(propKey).or(() -> cfg.apply(key)).ifPresent(v -> env.put(key, v));
         }
         return env;
     }
@@ -358,7 +360,7 @@ public final class HumboldtExtension implements VidocqExtension, Suspendable {
             // OTEL_SDK_DISABLED gates the whole SDK in HumboldtAutoConfigure
             // (env.getBoolean("OTEL_SDK_DISABLED", true) — disabled by default per
             // MP Telemetry 2.2). Without bridging it, the SDK could never be enabled
-            // through VidocqConfiguration and always booted as a no-op.
+            // through VidocqConfig and always booted as a no-op.
             "OTEL_SDK_DISABLED",
     };
 }

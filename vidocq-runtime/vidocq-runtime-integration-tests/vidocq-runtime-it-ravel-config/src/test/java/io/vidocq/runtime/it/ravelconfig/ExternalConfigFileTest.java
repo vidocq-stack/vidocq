@@ -20,12 +20,7 @@
 package io.vidocq.runtime.it.ravelconfig;
 
 import io.vidocq.runtime.core.VidocqBootstrap;
-import io.vidocq.runtime.core.config.EnvConfigSource;
-import io.vidocq.runtime.core.config.ExternalFileConfigSource;
-import io.vidocq.runtime.core.config.PropertiesFileConfigSource;
-import io.vidocq.runtime.core.config.SystemPropertiesConfigSource;
 import io.vidocq.runtime.core.config.VidocqConfigImpl;
-import io.vidocq.runtime.spi.config.VidocqConfig;
 import jakarta.enterprise.inject.spi.CDI;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,13 +31,12 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * BUG-20261204-30: the external {@code vidocq.properties} of a deployment overrides the one of the application with
- * Ravel present, through Vidocq's configuration and through MicroProfile Config, as it does without Ravel.
+ * BUG-20261204-30: the external {@code vidocq.properties} of a deployment overrides the one of the application,
+ * through Vidocq's configuration and through MicroProfile Config.
  */
 class ExternalConfigFileTest {
 
@@ -112,16 +106,12 @@ class ExternalConfigFileTest {
         Files.writeString(dir.resolve("vidocq.properties"), content);
     }
 
-    /** The injected value, Vidocq's configuration over Ravel and over the native sources all give {@code expected}. */
+    /** The injected value and Vidocq's configuration both give {@code expected}. */
     private static void assertShopName(String expected) {
-        VidocqConfig nativeSources = new VidocqConfigImpl(List.of(new SystemPropertiesConfigSource(),
-                new EnvConfigSource(), new ExternalFileConfigSource(), new PropertiesFileConfigSource()));
-        assertEquals(expected, nativeSources.getValue(SHOP_NAME).orElseThrow(), "native sources");
-
         VidocqBootstrap bootstrap = VidocqBootstrap.create().configure().start();
         try {
             assertEquals(expected, CDI.current().select(MenuService.class).get().shopName(), "@ConfigProperty");
-            assertEquals(expected, new VidocqConfigImpl().getValue(SHOP_NAME).orElseThrow(), "VidocqConfig on Ravel");
+            assertEquals(expected, new VidocqConfigImpl().getValue(SHOP_NAME).orElseThrow(), "VidocqConfig");
         } finally {
             bootstrap.shutdown();
         }

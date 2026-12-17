@@ -31,6 +31,21 @@
             <artifactId>vauban-processor</artifactId>
             <version>${vauban.version}</version>
         </dependency>
+        <!-- MicroProfile Config is the configuration engine of every application (Vidocq/vidocq#925), so its
+             build side is here too. ravel-cdi-vauban runs Ravel's build compatible extension inside the Vauban
+             processor: the @ConfigProperty / @ConfigProperties beans it synthesises exist when the processor
+             validates the deployment (ravel#21). ravel-processor generates the factories of the application's
+             @ConfigProperties classes and the implicit converters of its injected types. -->
+        <dependency>
+            <groupId>io.vidocq.ravel</groupId>
+            <artifactId>ravel-cdi-vauban</artifactId>
+            <version>${ravel.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.ravel</groupId>
+            <artifactId>ravel-processor</artifactId>
+            <version>${ravel.version}</version>
+        </dependency>
     </dependencies>
 
     <build>

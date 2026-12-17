@@ -22,7 +22,7 @@ package io.vidocq.runtime.extensions.essentials.migration;
 import io.vidocq.runtime.extensions.essentials.migration.live.MigrationControl;
 import io.vidocq.runtime.extensions.essentials.migration.live.MigrationLive;
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.runtime.spi.VidocqConfiguration;
+import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.report.LaunchMode;
 import io.vidocq.runtime.spi.report.StartupReportContext;
@@ -150,9 +150,9 @@ public final class MigrationExtension implements VidocqExtension, StartupReportC
     }
 
     @Override
-    public void configure(VidocqConfiguration cfg) {
+    public void configure(VidocqConfig cfg) {
         this.configKeys = declaredKeys(cfg);
-        if (!cfg.property(PREFIX + "enabled").map(Boolean::parseBoolean).orElse(true)) {
+        if (!cfg.getValue(PREFIX + "enabled").map(Boolean::parseBoolean).orElse(true)) {
             this.disabled = true;
             LOG.log(System.Logger.Level.DEBUG, "Migration disabled (vidocq.migration.enabled=false)");
             return;
@@ -161,7 +161,7 @@ public final class MigrationExtension implements VidocqExtension, StartupReportC
         if (targets.isEmpty()) {
             return;
         }
-        this.migrator = select(backends.get(), cfg.property(PREFIX + "engine"));
+        this.migrator = select(backends.get(), cfg.getValue(PREFIX + "engine"));
         LOG.log(System.Logger.Level.INFO,
                 "Migration configured: engine=" + migrator.engine()
                         + " datasources=" + targets.stream().map(MigrationTarget::dataSourceName).toList());
@@ -417,15 +417,15 @@ public final class MigrationExtension implements VidocqExtension, StartupReportC
 
     // ── package-private helpers (unit-tested) ─────────────────────────────────
 
-    static List<MigrationTarget> buildTargets(VidocqConfiguration cfg) {
+    static List<MigrationTarget> buildTargets(VidocqConfig cfg) {
         List<MigrationTarget> result = new ArrayList<>();
-        boolean strict = cfg.property(STRICT_KEY).map(Boolean::parseBoolean).orElse(false);
-        if (cfg.property(POOL_PREFIX + "url").isPresent()) {
+        boolean strict = cfg.getValue(STRICT_KEY).map(Boolean::parseBoolean).orElse(false);
+        if (cfg.getValue(POOL_PREFIX + "url").isPresent()) {
             result.add(target(cfg, DEFAULT_DATASOURCE, POOL_PREFIX, DEFAULT_LOCATIONS_KEY, strict));
         }
         for (String name : namedWithLocations(cfg)) {
             String poolPrefix = POOL_PREFIX + name + ".";
-            if (cfg.property(poolPrefix + "url").isPresent()) {
+            if (cfg.getValue(poolPrefix + "url").isPresent()) {
                 result.add(target(cfg, name, poolPrefix, PREFIX + name + LOCATIONS_SUFFIX, strict));
             }
         }
@@ -436,7 +436,7 @@ public final class MigrationExtension implements VidocqExtension, StartupReportC
      * {@link #FIXED_KEYS}, and the {@code vidocq.migration.<name>.locations} and {@code .cleanDisabled} of every named
      * datasource.
      */
-    static Set<String> declaredKeys(VidocqConfiguration cfg) {
+    static Set<String> declaredKeys(VidocqConfig cfg) {
         Set<String> keys = new TreeSet<>(FIXED_KEYS);
         for (String name : namedWithLocations(cfg)) {
             keys.add(PREFIX + name + LOCATIONS_SUFFIX);
@@ -460,16 +460,16 @@ public final class MigrationExtension implements VidocqExtension, StartupReportC
         return List.copyOf(items);
     }
 
-    private static MigrationTarget target(VidocqConfiguration cfg, String name,
+    private static MigrationTarget target(VidocqConfig cfg, String name,
                                           String poolPrefix, String locKey, boolean strict) {
         return new MigrationTarget(name,
-                cfg.property(poolPrefix + "url").orElseThrow(),
-                cfg.property(poolPrefix + "username").orElse(null),
-                cfg.property(poolPrefix + "password").orElse(null),
-                cfg.property(locKey).map(MigrationExtension::commaSeparated).orElse(List.of()),
+                cfg.getValue(poolPrefix + "url").orElseThrow(),
+                cfg.getValue(poolPrefix + "username").orElse(null),
+                cfg.getValue(poolPrefix + "password").orElse(null),
+                cfg.getValue(locKey).map(MigrationExtension::commaSeparated).orElse(List.of()),
                 strict,
                 // anything but false keeps the schema safe from clean
-                cfg.property(cleanDisabledKey(name)).map(v -> !"false".equalsIgnoreCase(v.strip())).orElse(true));
+                cfg.getValue(cleanDisabledKey(name)).map(v -> !"false".equalsIgnoreCase(v.strip())).orElse(true));
     }
 
     /** The key that lets the schema of a datasource be cleaned: {@code vidocq.migration[.<name>].cleanDisabled}. */
@@ -477,9 +477,9 @@ public final class MigrationExtension implements VidocqExtension, StartupReportC
         return DEFAULT_DATASOURCE.equals(name) ? DEFAULT_CLEAN_DISABLED_KEY : PREFIX + name + "." + CLEAN_DISABLED_SUFFIX;
     }
 
-    private static SortedSet<String> namedWithLocations(VidocqConfiguration cfg) {
+    private static SortedSet<String> namedWithLocations(VidocqConfig cfg) {
         TreeSet<String> names = new TreeSet<>();
-        for (String key : cfg.propertyNames()) {
+        for (String key : cfg.getPropertyNames()) {
             // vidocq.migration.locations belongs to the @Default datasource: it matches both ends, but has
             // no <name> between them (PREFIX and LOCATIONS_SUFFIX share its dot), and substring would throw.
             if (key.length() > PREFIX.length() + LOCATIONS_SUFFIX.length()

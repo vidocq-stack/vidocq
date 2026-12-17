@@ -24,7 +24,7 @@ import io.vidocq.mansart.transactions.core.RecoveryReport;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.Suspendable;
 import io.vidocq.runtime.spi.VidocqExtension;
-import io.vidocq.runtime.spi.VidocqConfiguration;
+import io.vidocq.runtime.spi.config.VidocqConfig;
 import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
@@ -88,8 +88,8 @@ public final class MansartTransactionsIntegrationExtension implements VidocqExte
     }
 
     @Override
-    public void configure(VidocqConfiguration configuration) {
-        configuration.property(RECOVERY_LOG_KEY).ifPresent(path -> {
+    public void configure(VidocqConfig configuration) {
+        configuration.getValue(RECOVERY_LOG_KEY).ifPresent(path -> {
             System.setProperty("mansart.tx.recovery.log", path);
             LOG.log(System.Logger.Level.INFO,
                     "Mansart Transactions: durable recovery journal at " + path);

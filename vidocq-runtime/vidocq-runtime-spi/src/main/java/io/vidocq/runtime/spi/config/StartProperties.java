@@ -27,8 +27,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * read from a file or the system properties: {@code @VidocqTest(properties)} hands them to the application it boots
  * in the test JVM, so the other tests of the JVM do not see them.
  *
- * <p>Internal: for {@code VidocqBootstrap} and the configuration sources that read them (the native one of
- * {@code vidocq-runtime-core}, the MicroProfile one of the Ravel extension); no compatibility promise. Their ordinal
+ * <p>Internal: for {@code VidocqBootstrap} and the MicroProfile configuration source of {@code vidocq-runtime-core}
+ * that reads them; no compatibility promise. Their ordinal
  * is {@link #ORDINAL}, above the system properties (400).</p>
  */
 public final class StartProperties {

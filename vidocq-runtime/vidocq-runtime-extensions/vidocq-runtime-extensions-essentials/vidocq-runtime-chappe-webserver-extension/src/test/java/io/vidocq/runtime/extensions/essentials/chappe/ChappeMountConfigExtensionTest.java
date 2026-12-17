@@ -77,7 +77,7 @@ class ChappeMountConfigExtensionTest {
     /** A misspelled key was ignored without a word (BUG-20261205-13). */
     @Test
     void aKeyNoMountReadsIsNamedAtWarning() {
-        new ChappeEngineExtension().configure(null);
+        new ChappeEngineExtension().configure(TestConfig.of(java.util.Map.of()));
         try (LogRecords logs = new LogRecords(ChappeMountConfigExtension.class.getName())) {
             new ChappeMountConfigExtension().onStart(new FakeExtensionContext(TestConfig.of(Map.of(
                     "vidocq.http.mount.ui.path", "/",
@@ -105,7 +105,7 @@ class ChappeMountConfigExtensionTest {
                 "vidocq.http.mount.ui.path", "/",
                 "vidocq.http.mount.ui.type", "static",
                 "vidocq.http.mount.ui.classpath", "shared-a"));
-        new ChappeEngineExtension().configure(null);
+        new ChappeEngineExtension().configure(TestConfig.of(java.util.Map.of()));
         try (LogRecords logs = new LogRecords(ChappeMountConfigExtension.class.getName())) {
             new ChappeMountConfigExtension().onStart(new FakeExtensionContext(config));
 

@@ -23,16 +23,22 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Vidocq configuration source.
+ * A configuration source of the application, as {@link VidocqConfig#getConfigSources()} shows it: its name, its
+ * ordinal and what it holds. Read-only, for an extension that says where a value comes from, such as the dev console,
+ * or that compares two keys by the source that sets them.
  *
- * <p>Implementations are discovered via {@link java.util.ServiceLoader} and sorted by
- * descending {@link #ordinal()} during resolution.</p>
- * <p>Ordinal conventions (MicroProfile Config aligned):</p>
+ * <p>Not a way to add a source: the runtime does not look for implementations (it did before 0.6.0). A source of an
+ * application or of an extension is a MicroProfile {@code org.eclipse.microprofile.config.spi.ConfigSource}, found by
+ * {@link java.util.ServiceLoader}.</p>
+ *
+ * <p>Ordinals are MicroProfile Config's:</p>
  * <ul>
+ *   <li>450 — the properties given to the boot ({@link StartProperties})</li>
  *   <li>400 — system properties ({@code -Dkey=value})</li>
  *   <li>300 — environment variables</li>
- *   <li>100 — classpath {@code vidocq.properties} file</li>
- *   <li>0..99 — application defaults; custom overrides may also use values above 400</li>
+ *   <li>250 — the external {@code vidocq.properties} of a deployment</li>
+ *   <li>105 — {@code vidocq.properties} of the application</li>
+ *   <li>100 — {@code application.properties} and {@code META-INF/microprofile-config.properties}</li>
  * </ul>
  */
 public interface ConfigSource {

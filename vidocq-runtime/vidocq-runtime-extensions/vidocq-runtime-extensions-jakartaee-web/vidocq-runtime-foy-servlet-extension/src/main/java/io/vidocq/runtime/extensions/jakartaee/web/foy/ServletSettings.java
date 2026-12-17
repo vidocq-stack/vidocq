@@ -21,7 +21,7 @@ package io.vidocq.runtime.extensions.jakartaee.web.foy;
 
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeListener;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.MountOrder;
-import io.vidocq.runtime.spi.VidocqConfiguration;
+import io.vidocq.runtime.spi.config.VidocqConfig;
 
 import java.nio.charset.Charset;
 
@@ -51,12 +51,12 @@ record ServletSettings(String contextPath, String listener, int sessionTimeoutSe
     /** Not the Servlet default (ISO-8859-1): a page written through {@code getWriter()} keeps its accents. */
     static final String DEFAULT_RESPONSE_CHARACTER_ENCODING = "UTF-8";
 
-    static ServletSettings from(VidocqConfiguration config) {
-        String timeout = config.property(SESSION_TIMEOUT).orElse(null);
-        return new ServletSettings(config.property(CONTEXT_PATH).orElse(null),
-                config.property(LISTENER_KEY, ChappeListener.DEFAULT), seconds(timeout),
-                encoding(config.property(RESPONSE_CHARACTER_ENCODING).orElse(null)),
-                parseOrder(config.property(ORDER_KEY).orElse(null)));
+    static ServletSettings from(VidocqConfig config) {
+        String timeout = config.getValue(SESSION_TIMEOUT).orElse(null);
+        return new ServletSettings(config.getValue(CONTEXT_PATH).orElse(null),
+                config.getValue(LISTENER_KEY).orElse(ChappeListener.DEFAULT), seconds(timeout),
+                encoding(config.getValue(RESPONSE_CHARACTER_ENCODING).orElse(null)),
+                parseOrder(config.getValue(ORDER_KEY).orElse(null)));
     }
 
     /** {@code null}: the default, after the static files and the REST resources; otherwise an integer. */

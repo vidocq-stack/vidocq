@@ -72,7 +72,7 @@ class ChappeServerHttpsTest {
 
     @BeforeEach
     void setUp() {
-        new ChappeEngineExtension().configure(null);
+        new ChappeEngineExtension().configure(TestConfig.of(java.util.Map.of()));
         bootstrap = new ChappeServerBootstrap();
         // Who called: the subject of the client certificate, or "anonymous".
         ChappeMountPoint.instance().router(ChappeListener.DEFAULT).get("/who", ChappeServerHttpsTest::who);

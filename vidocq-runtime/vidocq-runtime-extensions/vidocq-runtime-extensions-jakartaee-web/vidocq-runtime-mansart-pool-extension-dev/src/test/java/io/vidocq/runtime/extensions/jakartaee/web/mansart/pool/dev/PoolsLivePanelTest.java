@@ -26,7 +26,7 @@ import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.dev.RecordedSampl
 import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.dev.RecordedSample.Elapsed;
 import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.dev.RecordedSample.Gauge;
 import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.live.MansartPoolsLive;
-import io.vidocq.runtime.spi.VidocqConfiguration;
+import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.devconsole.Chart;
 import io.vidocq.runtime.spi.devconsole.Series;
 import io.vidocq.runtime.spi.devconsole.Unit;
@@ -66,14 +66,23 @@ class PoolsLivePanelTest {
     }
 
     /** A {@link VidocqConfiguration} backed by a map. */
-    private record MapConfig(Map<String, String> data) implements VidocqConfiguration {
+    private record MapConfig(Map<String, String> data) implements VidocqConfig {
+        @Override public <T> Optional<T> getValue(String key, Class<T> type) {
+            return getValue(key).map(type::cast);
+        }
+        @Override public <T> java.util.List<T> getValues(String key, Class<T> elementType) {
+            return java.util.List.of();
+        }
+        @Override public Iterable<io.vidocq.runtime.spi.config.ConfigSource> getConfigSources() {
+            return java.util.List.of();
+        }
         @Override
-        public Optional<String> property(String key) {
+        public Optional<String> getValue(String key) {
             return Optional.ofNullable(data.get(key));
         }
 
         @Override
-        public Iterable<String> propertyNames() {
+        public Iterable<String> getPropertyNames() {
             return data.keySet();
         }
     }

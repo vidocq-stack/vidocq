@@ -37,6 +37,10 @@ module io.vidocq.runtime.core {
     // The -dev companions told of a redefinition (RedefinitionListeners): read only when vidocq:dev put the dev SPI in
     // the boot layer with the console; a packaged application never has it.
     requires static io.vidocq.runtime.spi.devconsole;
+    // The one configuration engine of the runtime (Vidocq/vidocq#925): MicroProfile Config by Ravel, and its CDI side,
+    // so that @ConfigProperty works in every application. Not transitive: an extension reads VidocqConfig and needs
+    // neither; an application that injects a property requires org.eclipse.microprofile.config itself.
+    requires io.vidocq.ravel.cdi.vauban;
 
     exports io.vidocq.runtime.core;
     exports io.vidocq.runtime.core.config;
@@ -45,10 +49,6 @@ module io.vidocq.runtime.core {
     exports io.vidocq.runtime.core.commonpool to java.base;
 
     uses io.vidocq.runtime.spi.VidocqExtension;
-    uses io.vidocq.runtime.spi.config.ConfigSource;
-    // When a ConfigSourceProvider is registered (e.g. via
-    // vidocq-runtime-ravel-config-extension), it replaces the native sources below.
-    uses io.vidocq.runtime.spi.config.ConfigSourceProvider;
     // Startup report sections of libraries that are not extensions (extensions implement it directly).
     uses io.vidocq.runtime.spi.report.StartupReportContributor;
     // The -dev companions' listeners of a redefinition of vidocq:dev, loaded from the application layer.
@@ -57,10 +57,13 @@ module io.vidocq.runtime.core {
     // The application layer, for an extension that lists a directory of the application (vidocq#96).
     provides io.vidocq.runtime.spi.ApplicationLayer with io.vidocq.runtime.core.InstalledApplicationLayer;
 
-    provides io.vidocq.runtime.spi.config.ConfigSource with
-            io.vidocq.runtime.core.config.StartPropertiesConfigSource,
-            io.vidocq.runtime.core.config.SystemPropertiesConfigSource,
-            io.vidocq.runtime.core.config.EnvConfigSource,
-            io.vidocq.runtime.core.config.ExternalFileConfigSource,
-            io.vidocq.runtime.core.config.PropertiesFileConfigSource;
+    // The sources the runtime adds to MicroProfile Config: the properties of the boot (450), the external
+    // vidocq.properties of a deployment (250), vidocq.properties (105) and application.properties (100) of the
+    // application, and vidocq.profile handed over as mp.config.profile (1000).
+    provides org.eclipse.microprofile.config.spi.ConfigSource with
+            io.vidocq.runtime.core.config.sources.StartPropertiesConfigSource,
+            io.vidocq.runtime.core.config.sources.ExternalFileConfigSource,
+            io.vidocq.runtime.core.config.sources.VidocqPropertiesConfigSource,
+            io.vidocq.runtime.core.config.sources.ApplicationPropertiesConfigSource,
+            io.vidocq.runtime.core.config.sources.VidocqProfileConfigSource;
 }

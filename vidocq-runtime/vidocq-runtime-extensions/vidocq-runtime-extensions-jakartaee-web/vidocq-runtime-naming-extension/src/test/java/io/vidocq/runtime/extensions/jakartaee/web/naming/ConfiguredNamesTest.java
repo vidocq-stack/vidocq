@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.web.naming;
 
-import io.vidocq.runtime.spi.VidocqConfiguration;
+import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.vauban.naming.Binder;
 import io.vidocq.vauban.naming.JndiName;
 import io.vidocq.vauban.naming.JndiTarget;
@@ -44,9 +44,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ConfiguredNamesTest {
 
     /** The configuration of the test: these keys only. */
-    private record Config(Map<String, String> keys) implements VidocqConfiguration {
-        @Override public Optional<String> property(String key) { return Optional.ofNullable(keys.get(key)); }
-        @Override public Iterable<String> propertyNames() { return keys.keySet(); }
+    private record Config(Map<String, String> keys) implements VidocqConfig {
+        @Override public <T> Optional<T> getValue(String key, Class<T> type) {
+            return getValue(key).map(type::cast);
+        }
+        @Override public <T> java.util.List<T> getValues(String key, Class<T> elementType) {
+            return java.util.List.of();
+        }
+        @Override public Iterable<io.vidocq.runtime.spi.config.ConfigSource> getConfigSources() {
+            return java.util.List.of();
+        }
+        @Override public Optional<String> getValue(String key) { return Optional.ofNullable(keys.get(key)); }
+        @Override public Iterable<String> getPropertyNames() { return keys.keySet(); }
     }
 
     /** Records what is bound. */

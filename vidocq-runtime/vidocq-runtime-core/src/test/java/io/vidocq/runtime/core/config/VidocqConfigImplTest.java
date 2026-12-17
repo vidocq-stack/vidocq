@@ -34,6 +34,10 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * {@link VidocqConfigImpl} is a facade over MicroProfile Config (Vidocq/vidocq#925): the semantics are Ravel's, and
+ * the facade adds {@link Path} and failures that never quote a value.
+ */
 class VidocqConfigImplTest {
 
     @Test
@@ -164,17 +168,101 @@ class VidocqConfigImplTest {
         assertNull(e.getCause());
     }
 
+    // ---------- what changed with the native engine gone (Vidocq/vidocq#925) ----------
+
+    /** The native engine answered an empty string. */
     @Test
-    void aBooleanThatDoesNotParseKeepsItsValueOutOfTheMessage() {
-        VidocqConfig cfg = new VidocqConfigImpl(List.of(source("s", 100, Map.of("tls.key-password", "hunter2"))));
+    void anEmptyValueIsNoValue() {
+        VidocqConfig cfg = new VidocqConfigImpl(List.of(source("s", 100, Map.of("k", ""))));
 
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> cfg.getValue("tls.key-password", Boolean.class));
+        assertEquals(Optional.empty(), cfg.getValue("k"));
+        assertEquals(Optional.empty(), cfg.getValue("k", String.class));
+        assertEquals(8080, cfg.getValue("k", Integer.class, 8080));
+        assertEquals(List.of(), cfg.getValues("k", String.class));
+    }
 
-        assertEquals("tls.key-password is not a valid Boolean (IllegalArgumentException): expected true, false, yes,"
-                + " no, y, n, on, off, 1 or 0", e.getMessage());
-        assertFalse(e.getMessage().contains("hunter2"), e.getMessage());
-        assertNull(e.getCause());
+    /** The native engine failed on anything but true, false, yes, no, y, n, on, off, 1 and 0. */
+    @Test
+    void aBooleanIsTrueForTheFiveMicroProfileWordsAndFalseForAnythingElse() {
+        VidocqConfig cfg = new VidocqConfigImpl(List.of(source("s", 100, Map.of("a", "true", "b", "YES", "c", "y",
+                "d", "On", "e", "1", "f", "maybe", "g", "no", "h", "0"))));
+
+        for (String key : List.of("a", "b", "c", "d", "e")) {
+            assertEquals(Optional.of(true), cfg.getValue(key, Boolean.class), key);
+        }
+        for (String key : List.of("f", "g", "h")) {
+            assertEquals(Optional.of(false), cfg.getValue(key, Boolean.class), key);
+        }
+    }
+
+    /** The native engine kept the empty items: {@code [a, , b, ]}. */
+    @Test
+    void aListDropsItsEmptyItems() {
+        VidocqConfig cfg = new VidocqConfigImpl(List.of(source("s", 100, Map.of("items", "a,,b,"))));
+
+        assertEquals(List.of("a", "b"), cfg.getValues("items", String.class));
+    }
+
+    // ---------- what the facade adds to MicroProfile Config ----------
+
+    /** MicroProfile Config has no converter for {@link Path}: the facade converts it. */
+    @Test
+    void aPathIsConvertedByTheFacade() {
+        VidocqConfig cfg = new VidocqConfigImpl(List.of(source("s", 100,
+                Map.of("one", "/var/www", "relative", "conf/tls.pem", "many", "/a,/b/c"))));
+
+        assertEquals(Optional.of(Path.of("/var/www")), cfg.getValue("one", Path.class));
+        assertEquals(Optional.of(Path.of("conf", "tls.pem")), cfg.getValue("relative", Path.class));
+        assertEquals(List.of(Path.of("/a"), Path.of("/b/c")), cfg.getValues("many", Path.class));
+        assertEquals(Optional.empty(), cfg.getValue("absent", Path.class));
+        assertEquals(List.of(), cfg.getValues("absent", Path.class));
+    }
+
+    /** What MicroProfile Config converts and the native engine did not: an enum, a class with a constructor. */
+    @Test
+    void anyTypeMicroProfileConfigConvertsIsConverted() {
+        VidocqConfig cfg = new VidocqConfigImpl(List.of(source("s", 100, Map.of("unit", "SECONDS", "n", "1.5"))));
+
+        assertEquals(Optional.of(java.util.concurrent.TimeUnit.SECONDS),
+                cfg.getValue("unit", java.util.concurrent.TimeUnit.class));
+        assertEquals(Optional.of(new java.math.BigDecimal("1.5")), cfg.getValue("n", java.math.BigDecimal.class));
+    }
+
+    /** Ravel quotes the value of an expression it cannot close: the facade names the key alone (BUG-20261216-09). */
+    @Test
+    void anExpressionThatCannotBeExpandedNamesItsKeyAndNeverItsValue() {
+        VidocqConfig cfg = new VidocqConfigImpl(List.of(source("s", 100,
+                Map.of("open", "s3cr3t-${unclosed", "a", "${b}", "b", "${a}"))));
+
+        IllegalArgumentException open = assertThrows(IllegalArgumentException.class, () -> cfg.getValue("open"));
+        assertEquals("The property expression of open cannot be expanded: a ${ has no closing brace",
+                open.getMessage());
+        assertNull(open.getCause());
+        IllegalArgumentException circular = assertThrows(IllegalArgumentException.class, () -> cfg.getValue("a"));
+        assertEquals("The property expression of a cannot be expanded: it comes back to a key it expands",
+                circular.getMessage());
+    }
+
+    /** One configuration for the application and its extensions: MicroProfile Config's, with its sources. */
+    @Test
+    void theConfigurationOfTheApplicationIsMicroProfileConfigs() {
+        String key = "vidocq.test.facade." + System.nanoTime();
+        System.setProperty(key, "from-system");
+        try {
+            VidocqConfigImpl cfg = new VidocqConfigImpl();
+
+            assertEquals(Optional.of("from-system"), cfg.getValue(key));
+            assertEquals("from-system",
+                    org.eclipse.microprofile.config.ConfigProvider.getConfig().getValue(key, String.class));
+            List<String> sources = new ArrayList<>();
+            cfg.getConfigSources().forEach(source -> sources.add(source.getName() + " " + source.getOrdinal()));
+            assertTrue(sources.containsAll(List.of("StartProperties 450", "VidocqPropertiesConfigSource 105",
+                    "ApplicationPropertiesConfigSource 100")), sources::toString);
+            assertTrue(sources.stream().anyMatch(source -> source.startsWith("ExternalFile(")), sources::toString);
+        } finally {
+            System.clearProperty(key);
+            VidocqConfigImpl.release(Thread.currentThread().getContextClassLoader());
+        }
     }
 
     /** Each type gives a fixed hint, and none quotes the value that failed. */
@@ -182,7 +270,7 @@ class VidocqConfigImplTest {
     void theHintOfEachTypeNeverQuotesTheValue() {
         String value = "s3cr3t-value";
         Map<Class<?>, String> keys = Map.of(Long.class, "a", Double.class, "b", Float.class, "c", URI.class, "d",
-                Path.class, "e", long.class, "f");
+                Path.class, "e", long.class, "f", java.util.concurrent.TimeUnit.class, "a");
         VidocqConfig cfg = new VidocqConfigImpl(List.of(source("s", 100, Map.of("a", value, "b", value, "c",
                 value, "d", "s3cr3t value with spaces", "e", "s3cr3t\u0000", "f", value))));
 
@@ -197,11 +285,13 @@ class VidocqConfigImplTest {
     }
 
     @Test
-    void throwsWhenConverterUnknown() {
+    void throwsWhenNothingConvertsToTheType() {
         ConfigSource s = source("s", 100, Map.of("k", "v"));
         VidocqConfig cfg = new VidocqConfigImpl(List.of(s));
-        assertThrows(IllegalArgumentException.class,
-                () -> cfg.getValue("k", java.math.BigDecimal.class));
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> cfg.getValue("k", Runnable.class));
+        assertEquals("k is not a valid Runnable (IllegalArgumentException): expected a value of type Runnable",
+                e.getMessage());
     }
 
     @Test

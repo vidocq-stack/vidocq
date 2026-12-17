@@ -28,8 +28,6 @@ module io.vidocq.runtime.spi {
     exports io.vidocq.runtime.spi.report;
 
     uses io.vidocq.runtime.spi.VidocqExtension;
-    uses io.vidocq.runtime.spi.config.ConfigSource;
-    uses io.vidocq.runtime.spi.config.ConfigSourceProvider;
     // ApplicationLayer.current(): the runtime says where it booted the application (vidocq#96).
     uses io.vidocq.runtime.spi.ApplicationLayer;
 }

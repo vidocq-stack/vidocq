@@ -25,12 +25,9 @@ import io.vidocq.runtime.spi.config.VidocqConfig;
 import java.util.Optional;
 
 /**
- * {@link VidocqConfiguration} facade delegating to {@link VidocqConfig}.
- * <p>
- * Retained for backward compatibility of existing extensions; the news
- * extensions should directly consume {@link VidocqConfig}.
- * </p>
+ * The deprecated {@link VidocqConfiguration}, over {@link VidocqConfig}: for an extension written before 0.6.0.
  */
+@SuppressWarnings("deprecation")
 final class VidocqConfigurationImpl implements VidocqConfiguration {
 
     private final VidocqConfig config;

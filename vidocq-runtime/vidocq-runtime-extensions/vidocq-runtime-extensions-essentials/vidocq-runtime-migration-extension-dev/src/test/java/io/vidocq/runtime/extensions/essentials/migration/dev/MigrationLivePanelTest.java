@@ -279,11 +279,20 @@ class MigrationLivePanelTest {
 
     // ── test doubles ─────────────────────────────────────────────────────────
 
-    private record MapConfig(Map<String, String> data) implements VidocqConfiguration {
-        @Override public Optional<String> property(String key) {
+    private record MapConfig(Map<String, String> data) implements VidocqConfig {
+        @Override public <T> Optional<T> getValue(String key, Class<T> type) {
+            return getValue(key).map(type::cast);
+        }
+        @Override public <T> java.util.List<T> getValues(String key, Class<T> elementType) {
+            return java.util.List.of();
+        }
+        @Override public Iterable<io.vidocq.runtime.spi.config.ConfigSource> getConfigSources() {
+            return java.util.List.of();
+        }
+        @Override public Optional<String> getValue(String key) {
             return Optional.ofNullable(data.get(key));
         }
-        @Override public Iterable<String> propertyNames() {
+        @Override public Iterable<String> getPropertyNames() {
             return data.keySet();
         }
     }

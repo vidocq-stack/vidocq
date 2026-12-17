@@ -24,7 +24,6 @@ import io.vidocq.runtime.extensions.essentials.chappe.ChappeMountPoint;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.ChainableHandler;
 import io.vidocq.runtime.spi.DevHandover;
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.report.StartupReportContext;
@@ -92,9 +91,9 @@ public final class FoyExtension implements VidocqExtension, StartupReportContrib
     }
 
     @Override
-    public void configure(VidocqConfiguration config) {
+    public void configure(VidocqConfig config) {
         this.settings = ServletSettings.from(config);
-        this.confidentialPort = config.property(ServletSecurity.CONFIDENTIAL_PORT).map(String::trim)
+        this.confidentialPort = config.getValue(ServletSecurity.CONFIDENTIAL_PORT).map(String::trim)
                 .filter(v -> !v.isEmpty()).orElse(null);
     }
 

@@ -301,7 +301,11 @@ class ConsoleLoggingTest {
         VidocqConfig broken = new VidocqConfigImpl(List.of(new MapSource(Map.of()) {
             @Override
             public String getValue(String key) {
-                throw new IllegalStateException("broken source");
+                // MicroProfile Config reads its own keys when it is built: the source fails on the logging ones
+                if (key.startsWith("vidocq.log.") || key.startsWith("vidocq.console.")) {
+                    throw new IllegalStateException("broken source");
+                }
+                return null;
             }
         }));
 

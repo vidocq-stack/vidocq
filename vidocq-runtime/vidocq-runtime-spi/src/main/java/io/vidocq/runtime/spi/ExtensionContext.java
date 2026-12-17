@@ -42,16 +42,28 @@ public interface ExtensionContext {
     VaubanContainer container();
 
     /**
-     * The legacy Vidocq configuration.
+     * The configuration of the application, in its form before 0.6.0.
      *
-     * <p>Prefer {@link #config()} for the modern typed API.</p>
+     * @deprecated read {@link #config()}
      */
-    VidocqConfiguration configuration();
+    @Deprecated(since = "0.6.0")
+    default VidocqConfiguration configuration() {
+        VidocqConfig config = config();
+        return new VidocqConfiguration() {
+            @Override
+            public Optional<String> property(String key) {
+                return config.getValue(key);
+            }
+
+            @Override
+            public Iterable<String> propertyNames() {
+                return config.getPropertyNames();
+            }
+        };
+    }
 
     /**
-     * The modern Vidocq configuration.
-     *
-     * <p>Uses typed sources and aligns with MicroProfile Config concepts.</p>
+     * The configuration of the application: MicroProfile Config's, read without depending on MicroProfile.
      */
     VidocqConfig config();
 

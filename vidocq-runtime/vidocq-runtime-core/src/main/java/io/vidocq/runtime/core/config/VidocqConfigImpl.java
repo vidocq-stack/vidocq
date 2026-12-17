@@ -19,55 +19,46 @@
  */
 package io.vidocq.runtime.core.config;
 
+import io.vidocq.ravel.spi.LayeredConfigProviderResolver;
+import io.vidocq.runtime.core.config.sources.VidocqProfileConfigSource;
 import io.vidocq.runtime.spi.config.ConfigSource;
-import io.vidocq.runtime.spi.config.ConfigSourceProvider;
-import io.vidocq.runtime.spi.config.Converter;
 import io.vidocq.runtime.spi.config.VidocqConfig;
+import org.eclipse.microprofile.config.Config;
+import org.eclipse.microprofile.config.spi.ConfigProviderResolver;
 
+import java.net.URI;
+import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * Default implementation of {@link VidocqConfig}.
+ * {@link VidocqConfig} as a facade over the MicroProfile {@link Config} of the application, which Ravel builds
+ * (Vidocq/vidocq#925). The runtime has no configuration engine of its own: the sources, their ordinals, the profiles,
+ * the property expressions, the conversions and the lists are those of MicroProfile Config 3.1.
  *
- * <p>Discovery of sources in two stages:</p>
- * <ol>
- *   <li>{@link ServiceLoader} on {@link ConfigSourceProvider} — if <em>at least
- *       a</em>provider is registered (typically
- *       {@code vidocq-runtime-ravel-config-extension} which provides MicroProfile Config),
- *       the union of their sources is used, and the native {@link ConfigSource}
- *       Vidocq are <b>ignored</b>. It is the responsibility of the provider to provide
- *       equivalent substitutes (sys, env, files) — Vidocq does not mix for
- *       avoid double counting and preserve the ordinals of the external engine.</li>
- *   <li>Otherwise, {@link ServiceLoader} on {@link ConfigSource} — behavior
- *       history: the 4 native Vidocq sources (Sys 400, Env 300, ExternalFile,
- *       PropertiesFile 100 which reads {@code vidocq.properties} and
- *       {@code application.properties}).</li>
- * </ol>
+ * <ul>
+ *   <li>{@link #VidocqConfigImpl()} is the configuration of the application, the one
+ *       {@code ConfigProvider.getConfig()} answers under the same class loader: an extension and the application read
+ *       the same values. Its sources are the MicroProfile ones (system properties 400, environment 300,
+ *       {@code META-INF/microprofile-config.properties} 100), those of the runtime (the properties of the boot 450,
+ *       the external {@code vidocq.properties} 250, {@code vidocq.properties} 105, {@code application.properties} 100)
+ *       and every {@code org.eclipse.microprofile.config.spi.ConfigSource} of the application.</li>
+ *   <li>{@link #VidocqConfigImpl(List)} is a configuration of the given sources and no other, for a test or a tool.</li>
+ * </ul>
  *
- * <p>In both cases, the sources are sorted by {@link ConfigSource#getOrdinal()}
- * decreasing. First-wins resolution.</p>
+ * <p>The active profile is {@value #PROFILE_KEY}, else {@value #MP_PROFILE_KEY}: {@link VidocqProfileConfigSource}
+ * hands the first to MicroProfile Config as the second.</p>
  *
- * <p>A value is returned with its MicroProfile Config property expressions
- * ({@code ${key}}, {@code ${key:default}}) expanded, as Ravel expands them
- * ({@link PropertyExpressions}).</p>
- *
- * <p>Configuration profiles follow MicroProfile Config 3.1 "Config Profile", as Ravel applies them. The active
- * profile is {@value #PROFILE_KEY}, else {@value #MP_PROFILE_KEY}, read raw from the sources (an environment
- * variable {@code VIDOCQ_PROFILE} or {@code MP_CONFIG_PROFILE} among them). Under a profile {@code dev}, each source
- * is asked for {@code %dev.<key>} before {@code <key>}: a profiled key wins over the plain key of its own source, and
- * the ordinals still order the sources.</p>
- *
- * <p>The constructor {@link #VidocqConfigImpl(List)} forces a list of sources
- * explicit (used by unit tests).</p>
+ * <p>What the facade adds: {@link Path} as a type, which MicroProfile Config does not convert, and failures that name
+ * the key and never the value, which may be a password (BUG-20261205-14, BUG-20261216-09).</p>
  */
 public final class VidocqConfigImpl implements VidocqConfig {
 
@@ -76,139 +67,150 @@ public final class VidocqConfigImpl implements VidocqConfig {
     /** The MicroProfile Config key that names the active profile when {@value #PROFILE_KEY} has no value. */
     public static final String MP_PROFILE_KEY = "mp.config.profile";
 
-    private final List<ConfigSource> sources;
-    /** The class names of the providers whose sources replaced the native ones; empty for the native sources. */
-    private final List<String> sourceProviders;
-    /**
-     * {@code %<profile>.} of the active profile, {@code ""} when no profile is active; {@code null} until the first
-     * read, so that a source that fails fails a read, never the construction. Two threads that both read it first
-     * find the same value.
-     */
-    private volatile String profilePrefix;
-    private final PropertyExpressions expressions;
+    /** What the name of a source that Ravel made of another one, for the active profile, starts with. */
+    private static final String PROFILED_SOURCE = "ProfiledConfigSource[";
+    /** The key an expression names: <code>${key}</code>, <code>${key:default}</code>. */
+    private static final Pattern EXPRESSION_KEY = Pattern.compile("\\$\\{([^${}:]+)");
+
+    private final Config config;
     /** The {@code vidocq.*} keys asked for so far; {@code null} once {@link #endRecordOfLookups()} took them. */
     private final AtomicReference<Set<String>> lookups = new AtomicReference<>(ConcurrentHashMap.newKeySet());
 
     /**
-     * Auto-discovery: first searches for {@link ConfigSourceProvider}
-     * via ServiceLoader; failing that, loads the native {@link ConfigSource}.
+     * The configuration of the application: the one MicroProfile Config holds for the context class loader, built at
+     * the first call and kept until {@link #release(ClassLoader)}.
      */
     public VidocqConfigImpl() {
-        this(discover());
+        this(ConfigProviderResolver.instance().getConfig(contextLoader()));
     }
 
     /**
-     * Forces an explicit list of sources (test mode).
+     * A configuration of {@code sources} alone: no system property, no environment variable, no file and no source
+     * of the class path. A source that holds {@value #PROFILE_KEY} sets the profile, as in an application.
      */
     public VidocqConfigImpl(List<ConfigSource> sources) {
-        this(new Discovery(sources, List.of()));
+        this(build(sources));
     }
 
-    private VidocqConfigImpl(Discovery discovery) {
-        List<ConfigSource> copy = new ArrayList<>(discovery.sources());
-        copy.sort(Comparator.comparingInt(ConfigSource::getOrdinal).reversed());
-        this.sources = Collections.unmodifiableList(copy);
-        this.sourceProviders = List.copyOf(discovery.providers());
-        this.expressions = new PropertyExpressions(this::rawValue);
+    private VidocqConfigImpl(Config config) {
+        this.config = config;
     }
 
     /**
-     * The class names of the {@link ConfigSourceProvider}s whose sources replaced Vidocq's native ones, in
-     * discovery order; empty when the native sources are used. The startup report names them.
+     * Takes the configuration of an application out of MicroProfile Config's registry when the application stops:
+     * the one of {@code loader} and of every class loader built on it, which the container reads its configuration
+     * under. The registry lives as long as the JVM, so without it each reload of {@code vidocq:dev} kept a stopped
+     * layer reachable, and a second boot of the same JVM read the files of the first.
+     *
+     * @param loader the class loader the application booted under; {@code null} releases nothing
      */
-    public List<String> sourceProviders() {
-        return sourceProviders;
+    public static void release(ClassLoader loader) {
+        if (loader == null) {
+            return;
+        }
+        ConfigProviderResolver resolver = ConfigProviderResolver.instance();
+        if (resolver instanceof LayeredConfigProviderResolver layered) {
+            layered.releaseConfigs(loader);
+        } else {
+            resolver.releaseConfig(resolver.getConfig(loader));
+        }
     }
 
     /**
      * {@inheritDoc}
      *
-     * <p>The value of the first source that has the key, under the active profile first; its property
-     * expressions expanded; empty as well when an expression without a default names a key that has no value.</p>
-     *
-     * @throws IllegalArgumentException when an expression is circular or has no closing brace
+     * @throws IllegalArgumentException when an expression is circular or has no closing brace; the message names the
+     *         key, never the value
      */
     @Override
     public Optional<String> getValue(String key) {
-        String raw = rawValue(key);
-        return raw == null ? Optional.empty() : expressions.expand(key, raw);
+        recordLookup(key);
+        try {
+            return config.getOptionalValue(key, String.class);
+        } catch (IllegalArgumentException e) {
+            // cause dropped on purpose: its message quotes the value
+            throw new IllegalArgumentException("The property expression of " + key + " cannot be expanded: "
+                    + (String.valueOf(e.getMessage()).startsWith("Circular") ? "it comes back to a key it expands"
+                            : "a ${ has no closing brace"));
+        }
     }
 
     /**
      * {@inheritDoc}
      *
-     * @throws IllegalArgumentException when no converter is registered for {@code type}, or the value is not of it:
-     *         the message names the key, never the value
+     * @throws IllegalArgumentException when MicroProfile Config has no converter for {@code type}, or the value is
+     *         not of it: the message names the key, never the value
      */
     @Override
     public <T> Optional<T> getValue(String key, Class<T> type) {
-        return getValue(key).map(raw -> {
-            Converter<T> c = Converters.forType(type);
-            try {
-                return c.convert(raw);
-            } catch (RuntimeException e) {
-                // cause dropped on purpose: its message quotes the value
-                throw invalid(key, type.getSimpleName(), type, e);
+        if (type == String.class) {
+            return getValue(key).map(type::cast);
+        }
+        recordLookup(key);
+        try {
+            if (type == Path.class) {
+                return config.getOptionalValue(key, String.class).map(Path::of).map(type::cast);
             }
-        });
+            return config.getOptionalValue(key, type);
+        } catch (RuntimeException e) {
+            // cause dropped on purpose: its message quotes the value
+            throw invalid(key, type.getSimpleName(), type, e);
+        }
     }
 
     /**
      * {@inheritDoc}
+     *
+     * <p>Split as MicroProfile Config splits an array: an empty item is dropped, {@code a,,b,} is {@code [a, b]}.</p>
      *
      * @throws IllegalArgumentException as {@link #getValue(String, Class)}, for any item of the list
      */
     @Override
     public <T> List<T> getValues(String key, Class<T> elementType) {
-        return getValue(key)
-                .map(raw -> {
-                    Converter<T> c = Converters.forType(elementType);
-                    List<T> out = new ArrayList<>();
-                    try {
-                        for (String item : splitList(raw)) {
-                            out.add(c.convert(item));
-                        }
-                    } catch (RuntimeException e) {
-                        // cause dropped on purpose: its message quotes the value
-                        throw invalid(key, "list of " + elementType.getSimpleName(), elementType, e);
-                    }
-                    return out;
-                })
-                .orElseGet(List::of);
+        recordLookup(key);
+        try {
+            if (elementType == Path.class) {
+                return config.getOptionalValues(key, String.class).orElseGet(List::of).stream()
+                        .map(Path::of).map(elementType::cast).toList();
+            }
+            return config.getOptionalValues(key, elementType).orElseGet(List::of);
+        } catch (RuntimeException e) {
+            // cause dropped on purpose: its message quotes the value
+            throw invalid(key, "list of " + elementType.getSimpleName(), elementType, e);
+        }
     }
 
     @Override
     public Iterable<String> getPropertyNames() {
-        String prefix = profilePrefix();
-        LinkedHashSet<String> all = new LinkedHashSet<>();
-        for (ConfigSource s : sources) {
-            for (String name : s.getPropertyNames()) {
-                all.add(name);
-                // The keys of the active profile also answer under their plain name, as in Ravel.
-                if (!prefix.isEmpty() && name != null && name.startsWith(prefix)) {
-                    all.add(name.substring(prefix.length()));
-                }
-            }
-        }
-        return all;
+        return config.getPropertyNames();
     }
 
+    /** {@inheritDoc} Each one is a read-only view of a MicroProfile source. */
     @Override
     public Iterable<ConfigSource> getConfigSources() {
-        return sources;
+        List<ConfigSource> views = new ArrayList<>();
+        for (org.eclipse.microprofile.config.spi.ConfigSource source : config.getConfigSources()) {
+            views.add(new SourceView(source));
+        }
+        return views;
     }
 
-    /** {@inheritDoc} Read as the sources hold the keys, once, at the first lookup. */
+    /** {@inheritDoc} Read as the sources hold it, not under the profile it names. */
     @Override
     public Optional<String> activeProfile() {
-        String prefix = profilePrefix();
-        return prefix.isEmpty() ? Optional.empty() : Optional.of(prefix.substring(1, prefix.length() - 1));
+        for (org.eclipse.microprofile.config.spi.ConfigSource source : config.getConfigSources()) {
+            String profile = source.getName().startsWith(PROFILED_SOURCE) ? null : source.getValue(MP_PROFILE_KEY);
+            if (profile != null) {
+                return Optional.of(profile.strip()).filter(name -> !name.isEmpty());
+            }
+        }
+        return Optional.empty();
     }
 
     /**
      * The {@code vidocq.*} keys asked for since this configuration exists, whether they have a value or not, and the
-     * environment variables an expression names; from here on nothing is recorded. The audit of the boot calls it once
-     * every extension started.
+     * environment variables their expressions name; from here on nothing is recorded. The audit of the boot calls it
+     * once every extension started.
      *
      * @return the keys, empty at the second call
      */
@@ -219,12 +221,36 @@ public final class VidocqConfigImpl implements VidocqConfig {
 
     private void recordLookup(String key) {
         Set<String> recorded = lookups.get();
-        if (recorded != null && (key.startsWith("vidocq.") || key.startsWith("VIDOCQ_"))) {
+        if (recorded == null) {
+            return;
+        }
+        if (audited(key)) {
             recorded.add(key);
+        }
+        String raw = rawValue(key);
+        if (raw != null && raw.indexOf('$') >= 0) {
+            Matcher named = EXPRESSION_KEY.matcher(raw);
+            while (named.find()) {
+                if (audited(named.group(1))) {
+                    recorded.add(named.group(1));
+                }
+            }
         }
     }
 
-    // ---------- helpers ----------
+    /** The value of {@code key} as its source holds it; {@code null} for none, or when it cannot be read. */
+    private String rawValue(String key) {
+        try {
+            return config.getConfigValue(key).getRawValue();
+        } catch (RuntimeException _) {
+            // a circular or unterminated expression: the lookup that follows reports it
+            return null;
+        }
+    }
+
+    private static boolean audited(String key) {
+        return key.startsWith("vidocq.") || key.startsWith("VIDOCQ_");
+    }
 
     /**
      * A converter knows the value alone, and says "For input string" of it (BUG-20261205-14): the failure names the
@@ -234,106 +260,94 @@ public final class VidocqConfigImpl implements VidocqConfig {
      */
     private static IllegalArgumentException invalid(String key, String expected, Class<?> type,
                                                     RuntimeException cause) {
+        // MicroProfile Config wraps the failure of a converter: the kind is the one of what it wraps
+        Throwable kind = cause.getCause() != null ? cause.getCause() : cause;
         return new IllegalArgumentException(key + " is not a valid " + expected + " ("
-                + cause.getClass().getSimpleName() + "): expected " + Converters.expected(type));
+                + kind.getClass().getSimpleName() + "): expected " + expected(type));
     }
 
-    /**
-     * The value of the first source that has {@code key}, as that source holds it; {@code null} when none has it.
-     * Under a profile, each source is asked for the profiled key before the plain one (MicroProfile Config 3.1).
-     */
-    private String rawValue(String key) {
-        recordLookup(key);
-        String prefix = profilePrefix();
-        if (prefix.isEmpty()) {
-            return rawValue(sources, key);
+    /** What a value of {@code type} looks like: a fixed text per type, which never quotes the value. */
+    private static String expected(Class<?> type) {
+        if (type == Integer.class || type == int.class || type == Long.class || type == long.class) {
+            return "an integer within the range of " + type.getSimpleName();
         }
-        String profiled = prefix + key;
-        for (ConfigSource s : sources) {
-            String v = s.getValue(profiled);
-            if (v == null) v = s.getValue(key);
-            if (v != null) return v;
+        if (type == Double.class || type == double.class || type == Float.class || type == float.class) {
+            return "a decimal number such as 0.75";
         }
-        return null;
+        if (type == Duration.class) {
+            return "an ISO-8601 duration such as PT30S";
+        }
+        if (type == URI.class) {
+            return "a URI such as https://example.org/path";
+        }
+        return "a value of type " + type.getSimpleName();
     }
 
-    /**
-     * {@code %<profile>.} of the profile {@value #PROFILE_KEY} names, else {@value #MP_PROFILE_KEY}; {@code ""} for
-     * none. Read from the sources once, at the first lookup.
-     */
-    private String profilePrefix() {
-        String prefix = profilePrefix;
-        if (prefix == null) {
-            String profile = trimToNull(rawValue(sources, PROFILE_KEY));
-            if (profile == null) profile = trimToNull(rawValue(sources, MP_PROFILE_KEY));
-            prefix = profile == null ? "" : "%" + profile + ".";
-            profilePrefix = prefix;
-        }
-        return prefix;
+    private static ClassLoader contextLoader() {
+        ClassLoader loader = Thread.currentThread().getContextClassLoader();
+        return loader != null ? loader : VidocqConfigImpl.class.getClassLoader();
     }
 
-    private static String trimToNull(String value) {
-        if (value == null) return null;
-        String trimmed = value.strip();
-        return trimmed.isEmpty() ? null : trimmed;
+    private static Config build(List<ConfigSource> sources) {
+        List<org.eclipse.microprofile.config.spi.ConfigSource> all = new ArrayList<>();
+        sources.forEach(source -> all.add(new MicroProfileSource(source)));
+        List<ConfigSource> ordered = new ArrayList<>(sources);
+        ordered.sort(Comparator.comparingInt(ConfigSource::getOrdinal).reversed());
+        VidocqProfileConfigSource profile = new VidocqProfileConfigSource(key -> ordered.stream()
+                .map(source -> source.getValue(key)).filter(value -> value != null).findFirst().orElse(null));
+        if (!profile.getPropertyNames().isEmpty()) {
+            all.add(profile);
+        }
+        return ConfigProviderResolver.instance().getBuilder()
+                .withSources(all.toArray(org.eclipse.microprofile.config.spi.ConfigSource[]::new))
+                .build();
     }
 
-    /** The value of the first source that has {@code key}, as that source holds it; {@code null} when none has it. */
-    private static String rawValue(List<ConfigSource> sources, String key) {
-        for (ConfigSource s : sources) {
-            String v = s.getValue(key);
-            if (v != null) return v;
+    /** A source of the runtime's SPI, as MicroProfile Config reads one. */
+    private record MicroProfileSource(ConfigSource source) implements org.eclipse.microprofile.config.spi.ConfigSource {
+
+        @Override
+        public Set<String> getPropertyNames() {
+            return source.getPropertyNames();
         }
-        return null;
+
+        @Override
+        public String getValue(String key) {
+            return source.getValue(key);
+        }
+
+        @Override
+        public String getName() {
+            return source.getName();
+        }
+
+        @Override
+        public int getOrdinal() {
+            return source.getOrdinal();
+        }
     }
 
-    /** The sources found, and the providers they came from when a provider replaced the native ones. */
-    private record Discovery(List<ConfigSource> sources, List<String> providers) {}
+    /** A MicroProfile source, as {@link VidocqConfig#getConfigSources()} shows one. */
+    private record SourceView(org.eclipse.microprofile.config.spi.ConfigSource source) implements ConfigSource {
 
-    private static Discovery discover() {
-        ClassLoader cl = Thread.currentThread().getContextClassLoader();
-        if (cl == null) cl = VidocqConfigImpl.class.getClassLoader();
-
-        // Providers (e.g. Ravel) take control when present — no aggregation
-        // with native sources, to respect the ordinal semantics of the
-        // external motor and avoid double counting.
-        List<ConfigSource> fromProviders = new ArrayList<>();
-        List<String> providers = new ArrayList<>();
-        for (ConfigSourceProvider p : ServiceLoader.load(ConfigSourceProvider.class)) {
-            providers.add(p.getClass().getName());
-            for (ConfigSource s : p.getConfigSources(cl)) {
-                fromProviders.add(s);
-            }
+        @Override
+        public String getName() {
+            return source.getName();
         }
-        if (!fromProviders.isEmpty()) return new Discovery(fromProviders, providers);
 
-        // Fallback: native Vidocq sources (Sys, Env, ExternalFile, PropertiesFile).
-        List<ConfigSource> natives = new ArrayList<>();
-        for (ConfigSource s : ServiceLoader.load(ConfigSource.class)) {
-            natives.add(s);
+        @Override
+        public int getOrdinal() {
+            return source.getOrdinal();
         }
-        return new Discovery(natives, List.of());
-    }
 
-    private static List<String> splitList(String raw) {
-        List<String> out = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        boolean escape = false;
-        for (int i = 0; i < raw.length(); i++) {
-            char c = raw.charAt(i);
-            if (escape) {
-                current.append(c);
-                escape = false;
-            } else if (c == '\\') {
-                escape = true;
-            } else if (c == ',') {
-                out.add(current.toString());
-                current.setLength(0);
-            } else {
-                current.append(c);
-            }
+        @Override
+        public String getValue(String key) {
+            return source.getValue(key);
         }
-        out.add(current.toString());
-        return out;
+
+        @Override
+        public Set<String> getPropertyNames() {
+            return source.getPropertyNames();
+        }
     }
 }

@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.runtime.extensions.microprofile.ravel;
+package io.vidocq.runtime.core.config.sources;
 
 import io.vidocq.ravel.spi.PropertiesFiles;
 
@@ -31,42 +31,47 @@ import java.util.Set;
 
 /**
  * MicroProfile {@link org.eclipse.microprofile.config.spi.ConfigSource} which reads
- * {@code application.properties} from the classpath.
+ * {@code vidocq.properties} from the classpath.
  *
- * <p>Historical SE/MP-compatible convention. In Ravel mode, this file is not
- * not read by default — only {@code META-INF/microprofile-config.properties} is,
- * in accordance with the MP Config 3.1 §3 spec. This source restores the
- * compatibility by saving {@code application.properties} as a PM
- * {@code ConfigSource} standard.</p>
+ * <p>Historically, Vidocq reads {@code vidocq.properties} (name
+ * runtime specific), with {@code application.properties} as fallback
+ * (SE/MicroProfile-compatible convention). In Ravel mode — when this
+ * extension is on the path module — Ravel does not read {@code vidocq.properties}
+ * default; this source restores historical compatibility.</p>
  *
- * <p><b>Ordinal 100</b> — same as
- * {@code MicroprofilePropertiesConfigSource} (Ravel), which places
- * {@code application.properties} and {@code microprofile-config.properties} at
- * same priority level.
- * {@link VidocqPropertiesConfigSource} (ordinal 105) wins on both.</p>
+ * <p><b>Ordinal 105</b> — slightly higher than
+ * {@link ApplicationPropertiesConfigSource} (100) and
+ * {@code MicroprofilePropertiesConfigSource} (100, default value of the spec
+ * MP Config 3.1 §3 for {@code META-INF/microprofile-config.properties}). In
+ * case of collision on the same key, {@code vidocq.properties} wins, which
+ * preserves Vidocq semantics prior to Ravel integration.</p>
+ *
+ * <p>The file is read only once at instantiation (at startup). For
+ * reload the config without restarting, you would have to rebuild the {@code Config}
+ * via {@code ConfigProviderResolver} — not natively supported by MP Config.</p>
  */
-public final class ApplicationPropertiesConfigSource
+public final class VidocqPropertiesConfigSource
         implements org.eclipse.microprofile.config.spi.ConfigSource {
 
     private static final System.Logger LOG =
-            System.getLogger(ApplicationPropertiesConfigSource.class.getName());
+            System.getLogger(VidocqPropertiesConfigSource.class.getName());
 
-    private static final String FILE = "application.properties";
+    private static final String FILE = "vidocq.properties";
 
     private final Properties properties;
 
-    public ApplicationPropertiesConfigSource() {
+    public VidocqPropertiesConfigSource() {
         this.properties = load();
     }
 
     @Override
     public String getName() {
-        return "ApplicationPropertiesConfigSource";
+        return "VidocqPropertiesConfigSource";
     }
 
     @Override
     public int getOrdinal() {
-        return 100;
+        return 105;
     }
 
     @Override
@@ -96,7 +101,7 @@ public final class ApplicationPropertiesConfigSource
     private static Properties load() {
         Properties props = new Properties();
         ClassLoader cl = Thread.currentThread().getContextClassLoader();
-        if (cl == null) cl = ApplicationPropertiesConfigSource.class.getClassLoader();
+        if (cl == null) cl = VidocqPropertiesConfigSource.class.getClassLoader();
         try (InputStream is = cl.getResourceAsStream(FILE)) {
             if (is != null) {
                 PropertiesFiles.load(props, is);

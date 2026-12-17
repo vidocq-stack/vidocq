@@ -17,40 +17,42 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.runtime.core.config;
+package io.vidocq.runtime.core.config.sources;
 
-import io.vidocq.runtime.spi.config.ConfigSource;
+import io.vidocq.runtime.spi.config.StartProperties;
 
-import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
- * Source reading {@link System#getProperties() system properties}.
- * Ordinal 400 (MicroProfile Config default).
+ * The properties given to the boot ({@link StartProperties}), as a MicroProfile source: when Ravel is there, its
+ * sources replace the native ones of {@code vidocq-runtime-core}, so {@code @VidocqTest(properties)} reaches the
+ * application through this one.
  */
-public final class SystemPropertiesConfigSource implements ConfigSource {
+public final class StartPropertiesConfigSource implements org.eclipse.microprofile.config.spi.ConfigSource {
 
     @Override
-    public String getName() {
-        return "SystemProperties";
-    }
-
-    @Override
-    public int getOrdinal() {
-        return 400;
-    }
-
-    @Override
-    public String getValue(String key) {
-        return System.getProperty(key);
+    public Map<String, String> getProperties() {
+        return StartProperties.current();
     }
 
     @Override
     public Set<String> getPropertyNames() {
-        Set<String> names = new HashSet<>();
-        for (Object k : System.getProperties().keySet()) {
-            names.add(String.valueOf(k));
-        }
-        return names;
+        return StartProperties.current().keySet();
+    }
+
+    @Override
+    public String getValue(String propertyName) {
+        return StartProperties.current().get(propertyName);
+    }
+
+    @Override
+    public String getName() {
+        return "StartProperties";
+    }
+
+    @Override
+    public int getOrdinal() {
+        return StartProperties.ORDINAL;
     }
 }

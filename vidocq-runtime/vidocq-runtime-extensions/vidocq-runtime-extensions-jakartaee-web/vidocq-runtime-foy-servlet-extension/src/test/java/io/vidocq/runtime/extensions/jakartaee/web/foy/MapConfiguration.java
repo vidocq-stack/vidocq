@@ -19,20 +19,29 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.web.foy;
 
-import io.vidocq.runtime.spi.VidocqConfiguration;
+import io.vidocq.runtime.spi.config.VidocqConfig;
 
 import java.util.Map;
 import java.util.Optional;
 
 /** A {@link VidocqConfiguration} over a map. */
-record MapConfiguration(Map<String, String> values) implements VidocqConfiguration {
+record MapConfiguration(Map<String, String> values) implements VidocqConfig {
+    @Override public <T> Optional<T> getValue(String key, Class<T> type) {
+        return getValue(key).map(type::cast);
+    }
+    @Override public <T> java.util.List<T> getValues(String key, Class<T> elementType) {
+        return java.util.List.of();
+    }
+    @Override public Iterable<io.vidocq.runtime.spi.config.ConfigSource> getConfigSources() {
+        return java.util.List.of();
+    }
     @Override
-    public Optional<String> property(String key) {
+    public Optional<String> getValue(String key) {
         return Optional.ofNullable(values.get(key));
     }
 
     @Override
-    public Iterable<String> propertyNames() {
+    public Iterable<String> getPropertyNames() {
         return values.keySet();
     }
 }

@@ -21,7 +21,7 @@ package io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
 
 import io.vidocq.mansart.pool.PoolConfig;
 import io.vidocq.mansart.pool.ValidationMode;
-import io.vidocq.runtime.spi.VidocqConfiguration;
+import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -302,12 +302,21 @@ class MansartPoolExtensionTest {
     }
 
     /** Test-only fake for the legacy {@link VidocqConfiguration} backed by a plain map. */
-    private record MapConfig(Map<String, String> data) implements VidocqConfiguration {
+    private record MapConfig(Map<String, String> data) implements VidocqConfig {
+        @Override public <T> Optional<T> getValue(String key, Class<T> type) {
+            return getValue(key).map(type::cast);
+        }
+        @Override public <T> java.util.List<T> getValues(String key, Class<T> elementType) {
+            return java.util.List.of();
+        }
+        @Override public Iterable<io.vidocq.runtime.spi.config.ConfigSource> getConfigSources() {
+            return java.util.List.of();
+        }
         static MapConfig of(Map<String, String> data) { return new MapConfig(data); }
-        @Override public Optional<String> property(String key) {
+        @Override public Optional<String> getValue(String key) {
             return Optional.ofNullable(data.get(key));
         }
-        @Override public Iterable<String> propertyNames() {
+        @Override public Iterable<String> getPropertyNames() {
             return data.keySet();
         }
     }

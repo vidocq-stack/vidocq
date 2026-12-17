@@ -25,9 +25,9 @@ import io.vidocq.runtime.core.banner.BuildInfo;
 import io.vidocq.runtime.core.banner.LaunchModeResolver;
 import io.vidocq.runtime.core.banner.StartupBanner;
 import io.vidocq.runtime.core.banner.StartupIdentity;
+import io.vidocq.runtime.core.config.ApplicationConfigFiles;
 import io.vidocq.runtime.core.config.ConfigKeyAudit;
 import io.vidocq.runtime.core.config.EnvironmentVariableAudit;
-import io.vidocq.runtime.core.config.ExternalFileConfigSource;
 import io.vidocq.runtime.core.config.VidocqConfigImpl;
 import io.vidocq.runtime.core.console.ConsoleLogging;
 import io.vidocq.runtime.core.console.ConsoleSupport;
@@ -143,6 +143,8 @@ public final class VidocqBootstrap {
     private volatile boolean stopRequested;
 
     private VidocqConfig config;
+    /** The class loader the configuration of this boot is registered under; {@code null} before and after it. */
+    private ClassLoader configLoader;
     private VidocqConfiguration configuration;
     private List<VidocqExtension> extensions = List.of();
     /** How many extensions, from the first, had their {@code beforeStart} called: those a failed boot stops. */
@@ -241,12 +243,29 @@ public final class VidocqBootstrap {
             configure(configuring);
         } catch (RuntimeException | Error e) {
             // No stop follows a failed configuration: the properties of this boot end here.
-            StartProperties.clear();
+            endConfiguration();
             bootFailed(e);
             throw e;
         }
         configuring.end();
         return this;
+    }
+
+    /**
+     * Ends the configuration of this boot: forgets its own properties and takes its MicroProfile Config out of the
+     * registry, which would otherwise keep the stopped application reachable and hand its values to the next boot of
+     * this JVM. Does nothing the second time.
+     */
+    private void endConfiguration() {
+        StartProperties.clear();
+        ClassLoader loader = configLoader;
+        configLoader = null;
+        try {
+            VidocqConfigImpl.release(loader);
+        } catch (RuntimeException | LinkageError unreleased) {
+            LOG.log(System.Logger.Level.WARNING, "The configuration of the stopped application was not released",
+                    unreleased);
+        }
     }
 
     private void configure(StartupRecorder recorder) {
@@ -259,7 +278,11 @@ public final class VidocqBootstrap {
         // checks cannot look: the logged failure then names the opens line (BUG-20261031-15).
         ModuleAccessDiagnostics.install();
 
-        ExternalFileConfigSource.requireNamedFile();
+        ApplicationConfigFiles.requireNamedFile();
+        // The configuration of the application is MicroProfile Config's, registered under this class loader until
+        // the boot stops: the application, the container and the extensions read the same one.
+        ClassLoader context = Thread.currentThread().getContextClassLoader();
+        this.configLoader = context != null ? context : VidocqBootstrap.class.getClassLoader();
         this.config = new VidocqConfigImpl();
         // vidocq.properties is visible from here: vidocq.log.console and vidocq.console.color.
         ConsoleLogging.applyConfiguration(config);
@@ -282,8 +305,15 @@ public final class VidocqBootstrap {
 
         for (VidocqExtension ext : extensions) {
             recorder.step("configure " + nameOf(ext));
-            ext.configure(configuration);
+            configure(ext);
         }
+    }
+
+    /** Both forms of {@code configure}: the deprecated one first, for an extension written before 0.6.0. */
+    @SuppressWarnings("deprecation")
+    private void configure(VidocqExtension extension) {
+        extension.configure(configuration);
+        extension.configure(config);
     }
 
     /**
@@ -592,7 +622,7 @@ public final class VidocqBootstrap {
         } catch (RuntimeException | LinkageError unstopped) {
             LOG.log(System.Logger.Level.ERROR, "Error stopping the failed boot", unstopped);
         } finally {
-            StartProperties.clear();
+            endConfiguration();
             shutdownLatch.countDown();
         }
     }
@@ -932,7 +962,7 @@ public final class VidocqBootstrap {
             throw e;
         } finally {
             // released even when the container fails to close, so nobody waits for ever
-            StartProperties.clear();
+            endConfiguration();
             shutdownLatch.countDown();
             stopFinished.complete(null);
         }

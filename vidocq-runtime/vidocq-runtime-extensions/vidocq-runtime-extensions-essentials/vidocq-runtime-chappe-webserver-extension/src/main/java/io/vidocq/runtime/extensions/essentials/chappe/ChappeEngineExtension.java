@@ -20,7 +20,7 @@
 package io.vidocq.runtime.extensions.essentials.chappe;
 
 import io.vidocq.vauban.core.container.VaubanContainerBuilder;
-import io.vidocq.runtime.spi.VidocqConfiguration;
+import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.report.StartupReportContext;
 import io.vidocq.runtime.spi.report.StartupReportContributor;
@@ -62,7 +62,7 @@ public final class ChappeEngineExtension implements VidocqExtension, StartupRepo
     }
 
     @Override
-    public void configure(VidocqConfiguration config) {
+    public void configure(VidocqConfig config) {
         ChappeMountPoint mp = new ChappeMountPoint();
         ChappeMountPoint.install(mp);
         LOG.log(System.Logger.Level.INFO, "Chappe engine: mount point ready");

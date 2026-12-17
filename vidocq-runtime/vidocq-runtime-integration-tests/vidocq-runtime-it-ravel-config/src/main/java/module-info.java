@@ -19,14 +19,14 @@
  */
 /**
  * ravel#21 regression vehicle: a named application module that injects configuration
- * through {@code @Inject @ConfigProperty}, the way an application does.
+ * through {@code @Inject @ConfigProperty}, the way an application does. It declares no configuration extension:
+ * the runtime brings MicroProfile Config itself (Vidocq/vidocq#925).
  */
 module io.vidocq.runtime.it.ravelconfig {
     requires jakarta.cdi;
     requires jakarta.inject;
     requires org.eclipse.microprofile.config;
     requires io.vidocq.runtime.core;
-    requires io.vidocq.runtime.extensions.microprofile.ravel;
     requires io.vidocq.vauban.api;
 
     exports io.vidocq.runtime.it.ravelconfig;

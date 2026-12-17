@@ -17,44 +17,51 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.runtime.core.config;
+package io.vidocq.runtime.core.config.sources;
 
 import io.vidocq.runtime.spi.config.StartProperties;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/** Ravel replaces the native sources: the properties of a start reach it through a MicroProfile source. */
 class StartPropertiesConfigSourceTest {
-
-    private static final String KEY = "vidocq.test.startprops.key";
 
     @AfterEach
     void cleanup() {
-        System.clearProperty(KEY);
         StartProperties.clear();
     }
 
     @Test
-    void aStartPropertyWinsOverSystemProperties() {
-        System.setProperty(KEY, "system");
-        StartProperties.set(Map.of(KEY, "start"));
+    void ravelSeesTheStartProperties() {
+        StartProperties.set(Map.of("acme.k", "start"));
+        StartPropertiesConfigSource source = new StartPropertiesConfigSource();
 
-        VidocqConfigImpl config = new VidocqConfigImpl(
-                List.of(new SystemPropertiesConfigSource(), new StartPropertiesConfigSource()));
-
-        assertEquals("start", config.getValue(KEY, String.class).orElseThrow());
+        assertEquals("start", source.getValue("acme.k"));
+        assertEquals(Set.of("acme.k"), source.getPropertyNames());
+        assertEquals(450, source.getOrdinal());
     }
 
     @Test
     void withoutAStartTheSourceIsEmpty() {
-        StartPropertiesConfigSource source = new StartPropertiesConfigSource();
+        assertNull(new StartPropertiesConfigSource().getValue("acme.k"));
+    }
 
-        assertNull(source.getValue(KEY));
-        assertEquals(450, source.getOrdinal());
+    @Test
+    void theSourceIsListedForTheClassPath() throws IOException {
+        try (InputStream in = getClass().getResourceAsStream(
+                "/META-INF/services/org.eclipse.microprofile.config.spi.ConfigSource")) {
+            String services = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(services.contains(StartPropertiesConfigSource.class.getName()), services);
+        }
     }
 }

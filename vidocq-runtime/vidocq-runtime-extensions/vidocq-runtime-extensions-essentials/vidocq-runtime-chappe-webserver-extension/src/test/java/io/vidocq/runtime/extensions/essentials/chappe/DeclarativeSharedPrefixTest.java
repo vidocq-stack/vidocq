@@ -46,7 +46,7 @@ class DeclarativeSharedPrefixTest {
 
     @BeforeEach
     void setUp() {
-        new ChappeEngineExtension().configure(null);
+        new ChappeEngineExtension().configure(TestConfig.of(java.util.Map.of()));
     }
 
     @AfterEach

@@ -23,19 +23,14 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Configuration accessible to Vidocq extensions.
- * <p>
- * The properties are resolved from (in order of priority):
- * <ol>
- *   <li>System properties ({@code -Dkey=value})</li>
- *   <li>Environment variables</li>
- *   <li>Classpath {@code vidocq.properties} file</li>
- * </ol>
+ * The configuration of the application, as extensions read it before 0.6.0: a key gives its value as text.
  *
- * <p><b>Configuration accessible to Vidocq extensions.</b>
- * Properties are resolved from system properties, environment variables,
- * and {@code vidocq.properties} classpath resource (in that order).</p>
+ * @deprecated read {@link io.vidocq.runtime.spi.config.VidocqConfig}, which
+ *     {@link VidocqExtension#configure(io.vidocq.runtime.spi.config.VidocqConfig)} and
+ *     {@link ExtensionContext#config()} give: the same values, typed, with lists and the active profile.
+ *     {@code property(key)} is {@code getValue(key)}, {@code propertyNames()} is {@code getPropertyNames()}
  */
+@Deprecated(since = "0.6.0")
 public interface VidocqConfiguration {
 
     /**

@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.runtime.extensions.microprofile.ravel;
+package io.vidocq.runtime.core.config.sources;
 
 import io.vidocq.ravel.spi.PropertiesFiles;
 import org.eclipse.microprofile.config.spi.ConfigSource;
@@ -36,11 +36,11 @@ import java.util.stream.Collectors;
  * MicroProfile {@link ConfigSource} that reads the {@code vidocq.properties} of a deployment, outside the application:
  * an operator overrides the files of the application with it, without a rebuild (BUG-20261204-30).
  *
- * <p>It reads the file the runtime's native {@code ExternalFileConfigSource} reads when Ravel is absent, under the same
- * name and ordinal. It is the file {@code -Dvidocq.config.file} names ({@code vidocq run --config}), which the runtime
- * requires to exist, else the {@code vidocq.properties} of a directory. The directory is {@code -Dvidocq.config.dir}, else {@code VIDOCQ_CONFIG_DIR}; when neither is set,
- * {@code ${java.home}/conf} (a jlink image), then {@code ./conf}. A directory that is set and holds no
- * {@code vidocq.properties} gives no file: the next ones are not tried.</p>
+ * <p>It is the file {@code -Dvidocq.config.file} names ({@code vidocq run --config}), which the runtime requires to
+ * exist ({@link #requireNamedFile()}), else the {@code vidocq.properties} of a directory. The directory is
+ * {@code -Dvidocq.config.dir}, else {@code VIDOCQ_CONFIG_DIR}; when neither is set, {@code ${java.home}/conf} (a jlink
+ * image), then {@code ./conf}. A directory that is set and holds no {@code vidocq.properties} gives no file: the next
+ * ones are not tried.</p>
  *
  * <p><b>Ordinal 250</b>: below the system properties (400) and the environment (300), above
  * {@link VidocqPropertiesConfigSource} (105), {@link ApplicationPropertiesConfigSource} and
@@ -52,6 +52,7 @@ public final class ExternalFileConfigSource implements ConfigSource {
 
     private static final int ORDINAL = 250;
     private static final String FILE_NAME = "vidocq.properties";
+    private static final String FILE_PROPERTY = "vidocq.config.file";
 
     /** The file read, {@code null} when there is none. */
     private final Path file;
@@ -70,7 +71,7 @@ public final class ExternalFileConfigSource implements ConfigSource {
      *
      * @param file the file to read, {@code null} for none
      */
-    ExternalFileConfigSource(Path file) {
+    public ExternalFileConfigSource(Path file) {
         this.file = file;
         this.values = file == null ? Map.of() : read(file);
     }
@@ -85,23 +86,41 @@ public final class ExternalFileConfigSource implements ConfigSource {
      *
      * @param system      gives a system property
      * @param environment gives an environment variable
-     * @param workingDir  the directory {@code ./conf} is in
+     * @param workingDir  the directory of the application: {@code ./conf} is in it, and a relative
+     *                    {@code vidocq.config.file} or {@code vidocq.config.dir} is resolved from it (BUG-20261205-93)
      */
-    static Path locate(UnaryOperator<String> system, UnaryOperator<String> environment, Path workingDir) {
-        String file = system.apply("vidocq.config.file");
+    public static Path locate(UnaryOperator<String> system, UnaryOperator<String> environment, Path workingDir) {
+        String file = system.apply(FILE_PROPERTY);
         if (file != null && !file.isBlank()) {
-            return existing(Path.of(file));
+            return existing(workingDir.resolve(file));
         }
         String named = system.apply("vidocq.config.dir");
         if (named == null || named.isBlank()) {
             named = environment.apply("VIDOCQ_CONFIG_DIR");
         }
         if (named != null && !named.isBlank()) {
-            return fileIn(Path.of(named));
+            return fileIn(workingDir.resolve(named));
         }
         String javaHome = system.apply("java.home");
         Path ofImage = javaHome == null || javaHome.isBlank() ? null : fileIn(Path.of(javaHome, "conf"));
         return ofImage != null ? ofImage : fileIn(workingDir.resolve("conf"));
+    }
+
+    /**
+     * Refuses the start when {@code vidocq.config.file} names no file that can be read: the application would run on
+     * other settings than the ones it was given (BUG-20261205-20). Checked once, before the configuration is built.
+     *
+     * @throws IllegalStateException when the file is missing or cannot be read
+     */
+    public static void requireNamedFile() {
+        String named = System.getProperty(FILE_PROPERTY);
+        if (named == null || named.isBlank()) {
+            return;
+        }
+        Path file = Path.of(named).toAbsolutePath();
+        if (!Files.isRegularFile(file) || !Files.isReadable(file)) {
+            throw new IllegalStateException(FILE_PROPERTY + " names " + file + ", which is not a file that can be read");
+        }
     }
 
     private static Path fileIn(Path directory) {

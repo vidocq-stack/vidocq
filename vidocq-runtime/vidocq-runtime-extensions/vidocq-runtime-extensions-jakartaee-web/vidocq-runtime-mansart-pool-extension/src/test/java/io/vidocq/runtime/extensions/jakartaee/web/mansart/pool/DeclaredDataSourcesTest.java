@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
 
-import io.vidocq.runtime.spi.VidocqConfiguration;
+import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,16 +51,25 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DeclaredDataSourcesTest {
 
     /** A configuration of environment variables: each key is read by its variable, and only variables are listed. */
-    private record Environment(Map<String, String> variables) implements VidocqConfiguration {
+    private record Environment(Map<String, String> variables) implements VidocqConfig {
+        @Override public <T> Optional<T> getValue(String key, Class<T> type) {
+            return getValue(key).map(type::cast);
+        }
+        @Override public <T> java.util.List<T> getValues(String key, Class<T> elementType) {
+            return java.util.List.of();
+        }
+        @Override public Iterable<io.vidocq.runtime.spi.config.ConfigSource> getConfigSources() {
+            return java.util.List.of();
+        }
 
         @Override
-        public Optional<String> property(String key) {
+        public Optional<String> getValue(String key) {
             return Optional.ofNullable(
                     variables.get(key.replaceAll("[^A-Za-z0-9]", "_").toUpperCase(Locale.ROOT)));
         }
 
         @Override
-        public Iterable<String> propertyNames() {
+        public Iterable<String> getPropertyNames() {
             return variables.keySet();
         }
     }

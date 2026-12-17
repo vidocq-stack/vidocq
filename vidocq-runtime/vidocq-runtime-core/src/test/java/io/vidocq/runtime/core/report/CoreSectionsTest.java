@@ -167,16 +167,13 @@ class CoreSectionsTest {
     // ------------------------------------------------------------------------------------ configuration
 
     @Test
-    void theConfigurationNamesItsSourcesItsProviderAndTheAudit() {
-        Section configuration = CoreSections.configuration(List.of("MicroProfile 400"),
-                List.of("io.vidocq.ravel.RavelConfigSourceProvider"), List.of("vidocq.startup.*"));
+    void theConfigurationNamesItsSourcesAndTheAudit() {
+        Section configuration = CoreSections.configuration(List.of("MicroProfile 400"), List.of("vidocq.startup.*"));
 
         assertNull(configuration.summary(), "detailed only");
         assertEquals(List.of(
                 new Items("sources", List.of("MicroProfile 400")),
-                new Row("provider", "io.vidocq.ravel.RavelConfigSourceProvider (replaces the native sources)"),
                 new Items("audited", List.of("vidocq.startup.*"))), configuration.lines());
-        assertEquals(2, CoreSections.configuration(List.of(), List.of(), List.of()).lines().size(), "no provider row");
     }
 
     // --------------------------------------------------------------------------------------- extensions

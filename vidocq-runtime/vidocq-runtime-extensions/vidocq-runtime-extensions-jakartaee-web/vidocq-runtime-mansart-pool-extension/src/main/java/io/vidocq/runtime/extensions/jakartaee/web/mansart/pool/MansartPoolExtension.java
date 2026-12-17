@@ -26,7 +26,7 @@ import io.vidocq.mansart.pool.core.MansartDataSource;
 import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.live.MansartPoolsLive;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.Suspendable;
-import io.vidocq.runtime.spi.VidocqConfiguration;
+import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.report.LaunchMode;
 import io.vidocq.runtime.spi.report.StartupReportContext;
@@ -61,7 +61,7 @@ import java.util.stream.Collectors;
  *
  * <p>Lifecycle:
  * <ol>
- *   <li>{@code configure(VidocqConfiguration)} reads {@code vidocq.pool.*} into a {@link PoolConfig}
+ *   <li>{@code configure(VidocqConfig)} reads {@code vidocq.pool.*} into a {@link PoolConfig}
  *       and validates it via {@link PoolConfig.Builder#build()} — early failure on misconfiguration.</li>
  *   <li>{@code beforeStart(VaubanContainerBuilder)} instantiates the {@link MansartDataSource} and
  *       registers it with Vauban as the singleton {@link DataSource} factory. The pool is opened
@@ -163,7 +163,7 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
     private Map<String, String> devServices = Map.of();
     private boolean suspended;
     /** Kept to read the settings again at a restore: the environment of the restored process can differ. */
-    private VidocqConfiguration configuration;
+    private VidocqConfig configuration;
 
     /**
      * The open pools, as the report shows them: an immutable list published at the end of {@code beforeStart}, once
@@ -214,13 +214,13 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
     }
 
     @Override
-    public void configure(VidocqConfiguration vidocqConfig) {
+    public void configure(VidocqConfig vidocqConfig) {
         this.configuration = vidocqConfig;
         this.declared     = DeclaredDataSources.names(Thread.currentThread().getContextClassLoader());
         this.poolConfig   = buildPoolConfig(vidocqConfig, PREFIX);   // @Default (null if no url)
         this.namedConfigs = discoverNamedConfigs(vidocqConfig, declared);   // vidocq.pool.<name>.*
         this.devServices  = devServices(vidocqConfig);               // vidocq.dev.provided.vidocq.pool[.<name>].url
-        PoolKeys.ignored(vidocqConfig.propertyNames()).forEach(key -> LOG.log(System.Logger.Level.WARNING, key));
+        PoolKeys.ignored(vidocqConfig.getPropertyNames()).forEach(key -> LOG.log(System.Logger.Level.WARNING, key));
         if (poolConfig == null && namedConfigs.isEmpty()) {
             LOG.log(System.Logger.Level.DEBUG,
                     "Mansart pool extension idle: no vidocq.pool[.<name>].url set");
@@ -402,29 +402,29 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
      * {@code <prefix>url} is absent. The validation rules of {@link PoolConfig.Builder#build()}
      * surface eagerly, so a misconfiguration fails during {@code configure}.
      */
-    private static PoolConfig buildPoolConfig(VidocqConfiguration cfg, String prefix) {
-        Optional<String> url = cfg.property(prefix + "url");
+    private static PoolConfig buildPoolConfig(VidocqConfig cfg, String prefix) {
+        Optional<String> url = cfg.getValue(prefix + "url");
         if (url.isEmpty()) return null;
         PoolConfig.Builder b = PoolConfig.builder().jdbcUrl(url.get());
-        cfg.property(prefix + "username").ifPresent(b::username);
-        cfg.property(prefix + "password").ifPresent(b::password);
-        cfg.property(prefix + "minIdle").map(Integer::parseInt).ifPresent(b::minIdle);
-        cfg.property(prefix + "maxSize").map(Integer::parseInt).ifPresent(b::maxSize);
-        cfg.property(prefix + "acquireTimeout").map(Duration::parse).ifPresent(b::acquireTimeout);
-        cfg.property(prefix + "idleTimeout").map(Duration::parse).ifPresent(b::idleTimeout);
-        cfg.property(prefix + "maxLifetime").map(Duration::parse).ifPresent(b::maxLifetime);
-        cfg.property(prefix + "validationTimeout").map(Duration::parse).ifPresent(b::validationTimeout);
-        cfg.property(prefix + "validation").map(s -> ValidationMode.valueOf(s.trim().toUpperCase(Locale.ROOT)))
+        cfg.getValue(prefix + "username").ifPresent(b::username);
+        cfg.getValue(prefix + "password").ifPresent(b::password);
+        cfg.getValue(prefix + "minIdle").map(Integer::parseInt).ifPresent(b::minIdle);
+        cfg.getValue(prefix + "maxSize").map(Integer::parseInt).ifPresent(b::maxSize);
+        cfg.getValue(prefix + "acquireTimeout").map(Duration::parse).ifPresent(b::acquireTimeout);
+        cfg.getValue(prefix + "idleTimeout").map(Duration::parse).ifPresent(b::idleTimeout);
+        cfg.getValue(prefix + "maxLifetime").map(Duration::parse).ifPresent(b::maxLifetime);
+        cfg.getValue(prefix + "validationTimeout").map(Duration::parse).ifPresent(b::validationTimeout);
+        cfg.getValue(prefix + "validation").map(s -> ValidationMode.valueOf(s.trim().toUpperCase(Locale.ROOT)))
                 .ifPresent(b::validation);
-        cfg.property(prefix + "validationQuery").ifPresent(b::validationQuery);
-        cfg.property(prefix + "leakDetectionThreshold").map(Duration::parse)
+        cfg.getValue(prefix + "validationQuery").ifPresent(b::validationQuery);
+        cfg.getValue(prefix + "leakDetectionThreshold").map(Duration::parse)
                 .ifPresent(b::leakDetectionThreshold);
         // MANSART-007 phase 2 — `xa=true` exposes the driver's XADataSource through the pool
         // (unwrap), so the JTA bridge enlists real XA branches. The implementation class is
         // auto-detected from the JDBC URL for the bundled dialects and overridable with
         // `xaDataSourceClass` for any other driver.
-        String xaClass = cfg.property(prefix + "xaDataSourceClass").orElse(null);
-        boolean xa = cfg.property(prefix + "xa").map(Boolean::parseBoolean).orElse(xaClass != null);
+        String xaClass = cfg.getValue(prefix + "xaDataSourceClass").orElse(null);
+        boolean xa = cfg.getValue(prefix + "xa").map(Boolean::parseBoolean).orElse(xaClass != null);
         if (xa) {
             String resolved = xaClass != null ? xaClass : autoDetectXaDataSourceClass(url.get());
             if (resolved == null) {
@@ -452,9 +452,9 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
      * an environment variable may give. Names are processed in a stable, sorted order for deterministic startup and
      * logs.
      */
-    private static Map<String, PoolConfig> discoverNamedConfigs(VidocqConfiguration cfg, Set<String> declared) {
+    private static Map<String, PoolConfig> discoverNamedConfigs(VidocqConfig cfg, Set<String> declared) {
         TreeSet<String> names = new TreeSet<>(declared);
-        for (String key : cfg.propertyNames()) {
+        for (String key : cfg.getPropertyNames()) {
             namedDatasourceOf(key).ifPresent(names::add);
         }
         LinkedHashMap<String, PoolConfig> out = new LinkedHashMap<>();
@@ -487,7 +487,7 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
      * keyed by the pool's key prefix. Only the provider's id is read: what it injected, the password included, is
      * read as any other configuration.
      */
-    private Map<String, String> devServices(VidocqConfiguration cfg) {
+    private Map<String, String> devServices(VidocqConfig cfg) {
         Map<String, String> out = new HashMap<>();
         List<String> prefixes = new ArrayList<>();
         if (poolConfig != null) {
@@ -495,7 +495,7 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
         }
         namedConfigs.keySet().forEach(name -> prefixes.add(PREFIX + name + "."));
         for (String prefix : prefixes) {
-            cfg.property(DEV_PROVIDED + prefix + "url").map(String::strip).filter(id -> !id.isEmpty())
+            cfg.getValue(DEV_PROVIDED + prefix + "url").map(String::strip).filter(id -> !id.isEmpty())
                     .ifPresent(id -> out.put(prefix, id));
         }
         return Map.copyOf(out);

@@ -110,7 +110,7 @@ class DevConsoleExtensionTest {
 
     /** Boots the Chappe engine, the console and the Chappe servers, in their priority order. */
     private Boot boot(FakeExtensionContext context) {
-        new ChappeEngineExtension().configure(null);
+        new ChappeEngineExtension().configure((io.vidocq.runtime.spi.config.VidocqConfig) null);
         Boot boot = new Boot(new DevConsoleExtension(memory), new ChappeServerBootstrap(), context);
         boots.add(boot);
         boot.console().onStart(context);
@@ -465,7 +465,7 @@ class DevConsoleExtensionTest {
 
     @Test
     void aNonLoopbackBindWarnsInAnyMode() throws Exception {
-        new ChappeEngineExtension().configure(null);
+        new ChappeEngineExtension().configure((io.vidocq.runtime.spi.config.VidocqConfig) null);
         DevConsoleExtension console = new DevConsoleExtension(memory);
         try {
             FakeExtensionContext context = context(LaunchMode.DEV, DevConsoleSettings.HOST_KEY, "0.0.0.0");
@@ -493,7 +493,7 @@ class DevConsoleExtensionTest {
 
     @Test
     void aNonLoopbackDevBootWithASecretSaysWhoCanRunItsActions() {
-        new ChappeEngineExtension().configure(null);
+        new ChappeEngineExtension().configure((io.vidocq.runtime.spi.config.VidocqConfig) null);
         DevConsoleExtension console = new DevConsoleExtension(memory);
         String secret = "a long and random secret";
         try {
@@ -520,7 +520,7 @@ class DevConsoleExtensionTest {
 
     @Test
     void aNonLoopbackBindOutsideDevSaysNothingOfActions() {
-        new ChappeEngineExtension().configure(null);
+        new ChappeEngineExtension().configure((io.vidocq.runtime.spi.config.VidocqConfig) null);
         DevConsoleExtension console = new DevConsoleExtension(memory);
         try {
             console.onStart(context(LaunchMode.PROD, DevConsoleSettings.ENABLED_KEY, "true",

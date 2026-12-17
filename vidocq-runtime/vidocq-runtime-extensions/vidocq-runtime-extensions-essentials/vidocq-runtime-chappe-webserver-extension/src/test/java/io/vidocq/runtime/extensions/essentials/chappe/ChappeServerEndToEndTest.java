@@ -70,7 +70,7 @@ class ChappeServerEndToEndTest {
     void setUp() {
         this.engine = new ChappeEngineExtension();
         this.bootstrap = new ChappeServerBootstrap();
-        engine.configure(null);
+        engine.configure(TestConfig.of(java.util.Map.of()));
     }
 
     @AfterEach
