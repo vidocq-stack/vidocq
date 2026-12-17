@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.runtime.extensions.essentials.chappe;
+package io.vidocq.chappe.api.settings;
 
 import io.vidocq.chappe.api.GrpcDispatch;
 import io.vidocq.chappe.api.Handler;
@@ -39,6 +39,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class HstsTest {
 
     private static final String PREFIX = "vidocq.https.hsts.";
+    /** The prefix Chappe reads, which the settings of the tests write as {@link #PREFIX}. */
+    private static final String READ = "https.hsts.";
     /** A request of a TLS listener. */
     private static final ProxyRequest OVER_TLS = ProxyRequest.of("127.0.0.1", true);
 
@@ -154,7 +156,7 @@ class HstsTest {
     }
 
     private static Hsts hsts() {
-        return Hsts.read(TestConfig.of(Map.of(PREFIX + "max-age", "P365D")), PREFIX).orElseThrow();
+        return Hsts.read(TestConfig.of(Map.of(PREFIX + "max-age", "P365D")), READ).orElseThrow();
     }
 
     private static String header(Map<String, String> config) {
@@ -162,6 +164,6 @@ class HstsTest {
     }
 
     private static Optional<Hsts> read(Map<String, String> config) {
-        return Hsts.read(TestConfig.of(config), PREFIX);
+        return Hsts.read(TestConfig.of(config), READ);
     }
 }

@@ -22,11 +22,15 @@ package io.vidocq.runtime.extensions.essentials.chappe;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
-import io.vidocq.chappe.api.WebSocketOrigins;
+import io.vidocq.chappe.api.settings.ChappeSettings;
+import io.vidocq.chappe.api.settings.InsecureRequests;
+import io.vidocq.chappe.api.settings.ListenerSettings;
+import io.vidocq.chappe.api.settings.ServerSettings;
+import io.vidocq.chappe.api.settings.TlsSettings;
+import io.vidocq.chappe.api.settings.TrustedProxySettings;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.Suspendable;
 import io.vidocq.runtime.spi.VidocqExtension;
-import io.vidocq.runtime.spi.config.ConfigSource;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 
 import java.io.IOException;
@@ -40,7 +44,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 /**
  * Starts a {@link Server} Chappe by {@link ChappeListener} declared, after all
@@ -60,30 +63,13 @@ import java.util.Optional;
  * </p>
  *
  * <h3>Configuration</h3>
+ * <p>Chappe reads and checks the settings of the listeners itself ({@code ServerSettings} of {@code chappe-api}), from
+ * the configuration of the application as {@link VidocqChappeSettings} names its keys: {@code vidocq.http.*},
+ * {@code vidocq.https.*}, {@code vidocq.tls.*}, {@code vidocq.websocket.*}, and {@code vidocq.chappe.listeners} and
+ * {@code vidocq.chappe.listener.<name>.*} for Chappe's {@code listeners} and {@code listener.<name>.*}. What this
+ * class adds is the runtime's:</p>
  * <ul>
- *   <li>{@code vidocq.chappe.listeners} — CSV list of listeners (default: {@code default})</li>
- *   <li>{@code vidocq.chappe.listener.<name>.host} — host (default: {@code 0.0.0.0})</li>
- *   <li>{@code vidocq.chappe.listener.<name>.port} — port (default: 8080 for {@code default}, required otherwise)</li>
- *   <li>{@code vidocq.chappe.listener.<name>.tls.*} — the listener's own key material, the keys of
- *       {@code vidocq.tls.*}: it then speaks TLS (any listener but {@value ChappeListener#DEFAULT})</li>
- *   <li>{@code vidocq.chappe.listener.<name>.hsts.*} — the HSTS of such a listener, the keys of
- *       {@code vidocq.https.hsts.*} ({@link Hsts})</li>
- *   <li>{@code vidocq.https.*}, {@code vidocq.tls.*} and {@code vidocq.http.insecure-requests} — the
- *       {@value ChappeListener#HTTPS} listener, which serves the mounts of {@value ChappeListener#DEFAULT} over TLS,
- *       next to it or alone ({@link TlsConfiguration}); with {@code vidocq.http.insecure-requests=redirect} the
- *       {@value ChappeListener#DEFAULT} listener serves nothing itself and redirects every request to it
- *       ({@link HttpsRedirect}); {@code vidocq.https.hsts.*} adds a {@code Strict-Transport-Security} header to
- *       every response of the {@value ChappeListener#HTTPS} listener ({@link Hsts})</li>
- *   <li>{@code vidocq.http.proxy.*} — the reverse proxies the {@value ChappeListener#DEFAULT} and
- *       {@value ChappeListener#HTTPS} listeners trust to say the scheme, the client address and the host of a
- *       request, and {@code vidocq.chappe.listener.<name>.proxy.*} those of any other listener
- *       ({@link ProxySettings}, {@link ForwardedRequests}); none by default</li>
- *   <li>{@code vidocq.http.max-connections}, {@code vidocq.http.max-connections-per-address} and {@code
- *       vidocq.http.stream-idle-timeout} — the connection limit, the limit per client address (the trusted
- *       proxies of a listener exempt) and the gRPC stream idle bound of every listener, each on its own ({@link
- *       ServerLimits}); Chappe's defaults</li>
- *   <li>{@value #WEBSOCKET_ORIGINS_KEY} and {@value #WEBSOCKET_SAME_SCHEME_KEY} — the origins the native WebSocket
- *       routes accept besides the server's own, and whether that one must have the scheme of the connection</li>
+ *   <li>the listeners an extension declared, and the mounts of {@link ChappeMountPoint};</li>
  *   <li>{@value #PORT_FILE} — internal to the test launchers of {@code @VidocqTest} and
  *       {@code @VidocqIntegrationTest}: the file the default listener writes the port it bound to</li>
  * </ul>
@@ -107,6 +93,9 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
     /** The origins a native WebSocket handshake may come from, besides its own (Chappe {@code WebSocketOrigins}). */
     static final String WEBSOCKET_ORIGINS_KEY = "vidocq.websocket.allowed-origins";
 
+    /** What the default listener does with plain HTTP next to the HTTPS one (Chappe {@code InsecureRequests}). */
+    static final String INSECURE_REQUESTS_KEY = "vidocq.http.insecure-requests";
+
     /**
      * {@code true} makes the server's own origin match the scheme of the connection on the native WebSocket routes
      * (Chappe {@code WebSocketOrigins.requireSameScheme()}), as by default; {@code false} compares host and port only.
@@ -121,11 +110,6 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
      */
     static final String PORT_FILE = "vidocq.chappe.listener.default.port-file";
 
-    /** The host a listener binds when the configuration names none. */
-    private static final String DEFAULT_HOST = "0.0.0.0";
-    /** The port of the {@value ChappeListener#DEFAULT} listener when the configuration names none. */
-    private static final int DEFAULT_PORT = 8080;
-
     private final List<Server> servers = new ArrayList<>();
     /** The value of {@link #PORT_FILE}, or {@code null}. */
     private String portFile;
@@ -133,9 +117,9 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
     private final Map<String, InetSocketAddress> boundAddresses = new LinkedHashMap<>();
     private ChappeMountPoint mountPoint;
     /** The trusted proxies of the listeners that have some, by listener name. */
-    private Map<String, ProxySettings> proxies = Map.of();
-    /** The limits every listener's server applies. */
-    private ServerLimits limits = ServerLimits.DEFAULTS;
+    private Map<String, TrustedProxySettings> proxies = Map.of();
+    /** What Chappe read of the configuration: the limits every listener's server applies; {@code null} before. */
+    private ServerSettings settings;
 
     /** The listeners of {@link #servers}, same order: a restart records the address under the listener's name. */
     private final List<ChappeListener> serverListeners = new ArrayList<>();
@@ -197,57 +181,59 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
                 "vidocq.http.mount.*",
                 WEBSOCKET_ORIGINS_KEY,
                 WEBSOCKET_SAME_SCHEME_KEY,
-                TlsConfiguration.HTTPS_PREFIX + "*",
-                TlsConfiguration.TLS_PREFIX + "*",
-                TlsConfiguration.INSECURE_REQUESTS,
-                ServerLimits.MAX_CONNECTIONS_KEY,
-                ServerLimits.MAX_CONNECTIONS_PER_ADDRESS_KEY,
-                ServerLimits.STREAM_IDLE_TIMEOUT_KEY,
-                ProxySettings.HTTP_PREFIX + "*");
+                "vidocq.https.*",
+                "vidocq.tls.*",
+                INSECURE_REQUESTS_KEY,
+                "vidocq.http.max-connections",
+                "vidocq.http.max-connections-per-address",
+                "vidocq.http.stream-idle-timeout",
+                "vidocq.http.proxy.*");
     }
 
     @Override
     public void onStart(ExtensionContext context) {
         this.mountPoint = ChappeMountPoint.instance();
-        mountPoint.webSocketOrigins(webSocketOrigins(context.config()));
+        // Chappe reads and checks its settings before any server starts: a mistake in a key fails the boot with
+        // nothing listening.
+        ServerSettings read = ServerSettings.read(VidocqChappeSettings.of(context.config()));
+        this.settings = read;
+        mountPoint.webSocketOrigins(read.webSocketOrigins());
         this.portFile = context.config().getValue(PORT_FILE, String.class).orElse(null);
 
         // after the extensions' own listeners: a name the configuration shares with one of them fails here
-        List<ChappeListener> configured = resolveListeners(context.config());
-        for (ChappeListener l : configured) {
-            mountPoint.declareListener(l);
+        Map<String, TlsSettings> ownTls = new LinkedHashMap<>();
+        for (ListenerSettings listener : read.listeners()) {
+            mountPoint.declareListener(ChappeListener.http(listener.name(), listener.host(), listener.port()));
+            // A listener of the configuration with key material of its own, vidocq.chappe.listener.<name>.tls.*
+            listener.tls().ifPresent(tls -> ownTls.put(listener.name(), tls));
         }
-        TlsConfiguration.Https https = httpsListener(context.config(), configured);
-        // A listener of the configuration with key material of its own, vidocq.chappe.listener.<name>.tls.*
-        Map<String, TlsConfiguration.Https> ownTls = TlsConfiguration.ofListeners(context.config(), configured);
+        ListenerSettings https = httpsListener(read);
         mountPoint.freeze();
         UndeclaredListeners.check(mountPoint, context.config(), https != null);
-        // Read before any server starts, as the TLS keys: a mistake fails the boot with nothing listening.
-        this.proxies = proxies(context.config(), https != null);
-        this.limits = ServerLimits.from(context.config());
+        // Read before any server starts, as the TLS keys.
+        this.proxies = proxies(read, https != null);
 
         for (Runnable h : mountPoint.beforeStartHooks()) {
             runHookSilently(h, "beforeStart");
         }
 
-        // vidocq.http.insecure-requests says something once there is an HTTPS listener, which it needs.
-        InsecureRequests insecure = https == null ? InsecureRequests.ENABLED : InsecureRequests.from(context.config());
         Router defaultRouter = null;
         for (ChappeMountPoint.Declaration d : mountPoint.declarations()) {
             Router router = mountPoint.buildRouter(d.listener().name());
             if (ChappeListener.DEFAULT.equals(d.listener().name())) {
                 defaultRouter = router;
-                startDefault(d, router, insecure);
+                startDefault(d, router, read.insecureRequests());
             } else {
-                start(d.listener(), d.options(), withHsts(router, ownTls.get(d.listener().name())),
-                        ownTls.get(d.listener().name()));
+                TlsSettings tls = ownTls.get(d.listener().name());
+                start(d.listener(), d.options(), withHsts(router, tls), tls);
             }
         }
         if (https != null) {
             // The same router as the default listener: one set of routes, two transports.
             Router router = defaultRouter != null ? defaultRouter : mountPoint.buildRouter(ChappeListener.DEFAULT);
+            TlsSettings tls = https.tls().orElseThrow();
             start(new ChappeListener(ChappeListener.HTTPS, https.host(), https.port(), true), ListenerOptions.DEFAULTS,
-                    withHsts(router, https), https);
+                    withHsts(router, tls), tls);
         }
     }
 
@@ -257,7 +243,7 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
             case ENABLED -> start(declaration.listener(), declaration.options(), router, null);
             case REDIRECT -> startRedirecting(declaration, router);
             case DISABLED -> LOG.log(System.Logger.Level.DEBUG, LISTENER + declaration.listener().name()
-                    + "' is not started: its mounts are served over HTTPS only (" + InsecureRequests.KEY
+                    + "' is not started: its mounts are served over HTTPS only (" + INSECURE_REQUESTS_KEY
                     + "=disabled)");
         }
     }
@@ -272,21 +258,19 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
         bound.recordRedirecting(declaration.listener().name());
         Handler forwardedAsHttps = proxies.containsKey(declaration.listener().name()) ? router : null;
         start(declaration.listener(), declaration.options(),
-                new HttpsRedirect(() -> bound.boundPort(ChappeListener.HTTPS).orElse(-1), forwardedAsHttps), null);
+                ServerSettings.redirectToHttps(() -> bound.boundPort(ChappeListener.HTTPS).orElse(-1),
+                        forwardedAsHttps), null);
         LOG.log(System.Logger.Level.INFO, LISTENER + declaration.listener().name() + "' redirects every request to"
-                + " the '" + ChappeListener.HTTPS + "' listener (" + InsecureRequests.KEY + "=redirect)");
+                + " the '" + ChappeListener.HTTPS + "' listener (" + INSECURE_REQUESTS_KEY + "=redirect)");
     }
 
     /**
-     * The HTTPS listener of the configuration, or {@code null}; read before any server starts, so that a mistake in
-     * its keys fails the boot with nothing listening.
+     * The HTTPS listener of the configuration, or {@code null}.
      *
      * @throws IllegalStateException when another listener is named {@value ChappeListener#HTTPS}
      */
-    private TlsConfiguration.Https httpsListener(VidocqConfig config, List<ChappeListener> configured) {
-        String httpHost = configured.stream().filter(l -> ChappeListener.DEFAULT.equals(l.name()))
-                .map(ChappeListener::host).findFirst().orElse(DEFAULT_HOST);
-        TlsConfiguration.Https https = TlsConfiguration.from(config, httpHost).orElse(null);
+    private ListenerSettings httpsListener(ServerSettings read) {
+        ListenerSettings https = read.https().orElse(null);
         boolean nameTaken = mountPoint.declarations().stream()
                 .anyMatch(d -> ChappeListener.HTTPS.equals(d.listener().name()));
         if (https != null && nameTaken) {
@@ -303,11 +287,11 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
      * @param tls the TLS settings of the {@value ChappeListener#HTTPS} listener, or of a listener of the configuration
      *        with key material of its own, {@code null} for plain HTTP
      */
-    private void start(ChappeListener declared, ListenerOptions options, Handler served, TlsConfiguration.Https tls) {
+    private void start(ChappeListener declared, ListenerOptions options, Handler served, TlsSettings tls) {
         // What it speaks decides its URL: a declaration that asks for TLS without TLS settings is served plain.
         ChappeListener l = declared.tls() == (tls != null) ? declared
                 : new ChappeListener(declared.name(), declared.host(), declared.port(), tls != null);
-        ProxySettings trusted = proxies.get(declared.name());
+        TrustedProxySettings trusted = proxies.get(declared.name());
         // Outermost: HSTS, the redirect to HTTPS and the router all read the request the client sent.
         Handler handler = trusted == null ? served : trusted.apply(served);
         Server server;
@@ -332,7 +316,7 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
         recordBound(l, bound);
         recordTls(l, tls);
         if (trusted != null) {
-            mountPoint.recordProxies(l.name(), trusted.describe());
+            mountPoint.recordProxies(l.name(), trusted.description());
         }
 
         if (fellBack) {
@@ -357,21 +341,21 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
      * those that trust some. A range that holds every address is allowed, and said at WARNING: any client can
      * then write the scheme, the address and the host the application reads.
      *
-     * @throws IllegalArgumentException as {@link ProxySettings#ofListener}
+     * @throws IllegalArgumentException as Chappe's {@code ServerSettings.proxies}
      */
-    private Map<String, ProxySettings> proxies(VidocqConfig config, boolean https) {
+    private Map<String, TrustedProxySettings> proxies(ServerSettings read, boolean https) {
         List<String> names = new ArrayList<>();
         mountPoint.declarations().forEach(d -> names.add(d.listener().name()));
         if (https) {
             names.add(ChappeListener.HTTPS);
         }
-        Map<String, ProxySettings> byName = new LinkedHashMap<>();
+        Map<String, TrustedProxySettings> byName = new LinkedHashMap<>();
         for (String name : names) {
-            ProxySettings.ofListener(config, name).ifPresent(settings -> {
-                byName.put(name, settings);
-                if (settings.trusted().trustsEveryAddress()) {
+            read.proxies(name).ifPresent(trusted -> {
+                byName.put(name, trusted);
+                if (trusted.trustsEveryAddress()) {
                     LOG.log(System.Logger.Level.WARNING, LISTENER + name + "' trusts every address as a proxy ("
-                            + settings.trusted().describe() + "): any client can set the scheme, the address and the"
+                            + trusted.ranges() + "): any client can set the scheme, the address and the"
                             + " host its requests are seen with");
                 }
             });
@@ -380,20 +364,18 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
     }
 
     /** {@code router}, adding the HSTS header of {@code tls} when it has one, or {@code router} itself. */
-    private static Handler withHsts(Handler router, TlsConfiguration.Https tls) {
+    private static Handler withHsts(Handler router, TlsSettings tls) {
         // HSTS goes over TLS only: a browser ignores it over plain HTTP (RFC 6797 section 7.2).
-        return tls == null || tls.hsts() == null ? router : tls.hsts().apply(router);
+        return tls == null ? router : tls.withHsts(router);
     }
 
     /** Records what a started TLS listener speaks and the HSTS header it sends, for the startup report. */
-    private void recordTls(ChappeListener listener, TlsConfiguration.Https tls) {
+    private void recordTls(ChappeListener listener, TlsSettings tls) {
         if (tls == null) {
             return;
         }
-        mountPoint.recordTls(listener.name(), TlsMaterial.describe(tls.sslContext()));
-        if (tls.hsts() != null) {
-            mountPoint.recordHsts(listener.name(), tls.hsts().header());
-        }
+        mountPoint.recordTls(listener.name(), tls.description());
+        tls.hstsHeader().ifPresent(header -> mountPoint.recordHsts(listener.name(), header));
     }
 
     /** Records the address a listener bound, and writes the port of the default one to {@link #PORT_FILE}, if set. */
@@ -427,18 +409,18 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
     }
 
     private Server startServer(ChappeListener l, int port, ListenerOptions options, Handler router,
-                               TlsConfiguration.Https tls, ProxySettings trusted) {
-        Server.Builder builder = limits.applyTo(Server.builder())
+                               TlsSettings tls, TrustedProxySettings trusted) {
+        Server.Builder builder = settings.applyLimits(Server.builder())
                 .host(l.host())
                 .port(port)
                 .handler(router);
         if (trusted != null) {
             // A proxy's address carries every client it forwards: the limit per address is for the others.
-            builder.exemptFromAddressLimit(trusted.trusted()::contains);
+            trusted.applyTo(builder);
         }
         if (tls != null) {
             // Chappe negotiates h2 then http/1.1 by ALPN unless told otherwise.
-            builder.tls(tls.sslContext(), tls.clientAuth());
+            tls.applyTo(builder);
         }
         if (options.shutdownGracePeriod() != null) {
             builder.shutdownGracePeriod(options.shutdownGracePeriod());
@@ -495,78 +477,11 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
         ChappeMountPoint.uninstall();
     }
 
-    private static WebSocketOrigins webSocketOrigins(VidocqConfig config) {
-        String value = config.getValue(WEBSOCKET_ORIGINS_KEY, String.class).orElse(null);
-        WebSocketOrigins origins;
-        try {
-            origins = WebSocketOrigins.parse(value).configuredBy(WEBSOCKET_ORIGINS_KEY);
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException(WEBSOCKET_ORIGINS_KEY + " is invalid: " + e.getMessage(), e);
-        }
-        // true or false, ignoring case; absent or blank is on; anything else stops the start, naming the key.
-        return Hsts.flag(config, WEBSOCKET_SAME_SCHEME_KEY, true)
-                ? origins.requireSameScheme(WEBSOCKET_SAME_SCHEME_KEY) : origins;
-    }
-
+    /** The listeners of the configuration, as Chappe reads them (tests). */
     List<ChappeListener> resolveListeners(VidocqConfig config) {
-        List<String> names = config.getValues("vidocq.chappe.listeners", String.class);
-        if (names.isEmpty()) {
-            names = List.of(ChappeListener.DEFAULT);
-        }
-        List<ChappeListener> out = new ArrayList<>(names.size());
-        for (String raw : names) {
-            String name = raw.trim();
-            if (name.isEmpty()) continue;
-            boolean isDefault = ChappeListener.DEFAULT.equals(name);
-            String hostKey = "vidocq.chappe.listener." + name + ".host";
-            String portKey = "vidocq.chappe.listener." + name + ".port";
-            if (isDefault) {
-                hostKey = keyOrAlias(config, hostKey, HTTP_HOST_ALIAS);
-                portKey = keyOrAlias(config, portKey, HTTP_PORT_ALIAS);
-            }
-
-            String host = config.getValue(hostKey, String.class).orElse(DEFAULT_HOST);
-            Optional<Integer> port = config.getValue(portKey, Integer.class);
-            if (port.isEmpty() && !isDefault) {
-                throw new IllegalStateException(
-                        "Missing port configuration for listener '" + name + "' (" + portKey + ")");
-            }
-            out.add(ChappeListener.http(name, host, checkedPort(portKey, port.orElse(DEFAULT_PORT))));
-        }
-        return out;
-    }
-
-    private static int checkedPort(String key, int port) {
-        if (port < 0 || port > 65_535) {
-            throw new IllegalArgumentException(key + " must be a port, 0 to 65535, got '" + port + "'");
-        }
-        return port;
-    }
-
-    /**
-     * {@code key}, or its {@code alias}, whichever the source of highest ordinal sets: the alias
-     * of the system properties outranks the key of the application's {@code vidocq.properties}, as any other key
-     * would. Within one source the key wins, being the more specific. A configuration that lists no source keeps
-     * the key first (BUG-20261105-02).
-     */
-    private static String keyOrAlias(VidocqConfig config, String key, String alias) {
-        boolean aliasFirst = aliasSetHigher(config, key, alias);
-        String first = aliasFirst ? alias : key;
-        String second = aliasFirst ? key : alias;
-        return config.getValue(first).isPresent() ? first : second;
-    }
-
-    /** Whether the source of highest ordinal that sets {@code key} or {@code alias} sets the alias and not the key. */
-    private static boolean aliasSetHigher(VidocqConfig config, String key, String alias) {
-        for (ConfigSource source : config.getConfigSources()) {
-            if (source.getValue(key) != null) {
-                return false;
-            }
-            if (source.getValue(alias) != null) {
-                return true;
-            }
-        }
-        return false;
+        ChappeSettings ofConfig = VidocqChappeSettings.of(config);
+        return ServerSettings.read(ofConfig).listeners().stream()
+                .map(listener -> ChappeListener.http(listener.name(), listener.host(), listener.port())).toList();
     }
 
     /** The servers started, in start order (tests). */

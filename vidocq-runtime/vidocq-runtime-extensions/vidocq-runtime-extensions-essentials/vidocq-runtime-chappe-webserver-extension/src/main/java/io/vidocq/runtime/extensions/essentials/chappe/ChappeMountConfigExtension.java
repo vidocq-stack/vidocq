@@ -21,6 +21,7 @@ package io.vidocq.runtime.extensions.essentials.chappe;
 
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.WebSocketHandler;
+import io.vidocq.chappe.api.settings.MountSettings;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.MountConfig;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.MountHandlerProvider;
 import io.vidocq.runtime.spi.ExtensionContext;
@@ -28,14 +29,10 @@ import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.ServiceLoader;
-import java.util.Set;
-import java.util.TreeMap;
 
 /**
  * Read the config {@code vidocq.http.mount.<name>.*} and save each mount
@@ -107,8 +104,9 @@ public final class ChappeMountConfigExtension implements VidocqExtension {
     @Override
     public void onStart(ExtensionContext context) {
         VidocqConfig config = context.config();
-        Set<String> mountNames = collectMountNames(config);
-        if (mountNames.isEmpty()) {
+        // Chappe reads the declarations: which mounts there are, where and in which order.
+        List<MountSettings> declared = MountSettings.read(VidocqChappeSettings.of(config));
+        if (declared.isEmpty()) {
             return;
         }
 
@@ -116,17 +114,15 @@ public final class ChappeMountConfigExtension implements VidocqExtension {
         List<MountConfig> mounts = new ArrayList<>();
         Map<String, MountKeys> keysByMount = new HashMap<>();
 
-        for (String name : mountNames) {
+        for (MountSettings mount : declared) {
             MountKeys keys = new MountKeys(config);
-            keysByMount.put(name, keys);
-            String prefix = keys.getValue(PREFIX + name + SUFFIX_PATH, String.class, "/");
-            String listener = keys.getValue(PREFIX + name + ".listener", String.class, ChappeListener.DEFAULT);
-            String normalizedPrefix = normalizePrefix(prefix);
-            int priority = keys.getValue(PREFIX + name + ".priority", Integer.class,
-                    defaultPriority(normalizedPrefix));
-            mounts.add(new MountConfig(name, normalizedPrefix, listener, priority, keys, context));
+            keysByMount.put(mount.name(), keys);
+            // Chappe read them: not keys nobody knows
+            for (String suffix : List.of(SUFFIX_PATH, ".listener", ".priority")) {
+                keys.getValue(PREFIX + mount.name() + suffix);
+            }
+            mounts.add(new MountConfig(mount.name(), mount.path(), mount.listener(), mount.priority(), keys, context));
         }
-        mounts.sort(Comparator.comparingInt(MountConfig::priority).reversed());
 
         for (MountConfig m : mounts) {
             String type = m.property("type")
@@ -199,54 +195,6 @@ public final class ChappeMountConfigExtension implements VidocqExtension {
         LOG.log(System.Logger.Level.INFO,
                 "Mounted ''{0}'' (type=websocket) on listener={1} pattern={2} handler={3}",
                 m.name(), m.listener(), pattern, handlerClass);
-    }
-
-    private static Set<String> collectMountNames(VidocqConfig config) {
-        // The first segment after the prefix names the mount, and its .path key declares it.
-        Map<String, List<String>> keysByName = new TreeMap<>();
-        for (String key : config.getPropertyNames()) {
-            int dot = key.startsWith(PREFIX) ? key.indexOf('.', PREFIX.length()) : -1;
-            if (dot > PREFIX.length()) {
-                keysByName.computeIfAbsent(key.substring(PREFIX.length(), dot), _ -> new ArrayList<>()).add(key);
-            }
-        }
-        Set<String> names = new LinkedHashSet<>();
-        for (Map.Entry<String, List<String>> entry : keysByName.entrySet()) {
-            String name = entry.getKey();
-            List<String> keys = entry.getValue();
-            if (!keys.contains(PREFIX + name + SUFFIX_PATH)) {
-                throw undeclaredMount(name, keys);
-            }
-            names.add(name);
-        }
-        return names;
-    }
-
-    /**
-     * Keys of a mount without its {@code .path} used to be ignored without a word: a mount written with a
-     * guessed key served nothing, and a {@code restful} one still turned the automatic REST mount off.
-     */
-    private static IllegalStateException undeclaredMount(String name, List<String> keys) {
-        List<String> sorted = keys.stream().sorted().toList();
-        return new IllegalStateException(MOUNT + name + "' has no " + PREFIX + name + SUFFIX_PATH
-                + ", the key that declares a mount, so " + String.join(", ", sorted) + " would be ignored. Add "
-                + PREFIX + name + SUFFIX_PATH + " (/ for the root). A mount name has no dot.");
-    }
-
-    private static String normalizePrefix(String raw) {
-        if (raw == null || raw.isEmpty() || "/".equals(raw)) return "";
-        return raw.endsWith("/") ? raw.substring(0, raw.length() - 1) : raw;
-    }
-
-    /**
-     * Default priority derived from prefix length: one mount on one
-     * Longer prefix should win against a root catch-all. The mount {@code "/"}
-     * (normalized prefix {@code ""}) therefore has priority 0; {@code "/api"} takes precedence
-     * 4; {@code "/api/v2"} has priority 7. User can override via
-     * {@code vidocq.http.mount.<n>.priority=<int>}.
-     */
-    private static int defaultPriority(String normalizedPrefix) {
-        return normalizedPrefix.length();
     }
 
     private static Map<String, MountHandlerProvider> loadProviders() {

@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.runtime.extensions.essentials.chappe;
+package io.vidocq.chappe.api.settings;
 
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Request;
@@ -29,7 +29,7 @@ import java.util.function.IntPredicate;
 import java.util.function.IntSupplier;
 
 /**
- * The handler of the plain HTTP listener under {@code vidocq.http.insecure-requests=redirect}: every request is
+ * The handler of the plain HTTP listener under {@code http.insecure-requests=redirect}: every request is
  * answered with a {@code 308 Permanent Redirect} to the same URL over HTTPS, so that a client sends the same method
  * and body again. Nothing of the application is reached over plain HTTP.
  *

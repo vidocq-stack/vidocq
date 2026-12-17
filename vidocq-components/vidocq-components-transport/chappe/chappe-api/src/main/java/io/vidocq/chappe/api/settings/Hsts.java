@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.runtime.extensions.essentials.chappe;
+package io.vidocq.chappe.api.settings;
 
 import io.vidocq.chappe.api.Body;
 import io.vidocq.chappe.api.ConnectionUpgrade;
@@ -28,7 +28,6 @@ import io.vidocq.chappe.api.Headers;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.StatusCode;
 import io.vidocq.chappe.api.WebSocketUpgrade;
-import io.vidocq.runtime.spi.config.VidocqConfig;
 
 import java.time.Duration;
 import java.time.format.DateTimeParseException;
@@ -38,8 +37,8 @@ import java.util.Optional;
 
 /**
  * HTTP Strict Transport Security (RFC 6797) of a TLS listener: the {@code Strict-Transport-Security} header it adds
- * to every response, read from {@code vidocq.https.hsts.*} for the {@value ChappeListener#HTTPS} listener and from
- * {@code vidocq.chappe.listener.<name>.hsts.*} for a listener of the configuration with key material of its own.
+ * to every response, read from {@code https.hsts.*} for the {@value ListenerSettings#HTTPS} listener and from
+ * {@code listener.<name>.hsts.*} for a listener of the configuration with key material of its own.
  *
  * <ul>
  *   <li>{@value #MAX_AGE_KEY} — an ISO-8601 duration, such as {@code P365D}, sent in seconds; unset, no header.
@@ -74,38 +73,41 @@ record Hsts(Duration maxAge, boolean includeSubDomains, boolean preload) {
     static final List<String> KEYS = List.of(MAX_AGE_KEY, INCLUDE_SUB_DOMAINS_KEY, PRELOAD_KEY);
 
     /**
-     * Reads the HSTS keys of {@code prefix}, such as {@code vidocq.https.hsts.}.
+     * Reads the HSTS keys of {@code prefix}, such as {@code https.hsts.}.
      *
      * @return the settings, empty when no key of the prefix is set
      * @throws IllegalArgumentException naming the key, when a key is unknown or invalid, a flag is set without a
      *         max-age, or {@value #PRELOAD_KEY} is asked without {@value #INCLUDE_SUB_DOMAINS_KEY} and a one-year
      *         max-age
      */
-    static Optional<Hsts> read(VidocqConfig config, String prefix) {
-        List<String> set = TlsMaterial.keysSet(config, prefix, KEYS);
+    static Optional<Hsts> read(ChappeSettings settings, String prefix) {
+        List<String> set = TlsMaterial.keysSet(settings, prefix, KEYS);
         if (set.isEmpty()) {
             return Optional.empty();
         }
         for (String name : set) {
             if (!KEYS.contains(name.substring(prefix.length()))) {
-                throw new IllegalArgumentException(name + " is not a key of HSTS: " + prefix + MAX_AGE_KEY + ", "
-                        + prefix + INCLUDE_SUB_DOMAINS_KEY + ", " + prefix + PRELOAD_KEY);
+                throw new IllegalArgumentException(settings.name(name) + " is not a key of HSTS: "
+                        + settings.name(prefix + MAX_AGE_KEY) + ", " + settings.name(prefix + INCLUDE_SUB_DOMAINS_KEY)
+                        + ", " + settings.name(prefix + PRELOAD_KEY));
             }
         }
-        Optional<String> rawMaxAge = TlsMaterial.value(config, prefix + MAX_AGE_KEY);
+        Optional<String> rawMaxAge = TlsMaterial.value(settings, prefix + MAX_AGE_KEY);
         if (rawMaxAge.isEmpty()) {
-            throw new IllegalArgumentException(String.join(", ", set) + " set, but no " + prefix + MAX_AGE_KEY
+            throw new IllegalArgumentException(TlsMaterial.named(settings, set) + " set, but no "
+                    + settings.name(prefix + MAX_AGE_KEY)
                     + ": HSTS is sent once it has a max-age, such as P365D");
         }
-        Duration maxAge = maxAge(prefix + MAX_AGE_KEY, rawMaxAge.get());
-        boolean includeSubDomains = flag(config, prefix + INCLUDE_SUB_DOMAINS_KEY);
-        boolean preload = flag(config, prefix + PRELOAD_KEY);
+        Duration maxAge = maxAge(settings.name(prefix + MAX_AGE_KEY), rawMaxAge.get());
+        boolean includeSubDomains = flag(settings, prefix + INCLUDE_SUB_DOMAINS_KEY);
+        boolean preload = flag(settings, prefix + PRELOAD_KEY);
         if (preload && !includeSubDomains) {
-            throw new IllegalArgumentException(prefix + PRELOAD_KEY + " needs " + prefix + INCLUDE_SUB_DOMAINS_KEY
-                    + "=true, as the preload lists of the browsers do");
+            throw new IllegalArgumentException(settings.name(prefix + PRELOAD_KEY) + " needs "
+                    + settings.name(prefix + INCLUDE_SUB_DOMAINS_KEY) + "=true, as the preload lists of the browsers do");
         }
         if (preload && maxAge.compareTo(ONE_YEAR) < 0) {
-            throw new IllegalArgumentException(prefix + PRELOAD_KEY + " needs a " + prefix + MAX_AGE_KEY
+            throw new IllegalArgumentException(settings.name(prefix + PRELOAD_KEY) + " needs a "
+                    + settings.name(prefix + MAX_AGE_KEY)
                     + " of at least one year (P365D), as the preload lists of the browsers do, got '"
                     + rawMaxAge.get() + "'");
         }
@@ -131,8 +133,8 @@ record Hsts(Duration maxAge, boolean includeSubDomains, boolean preload) {
      *
      * @throws IllegalArgumentException naming the key, for any other value
      */
-    static boolean flag(VidocqConfig config, String key) {
-        return flag(config, key, false);
+    static boolean flag(ChappeSettings settings, String key) {
+        return flag(settings, key, false);
     }
 
     /**
@@ -141,15 +143,16 @@ record Hsts(Duration maxAge, boolean includeSubDomains, boolean preload) {
      *
      * @throws IllegalArgumentException naming the key, for any other value
      */
-    static boolean flag(VidocqConfig config, String key, boolean absent) {
-        Optional<String> raw = TlsMaterial.value(config, key);
+    static boolean flag(ChappeSettings settings, String key, boolean absent) {
+        Optional<String> raw = TlsMaterial.value(settings, key);
         if (raw.isEmpty()) {
             return absent;
         }
         return switch (raw.get().toLowerCase(Locale.ROOT)) {
             case "true" -> true;
             case "false" -> false;
-            default -> throw new IllegalArgumentException(key + " is true or false, got '" + raw.get() + "'");
+            default -> throw new IllegalArgumentException(settings.name(key) + " is true or false, got '" + raw.get()
+                    + "'");
         };
     }
 

@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.runtime.extensions.essentials.chappe;
+package io.vidocq.chappe.api.settings;
 
 import io.vidocq.chappe.api.ClientAuth;
 import org.junit.jupiter.api.AfterAll;
@@ -367,7 +367,7 @@ class TlsConfigurationTest {
 
     @Test
     void anUnknownTlsKeyOfANamedListenerFails() {
-        ChappeListener admin = ChappeListener.http("admin", "127.0.0.1", 9443);
+        TlsConfiguration.Placed admin = new TlsConfiguration.Placed("admin", "127.0.0.1", 9443);
         TestConfig config = TestConfig.of(Map.of(
                 "vidocq.chappe.listener.admin.tls.cert", files.serverCert.toString(),
                 "vidocq.chappe.listener.admin.tls.key", files.serverKey.toString(),
@@ -476,7 +476,7 @@ class TlsConfigurationTest {
 
     @Test
     void aNamedListenerTakesItsOwnKeyMaterial() {
-        ChappeListener admin = ChappeListener.http("admin", "127.0.0.1", 9443);
+        TlsConfiguration.Placed admin = new TlsConfiguration.Placed("admin", "127.0.0.1", 9443);
         TlsConfiguration.Https https = TlsConfiguration.ofListener(TestConfig.of(Map.of(
                 "vidocq.chappe.listener.admin.tls.key-store", files.serverStore.toString(),
                 "vidocq.chappe.listener.admin.tls.key-store-password", TlsFiles.PASSWORD,
@@ -493,14 +493,14 @@ class TlsConfigurationTest {
 
     @Test
     void aNamedListenerWithoutKeyMaterialStaysPlainWhateverTheHttpsListenerHas() {
-        ChappeListener admin = ChappeListener.http("admin", "127.0.0.1", 9090);
+        TlsConfiguration.Placed admin = new TlsConfiguration.Placed("admin", "127.0.0.1", 9090);
 
         assertTrue(TlsConfiguration.ofListener(TestConfig.of(pem()), admin).isEmpty());
     }
 
     @Test
     void aTlsKeyOfANamedListenerWithoutKeyMaterialFails() {
-        ChappeListener admin = ChappeListener.http("admin", "127.0.0.1", 9090);
+        TlsConfiguration.Placed admin = new TlsConfiguration.Placed("admin", "127.0.0.1", 9090);
         TestConfig config = TestConfig.of(Map.of("vidocq.chappe.listener.admin.tls.client-auth", "required"));
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
@@ -511,7 +511,7 @@ class TlsConfigurationTest {
 
     @Test
     void aFailureOfANamedListenerNamesItsOwnKeys() {
-        ChappeListener admin = ChappeListener.http("admin", "127.0.0.1", 9090);
+        TlsConfiguration.Placed admin = new TlsConfiguration.Placed("admin", "127.0.0.1", 9090);
         TestConfig config = TestConfig.of(Map.of(
                 "vidocq.chappe.listener.admin.tls.key-store", files.serverStore.toString()));
 
@@ -523,7 +523,7 @@ class TlsConfigurationTest {
     @Test
     void theDefaultListenerTakesNoKeyMaterialOfItsOwn() {
         // Its mounts go over TLS through the https listener of vidocq.tls.*, next to it or alone.
-        ChappeListener byDefault = ChappeListener.http(ChappeListener.DEFAULT, "127.0.0.1", 8080);
+        TlsConfiguration.Placed byDefault = new TlsConfiguration.Placed(ListenerSettings.DEFAULT, "127.0.0.1", 8080);
         TestConfig config = TestConfig.of(Map.of(
                 "vidocq.chappe.listener.default.tls.cert", files.serverCert.toString(),
                 "vidocq.chappe.listener.default.tls.key", files.serverKey.toString()));
@@ -536,7 +536,7 @@ class TlsConfigurationTest {
     @Test
     void aNamedListenerTakesItsKeyMaterialAndHstsFromEnvironmentVariables() {
         // The environment lists VIDOCQ_CHAPPE_LISTENER_ADMIN_TLS_CERT, never the dotted key: only a read finds it.
-        ChappeListener admin = ChappeListener.http("admin", "127.0.0.1", 9443);
+        TlsConfiguration.Placed admin = new TlsConfiguration.Placed("admin", "127.0.0.1", 9443);
         TestConfig config = TestConfig.ofEnvironment(Map.of(
                 "VIDOCQ_CHAPPE_LISTENER_ADMIN_TLS_CERT", files.serverCert.toString(),
                 "VIDOCQ_CHAPPE_LISTENER_ADMIN_TLS_KEY", files.serverKey.toString(),
@@ -550,7 +550,7 @@ class TlsConfigurationTest {
 
     @Test
     void aTlsKeyOfANamedListenerInTheEnvironmentWithoutKeyMaterialFails() {
-        ChappeListener admin = ChappeListener.http("admin", "127.0.0.1", 9090);
+        TlsConfiguration.Placed admin = new TlsConfiguration.Placed("admin", "127.0.0.1", 9090);
         TestConfig config = TestConfig.ofEnvironment(Map.of(
                 "VIDOCQ_CHAPPE_LISTENER_ADMIN_TLS_KEY_STORE_PASSWORD", TlsFiles.PASSWORD));
 
@@ -562,7 +562,7 @@ class TlsConfigurationTest {
 
     @Test
     void anHstsKeyOfAPlainNamedListenerInTheEnvironmentFails() {
-        ChappeListener admin = ChappeListener.http("admin", "127.0.0.1", 9090);
+        TlsConfiguration.Placed admin = new TlsConfiguration.Placed("admin", "127.0.0.1", 9090);
         TestConfig config = TestConfig.ofEnvironment(Map.of("VIDOCQ_CHAPPE_LISTENER_ADMIN_HSTS_MAX_AGE", "P365D"));
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,

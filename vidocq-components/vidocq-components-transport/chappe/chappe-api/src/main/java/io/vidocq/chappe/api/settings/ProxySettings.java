@@ -17,10 +17,9 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.runtime.extensions.essentials.chappe;
+package io.vidocq.chappe.api.settings;
 
 import io.vidocq.chappe.api.Handler;
-import io.vidocq.runtime.spi.config.VidocqConfig;
 
 import java.util.List;
 import java.util.Locale;
@@ -39,17 +38,17 @@ import java.util.Optional;
  *       as the client sent it.</li>
  * </ul>
  *
- * <p>The keys are those of {@value #HTTP_PREFIX} for the {@value ChappeListener#DEFAULT} listener and the
- * {@value ChappeListener#HTTPS} one, which serve the same mounts, and of
- * {@code vidocq.chappe.listener.<name>.proxy.} for any other listener.
+ * <p>The keys are those of {@value #HTTP_PREFIX} for the {@value ListenerSettings#DEFAULT} listener and the
+ * {@value ListenerSettings#HTTPS} one, which serve the same mounts, and of
+ * {@code listener.<name>.proxy.} for any other listener.
  *
  * @param trusted the proxies whose headers are read
  * @param style   the headers they write
  */
 record ProxySettings(TrustedProxies trusted, Style style) {
 
-    /** The keys of the {@value ChappeListener#DEFAULT} and {@value ChappeListener#HTTPS} listeners. */
-    static final String HTTP_PREFIX = "vidocq.http.proxy.";
+    /** The keys of the {@value ListenerSettings#DEFAULT} and {@value ListenerSettings#HTTPS} listeners. */
+    static final String HTTP_PREFIX = "http.proxy.";
     static final String TRUSTED_KEY = "trusted";
     static final String HEADERS_KEY = "headers";
 
@@ -91,21 +90,21 @@ record ProxySettings(TrustedProxies trusted, Style style) {
      * @param listenerName the name of the listener
      * @return the settings, empty when the listener trusts no proxy
      * @throws IllegalArgumentException as {@link #read}, or when a key of
-     *         {@code vidocq.chappe.listener.<name>.proxy.} is set for the {@value ChappeListener#DEFAULT} or the
-     *         {@value ChappeListener#HTTPS} listener, whose keys are those of {@value #HTTP_PREFIX}
+     *         {@code listener.<name>.proxy.} is set for the {@value ListenerSettings#DEFAULT} or the
+     *         {@value ListenerSettings#HTTPS} listener, whose keys are those of {@value #HTTP_PREFIX}
      */
-    static Optional<ProxySettings> ofListener(VidocqConfig config, String listenerName) {
+    static Optional<ProxySettings> ofListener(ChappeSettings settings, String listenerName) {
         String prefix = TlsConfiguration.LISTENER_PREFIX + listenerName + ".proxy.";
-        if (!ChappeListener.DEFAULT.equals(listenerName) && !ChappeListener.HTTPS.equals(listenerName)) {
-            return read(config, prefix);
+        if (!ListenerSettings.DEFAULT.equals(listenerName) && !ListenerSettings.HTTPS.equals(listenerName)) {
+            return read(settings, prefix);
         }
-        List<String> set = TlsMaterial.keysSet(config, prefix, KEYS);
+        List<String> set = TlsMaterial.keysSet(settings, prefix, KEYS);
         if (!set.isEmpty()) {
-            throw new IllegalArgumentException(String.join(", ", set) + " set, but the proxies of the "
-                    + ChappeListener.DEFAULT + " and " + ChappeListener.HTTPS + " listeners are those of "
-                    + HTTP_PREFIX + "*");
+            throw new IllegalArgumentException(TlsMaterial.named(settings, set) + " set, but the proxies of the "
+                    + ListenerSettings.DEFAULT + " and " + ListenerSettings.HTTPS + " listeners are those of "
+                    + settings.name(HTTP_PREFIX) + "*");
         }
-        return read(config, HTTP_PREFIX);
+        return read(settings, HTTP_PREFIX);
     }
 
     /**
@@ -115,25 +114,27 @@ record ProxySettings(TrustedProxies trusted, Style style) {
      * @throws IllegalArgumentException naming the key, when a key is unknown or invalid, or {@value #HEADERS_KEY}
      *         is set without {@value #TRUSTED_KEY}
      */
-    static Optional<ProxySettings> read(VidocqConfig config, String prefix) {
-        List<String> set = TlsMaterial.keysSet(config, prefix, KEYS);
+    static Optional<ProxySettings> read(ChappeSettings settings, String prefix) {
+        List<String> set = TlsMaterial.keysSet(settings, prefix, KEYS);
         if (set.isEmpty()) {
             return Optional.empty();
         }
         for (String name : set) {
             if (!KEYS.contains(name.substring(prefix.length()))) {
-                throw new IllegalArgumentException(name + " is not a key of the trusted proxies: " + prefix
-                        + TRUSTED_KEY + ", " + prefix + HEADERS_KEY);
+                throw new IllegalArgumentException(settings.name(name) + " is not a key of the trusted proxies: "
+                        + settings.name(prefix + TRUSTED_KEY) + ", " + settings.name(prefix + HEADERS_KEY));
             }
         }
-        Optional<String> trusted = TlsMaterial.value(config, prefix + TRUSTED_KEY);
+        Optional<String> trusted = TlsMaterial.value(settings, prefix + TRUSTED_KEY);
         if (trusted.isEmpty()) {
-            throw new IllegalArgumentException(prefix + HEADERS_KEY + " set, but no " + prefix + TRUSTED_KEY
+            throw new IllegalArgumentException(settings.name(prefix + HEADERS_KEY) + " set, but no "
+                    + settings.name(prefix + TRUSTED_KEY)
                     + ": the headers are read from the proxies it lists, such as 10.0.0.0/8, ::1");
         }
-        Style style = TlsMaterial.value(config, prefix + HEADERS_KEY)
-                .map(raw -> Style.read(prefix + HEADERS_KEY, raw)).orElse(Style.FORWARDED);
-        return Optional.of(new ProxySettings(TrustedProxies.parse(prefix + TRUSTED_KEY, trusted.get()), style));
+        Style style = TlsMaterial.value(settings, prefix + HEADERS_KEY)
+                .map(raw -> Style.read(settings.name(prefix + HEADERS_KEY), raw)).orElse(Style.FORWARDED);
+        return Optional.of(new ProxySettings(
+                TrustedProxies.parse(settings.name(prefix + TRUSTED_KEY), trusted.get()), style));
     }
 
     /** What the startup report says: {@code Forwarded from 10.0.0.0/8, ::1}. */

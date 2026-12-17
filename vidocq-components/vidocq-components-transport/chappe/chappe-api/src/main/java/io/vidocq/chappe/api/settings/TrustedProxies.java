@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.runtime.extensions.essentials.chappe;
+package io.vidocq.chappe.api.settings;
 
 import java.net.InetAddress;
 import java.util.ArrayList;
@@ -25,7 +25,7 @@ import java.util.List;
 
 /**
  * The proxies a listener trusts to say who the client is: the addresses and CIDR ranges of
- * {@code vidocq.http.proxy.trusted}, such as {@code 10.0.0.0/8, 192.168.1.10, ::1}.
+ * {@code http.proxy.trusted}, such as {@code 10.0.0.0/8, 192.168.1.10, ::1}.
  *
  * <p>Only IP literals are read: a host name is refused, since resolving it would let whoever answers the DNS
  * decide who is trusted. An IPv4 range never holds an IPv6 address, nor the reverse; an IPv4-mapped IPv6 address

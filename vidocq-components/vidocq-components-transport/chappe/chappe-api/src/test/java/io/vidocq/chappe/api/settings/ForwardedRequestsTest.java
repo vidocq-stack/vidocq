@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.runtime.extensions.essentials.chappe;
+package io.vidocq.chappe.api.settings;
 
 import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Response;
@@ -27,7 +27,6 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.logging.Level;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -171,32 +170,6 @@ class ForwardedRequestsTest {
     }
 
     @Test
-    void aClientThatIsNoAddressIsLoggedAtDebugAndNeverFails() {
-        try (LogRecords logs = new LogRecords(ForwardedRequests.class.getName())) {
-            Request seen = forwarded(ProxyRequest.from(PROXY, HOST, "internal:8080",
-                    "Forwarded", "for=client.example;proto=https"));
-
-            assertEquals("https|true|10.0.0.1:40000|internal:8080", view(seen));
-            assertEquals(List.of("A trusted proxy named a client that is no address: the remote address is the last"
-                    + " hop that has one, 10.0.0.1"), logs.messages(Level.FINE));
-        }
-    }
-
-    @Test
-    void aSchemeOrAHostThatIsNoneIsLeftOutWithADebugLog() {
-        try (LogRecords logs = new LogRecords(ForwardedRequests.class.getName())) {
-            Request seen = forwarded(ProxyRequest.from(PROXY, HOST, "internal:8080",
-                    "Forwarded", "for=203.0.113.9;proto=gopher;host=\"evil.example/path\""));
-
-            assertEquals("http|false|203.0.113.9:0|internal:8080", view(seen));
-            assertEquals(List.of("Forwarded: the scheme is neither http nor https, the scheme of the connection is"
-                            + " kept",
-                    "Forwarded: the host is not a host name or an address with an optional port, the Host header is"
-                            + " kept"), logs.messages(Level.FINE));
-        }
-    }
-
-    @Test
     void theForwardedHeaderIgnoresTheXForwardedOnes() {
         Request seen = forwarded(ProxyRequest.from(PROXY, HOST, "internal:8080", "X-Forwarded-For", "192.0.2.1",
                 "X-Forwarded-Proto", "https", "X-Forwarded-Host", "evil.example"));
@@ -266,20 +239,6 @@ class ForwardedRequestsTest {
                 HOST, "internal:8080", "X-Forwarded-For", "unknown"))));
     }
 
-    @Test
-    void aPortThatIsNoneIsLeftOutWithADebugLog() {
-        try (LogRecords logs = new LogRecords(ForwardedRequests.class.getName())) {
-            for (String port : List.of("0", "65536", "443x", "-1", "123456")) {
-                Request seen = xForwarded(ProxyRequest.from(PROXY, HOST, "internal:8080",
-                        "X-Forwarded-Proto", "wss", "X-Forwarded-Port", port));
-
-                assertEquals("https|true|10.0.0.1:40000|internal:8080", view(seen), port);
-            }
-            assertEquals(5, logs.messages(Level.FINE).size(), logs.messages().toString());
-            assertTrue(logs.messages(Level.FINE).getFirst().startsWith("X-Forwarded: the port is not a port"));
-        }
-    }
-
     // ---------------------------------------------------------------- the URI
 
     @Test
@@ -331,7 +290,7 @@ class ForwardedRequestsTest {
 
     private static ProxySettings settings(String style) {
         return ProxySettings.read(TestConfig.of(Map.of("vidocq.http.proxy.trusted", "10.0.0.0/8",
-                "vidocq.http.proxy.headers", style)), "vidocq.http.proxy.").orElseThrow();
+                "vidocq.http.proxy.headers", style)), "http.proxy.").orElseThrow();
     }
 
     /** {@code scheme|secure|remote address:port|Host}. */

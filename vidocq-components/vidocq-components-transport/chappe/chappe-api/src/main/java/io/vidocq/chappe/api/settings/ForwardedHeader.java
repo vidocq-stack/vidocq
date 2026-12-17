@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.runtime.extensions.essentials.chappe;
+package io.vidocq.chappe.api.settings;
 
 import java.net.InetAddress;
 import java.util.ArrayList;
@@ -43,11 +43,11 @@ final class ForwardedHeader {
     static final String NAME = "Forwarded";
 
     private static final int MAX_PORT = 65_535;
-    /** The parameters the runtime reads, in the order of the components of {@link Element}. */
+    /** The parameters Chappe reads, in the order of the components of {@link Element}. */
     private static final List<String> READ = List.of("for", "proto", "host");
 
     /**
-     * Who a hop was: an address and a port, or nobody the runtime can name.
+     * Who a hop was: an address and a port, or nobody Chappe can name.
      *
      * @param address   the address, {@code null} for {@code unknown}, an obfuscated identifier ({@code _hidden}) or
      *                  a value that is no address
@@ -153,7 +153,7 @@ final class ForwardedHeader {
             if (value == null) {
                 return Element.MALFORMED;
             }
-            // by, and the extensions: nothing the runtime reads
+            // by, and the extensions: nothing Chappe reads
             int index = READ.indexOf(pair.substring(0, equals).trim().toLowerCase(Locale.ROOT));
             if (index >= 0) {
                 if (read[index] != null) {

@@ -17,17 +17,16 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.runtime.extensions.essentials.chappe;
+package io.vidocq.chappe.api.settings;
 
-import io.vidocq.runtime.spi.config.VidocqConfig;
 
 import java.util.Locale;
 
 /**
- * {@value #KEY}: what the {@value ChappeListener#DEFAULT} listener does with a request over plain HTTP when the
+ * {@value #KEY}: what the {@value ListenerSettings#DEFAULT} listener does with a request over plain HTTP when the
  * application also listens over HTTPS.
  */
-enum InsecureRequests {
+public enum InsecureRequests {
 
     /** Plain HTTP is served like HTTPS: the default. */
     ENABLED,
@@ -36,21 +35,21 @@ enum InsecureRequests {
     /** No plain HTTP listener: the mounts of the default listener are served over HTTPS only. */
     DISABLED;
 
-    static final String KEY = "vidocq.http.insecure-requests";
+    static final String KEY = "http.insecure-requests";
 
     /**
      * Reads {@value #KEY}.
      *
      * @throws IllegalArgumentException when the value is none of {@code enabled}, {@code redirect}, {@code disabled}
      */
-    static InsecureRequests from(VidocqConfig config) {
-        String raw = config.getValue(KEY, String.class).map(String::trim).filter(v -> !v.isEmpty()).orElse("enabled");
+    static InsecureRequests from(ChappeSettings settings) {
+        String raw = TlsMaterial.value(settings, KEY).orElse("enabled");
         return switch (raw.toLowerCase(Locale.ROOT)) {
             case "enabled" -> ENABLED;
             case "redirect" -> REDIRECT;
             case "disabled" -> DISABLED;
-            default -> throw new IllegalArgumentException(KEY + " is one of enabled, redirect, disabled, got '" + raw
-                    + "'");
+            default -> throw new IllegalArgumentException(settings.name(KEY)
+                    + " is one of enabled, redirect, disabled, got '" + raw + "'");
         };
     }
 }

@@ -23,14 +23,12 @@ import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.HttpMethod;
 import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Response;
-import io.vidocq.chappe.api.StaticFileHandler;
+import io.vidocq.chappe.api.settings.MountSettings;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.ChainableHandler;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.MountConfig;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.MountHandlerProvider;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.MountOrder;
 
-import java.nio.file.Path;
-import java.util.Optional;
 
 /**
  * Provider builtin serving static content via {@link StaticFileHandler}.
@@ -54,31 +52,12 @@ public final class StaticMountHandlerProvider implements MountHandlerProvider {
         return "static";
     }
 
+    /** Chappe builds the handler from the keys of the mount: {@code MountSettings.staticFiles()}. */
     @Override
     public Handler create(MountConfig cfg) {
-        StaticFileHandler.Builder b = StaticFileHandler.builder()
-                .indexFile(cfg.property("index", String.class, "index.html"))
-                .cleanUrls(cfg.property("clean-urls", Boolean.class, Boolean.FALSE));
-
-        Optional<String> classpath = cfg.property("classpath");
-        Optional<String> filesystem = cfg.property("filesystem");
-
-        if (classpath.isPresent() && filesystem.isPresent()) {
-            throw new IllegalStateException(
-                    "Mount '" + cfg.name() + "' declares both classpath and filesystem — pick one.");
-        }
-        if (classpath.isEmpty() && filesystem.isEmpty()) {
-            throw new IllegalStateException(
-                    "Mount '" + cfg.name() + "' (type=static) requires either "
-                            + "vidocq.http.mount." + cfg.name() + ".classpath or .filesystem");
-        }
-        classpath.ifPresent(b::addClasspath);
-        filesystem.ifPresent(p -> b.addPath(Path.of(p)));
-
-        cfg.property("cache-control").ifPresent(b::cacheControl);
-        b.cacheInMemory(cfg.property("cache-in-memory", Boolean.class, Boolean.FALSE));
-
-        return passingOnWhatItLacks(b.build());
+        // through the configuration of the mount, which remembers the keys it was asked for
+        return passingOnWhatItLacks(
+                MountSettings.of(VidocqChappeSettings.of(cfg.vidocqConfig()), cfg.name()).staticFiles());
     }
 
     @Override

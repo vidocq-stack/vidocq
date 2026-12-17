@@ -22,6 +22,8 @@ package io.vidocq.runtime.extensions.essentials.chappe;
 import io.vidocq.runtime.spi.config.ConfigSource;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -42,7 +44,15 @@ final class MountKeys implements VidocqConfig {
 
     /** The keys of {@code prefix} that are set and were not asked for, sorted. */
     List<String> unread(String prefix) {
-        return TlsMaterial.keysSet(config, prefix).stream().filter(key -> !asked.contains(key)).toList();
+        List<String> unread = new ArrayList<>();
+        for (String key : config.getPropertyNames()) {
+            if (key.startsWith(prefix) && !asked.contains(key)
+                    && config.getValue(key).filter(value -> !value.isBlank()).isPresent()) {
+                unread.add(key);
+            }
+        }
+        Collections.sort(unread);
+        return unread;
     }
 
     @Override

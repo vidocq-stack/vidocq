@@ -17,14 +17,14 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.runtime.extensions.essentials.chappe;
+package io.vidocq.chappe.api.settings;
 
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Headers;
 import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Response;
-import io.vidocq.runtime.extensions.essentials.chappe.ForwardedHeader.Element;
-import io.vidocq.runtime.extensions.essentials.chappe.ForwardedHeader.Node;
+import io.vidocq.chappe.api.settings.ForwardedHeader.Element;
+import io.vidocq.chappe.api.settings.ForwardedHeader.Node;
 
 import java.net.InetSocketAddress;
 import java.util.ArrayList;

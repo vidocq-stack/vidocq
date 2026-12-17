@@ -17,10 +17,9 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.runtime.extensions.essentials.chappe;
+package io.vidocq.chappe.api.settings;
 
 import io.vidocq.chappe.api.ClientAuth;
-import io.vidocq.runtime.spi.config.VidocqConfig;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -61,8 +60,8 @@ import javax.net.ssl.TrustManagerFactory;
 
 /**
  * The TLS settings of one listener, read from the keys of one prefix into an {@link SSLContext} with the JDK alone:
- * {@code vidocq.tls.} for the {@value ChappeListener#HTTPS} listener, {@code vidocq.chappe.listener.<name>.tls.} for a
- * listener of {@code vidocq.chappe.listeners}. The keys are the same after either prefix.
+ * {@code tls.} for the {@value ListenerSettings#HTTPS} listener, {@code listener.<name>.tls.} for a
+ * listener of {@code listeners}. The keys are the same after either prefix.
  *
  * <p>The server's key material is either a PEM certificate chain and its PKCS#8 key ({@value #CERT}, {@value #KEY},
  * and {@value #KEY_PASSWORD} for an encrypted key), or a key store ({@value #KEY_STORE},
@@ -72,10 +71,10 @@ import javax.net.ssl.TrustManagerFactory;
  * <p>A message of a failure names keys and files, never the value of a password. The passwords are read into
  * arrays wiped once used; the configuration itself still holds them as strings.
  *
- * @param config the configuration
+ * @param settings the configuration
  * @param prefix the prefix of the keys, ending with a dot
  */
-record TlsMaterial(VidocqConfig config, String prefix) {
+record TlsMaterial(ChappeSettings settings, String prefix) {
 
     static final String CERT = "cert";
     static final String KEY = "key";
@@ -120,8 +119,8 @@ record TlsMaterial(VidocqConfig config, String prefix) {
      * @return the settings, empty when the configuration gives no key material under the prefix
      * @throws IllegalArgumentException when a key is unknown or invalid, a file cannot be read or a password is wrong
      */
-    static Optional<Tls> read(VidocqConfig config, String prefix) {
-        return new TlsMaterial(config, prefix).read();
+    static Optional<Tls> read(ChappeSettings settings, String prefix) {
+        return new TlsMaterial(settings, prefix).read();
     }
 
     /**
@@ -132,10 +131,10 @@ record TlsMaterial(VidocqConfig config, String prefix) {
      *
      * @param known the keys of the prefix, without it
      */
-    static List<String> keysSet(VidocqConfig config, String prefix, List<String> known) {
-        TreeSet<String> set = new TreeSet<>(keysSet(config, prefix));
+    static List<String> keysSet(ChappeSettings settings, String prefix, List<String> known) {
+        TreeSet<String> set = new TreeSet<>(keysSet(settings, prefix));
         for (String key : known) {
-            if (value(config, prefix + key).isPresent()) {
+            if (value(settings, prefix + key).isPresent()) {
                 set.add(prefix + key);
             }
         }
@@ -144,13 +143,13 @@ record TlsMaterial(VidocqConfig config, String prefix) {
 
     /**
      * The keys of {@code prefix} that a source lists and that are set, sorted: what checks for unknown keys, which
-     * cannot be read by name. A key of the environment is not among them; {@link #keysSet(VidocqConfig, String, List)}
+     * cannot be read by name. A key of the environment is not among them; {@link #keysSet(ChappeSettings, String, List)}
      * finds the known ones.
      */
-    static List<String> keysSet(VidocqConfig config, String prefix) {
+    static List<String> keysSet(ChappeSettings settings, String prefix) {
         List<String> set = new ArrayList<>();
-        for (String name : config.getPropertyNames()) {
-            if (name.startsWith(prefix) && value(config, name).isPresent()) {
+        for (String name : settings.keys()) {
+            if (name.startsWith(prefix) && value(settings, name).isPresent()) {
                 set.add(name);
             }
         }
@@ -175,19 +174,20 @@ record TlsMaterial(VidocqConfig config, String prefix) {
      * Fails on a key of {@code prefix} that is set and is none of {@code known}: it would do nothing, without a word
      * (BUG-20261205-13). An entry of {@code known} that ends with {@code .*} stands for every key below it.
      */
-    static void checkKeys(VidocqConfig config, String prefix, List<String> known) {
-        for (String name : keysSet(config, prefix)) {
+    static void checkKeys(ChappeSettings settings, String prefix, List<String> known) {
+        for (String name : keysSet(settings, prefix)) {
             String key = name.substring(prefix.length());
             if (known.stream().noneMatch(k -> k.endsWith(".*")
                     ? key.startsWith(k.substring(0, k.length() - 1)) : k.equals(key))) {
-                throw new IllegalArgumentException(name + " is not a key of " + prefix + "*: "
-                        + known.stream().map(prefix::concat).collect(Collectors.joining(", ")));
+                throw new IllegalArgumentException(settings.name(name) + " is not a key of "
+                        + settings.name(prefix) + "*: " + known.stream().map(k -> settings.name(prefix + k))
+                                .collect(Collectors.joining(", ")));
             }
         }
     }
 
     private Optional<Tls> read() {
-        checkKeys(config, prefix, KEYS);
+        checkKeys(settings, prefix, KEYS);
         Optional<String> cert = value(CERT);
         Optional<String> key = value(KEY);
         Optional<String> keyStore = value(KEY_STORE);
@@ -240,7 +240,7 @@ record TlsMaterial(VidocqConfig config, String prefix) {
             context.init(keys.getKeyManagers(), trust.orElse(null), null);
             return context;
         } catch (GeneralSecurityException e) {
-            throw new IllegalArgumentException("cannot build the TLS context of " + prefix + "*: " + e.getMessage(), e);
+            throw new IllegalArgumentException("cannot build the TLS context of " + settings.name(prefix) + "*: " + e.getMessage(), e);
         }
     }
 
@@ -255,7 +255,7 @@ record TlsMaterial(VidocqConfig config, String prefix) {
             List<String> defaults = DEFAULT_PROTOCOLS.stream().filter(enabled::contains).toList();
             if (defaults.isEmpty()) {
                 throw new IllegalArgumentException("the JDK's security properties disable " + String.join(" and ",
-                        DEFAULT_PROTOCOLS) + ": no protocol is left for " + prefix + "*");
+                        DEFAULT_PROTOCOLS) + ": no protocol is left for " + settings.name(prefix) + "*");
             }
             return defaults.toArray(String[]::new);
         }
@@ -437,7 +437,7 @@ record TlsMaterial(VidocqConfig config, String prefix) {
     /** Whether {@code certified} verifies what {@code key} signs. */
     private static boolean signs(PrivateKey key, PublicKey certified, String algorithm)
             throws GeneralSecurityException {
-        byte[] probe = "vidocq".getBytes(StandardCharsets.US_ASCII);
+        byte[] probe = "chappe".getBytes(StandardCharsets.US_ASCII);
         Signature signer = Signature.getInstance(algorithm);
         signer.initSign(key);
         signer.update(probe);
@@ -456,7 +456,7 @@ record TlsMaterial(VidocqConfig config, String prefix) {
     private static KeyManagerFactory keyManagers(PrivateKey key, Certificate[] chain) throws GeneralSecurityException {
         char[] protection = new char[0];
         KeyStore store = emptyStore();
-        store.setKeyEntry("vidocq", key, protection, chain);
+        store.setKeyEntry("chappe", key, protection, chain);
         KeyManagerFactory factory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         factory.init(store, protection);
         return factory;
@@ -495,7 +495,7 @@ record TlsMaterial(VidocqConfig config, String prefix) {
             if (file.isEmpty()) continue;
             for (Certificate c : certificates(name(TRUST_CERT), file)) {
                 try {
-                    trusted.setCertificateEntry("vidocq-trusted-" + i++, c);
+                    trusted.setCertificateEntry("chappe-trusted-" + i++, c);
                 } catch (GeneralSecurityException e) {
                     throw new IllegalArgumentException(name(TRUST_CERT) + ": cannot trust a certificate of " + file
                             + ": " + e.getMessage(), e);
@@ -625,16 +625,21 @@ record TlsMaterial(VidocqConfig config, String prefix) {
 
     /** The full name of a key of this prefix. */
     private String name(String key) {
-        return prefix + key;
+        return settings.name(prefix + key);
     }
 
     /** The value of a key of this prefix, trimmed, empty when unset or blank. */
     private Optional<String> value(String key) {
-        return value(config, name(key));
+        return value(settings, prefix + key);
     }
 
     /** The value of {@code name}, trimmed, empty when unset or blank. */
-    static Optional<String> value(VidocqConfig config, String name) {
-        return config.getValue(name, String.class).map(String::trim).filter(v -> !v.isEmpty());
+    /** {@code keys} as a message names them, comma-separated. */
+    static String named(ChappeSettings settings, List<String> keys) {
+        return keys.stream().map(settings::name).collect(Collectors.joining(", "));
+    }
+
+    static Optional<String> value(ChappeSettings settings, String name) {
+        return settings.value(name).map(String::trim).filter(v -> !v.isEmpty());
     }
 }
