@@ -25,7 +25,6 @@ import io.vidocq.runtime.extensions.essentials.chappe.ChappeMountPoint;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeServerBootstrap;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.MountConfig;
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.config.ConfigSource;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.vauban.core.container.VaubanContainer;
@@ -226,11 +225,6 @@ class RequestContextEventsTest {
 
         private static final Map<String, String> SETTINGS = Map.of("vidocq.http.port", "0", "vidocq.http.host",
                 "127.0.0.1");
-
-        @Override
-        public VidocqConfiguration configuration() {
-            return key -> Optional.ofNullable(SETTINGS.get(key));
-        }
 
         @Override
         public VidocqConfig config() {

@@ -220,7 +220,7 @@ final class StartupFacts {
             // an extension whose configKeys() throws: the audit reported it as VIDOCQ-CFG-002
             audited = List.of();
         }
-        return CoreSections.configuration(sources, audited);
+        return CoreSections.configurationOf(sources, audited);
     }
 
     /**

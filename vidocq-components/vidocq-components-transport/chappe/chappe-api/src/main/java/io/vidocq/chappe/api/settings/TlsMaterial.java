@@ -682,12 +682,12 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
         return value(settings, prefix + key);
     }
 
-    /** The value of {@code name}, trimmed, empty when unset or blank. */
     /** {@code keys} as a message names them, comma-separated. */
     static String named(ChappeSettings settings, List<String> keys) {
         return keys.stream().map(settings::name).collect(Collectors.joining(", "));
     }
 
+    /** The value of {@code name}, trimmed, empty when unset or blank. */
     static Optional<String> value(ChappeSettings settings, String name) {
         return settings.value(name).map(String::trim).filter(v -> !v.isEmpty());
     }

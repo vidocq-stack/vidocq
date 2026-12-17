@@ -52,7 +52,7 @@ public final class MountSettings {
     public static final String STATIC = "static";
 
     static final String PREFIX = "http.mount.";
-    private static final String PATH = ".path";
+    private static final String PATH_SUFFIX = ".path";
     private static final String MOUNT = "Mount '";
 
     private final ChappeSettings settings;
@@ -89,7 +89,7 @@ public final class MountSettings {
         List<MountSettings> mounts = new ArrayList<>();
         for (Map.Entry<String, List<String>> entry : keysByName.entrySet()) {
             String name = entry.getKey();
-            if (!entry.getValue().contains(PREFIX + name + PATH)) {
+            if (!entry.getValue().contains(PREFIX + name + PATH_SUFFIX)) {
                 throw undeclared(settings, name, entry.getValue());
             }
             mounts.add(of(settings, name));
@@ -105,7 +105,7 @@ public final class MountSettings {
      */
     public static MountSettings of(ChappeSettings settings, String name) {
         String start = PREFIX + name;
-        String path = normalize(settings.value(start + PATH).orElse("/"));
+        String path = normalize(settings.value(start + PATH_SUFFIX).orElse("/"));
         String listener = settings.value(start + ".listener").orElse(ListenerSettings.DEFAULT);
         int priority = settings.value(start + ".priority")
                 .map(String::trim)
@@ -216,7 +216,7 @@ public final class MountSettings {
      * key served nothing.
      */
     private static IllegalStateException undeclared(ChappeSettings settings, String name, List<String> keys) {
-        String path = settings.name(PREFIX + name + PATH);
+        String path = settings.name(PREFIX + name + PATH_SUFFIX);
         return new IllegalStateException(MOUNT + name + "' has no " + path + ", the key that declares a mount, so "
                 + TlsMaterial.named(settings, keys.stream().sorted().toList()) + " would be ignored. Add " + path
                 + " (/ for the root). A mount name has no dot.");

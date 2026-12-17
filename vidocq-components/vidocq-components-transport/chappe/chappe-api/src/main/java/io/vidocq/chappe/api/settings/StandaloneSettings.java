@@ -47,6 +47,8 @@ final class StandaloneSettings implements ChappeSettings {
 
     static final String FILE = "chappe.properties";
     private static final String PREFIX = "chappe.";
+    /** U+FEFF, which a UTF-8 file may start with. */
+    private static final char BYTE_ORDER_MARK = 0xFEFF;
 
     /** One source: what it answers for a key, and the keys it can list. */
     private record Layer(UnaryOperator<String> lookup, Set<String> keys) {}
@@ -177,7 +179,7 @@ final class StandaloneSettings implements ChappeSettings {
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
                     .decode(ByteBuffer.wrap(bytes))
                     .toString();
-            return text.startsWith("﻿") ? text.substring(1) : text;
+            return !text.isEmpty() && text.charAt(0) == BYTE_ORDER_MARK ? text.substring(1) : text;
         } catch (CharacterCodingException _) {
             return new String(bytes, StandardCharsets.ISO_8859_1);
         }

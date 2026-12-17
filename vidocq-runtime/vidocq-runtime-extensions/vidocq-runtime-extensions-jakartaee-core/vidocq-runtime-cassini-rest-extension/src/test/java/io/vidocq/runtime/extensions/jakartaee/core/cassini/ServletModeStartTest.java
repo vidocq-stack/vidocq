@@ -20,7 +20,6 @@
 package io.vidocq.runtime.extensions.jakartaee.core.cassini;
 
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.config.ConfigSource;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.vauban.core.container.VaubanContainer;
@@ -121,11 +120,6 @@ class ServletModeStartTest {
     /** The context of a boot with {@code settings} as its whole configuration. */
     private record SettingsContext(VaubanContainer container, Map<String, String> settings)
             implements ExtensionContext {
-
-        @Override
-        public VidocqConfiguration configuration() {
-            return key -> Optional.ofNullable(settings.get(key));
-        }
 
         @Override
         public VidocqConfig config() {

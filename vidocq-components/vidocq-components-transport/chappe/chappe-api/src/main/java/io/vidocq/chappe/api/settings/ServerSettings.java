@@ -66,7 +66,7 @@ public final class ServerSettings {
     /** {@code true}, the default, makes the server's own origin match the scheme of the connection. */
     static final String WEBSOCKET_SAME_SCHEME = "websocket.require-same-scheme";
 
-    static final String LISTENERS = "listeners";
+    static final String LISTENERS_KEY = "listeners";
     static final String HTTP_HOST = "http.host";
     static final String HTTP_PORT = "http.port";
 
@@ -255,10 +255,10 @@ public final class ServerSettings {
                 : origins;
     }
 
-    /** Where each listener of {@value #LISTENERS} binds. */
+    /** Where each listener of {@value #LISTENERS_KEY} binds. */
     private static List<TlsConfiguration.Placed> placed(ChappeSettings settings) {
         List<String> names = new ArrayList<>();
-        for (String raw : TlsMaterial.value(settings, LISTENERS)
+        for (String raw : TlsMaterial.value(settings, LISTENERS_KEY)
                 .orElse(ListenerSettings.DEFAULT)
                 .split(",")) {
             if (!raw.isBlank()) {

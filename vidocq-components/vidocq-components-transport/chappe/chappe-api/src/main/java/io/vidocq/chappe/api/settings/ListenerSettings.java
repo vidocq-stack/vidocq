@@ -73,6 +73,6 @@ public final class ListenerSettings {
 
     @Override
     public String toString() {
-        return name + " " + (tls == null ? "http" : "https") + "://" + host + ":" + port;
+        return name + " " + (tls == null ? "http" : HTTPS) + "://" + host + ":" + port;
     }
 }

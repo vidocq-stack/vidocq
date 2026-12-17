@@ -194,7 +194,7 @@ public final class CoreSections {
      * @param sources {@code <name> <ordinal>} per source, in lookup order
      * @param audited the audited namespaces, {@code vidocq.startup.*}
      */
-    public static Section configuration(List<String> sources, List<String> audited) {
+    public static Section configurationOf(List<String> sources, List<String> audited) {
         List<Line> lines = new ArrayList<>();
         lines.add(new Items("sources", sources));
         lines.add(new Items("audited", audited));

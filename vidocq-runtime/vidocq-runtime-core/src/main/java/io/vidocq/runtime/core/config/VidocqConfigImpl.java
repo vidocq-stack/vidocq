@@ -32,6 +32,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -300,7 +301,7 @@ public final class VidocqConfigImpl implements VidocqConfig {
         List<ConfigSource> ordered = new ArrayList<>(sources);
         ordered.sort(Comparator.comparingInt(ConfigSource::getOrdinal).reversed());
         VidocqProfileConfigSource profile = new VidocqProfileConfigSource(key -> ordered.stream()
-                .map(source -> source.getValue(key)).filter(value -> value != null).findFirst().orElse(null));
+                .map(source -> source.getValue(key)).filter(Objects::nonNull).findFirst().orElse(null));
         if (!profile.getPropertyNames().isEmpty()) {
             all.add(profile);
         }

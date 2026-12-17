@@ -47,6 +47,7 @@ public interface ExtensionContext {
      * @deprecated read {@link #config()}
      */
     @Deprecated(since = "0.6.0")
+    @SuppressWarnings("java:S1133") // goes with VidocqConfiguration, once no extension outside this repository reads it
     default VidocqConfiguration configuration() {
         VidocqConfig config = config();
         return new VidocqConfiguration() {

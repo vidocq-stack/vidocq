@@ -168,7 +168,7 @@ class CoreSectionsTest {
 
     @Test
     void theConfigurationNamesItsSourcesAndTheAudit() {
-        Section configuration = CoreSections.configuration(List.of("MicroProfile 400"), List.of("vidocq.startup.*"));
+        Section configuration = CoreSections.configurationOf(List.of("MicroProfile 400"), List.of("vidocq.startup.*"));
 
         assertNull(configuration.summary(), "detailed only");
         assertEquals(List.of(

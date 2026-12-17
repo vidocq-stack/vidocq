@@ -30,6 +30,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 /** {@link ServerSettings}: the listeners, the limits, the origins and the mounts of {@link ChappeSettings}. */
 class ServerSettingsTest {
@@ -101,9 +102,8 @@ class ServerSettingsTest {
 
     @Test
     void aListenerOtherThanTheDefaultOneNeedsItsPort() {
-        IllegalStateException e = assertThrows(
-                IllegalStateException.class,
-                () -> ServerSettings.read(ChappeSettings.of(Map.of("listeners", "admin"))));
+        IllegalStateException e =
+                assertThrows(IllegalStateException.class, reading(ChappeSettings.of(Map.of("listeners", "admin"))));
 
         assertEquals("Missing port configuration for listener 'admin' (listener.admin.port)", e.getMessage());
     }
@@ -111,14 +111,13 @@ class ServerSettingsTest {
     @Test
     void aPortThatIsNoneFailsNamingItsKeyAsTheSettingsWriteIt() {
         for (String port : List.of("abc", "-1", "65536")) {
-            IllegalArgumentException standalone = assertThrows(
-                    IllegalArgumentException.class,
-                    () -> ServerSettings.read(ChappeSettings.of(Map.of("http.port", port))));
+            IllegalArgumentException standalone =
+                    assertThrows(IllegalArgumentException.class, reading(ChappeSettings.of(Map.of("http.port", port))));
             assertEquals("http.port must be a port, 0 to 65535, got '" + port + "'", standalone.getMessage());
 
             IllegalArgumentException written = assertThrows(
                     IllegalArgumentException.class,
-                    () -> ServerSettings.read(TestConfig.of(Map.of("vidocq.chappe.listener.default.port", port))));
+                    reading(TestConfig.of(Map.of("vidocq.chappe.listener.default.port", port))));
             assertEquals(
                     "vidocq.chappe.listener.default.port must be a port, 0 to 65535, got '" + port + "'",
                     written.getMessage());
@@ -128,8 +127,7 @@ class ServerSettingsTest {
     @Test
     void aLimitThatIsNoneFailsNamingItsKey() {
         IllegalArgumentException e = assertThrows(
-                IllegalArgumentException.class,
-                () -> ServerSettings.read(ChappeSettings.of(Map.of("http.max-connections", "0"))));
+                IllegalArgumentException.class, reading(ChappeSettings.of(Map.of("http.max-connections", "0"))));
 
         assertEquals(
                 "http.max-connections is a positive number of connections, or -1 for no limit, got '0'",
@@ -144,7 +142,7 @@ class ServerSettingsTest {
 
         IllegalArgumentException e = assertThrows(
                 IllegalArgumentException.class,
-                () -> ServerSettings.read(TestConfig.of(Map.of("vidocq.websocket.allowed-origins", "not an origin"))));
+                reading(TestConfig.of(Map.of("vidocq.websocket.allowed-origins", "not an origin"))));
         assertTrue(e.getMessage().startsWith("vidocq.websocket.allowed-origins is invalid: "), e.getMessage());
     }
 
@@ -212,7 +210,7 @@ class ServerSettingsTest {
     void theKeysOfAMountWithoutItsPathFail() {
         IllegalStateException e = assertThrows(
                 IllegalStateException.class,
-                () -> MountSettings.read(TestConfig.of(
+                readingMounts(TestConfig.of(
                         Map.of("vidocq.http.mount.ui.type", "static", "vidocq.http.mount.ui.classpath", "static"))));
 
         assertEquals(
@@ -226,8 +224,7 @@ class ServerSettingsTest {
     void aPriorityThatIsNoNumberFailsNamingItsKey() {
         IllegalArgumentException e = assertThrows(
                 IllegalArgumentException.class,
-                () -> MountSettings.read(
-                        ChappeSettings.of(Map.of("http.mount.ui.path", "/", "http.mount.ui.priority", "high"))));
+                readingMounts(ChappeSettings.of(Map.of("http.mount.ui.path", "/", "http.mount.ui.priority", "high"))));
 
         assertEquals("http.mount.ui.priority is a whole number, got 'high'", e.getMessage());
     }
@@ -290,5 +287,15 @@ class ServerSettingsTest {
 
         assertEquals(Set.of(), settings.keys());
         assertEquals(9090, ServerSettings.read(settings).listeners().getFirst().port());
+    }
+
+    /** Reads the listeners of {@code settings}, for a failure to be asserted. */
+    private static Executable reading(ChappeSettings settings) {
+        return () -> ServerSettings.read(settings);
+    }
+
+    /** Reads the mounts of {@code settings}, for a failure to be asserted. */
+    private static Executable readingMounts(ChappeSettings settings) {
+        return () -> MountSettings.read(settings);
     }
 }

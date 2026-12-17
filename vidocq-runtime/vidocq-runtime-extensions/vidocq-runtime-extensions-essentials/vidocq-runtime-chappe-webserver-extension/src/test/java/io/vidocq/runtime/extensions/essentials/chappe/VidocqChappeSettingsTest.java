@@ -22,6 +22,7 @@ package io.vidocq.runtime.extensions.essentials.chappe;
 import io.vidocq.chappe.api.settings.ChappeSettings;
 import io.vidocq.chappe.api.settings.ServerSettings;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 import java.util.List;
 import java.util.Map;
@@ -146,12 +147,17 @@ class VidocqChappeSettingsTest {
                 server.listeners().stream().map(Object::toString).toList());
         assertEquals("Forwarded from 10.0.0.0/8", server.proxies("default").orElseThrow().description());
 
-        IllegalStateException noPort = assertThrows(IllegalStateException.class, () -> ServerSettings.read(
+        IllegalStateException noPort = assertThrows(IllegalStateException.class, reading(
                 VidocqChappeSettings.of(TestConfig.of(Map.of("vidocq.chappe.listeners", "admin")))));
         assertEquals("Missing port configuration for listener 'admin' (vidocq.chappe.listener.admin.port)",
                 noPort.getMessage());
-        IllegalArgumentException badPort = assertThrows(IllegalArgumentException.class, () -> ServerSettings.read(
+        IllegalArgumentException badPort = assertThrows(IllegalArgumentException.class, reading(
                 VidocqChappeSettings.of(TestConfig.of(Map.of("vidocq.http.port", "eighty")))));
         assertEquals("vidocq.http.port must be a port, 0 to 65535, got 'eighty'", badPort.getMessage());
+    }
+
+    /** Reads the listeners of {@code settings}, for a failure to be asserted. */
+    private static Executable reading(ChappeSettings settings) {
+        return () -> ServerSettings.read(settings);
     }
 }
