@@ -910,6 +910,18 @@ class PageGeneratorTest {
     }
 
     @Test
+    void dynamicElementRejectsDuplicateOrInvalidNamedAttributes() {
+        for (String attributes : List.of(
+                "<jsp:attribute name='a'>1</jsp:attribute><jsp:attribute name='a'>2</jsp:attribute>",
+                "<jsp:attribute name='a onclick'>v</jsp:attribute>")) {
+            String source = "<%@ page session='false' %><jsp:element name='p'>" + attributes + "</jsp:element>";
+            var failure = assertThrows(PageParseException.class,
+                    generation("/element.jsp", source, GenerationOptions.DEFAULT));
+            assertTrue(failure.getMessage().contains("Invalid or duplicate element attribute"), failure.getMessage());
+        }
+    }
+
+    @Test
     void propertyActionsResolveTheCurrentScopedBeanAfterReplacement() throws Exception {
         prepareBean();
         String source = "<%@ page session='false' %><jsp:useBean id='bean' class='fixture.Bean'/>"

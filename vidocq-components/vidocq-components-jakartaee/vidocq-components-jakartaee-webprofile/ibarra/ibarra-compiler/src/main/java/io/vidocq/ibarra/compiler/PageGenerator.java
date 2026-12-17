@@ -1523,8 +1523,7 @@ public final class PageGenerator {
         private void dynamicElementAttribute(PageNode.Element attribute, Set<String> names) {
             allowed(attribute, Set.of("name", "trim"));
             String name = required(attribute, "name");
-            if (!XmlNames.isName(name) || !names.add(name))
-                throw error(attribute.location(), "Invalid or duplicate element attribute: " + name);
+            XmlNames.addAttributeName(name, names, attribute.location());
             String captured = "_jspxAttribute" + serial++;
             String writer = "_jspxBody" + serial++;
             body.add(STRING_DECLARATION + captured + ";\nvar " + writer + " = pageContext.pushBody();\ntry { out = " + writer + ";\n", attribute.location());

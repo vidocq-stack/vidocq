@@ -152,6 +152,10 @@ invoking page. `AT_BEGIN` and `AT_END` values synchronize back to the caller, an
 attributes generate direct calls to simple or classic handlers, including
 request-time Java expressions. Literal-path `jsp:forward` dispatches and throws
 `SkipPageException` so neither the rest of the tag file nor its caller continues.
+A `jsp:element` in a tag file checks its names as a page does: two `jsp:attribute`
+children of the same name, or a `jsp:attribute` name that is not an XML name, fail
+the translation of the page that calls the tag; the element name is checked when
+the tag runs.
 Nested action bodies, `jsp:param` in tag-file forwards, classic body and exception
 callbacks, deferred EL, XML tag-file actions and complete tag-file runtime
 semantics remain unsupported.

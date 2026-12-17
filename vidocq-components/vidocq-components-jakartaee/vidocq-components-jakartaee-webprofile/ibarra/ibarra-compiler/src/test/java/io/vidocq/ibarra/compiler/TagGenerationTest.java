@@ -1551,7 +1551,38 @@ class TagGenerationTest {
                 .libraries().get("urn:jsptagdir:/WEB-INF/tags").tags().get("sample");
 
         assertTrue(tag.unsupportedMetadata(), tag.unsupportedReason());
-        assertTrue(tag.unsupportedReason().contains("Invalid element attribute: a onclick"), tag.unsupportedReason());
+        assertTrue(tag.unsupportedReason().contains("Invalid or duplicate element attribute: a onclick"),
+                tag.unsupportedReason());
+    }
+
+    @Test void dynamicElementRejectsTwoNamedAttributesOfTheSameName() {
+        var tag = compileTagFile("<jsp:element name='p'><jsp:attribute name='a'>1</jsp:attribute>"
+                + "<jsp:attribute name='a'>2</jsp:attribute></jsp:element>")
+                .libraries().get("urn:jsptagdir:/WEB-INF/tags").tags().get("sample");
+
+        assertTrue(tag.unsupportedMetadata(), tag.unsupportedReason());
+        assertTrue(tag.unsupportedReason().contains("Invalid or duplicate element attribute: a"),
+                tag.unsupportedReason());
+    }
+
+    @Test void selfClosingDynamicElementKeepsItsNameExpressionAsWritten() throws Exception {
+        var options = new GenerationOptions(List.of(), Map.of(), false, Map.of(
+                "/WEB-INF/tags/sample.tag", "<jsp:element name=\"${'a/ >b'}\"/>".getBytes(StandardCharsets.UTF_8)),
+                Map.of());
+
+        var output = render("<%@ taglib prefix='t' tagdir='/WEB-INF/tags' %>"
+                + "<% try { %><t:sample/><% } catch (IllegalArgumentException rejected) {"
+                + " out.write(rejected.getMessage()); } %>", false, options);
+
+        assertEquals("Invalid XML name: a/ >b", output);
+    }
+
+    /** Guards the output of the self-closing branch now that it writes its closing text directly. */
+    @Test void selfClosingDynamicElementStillWritesAnEmptyElementTag() throws Exception {
+        var options = new GenerationOptions(List.of(), Map.of(), false, Map.of(
+                "/WEB-INF/tags/sample.tag", "<jsp:element name='br'/>".getBytes(StandardCharsets.UTF_8)), Map.of());
+
+        assertEquals("<br/>", render("<%@ taglib prefix='t' tagdir='/WEB-INF/tags' %><t:sample/>", false, options));
     }
 
     @Test void bufferedIterationsRetainContentUntilTheHandlerClearsIt() throws Exception {

@@ -918,17 +918,17 @@ public final class TagFileCompiler {
         String name = "_jspxTagFileElementName" + index;
         var source = new StringBuilder("String ").append(name).append(" = ").append(XmlNames.checked(actionValue(rawName, action.location()))).append(";\n")
                 .append("out.write(\"<\"); out.write(").append(name).append(");\n");
+        var attributeNames = new HashSet<String>();
         for (var attribute : attributes) {
             String attrName = attribute.attributes().get("name");
             if (attrName == null || attrName.isBlank()) throw new PageParseException(attribute.location(), "jsp:attribute requires a name");
-            if (!XmlNames.isName(attrName))
-                throw new PageParseException(attribute.location(), "Invalid element attribute: " + attrName);
+            XmlNames.addAttributeName(attrName, attributeNames, attribute.location());
             String value = literalAttributeValue(attribute.children(), attribute.location());
             source.append(OUT_WRITE).append(JavaSource.quote(" " + attrName + "=\"")).append(");\n")
                     .append(OUT_WRITE).append(JavaSource.quote(value.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;"))).append(");\n")
                     .append("out.write(\"\\\"\");\n");
         }
-        if (action.selfClosing()) return source.append("out.write(\"/ >\");\n").toString().replace("/ >", "/>");
+        if (action.selfClosing()) return source.append("out.write(\"/>\");\n").toString();
         source.append("out.write(\">\");\n").append(literalTagContent(content, action.location()))
                 .append("out.write(\"</\"); out.write(").append(name).append("); out.write(\">\");\n");
         return source.toString();

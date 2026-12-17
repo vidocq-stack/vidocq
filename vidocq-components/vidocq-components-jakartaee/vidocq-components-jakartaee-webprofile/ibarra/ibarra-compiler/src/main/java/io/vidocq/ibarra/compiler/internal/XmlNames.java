@@ -19,6 +19,9 @@
  */
 package io.vidocq.ibarra.compiler.internal;
 
+import io.vidocq.ibarra.compiler.PageParseException;
+import io.vidocq.ibarra.compiler.SourceLocation;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -43,6 +46,15 @@ public final class XmlNames {
     /** Whether {@code value} is an XML name that {@code jsp:element} may write as an element or attribute name. */
     public static boolean isName(String value) {
         return NAME.matcher(value).matches();
+    }
+
+    /**
+     * Records the name of a {@code jsp:attribute} of a {@code jsp:element} in {@code names}, the names its element
+     * already writes, and fails translation when it is not an XML name or when the element already writes it.
+     */
+    public static void addAttributeName(String name, Set<String> names, SourceLocation at) {
+        if (!isName(name) || !names.add(name))
+            throw new PageParseException(at, "Invalid or duplicate element attribute: " + name);
     }
 
     /** The Java expression that checks the {@code String} expression {@code expression} at request time. */

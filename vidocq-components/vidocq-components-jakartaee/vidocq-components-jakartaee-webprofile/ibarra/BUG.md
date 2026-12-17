@@ -1,5 +1,22 @@
 # BUG.md — Ibarra
 
+## BUG-20261216-18 · 2026-12-16 · A tag file's jsp:element wrote two attributes of the same name and rewrote "/ >"
+
+- Symptom: in a tag file, `<jsp:element name='p'><jsp:attribute name='a'>1</jsp:attribute><jsp:attribute
+  name='a'>2</jsp:attribute></jsp:element>` wrote `<p a="1" a="2">`, markup that is not well formed; the same action
+  in a page fails translation. A self-closing `jsp:element` also replaced every `/ >` of its generated code with
+  `/>`, so a name expression that holds that text (`<jsp:element name="${'a/ >b'}"/>`) was evaluated as another one.
+- Repro: `TagGenerationTest.dynamicElementRejectsTwoNamedAttributesOfTheSameName` and
+  `TagGenerationTest.selfClosingDynamicElementKeepsItsNameExpressionAsWritten` (`ibarra-compiler`).
+- Cause: `TagFileCompiler.dynamicElement` checked each `jsp:attribute` name alone, without the set of names the
+  element already writes that `PageGenerator` keeps; its self-closing branch wrote `/ >` and then replaced that text
+  across the whole generated snippet instead of writing `/>`.
+- Status: FIXED. Both generators record the attribute names of a `jsp:element` through
+  `XmlNames.addAttributeName`, which fails translation with `Invalid or duplicate element attribute: …`; the
+  self-closing branch writes `/>` directly.
+- Known divergence, not fixed: a `jsp:element` with no content that is not written self-closing
+  (`<jsp:element name='p'></jsp:element>`) writes `<p></p>` in a tag file and `<p/>` in a page.
+
 ## BUG-20261214-07 · 2026-12-14 · A tag file's jsp:element wrote a computed name that is not an XML name
 
 - Symptom: in a tag file, `<jsp:element name="${tag}">body</jsp:element>` wrote the value of `tag` as it came.
