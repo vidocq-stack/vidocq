@@ -19,9 +19,11 @@
  */
 package io.vidocq.chappe.api;
 
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.ServiceLoader;
+import java.util.function.Predicate;
 
 import javax.net.ssl.SSLContext;
 
@@ -172,6 +174,40 @@ public interface Server extends AutoCloseable {
         default Builder maxConnections(int max) {
             throw new UnsupportedOperationException(
                     "maxConnections is not supported by " + getClass().getName());
+        }
+
+        /**
+         * Most connections one client address holds at once (default: {@value
+         * ServerConfig#DEFAULT_MAX_CONNECTIONS_PER_ADDRESS}); past it the server closes each new connection of that
+         * address once accepted, so that one host cannot take every slot of {@code maxConnections}. {@value
+         * ServerConfig#UNLIMITED_CONNECTIONS} for no limit, as behind a reverse proxy that carries every client. See
+         * {@link ServerConfig#maxConnectionsPerAddress()}.
+         *
+         * <p>The default implementation throws {@link UnsupportedOperationException}: a builder of another provider
+         * that predates the setting does not support it.
+         *
+         * @throws IllegalArgumentException if {@code max} is {@code 0} or below {@value
+         *     ServerConfig#UNLIMITED_CONNECTIONS}
+         */
+        default Builder maxConnectionsPerAddress(int max) {
+            throw new UnsupportedOperationException(
+                    "maxConnectionsPerAddress is not supported by " + getClass().getName());
+        }
+
+        /**
+         * The client addresses {@code maxConnectionsPerAddress} does not apply to: the reverse proxies in front of the
+         * server, whose address carries every client they forward (default: none). Their connections still count
+         * against {@code maxConnections}; every other client keeps its limit. Tested on the address of each connection
+         * accepted, on the accept thread: keep it cheap. Not part of {@link ServerConfig}.
+         *
+         * <p>The default implementation throws {@link UnsupportedOperationException}: a builder of another provider
+         * that predates the setting does not support it.
+         *
+         * @throws NullPointerException if {@code addresses} is {@code null}
+         */
+        default Builder exemptFromAddressLimit(Predicate<InetAddress> addresses) {
+            throw new UnsupportedOperationException(
+                    "exemptFromAddressLimit is not supported by " + getClass().getName());
         }
 
         /**

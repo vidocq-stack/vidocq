@@ -137,6 +137,7 @@ class ConnectionLimitTest {
 
         assertThrows(UnsupportedOperationException.class, () -> older.maxConnections(1));
         assertThrows(UnsupportedOperationException.class, () -> older.streamIdleTimeout(Duration.ZERO));
+        assertThrows(UnsupportedOperationException.class, () -> older.maxConnectionsPerAddress(1));
     }
 
     @Test
@@ -144,10 +145,10 @@ class ConnectionLimitTest {
         var slots = new ConnectionSlots(ServerConfig.UNLIMITED_CONNECTIONS);
         for (int i = 0; i < 20_000; i++) {
             assertTrue(slots.free());
-            slots.take();
+            slots.tryTake(null);
         }
         assertEquals(20_000, slots.taken());
-        slots.giveBack();
+        slots.giveBack(null);
         assertEquals(19_999, slots.taken());
     }
 

@@ -26,13 +26,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -58,6 +63,9 @@ class ChappeListenerBindingTest {
      * port.
      */
     private static final String PORT_FILE = "vidocq.chappe.listener.default.port-file";
+
+    private static final byte[] HELLO =
+            "GET /hello HTTP/1.1\r\nHost: localhost\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
 
     private ChappeServerBootstrap bootstrap;
     private LogRecords log;
@@ -300,6 +308,68 @@ class ChappeListenerBindingTest {
         Server server = bootstrap.servers().get(0);
         assertEquals(10_000, server.config().maxConnections());
         assertEquals(Duration.ofMinutes(5), server.config().streamIdleTimeout());
+        assertEquals(1_000, server.config().maxConnectionsPerAddress());
+    }
+
+    @Test
+    void theLimitPerAddressIsReadAndReachesEveryListener() {
+        bootstrap.onStart(context("vidocq.http.max-connections-per-address", "50"));
+
+        assertEquals(50, bootstrap.servers().get(0).config().maxConnectionsPerAddress());
+    }
+
+    @Test
+    void aTrustedProxyIsExemptFromTheLimitPerAddress() throws Exception {
+        ChappeMountPoint.instance().router(ChappeListener.DEFAULT).get("/hello", _ -> Response.ok("hi"));
+
+        bootstrap.onStart(context(
+                "vidocq.http.proxy.trusted", "127.0.0.1", "vidocq.http.max-connections-per-address", "1"));
+
+        assertEquals(1, bootstrap.servers().get(0).config().maxConnectionsPerAddress());
+        assertEquals("HTTP/1.1 200", secondConnectionAnswer(bootstrap.servers().get(0).port()),
+                "the proxy's address carries every client: it is not limited");
+    }
+
+    @Test
+    void behindTrustedProxiesEveryOtherClientKeepsItsLimit() throws Exception {
+        ChappeMountPoint.instance().router(ChappeListener.DEFAULT).get("/hello", _ -> Response.ok("hi"));
+
+        bootstrap.onStart(context(
+                "vidocq.http.proxy.trusted", "10.0.0.0/8", "vidocq.http.max-connections-per-address", "1"));
+
+        assertEquals("closed", secondConnectionAnswer(bootstrap.servers().get(0).port()),
+                "a client that is not a trusted proxy keeps its limit");
+    }
+
+    /**
+     * Holds one connection to {@code port} and sends a request on a second one: the status line of its answer,
+     * {@code closed} when the server closed it, {@code timed out} when nothing came.
+     */
+    private static String secondConnectionAnswer(int port) throws IOException {
+        try (var first = new Socket(InetAddress.getLoopbackAddress(), port);
+                var second = new Socket(InetAddress.getLoopbackAddress(), port)) {
+            first.getOutputStream().write(HELLO);
+            first.setSoTimeout(5_000);
+            assertEquals("HTTP/1.1 200", statusLine(first.getInputStream()), "the first connection is served");
+            second.setSoTimeout(5_000);
+            try {
+                second.getOutputStream().write(HELLO);
+                String line = statusLine(second.getInputStream());
+                return line.isEmpty() ? "closed" : line;
+            } catch (SocketTimeoutException _) {
+                return "timed out";
+            } catch (IOException _) {
+                return "closed"; // a reset
+            }
+        }
+    }
+
+    /** The start of the status line ({@code HTTP/1.1 200}); empty at the end of the stream. */
+    private static String statusLine(InputStream in) throws IOException {
+        var line = new StringBuilder();
+        int b;
+        while (line.length() < 12 && (b = in.read()) != -1) line.append((char) b);
+        return line.toString();
     }
 
     @Test
@@ -330,14 +400,21 @@ class ChappeListenerBindingTest {
     void theLimitsRefuseWhatDoesNotParse() {
         var notANumber = TestConfig.of(Map.of("vidocq.http.max-connections", "many"));
         var belowMinusOne = TestConfig.of(Map.of("vidocq.http.max-connections", "-2"));
+        var perAddressZero = TestConfig.of(Map.of("vidocq.http.max-connections-per-address", "0"));
+        var perAddressNotANumber = TestConfig.of(Map.of("vidocq.http.max-connections-per-address", "few"));
         var notADuration = TestConfig.of(Map.of("vidocq.http.stream-idle-timeout", "5 minutes"));
 
         assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(notANumber));
         assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(belowMinusOne));
+        assertEquals("vidocq.http.max-connections-per-address is a positive number of connections, or -1 for no"
+                + " limit, got '0'",
+                assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(perAddressZero)).getMessage());
+        assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(perAddressNotANumber));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(notADuration)).getMessage()
                 .startsWith("vidocq.http.stream-idle-timeout is an ISO-8601 duration"));
-        assertEquals(new ServerLimits(20, Duration.ZERO), ServerLimits.from(TestConfig.of(Map.of(
-                "vidocq.http.max-connections", " 20 ", "vidocq.http.stream-idle-timeout", "PT0S"))));
+        assertEquals(new ServerLimits(20, Duration.ZERO, -1), ServerLimits.from(TestConfig.of(Map.of(
+                "vidocq.http.max-connections", " 20 ", "vidocq.http.stream-idle-timeout", "PT0S",
+                "vidocq.http.max-connections-per-address", "-1"))));
     }
 
     private static HttpResponse<String> get(String url) throws Exception {

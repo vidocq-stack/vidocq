@@ -28,62 +28,76 @@ import java.time.format.DateTimeParseException;
 import java.util.Optional;
 
 /**
- * The limits every listener's Chappe server applies, each listener on its own (BUG-20261210-81, BUG-20261210-84):
+ * The limits every listener's Chappe server applies, each listener on its own (BUG-20261210-81, BUG-20261210-84,
+ * BUG-20261216-21):
  * <ul>
  *   <li>{@value #MAX_CONNECTIONS_KEY} — the most connections a listener handles at once (Chappe's default,
  *       10,000); {@code -1} for no limit;</li>
+ *   <li>{@value #MAX_CONNECTIONS_PER_ADDRESS_KEY} — the most connections one client address holds on a listener at
+ *       once (Chappe's default, 1,000), so that one host cannot take every connection of the listener; {@code -1} for
+ *       no limit. On a listener that trusts proxies ({@code vidocq.http.proxy.trusted}), the trusted proxies are exempt
+ *       from it, the address of a proxy carrying every client it forwards, and every other client keeps it;</li>
  *   <li>{@value #STREAM_IDLE_TIMEOUT_KEY} — how long a gRPC call over HTTP/2 may wait for its client's next message
  *       while no data moves on its stream either way, ISO-8601 ({@code PT5M}, Chappe's default); {@code PT0S} for no
  *       bound.</li>
  * </ul>
  * Read before any server starts, so that a mistake fails the boot with nothing listening.
  */
-record ServerLimits(int maxConnections, Duration streamIdleTimeout) {
+record ServerLimits(int maxConnections, Duration streamIdleTimeout, int maxConnectionsPerAddress) {
 
     static final String MAX_CONNECTIONS_KEY = "vidocq.http.max-connections";
+    static final String MAX_CONNECTIONS_PER_ADDRESS_KEY = "vidocq.http.max-connections-per-address";
     static final String STREAM_IDLE_TIMEOUT_KEY = "vidocq.http.stream-idle-timeout";
 
     /** Chappe's defaults. */
     static final ServerLimits DEFAULTS = new ServerLimits(
-            ServerConfig.DEFAULT.maxConnections(), ServerConfig.DEFAULT.streamIdleTimeout());
+            ServerConfig.DEFAULT.maxConnections(),
+            ServerConfig.DEFAULT.streamIdleTimeout(),
+            ServerConfig.DEFAULT.maxConnectionsPerAddress());
 
     /**
-     * Reads {@value #MAX_CONNECTIONS_KEY} and {@value #STREAM_IDLE_TIMEOUT_KEY}; an unset key keeps Chappe's default.
+     * Reads {@value #MAX_CONNECTIONS_KEY}, {@value #MAX_CONNECTIONS_PER_ADDRESS_KEY} and {@value
+     * #STREAM_IDLE_TIMEOUT_KEY}; an unset key keeps Chappe's default.
      *
-     * @throws IllegalArgumentException when a value does not parse, or {@value #MAX_CONNECTIONS_KEY} is {@code 0} or
-     *         below {@code -1}
+     * @throws IllegalArgumentException when a value does not parse, or a connection limit is {@code 0} or below
+     *         {@code -1}
      */
     static ServerLimits from(VidocqConfig config) {
-        int max = value(config, MAX_CONNECTIONS_KEY).map(ServerLimits::maxConnections)
+        int max = value(config, MAX_CONNECTIONS_KEY).map(raw -> connectionLimit(MAX_CONNECTIONS_KEY, raw))
                 .orElse(DEFAULTS.maxConnections());
+        int perAddress = value(config, MAX_CONNECTIONS_PER_ADDRESS_KEY)
+                .map(raw -> connectionLimit(MAX_CONNECTIONS_PER_ADDRESS_KEY, raw))
+                .orElse(DEFAULTS.maxConnectionsPerAddress());
         Duration idle = value(config, STREAM_IDLE_TIMEOUT_KEY).map(ServerLimits::streamIdleTimeout)
                 .orElse(DEFAULTS.streamIdleTimeout());
-        return new ServerLimits(max, idle);
+        return new ServerLimits(max, idle, perAddress);
     }
 
     /** Sets these limits on {@code builder}. */
     Server.Builder applyTo(Server.Builder builder) {
-        return builder.maxConnections(maxConnections).streamIdleTimeout(streamIdleTimeout);
+        return builder.maxConnections(maxConnections)
+                .maxConnectionsPerAddress(maxConnectionsPerAddress)
+                .streamIdleTimeout(streamIdleTimeout);
     }
 
     private static Optional<String> value(VidocqConfig config, String key) {
         return config.getValue(key, String.class).map(String::trim).filter(v -> !v.isEmpty());
     }
 
-    private static int maxConnections(String raw) {
+    private static int connectionLimit(String key, String raw) {
         int max;
         try {
             max = Integer.parseInt(raw);
         } catch (NumberFormatException e) {
-            throw notAMaximum(raw, e);
+            throw notAMaximum(key, raw, e);
         }
-        if (max == 0 || max < ServerConfig.UNLIMITED_CONNECTIONS) throw notAMaximum(raw, null);
+        if (max == 0 || max < ServerConfig.UNLIMITED_CONNECTIONS) throw notAMaximum(key, raw, null);
         return max;
     }
 
-    private static IllegalArgumentException notAMaximum(String raw, NumberFormatException cause) {
-        return new IllegalArgumentException(MAX_CONNECTIONS_KEY + " is a positive number of connections, or -1 for no"
-                + " limit, got '" + raw + "'", cause);
+    private static IllegalArgumentException notAMaximum(String key, String raw, NumberFormatException cause) {
+        return new IllegalArgumentException(key + " is a positive number of connections, or -1 for no limit, got '"
+                + raw + "'", cause);
     }
 
     private static Duration streamIdleTimeout(String raw) {

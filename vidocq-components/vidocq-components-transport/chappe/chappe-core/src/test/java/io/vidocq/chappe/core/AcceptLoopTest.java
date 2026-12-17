@@ -24,11 +24,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketAddress;
 import java.net.SocketException;
 import java.net.SocketOption;
+import java.net.UnixDomainSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.AsynchronousCloseException;
 import java.nio.channels.ClosedChannelException;
@@ -65,6 +67,11 @@ class AcceptLoopTest {
 
     private final List<Long> pauses = new ArrayList<>();
     private final List<SocketChannel> dispatched = new ArrayList<>();
+    private final List<Runnable> endings = new ArrayList<>();
+
+    /** The remote address of a scripted socket whose address cannot be read: a connection already reset. */
+    private static final SocketAddress UNREADABLE = UnixDomainSocketAddress.of("unreadable");
+
     private final RecordingLogger log = new RecordingLogger();
     private final AtomicBoolean running = new AtomicBoolean(true);
 
@@ -177,7 +184,8 @@ class AcceptLoopTest {
     @Test
     void aDispatcherThatRefusesEndsTheLoop() {
         var listener = new ScriptedListener(new ScriptedSocket(null), new ScriptedSocket(null));
-        var acceptLoop = new AcceptLoop(listener, SO_TIMEOUT, running::get, _ -> false, this::pause, clock::get, log);
+        var acceptLoop =
+                new AcceptLoop(listener, SO_TIMEOUT, running::get, (_, _) -> false, this::pause, clock::get, log);
 
         acceptLoop.run();
 
@@ -189,11 +197,11 @@ class AcceptLoopTest {
         var refused = new ScriptedSocket(null);
         var next = new ScriptedSocket(null);
         var listener = new ScriptedListener(refused, next);
-        AcceptLoop.Dispatcher failingOnce = accepted -> {
+        AcceptLoop.Dispatcher failingOnce = (accepted, ended) -> {
             if (accepted == refused) {
                 throw new IllegalStateException("cannot dispatch");
             }
-            return dispatch(accepted);
+            return dispatch(accepted, ended);
         };
 
         new AcceptLoop(listener, SO_TIMEOUT, running::get, failingOnce, this::pause, clock::get, log).run();
@@ -264,7 +272,7 @@ class AcceptLoopTest {
                         + " logged at most once a minute"),
                 log.messages(System.Logger.Level.WARNING));
 
-        slots.giveBack(); // the first connection ends
+        slots.giveBack(null); // the first connection ends
         awaitWaiting(thread, slots); // the second one took the slot: at the limit again
         assertEquals(2, listener.accepts);
         assertEquals(1, log.count(System.Logger.Level.WARNING), "at most one WARNING a minute");
@@ -283,7 +291,7 @@ class AcceptLoopTest {
 
         awaitWaiting(thread, slots);
         clock.addAndGet(AcceptLoop.LIMIT_WARNING_INTERVAL_NANOS);
-        slots.giveBack();
+        slots.giveBack(null);
         awaitWaiting(thread, slots);
         thread.interrupt();
         assertTrue(thread.join(java.time.Duration.ofSeconds(10)));
@@ -297,9 +305,9 @@ class AcceptLoopTest {
         var notDispatched = new ScriptedSocket(null);
         var served = new ScriptedSocket(null);
         var listener = new ScriptedListener(new IOException("Too many open files"), brokenSetup, notDispatched, served);
-        AcceptLoop.Dispatcher failingOnce = accepted -> {
+        AcceptLoop.Dispatcher failingOnce = (accepted, ended) -> {
             if (accepted == notDispatched) throw new IllegalStateException("cannot dispatch");
-            return dispatch(accepted);
+            return dispatch(accepted, ended);
         };
         var slots = new ConnectionSlots(2);
 
@@ -316,11 +324,140 @@ class AcceptLoopTest {
         var listener = new ScriptedListener(new ScriptedSocket(null));
         var slots = new ConnectionSlots(1);
 
-        new AcceptLoop(listener, SO_TIMEOUT, running::get, _ -> false, this::pause, clock::get, log)
+        new AcceptLoop(listener, SO_TIMEOUT, running::get, (_, _) -> false, this::pause, clock::get, log)
                 .limitedBy(slots)
                 .run();
 
         assertEquals(0, slots.taken());
+    }
+
+    @Test
+    void anAddressPastItsLimitIsClosedAtOnceWithOneWarningAMinute() {
+        var host = new InetSocketAddress("192.0.2.1", 40_000);
+        var first = new ScriptedSocket(null, host);
+        var second = new ScriptedSocket(null, host);
+        var third = new ScriptedSocket(null, host);
+        var other = new ScriptedSocket(null, new InetSocketAddress("198.51.100.7", 40_000));
+        var listener = new ScriptedListener(first, second, third, other);
+        var slots = new ConnectionSlots(10, 1, ConnectionSlots.NO_EXEMPTION);
+
+        loop(listener).limitedBy(slots).run();
+
+        assertEquals(List.of(first, other), dispatched, "the address keeps one connection, the other one gets in");
+        assertFalse(second.isOpen(), "closed at once");
+        assertFalse(third.isOpen(), "closed at once");
+        assertEquals(2, slots.taken(), "a refused connection takes no slot");
+        assertEquals(
+                List.of("maxConnectionsPerAddress reached (1) by 192.0.2.1: its new connections are closed at once;"
+                        + " logged at most once a minute"),
+                log.messages(System.Logger.Level.WARNING));
+        assertEquals(0, log.count(System.Logger.Level.DEBUG), "no line per refused connection");
+
+        endings.getFirst().run(); // the first connection ends
+        endings.getFirst().run(); // a second call changes nothing
+        assertEquals(1, slots.taken());
+        assertEquals(0, slots.taken(slots.peerOf(host)));
+    }
+
+    @Test
+    void aConnectionOfAKnownAddressWhoseSetupFailsGivesItsAddressSlotBack() {
+        var host = new InetSocketAddress("192.0.2.1", 40_000);
+        var broken = new ScriptedSocket(FailingStep.TCP_NODELAY, host);
+        var notDispatched = new ScriptedSocket(null, host);
+        var served = new ScriptedSocket(null, host);
+        var listener = new ScriptedListener(broken, notDispatched, served);
+        AcceptLoop.Dispatcher failingOnce = (accepted, ended) -> {
+            if (accepted.equals(notDispatched)) throw new IllegalStateException("cannot dispatch");
+            return dispatch(accepted, ended);
+        };
+        var slots = new ConnectionSlots(10, 1, ConnectionSlots.NO_EXEMPTION);
+
+        new AcceptLoop(listener, SO_TIMEOUT, running::get, failingOnce, this::pause, clock::get, log)
+                .limitedBy(slots)
+                .run();
+
+        assertEquals(List.of(served), dispatched, "each failure gave the address its one slot back");
+        assertEquals(1, slots.taken(slots.peerOf(host)));
+        assertEquals(1, slots.taken());
+    }
+
+    @Test
+    void aSocketWhoseAddressFailsOrIsNotAnIpAddressIsCountedAgainstTheServerLimitOnly() {
+        var unreadable = new ScriptedSocket(null, UNREADABLE);
+        var alsoUnreadable = new ScriptedSocket(null, UNREADABLE);
+        var unixDomain = new ScriptedSocket(null, UnixDomainSocketAddress.of("client.sock"));
+        var slots = new ConnectionSlots(10, 1, ConnectionSlots.NO_EXEMPTION);
+
+        loop(new ScriptedListener(unreadable, alsoUnreadable, unixDomain))
+                .limitedBy(slots)
+                .run();
+
+        assertEquals(List.of(unreadable, alsoUnreadable, unixDomain), dispatched);
+        assertEquals(3, slots.taken());
+        assertEquals(0, slots.addressesCounted());
+    }
+
+    @Test
+    void anExemptAddressIsNeverRefused() {
+        var proxy = new InetSocketAddress("10.0.0.5", 40_000);
+        var first = new ScriptedSocket(null, proxy);
+        var second = new ScriptedSocket(null, proxy);
+        var slots = new ConnectionSlots(10, 1, address -> address.equals(proxy.getAddress()));
+
+        loop(new ScriptedListener(first, second)).limitedBy(slots).run();
+
+        assertEquals(List.of(first, second), dispatched);
+        assertEquals(0, log.count(System.Logger.Level.WARNING));
+    }
+
+    @Test
+    void theWarningOfAnIpv6ClientNamesItsSlash64() {
+        var host = new InetSocketAddress("2001:db8:1:2::1", 40_000);
+        var sameSite = new InetSocketAddress("2001:db8:1:2::77", 40_000);
+        var listener = new ScriptedListener(new ScriptedSocket(null, host), new ScriptedSocket(null, sameSite));
+        var slots = new ConnectionSlots(10, 1, ConnectionSlots.NO_EXEMPTION);
+
+        loop(listener).limitedBy(slots).run();
+
+        assertEquals(
+                List.of("maxConnectionsPerAddress reached (1) by 2001:db8:1:2::/64: its new connections are"
+                        + " closed at once; logged at most once a minute"),
+                log.messages(System.Logger.Level.WARNING));
+    }
+
+    @Test
+    void theWarningPerAddressComesBackAMinuteLater() {
+        var host = new InetSocketAddress("192.0.2.1", 40_000);
+        var script = new ArrayList<Object>();
+        script.add(new ScriptedSocket(null, host));
+        script.add(new ScriptedSocket(null, host));
+        script.add(new IOException("Too many open files")); // its pause moves the clock
+        script.add(new ScriptedSocket(null, host));
+        var listener = new ScriptedListener(script.toArray());
+        var slots = new ConnectionSlots(10, 1, ConnectionSlots.NO_EXEMPTION);
+        AcceptLoop.Pause aMinute = _ -> clock.addAndGet(AcceptLoop.LIMIT_WARNING_INTERVAL_NANOS);
+
+        new AcceptLoop(listener, SO_TIMEOUT, running::get, this::dispatch, aMinute, clock::get, log)
+                .limitedBy(slots)
+                .run();
+
+        assertEquals(
+                2,
+                log.messages(System.Logger.Level.WARNING).stream()
+                        .filter(m -> m.startsWith("maxConnectionsPerAddress reached"))
+                        .count());
+    }
+
+    @Test
+    void aSocketWhoseAddressCannotBeReadIsCountedAgainstTheServerLimitOnly() {
+        var unknown = new ScriptedSocket(null);
+        var alsoUnknown = new ScriptedSocket(null);
+        var slots = new ConnectionSlots(10, 1, ConnectionSlots.NO_EXEMPTION);
+
+        loop(new ScriptedListener(unknown, alsoUnknown)).limitedBy(slots).run();
+
+        assertEquals(List.of(unknown, alsoUnknown), dispatched);
+        assertEquals(2, slots.taken());
     }
 
     /** Waits up to 10 s for the loop on {@code thread} to wait for a slot of {@code slots}. */
@@ -343,8 +480,9 @@ class AcceptLoopTest {
         clock.addAndGet(TimeUnit.MILLISECONDS.toNanos(millis));
     }
 
-    private boolean dispatch(SocketChannel accepted) {
+    private boolean dispatch(SocketChannel accepted, Runnable ended) {
         dispatched.add(accepted);
+        endings.add(ended);
         return true;
     }
 
@@ -419,14 +557,20 @@ class AcceptLoopTest {
     }
 
     /** An accepted socket that fails one step of its setup, or none. */
-    private static final class ScriptedSocket extends SocketChannel {
+    private static class ScriptedSocket extends SocketChannel {
 
         private final FailingStep failing;
+        private final SocketAddress remote;
         private int soTimeout = -1;
 
         ScriptedSocket(FailingStep failing) {
+            this(failing, null);
+        }
+
+        ScriptedSocket(FailingStep failing, SocketAddress remote) {
             super(SelectorProvider.provider());
             this.failing = failing;
+            this.remote = remote;
         }
 
         @Override
@@ -510,8 +654,9 @@ class AcceptLoopTest {
         }
 
         @Override
-        public SocketAddress getRemoteAddress() {
-            return null;
+        public SocketAddress getRemoteAddress() throws IOException {
+            if (UNREADABLE.equals(remote)) throw new ClosedChannelException();
+            return remote;
         }
 
         @Override

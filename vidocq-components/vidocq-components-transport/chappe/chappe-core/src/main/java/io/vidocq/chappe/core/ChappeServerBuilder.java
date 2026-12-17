@@ -19,9 +19,11 @@
  */
 package io.vidocq.chappe.core;
 
+import java.net.InetAddress;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Predicate;
 
 import javax.net.ssl.SSLContext;
 
@@ -51,6 +53,8 @@ final class ChappeServerBuilder implements Server.Builder {
     private Duration shutdownGracePeriod = ServerConfig.DEFAULT.shutdownGracePeriod();
     private boolean exposeBuildInfo = ServerConfig.DEFAULT.exposeBuildInfo();
     private int maxConnections = ServerConfig.DEFAULT.maxConnections();
+    private int maxConnectionsPerAddress = ServerConfig.DEFAULT.maxConnectionsPerAddress();
+    private Predicate<InetAddress> exemptFromAddressLimit = ConnectionSlots.NO_EXEMPTION;
     private Duration streamIdleTimeout = ServerConfig.DEFAULT.streamIdleTimeout();
     private Handler handler;
 
@@ -142,12 +146,29 @@ final class ChappeServerBuilder implements Server.Builder {
 
     @Override
     public Server.Builder maxConnections(int max) {
-        if (max == 0 || max < ServerConfig.UNLIMITED_CONNECTIONS) {
-            throw new IllegalArgumentException("maxConnections must be positive, or "
-                    + ServerConfig.UNLIMITED_CONNECTIONS + " for no limit, got " + max);
-        }
-        this.maxConnections = max;
+        this.maxConnections = connectionLimit("maxConnections", max);
         return this;
+    }
+
+    @Override
+    public Server.Builder maxConnectionsPerAddress(int max) {
+        this.maxConnectionsPerAddress = connectionLimit("maxConnectionsPerAddress", max);
+        return this;
+    }
+
+    @Override
+    public Server.Builder exemptFromAddressLimit(Predicate<InetAddress> addresses) {
+        this.exemptFromAddressLimit = Objects.requireNonNull(addresses, "addresses");
+        return this;
+    }
+
+    /** A connection limit: positive, or {@link ServerConfig#UNLIMITED_CONNECTIONS} for no limit. */
+    private static int connectionLimit(String name, int max) {
+        if (max == 0 || max < ServerConfig.UNLIMITED_CONNECTIONS) {
+            throw new IllegalArgumentException(
+                    name + " must be positive, or " + ServerConfig.UNLIMITED_CONNECTIONS + " for no limit, got " + max);
+        }
+        return max;
     }
 
     @Override
@@ -177,7 +198,8 @@ final class ChappeServerBuilder implements Server.Builder {
                 shutdownGracePeriod,
                 exposeBuildInfo,
                 maxConnections,
-                streamIdleTimeout);
-        return new ChappeServer(config, handler);
+                streamIdleTimeout,
+                maxConnectionsPerAddress);
+        return new ChappeServer(config, handler, exemptFromAddressLimit);
     }
 }

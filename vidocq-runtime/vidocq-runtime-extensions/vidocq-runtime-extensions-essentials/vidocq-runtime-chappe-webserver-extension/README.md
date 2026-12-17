@@ -112,6 +112,9 @@ Limits of every listener, each on its own (Chappe's defaults when unset):
 ```properties
 # the most connections a listener handles at once; at the limit new clients wait in the backlog; -1 for no limit
 vidocq.http.max-connections=10000
+# the most connections one client address (IPv4 address, IPv6 /64) holds; past it they are closed; -1 for no limit
+# (the proxies a listener trusts, vidocq.http.proxy.trusted, are exempt)
+vidocq.http.max-connections-per-address=1000
 # how long a gRPC call over HTTP/2 may wait for its client while no data moves on its stream; PT0S for no bound
 vidocq.http.stream-idle-timeout=PT5M
 ```

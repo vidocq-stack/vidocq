@@ -33,6 +33,42 @@ cause hypothesis, and status.
   reads starts afresh. Not changed: a client that credits 1 KiB per `writeTimeout` still holds a stream; the
   connection window is bounded as before (it has no wait a write can clear).
 
+## BUG-20261216-21 — One host could take every connection of `maxConnections` and keep the others out
+
+- **Date**: 2026-12-16
+- **Status**: FIXED on `fix/chappe-connection-cap-per-client`
+- **Module**: `chappe-api` (`ServerConfig`, `Server.Builder`), `chappe-core` (`ConnectionSlots`, `AcceptLoop`,
+  `ChappeServer`, `ChappeServerBuilder`), Vidocq runtime (`ServerLimits`, `ChappeServerBootstrap`)
+- **Origin**: review of the connection bounds, the trade-off left open by BUG-20261210-81
+- **Symptom**: `maxConnections` (10,000 by default) counted every connection the same, whoever opened it. One host
+  that kept 10,000 connections alive and cheap (one keep-alive request a minute under `idleTimeout`, an HTTP/2 stream
+  trickling at the floor of the timeouts, a WebSocket whose application called `setMaxIdleTimeout(0)`) stopped the
+  server accepting any other client until they ended: the others waited in the backlog, then were refused by the
+  operating system.
+- **Minimal repro**: `ConnectionLimitPerAddressTest.oneHostCannotTakeEverySlotOfTheServer`: `maxConnections` 3,
+  `maxConnectionsPerAddress` 2, one host holds two connections and opens a third; without the limit per address the
+  third took the last slot (3 in use where 2 were expected).
+- **Cause**: no count per client address; the documented answer was a front proxy with a per-address limit.
+- **Fix**: `maxConnectionsPerAddress` (default 1,000, a tenth of `maxConnections`; `-1` for no limit, `0` and below
+  `-1` refused; `ServerConfig` component, the former 16-argument canonical constructor kept with the default, and a
+  `Server.Builder` default method). A client address is an IPv4 address or an IPv6 /64 prefix, the key HTTP/2 already
+  charges orphaned handlers to. `ConnectionSlots` counts the slots of each address under the same lock as the total,
+  and drops an address with its last connection. The address is only known once the connection is accepted, so the
+  accept loop closes a connection of an address at its limit right after `accept()`, before its setup, and it takes
+  no slot; a connection whose address cannot be read counts against `maxConnections` alone. The `WARNING` names the
+  address (the /64 prefix of an IPv6 one), the first time and then at most once a minute: nothing is logged per
+  connection. The slot taken for a dispatched connection is given back once, with its address, through a callback
+  the accept loop hands the dispatcher. `Server.Builder.exemptFromAddressLimit(Predicate<InetAddress>)` names the
+  addresses the limit does not apply to: a reverse proxy's address carries every client it forwards. The Vidocq
+  runtime reads `vidocq.http.max-connections-per-address`, and a listener that trusts proxies
+  (`vidocq.http.proxy.trusted`, or its own `proxy.trusted`) exempts exactly those: a listener that a proxy and direct
+  clients both reach keeps the limit for the direct ones.
+- **Left open**: clients behind one NAT share one allowance, and so do IPv6 link-local clients (`fe80::/64`) and the
+  Teredo clients of one Teredo server; a host with many addresses (several IPv4 addresses, several IPv6 /64) gets one
+  for each, so 10 addresses still fill the default limit; behind a trusted proxy the proxy must limit per client
+  itself. Shorter idle timeouts near the limit were not added: a connection kept alive within
+  its timeouts still holds its slot as long as it lives.
+
 ## BUG-20261216-12 — gRPC client: a response field holding CR, LF or NUL reached the caller
 
 - **Date**: 2026-12-16

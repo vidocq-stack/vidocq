@@ -20,11 +20,13 @@
 package io.vidocq.chappe.core;
 
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.net.StandardSocketOptions;
 import java.nio.channels.ClosedChannelException;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
@@ -60,6 +62,16 @@ import io.vidocq.chappe.api.ServerConfig;
  * An accepted connection takes a slot; the loop gives it back when its setup fails or the dispatcher does not take the
  * connection, and the connection the dispatcher took gives it back when it ends (BUG-20261210-81).
  *
+ * <h2>The connection limit per client address</h2>
+ * A client address ({@link ConnectionSlots#peerOf}: an IPv4 address, an IPv6 /64 prefix) that holds {@code
+ * maxConnectionsPerAddress} connections already gets no slot: its new connection is closed as soon as it is accepted,
+ * before its setup, and the loop accepts the next one at once. Its address is only known once it is accepted, so it
+ * cannot wait in the backlog as at {@code maxConnections}, and a closed connection costs that host, not the others,
+ * which keep the slots it could not take. The first time, then at most once a minute, a {@code WARNING} names the
+ * address, or the /64 prefix of an IPv6 one; no line is logged for each connection closed (BUG-20261216-21). A
+ * connection whose address cannot be read, or is exempt (a trusted reverse proxy), is counted against {@code
+ * maxConnections} alone.
+ *
  * <h2>A connection that cannot be dispatched</h2>
  * An unchecked exception of the {@link Dispatcher} closes the connection, is logged at {@code WARNING}, and the loop
  * accepts the next one: the server must not keep running with no thread accepting. An {@link Error} still ends the loop.
@@ -82,9 +94,11 @@ final class AcceptLoop implements Runnable {
          * Hands the connection over; on {@code false} the dispatcher has closed it. On an unchecked exception the loop
          * closes it, logs a {@code WARNING} and goes on.
          *
+         * @param ended to run once the connection the dispatcher took ends: gives its slot back; a second run does
+         *     nothing
          * @return whether the loop goes on
          */
-        boolean dispatch(SocketChannel accepted);
+        boolean dispatch(SocketChannel accepted, Runnable ended);
     }
 
     /** Waits between two failed {@code accept()} calls; the production one is {@link Thread#sleep(long)}. */
@@ -122,6 +136,11 @@ final class AcceptLoop implements Runnable {
     private boolean limitWarned;
 
     private long lastLimitWarningNanos;
+
+    /** Whether a client address reached its limit once, and when its last {@code WARNING} was logged. */
+    private boolean peerLimitWarned;
+
+    private long lastPeerLimitWarningNanos;
 
     AcceptLoop(
             ServerSocketChannel listener,
@@ -203,13 +222,19 @@ final class AcceptLoop implements Runnable {
         } catch (IOException | RuntimeException e) {
             return acceptFailed(e);
         }
-        TakenSlot slot = TakenSlot.of(slots);
+        recovered();
+        InetSocketAddress remote = remoteAddress(accepted);
+        Object peer = slots.peerOf(remote);
+        if (!slots.tryTake(peer)) {
+            refusePastPeerLimit(accepted, remote);
+            return true;
+        }
+        TakenSlot slot = new TakenSlot(slots, peer);
         try {
-            recovered();
             if (!setUp(accepted)) {
                 return true;
             }
-            DispatchOutcome outcome = dispatch(accepted);
+            DispatchOutcome outcome = dispatch(accepted, slot::giveBack);
             if (outcome == DispatchOutcome.HANDED_OVER) slot.handOver();
             return outcome != DispatchOutcome.REFUSED;
         } finally {
@@ -217,22 +242,46 @@ final class AcceptLoop implements Runnable {
         }
     }
 
+    /** The address of the client, {@code null} when it cannot be read: a connection reset, a non-IP socket. */
+    private static InetSocketAddress remoteAddress(SocketChannel accepted) {
+        try {
+            return accepted.getRemoteAddress() instanceof InetSocketAddress address ? address : null;
+        } catch (IOException | RuntimeException _) {
+            return null;
+        }
+    }
+
+    /**
+     * Closes a connection whose client address holds {@code maxConnectionsPerAddress} connections already, with a
+     * {@code WARNING} once a minute at most and nothing for each connection (BUG-20261216-21).
+     */
+    private void refusePastPeerLimit(SocketChannel accepted, InetSocketAddress remote) {
+        close(accepted);
+        long now = nanoClock.getAsLong();
+        if (!peerLimitWarned || now - lastPeerLimitWarningNanos >= LIMIT_WARNING_INTERVAL_NANOS) {
+            peerLimitWarned = true;
+            lastPeerLimitWarningNanos = now;
+            log.log(
+                    System.Logger.Level.WARNING,
+                    "maxConnectionsPerAddress reached (" + slots.maxPerPeer() + ") by "
+                            + ConnectionSlots.describe(remote)
+                            + ": its new connections are closed at once; logged at most once a minute");
+        }
+    }
+
     /**
      * A slot the loop took for a connection it accepted: the loop gives it back, unless it handed the connection
-     * over, whose end then gives it back (BUG-20261210-81).
+     * over, whose end then gives it back (BUG-20261210-81), once, with its client address (BUG-20261216-21).
      */
     private static final class TakenSlot {
         private final ConnectionSlots slots;
+        private final Object peer;
+        private final AtomicBoolean givenBack = new AtomicBoolean();
         private boolean handedOver;
 
-        private TakenSlot(ConnectionSlots slots) {
+        TakenSlot(ConnectionSlots slots, Object peer) {
             this.slots = slots;
-        }
-
-        /** Takes a slot of {@code slots}. */
-        static TakenSlot of(ConnectionSlots slots) {
-            slots.take();
-            return new TakenSlot(slots);
+            this.peer = peer;
         }
 
         /** The connection went to the dispatcher, with its slot. */
@@ -242,7 +291,12 @@ final class AcceptLoop implements Runnable {
 
         /** Gives the slot back, unless the connection took it with it. */
         void giveBackUnlessHandedOver() {
-            if (!handedOver) slots.giveBack();
+            if (!handedOver) giveBack();
+        }
+
+        /** Gives the slot back, the first time only: the connection's end may run on another thread. */
+        void giveBack() {
+            if (givenBack.compareAndSet(false, true)) slots.giveBack(peer);
         }
     }
 
@@ -257,9 +311,9 @@ final class AcceptLoop implements Runnable {
     }
 
     /** Hands the connection to the dispatcher; closes it and goes on when the dispatcher throws. */
-    private DispatchOutcome dispatch(SocketChannel accepted) {
+    private DispatchOutcome dispatch(SocketChannel accepted, Runnable ended) {
         try {
-            return dispatcher.dispatch(accepted) ? DispatchOutcome.HANDED_OVER : DispatchOutcome.REFUSED;
+            return dispatcher.dispatch(accepted, ended) ? DispatchOutcome.HANDED_OVER : DispatchOutcome.REFUSED;
         } catch (RuntimeException e) {
             log.log(System.Logger.Level.WARNING, "Closing an accepted connection that could not be dispatched", e);
             close(accepted);

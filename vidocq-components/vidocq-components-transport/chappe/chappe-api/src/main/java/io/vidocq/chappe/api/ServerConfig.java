@@ -129,7 +129,7 @@ import javax.net.ssl.SSLContext;
  *     refuses new ones past it. A {@code WARNING} says so, once a minute at most. {@value #UNLIMITED_CONNECTIONS} for no
  *     limit; {@code 0} and anything below {@value #UNLIMITED_CONNECTIONS} are refused. Keep it below the file
  *     descriptor limit of the process, which {@code accept()} may otherwise reach first. Long-lived connections of one
- *     host can fill it: put a proxy with a per-address limit in front of a server the internet reaches
+ *     host cannot fill it alone: {@code maxConnectionsPerAddress} bounds what each client address holds
  * @param streamIdleTimeout over HTTP/2, how long a gRPC call ({@code Router.grpc}, or {@code Router.grpcWeb} in binary
  *     mode), which {@code readTimeout} does not bound, waits for the next DATA of its request while nothing moved on
  *     its stream in either direction (default: 5 minutes). Past it the handler's {@code receive()} throws {@link
@@ -137,6 +137,17 @@ import javax.net.ssl.SSLContext;
  *     frame received or sent on the stream starts it again, PING frames do not, so a streaming call that pauses less
  *     than that, or that sends while its client is silent, is never cut, while a bidi call silent both ways is; a
  *     {@code grpc-timeout} deadline still ends a call when it passes. Zero or negative: no bound
+ * @param maxConnectionsPerAddress most connections one client address holds at once, counted against {@code
+ *     maxConnections} too (default: {@value #DEFAULT_MAX_CONNECTIONS_PER_ADDRESS}). An IPv4 client is its address, an
+ *     IPv6 client its /64 prefix, which one host or one site usually holds whole. Past it the server closes each new
+ *     connection of that address as soon as it accepted it, before reading a byte: unlike {@code maxConnections}, the
+ *     address is only known once the connection is accepted. A {@code WARNING} naming the address (the /64 of an IPv6
+ *     one) says so, once a minute at most, never once per connection. So a host that keeps its connections alive (a
+ *     keep-alive request a minute, a trickling HTTP/2 stream, a WebSocket without idle timeout) cannot take every slot
+ *     of {@code maxConnections} and keep the other clients out. Every client behind one proxy or NAT shares the proxy's
+ *     address: exempt the reverse proxies in front with {@code Server.Builder.exemptFromAddressLimit}, or raise the
+ *     limit. {@value #UNLIMITED_CONNECTIONS} for no
+ *     limit; {@code 0} and anything below {@value #UNLIMITED_CONNECTIONS} are refused
  */
 public record ServerConfig(
         String host,
@@ -154,12 +165,16 @@ public record ServerConfig(
         Duration shutdownGracePeriod,
         boolean exposeBuildInfo,
         int maxConnections,
-        Duration streamIdleTimeout) {
+        Duration streamIdleTimeout,
+        int maxConnectionsPerAddress) {
 
     /** The default {@code maxConnections}. */
     public static final int DEFAULT_MAX_CONNECTIONS = 10_000;
 
-    /** The {@code maxConnections} that sets no limit. */
+    /** The default {@code maxConnectionsPerAddress}: a tenth of the default {@code maxConnections}. */
+    public static final int DEFAULT_MAX_CONNECTIONS_PER_ADDRESS = 1_000;
+
+    /** The {@code maxConnections} or {@code maxConnectionsPerAddress} that sets no limit. */
     public static final int UNLIMITED_CONNECTIONS = -1;
 
     /** The default {@code streamIdleTimeout}. */
@@ -171,7 +186,7 @@ public record ServerConfig(
      * @throws NullPointerException when {@code clientAuth} is {@code null}
      * @throws IllegalArgumentException when {@code clientAuth} is not {@link ClientAuth#NONE} and
      *     {@code sslContext} is {@code null}, when {@code maxDrainSize} is negative, or when {@code maxConnections}
-     *     is {@code 0} or below {@value #UNLIMITED_CONNECTIONS}
+     *     or {@code maxConnectionsPerAddress} is {@code 0} or below {@value #UNLIMITED_CONNECTIONS}
      */
     public ServerConfig {
         Objects.requireNonNull(clientAuth, "clientAuth");
@@ -179,15 +194,58 @@ public record ServerConfig(
             throw new IllegalArgumentException("clientAuth " + clientAuth + " requires TLS: configure an SSLContext");
         }
         if (maxDrainSize < 0) throw new IllegalArgumentException("maxDrainSize must be >= 0, got " + maxDrainSize);
-        checkMaxConnections(maxConnections);
+        checkConnectionLimit("maxConnections", maxConnections);
+        checkConnectionLimit("maxConnectionsPerAddress", maxConnectionsPerAddress);
     }
 
-    /** Checks a {@code maxConnections}: positive, or {@value #UNLIMITED_CONNECTIONS} for no limit. */
-    private static void checkMaxConnections(int maxConnections) {
-        if (maxConnections == 0 || maxConnections < UNLIMITED_CONNECTIONS) {
-            throw new IllegalArgumentException("maxConnections must be positive, or " + UNLIMITED_CONNECTIONS
-                    + " for no limit, got " + maxConnections);
+    /** Checks a connection limit: positive, or {@value #UNLIMITED_CONNECTIONS} for no limit. */
+    private static void checkConnectionLimit(String name, int limit) {
+        if (limit == 0 || limit < UNLIMITED_CONNECTIONS) {
+            throw new IllegalArgumentException(
+                    name + " must be positive, or " + UNLIMITED_CONNECTIONS + " for no limit, got " + limit);
         }
+    }
+
+    /**
+     * The configuration without {@code maxConnectionsPerAddress}, which gets its default ({@value
+     * #DEFAULT_MAX_CONNECTIONS_PER_ADDRESS}): the canonical constructor of the releases before that component.
+     */
+    @SuppressWarnings("java:S107") // the canonical constructor of the previous release, kept for its callers
+    public ServerConfig(
+            String host,
+            int port,
+            int backlog,
+            Duration readTimeout,
+            Duration writeTimeout,
+            Duration idleTimeout,
+            long maxRequestSize,
+            int maxHeaderSize,
+            long maxDrainSize,
+            SSLContext sslContext,
+            ClientAuth clientAuth,
+            List<String> alpnProtocols,
+            Duration shutdownGracePeriod,
+            boolean exposeBuildInfo,
+            int maxConnections,
+            Duration streamIdleTimeout) {
+        this(
+                host,
+                port,
+                backlog,
+                readTimeout,
+                writeTimeout,
+                idleTimeout,
+                maxRequestSize,
+                maxHeaderSize,
+                maxDrainSize,
+                sslContext,
+                clientAuth,
+                alpnProtocols,
+                shutdownGracePeriod,
+                exposeBuildInfo,
+                maxConnections,
+                streamIdleTimeout,
+                DEFAULT_MAX_CONNECTIONS_PER_ADDRESS);
     }
 
     /**
@@ -227,7 +285,8 @@ public record ServerConfig(
                 shutdownGracePeriod,
                 exposeBuildInfo,
                 DEFAULT_MAX_CONNECTIONS,
-                DEFAULT_STREAM_IDLE_TIMEOUT);
+                DEFAULT_STREAM_IDLE_TIMEOUT,
+                DEFAULT_MAX_CONNECTIONS_PER_ADDRESS);
     }
 
     /**
@@ -282,7 +341,8 @@ public record ServerConfig(
             Duration.ofSeconds(30),
             false,
             DEFAULT_MAX_CONNECTIONS,
-            DEFAULT_STREAM_IDLE_TIMEOUT);
+            DEFAULT_STREAM_IDLE_TIMEOUT,
+            DEFAULT_MAX_CONNECTIONS_PER_ADDRESS);
 
     /** {@code true} if TLS is enabled. */
     public boolean tlsEnabled() {

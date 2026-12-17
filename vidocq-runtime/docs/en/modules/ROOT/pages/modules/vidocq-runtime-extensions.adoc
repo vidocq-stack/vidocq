@@ -365,7 +365,7 @@ Two keys, `vidocq.tls.cert` and `vidocq.tls.key`, start a second listener, `http
 [#server-limits]
 ==== Connection limit and gRPC stream idle timeout
 
-`vidocq.http.max-connections` (10,000 by default, `-1` for no limit) bounds the connections each listener handles at once: xref:{page-component-version}@chappe::reference.adoc#connection-limit[Chappe, Connection limit]. `vidocq.http.stream-idle-timeout` (`PT5M` by default, `PT0S` for no bound) ends a gRPC call over HTTP/2 whose stream moved no data either way for that long: xref:{page-component-version}@chappe::reference.adoc#timeouts[Chappe, Timeouts]. Both apply to every listener; a value that does not parse fails the start.
+`vidocq.http.max-connections` (10,000 by default, `-1` for no limit) bounds the connections each listener handles at once, and `vidocq.http.max-connections-per-address` (1,000 by default, `-1` for no limit) what one client address holds of them: xref:{page-component-version}@chappe::reference.adoc#connection-limit[Chappe, Connection limit]. On a listener that trusts proxies (`vidocq.http.proxy.trusted`), those proxies are exempt, since a proxy's address carries every client it forwards; every other client keeps the limit. `vidocq.http.stream-idle-timeout` (`PT5M` by default, `PT0S` for no bound) ends a gRPC call over HTTP/2 whose stream moved no data either way for that long: xref:{page-component-version}@chappe::reference.adoc#timeouts[Chappe, Timeouts]. They apply to every listener; a value that does not parse fails the start.
 
 [#https-named-listener]
 ==== TLS on a listener of `vidocq.chappe.listeners`

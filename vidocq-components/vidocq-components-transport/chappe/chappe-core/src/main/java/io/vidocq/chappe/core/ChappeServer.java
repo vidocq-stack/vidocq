@@ -36,6 +36,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLEngine;
@@ -112,15 +113,22 @@ final class ChappeServer implements Server {
             new Http2ServerResources(new OrphanedHandlers(), this::executeStream);
 
     /**
-     * The connections being handled, against {@code maxConnections}: a slot is taken before each accept and given
-     * back when the connection ends, or when none came of it (BUG-20261210-81).
+     * The connections being handled, against {@code maxConnections} and, per client address, {@code
+     * maxConnectionsPerAddress}: a slot is taken for each connection accepted and given back when it ends, or when it
+     * is not handed over (BUG-20261210-81, BUG-20261216-21).
      */
     private final ConnectionSlots connectionSlots;
 
     ChappeServer(ServerConfig config, Handler handler) {
+        this(config, handler, ConnectionSlots.NO_EXEMPTION);
+    }
+
+    /** @param exemptFromAddressLimit the client addresses {@code maxConnectionsPerAddress} does not apply to */
+    ChappeServer(ServerConfig config, Handler handler, Predicate<InetAddress> exemptFromAddressLimit) {
         this.config = config;
         this.handler = handler;
-        this.connectionSlots = new ConnectionSlots(config.maxConnections());
+        this.connectionSlots =
+                new ConnectionSlots(config.maxConnections(), config.maxConnectionsPerAddress(), exemptFromAddressLimit);
     }
 
     @Override
@@ -382,7 +390,7 @@ final class ChappeServer implements Server {
                         ch,
                         soTimeoutMillis(config.idleTimeout()),
                         running::get,
-                        clientChannel -> dispatch(exec, clientChannel),
+                        (clientChannel, ended) -> dispatch(exec, clientChannel, ended),
                         Thread::sleep,
                         System::nanoTime,
                         LOG)
@@ -409,9 +417,10 @@ final class ChappeServer implements Server {
     /**
      * Registers an accepted connection and submits it to the executor; {@code false} when the server stops. A
      * connection that is not submitted is deregistered and closed (BUG-20261206-111); an unchecked exception of the
-     * executor is rethrown after that, for {@link AcceptLoop} to log it and go on.
+     * executor is rethrown after that, for {@link AcceptLoop} to log it and go on. {@code ended} gives the
+     * connection's slot back once it ends.
      */
-    private boolean dispatch(ExecutorService exec, SocketChannel clientChannel) {
+    private boolean dispatch(ExecutorService exec, SocketChannel clientChannel, Runnable ended) {
         // Track for stop()-time force-close. Registering BEFORE submitting
         // avoids a race where stop() runs between submit and the handler's
         // own add: the handler removes itself in its finally block.
@@ -429,8 +438,8 @@ final class ChappeServer implements Server {
                 try {
                     handleConnection(clientChannel);
                 } finally {
-                    // The connection leaves the count however it ended (BUG-20261210-81).
-                    connectionSlots.giveBack();
+                    // The connection leaves the count however it ended (BUG-20261210-81), its address too.
+                    ended.run();
                 }
             });
             return true;

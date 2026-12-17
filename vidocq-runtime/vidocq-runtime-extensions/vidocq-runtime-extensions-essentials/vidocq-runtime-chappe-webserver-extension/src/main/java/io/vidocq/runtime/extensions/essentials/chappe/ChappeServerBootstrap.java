@@ -78,8 +78,10 @@ import java.util.Optional;
  *       {@value ChappeListener#HTTPS} listeners trust to say the scheme, the client address and the host of a
  *       request, and {@code vidocq.chappe.listener.<name>.proxy.*} those of any other listener
  *       ({@link ProxySettings}, {@link ForwardedRequests}); none by default</li>
- *   <li>{@code vidocq.http.max-connections} and {@code vidocq.http.stream-idle-timeout} — the connection limit and
- *       the gRPC stream idle bound of every listener, each on its own ({@link ServerLimits}); Chappe's defaults</li>
+ *   <li>{@code vidocq.http.max-connections}, {@code vidocq.http.max-connections-per-address} and {@code
+ *       vidocq.http.stream-idle-timeout} — the connection limit, the limit per client address (the trusted
+ *       proxies of a listener exempt) and the gRPC stream idle bound of every listener, each on its own ({@link
+ *       ServerLimits}); Chappe's defaults</li>
  *   <li>{@value #WEBSOCKET_ORIGINS_KEY} and {@value #WEBSOCKET_SAME_SCHEME_KEY} — the origins the native WebSocket
  *       routes accept besides the server's own, and whether that one must have the scheme of the connection</li>
  *   <li>{@value #PORT_FILE} — internal to the test launchers of {@code @VidocqTest} and
@@ -199,6 +201,7 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
                 TlsConfiguration.TLS_PREFIX + "*",
                 TlsConfiguration.INSECURE_REQUESTS,
                 ServerLimits.MAX_CONNECTIONS_KEY,
+                ServerLimits.MAX_CONNECTIONS_PER_ADDRESS_KEY,
                 ServerLimits.STREAM_IDLE_TIMEOUT_KEY,
                 ProxySettings.HTTP_PREFIX + "*");
     }
@@ -310,13 +313,13 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
         Server server;
         boolean fellBack = false;
         try {
-            server = startServer(l, l.port(), options, handler, tls, limits);
+            server = startServer(l, l.port(), options, handler, tls, trusted);
         } catch (RuntimeException failed) {
             if (!options.anyPortWhenTaken() || l.port() == 0 || !portTaken(failed)) {
                 throw failed;
             }
             try {
-                server = startServer(l, 0, options, handler, tls, limits);
+                server = startServer(l, 0, options, handler, tls, trusted);
             } catch (RuntimeException alsoFailed) {
                 failed.addSuppressed(alsoFailed);
                 throw failed;
@@ -423,12 +426,16 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
         }
     }
 
-    private static Server startServer(ChappeListener l, int port, ListenerOptions options, Handler router,
-                                      TlsConfiguration.Https tls, ServerLimits limits) {
+    private Server startServer(ChappeListener l, int port, ListenerOptions options, Handler router,
+                               TlsConfiguration.Https tls, ProxySettings trusted) {
         Server.Builder builder = limits.applyTo(Server.builder())
                 .host(l.host())
                 .port(port)
                 .handler(router);
+        if (trusted != null) {
+            // A proxy's address carries every client it forwards: the limit per address is for the others.
+            builder.exemptFromAddressLimit(trusted.trusted()::contains);
+        }
         if (tls != null) {
             // Chappe negotiates h2 then http/1.1 by ALPN unless told otherwise.
             builder.tls(tls.sslContext(), tls.clientAuth());
