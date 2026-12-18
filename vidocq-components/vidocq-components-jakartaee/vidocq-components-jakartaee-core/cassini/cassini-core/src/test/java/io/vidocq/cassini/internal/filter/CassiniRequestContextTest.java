@@ -65,6 +65,7 @@ class CassiniRequestContextTest {
     }
 
     private static CassiniRequestContext context(InMemoryExchange exchange) {
+        exchange.contextPath("/api");
         return CassiniRequestContext.create(exchange,
                 new CassiniUriInfo(exchange, "/api", Map.of("id", List.of("7")), "/things/{id}"));
     }
@@ -247,7 +248,8 @@ class CassiniRequestContextTest {
         assertEquals(URI.create(V2_ITEM), info.getAbsolutePathBuilder().build());
 
         context.setRequestUri(URI.create(V2_BASE), URI.create("http://elsewhere.org/items"));
-        assertEquals("/items", context.getUriInfo().getPath(), "a request outside the base keeps its path");
+        assertEquals("items", context.getUriInfo().getPath(),
+                "a request outside the base keeps its path, the one it is routed on");
     }
 
     /** CASSINI-031: the absolute path has no query, and the matched template is the request's. */

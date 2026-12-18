@@ -24,6 +24,7 @@ import io.vidocq.cassini.internal.HeaderMaps;
 import io.vidocq.cassini.internal.MediaTypes;
 import io.vidocq.cassini.internal.context.CassiniHttpHeaders;
 import io.vidocq.cassini.internal.context.CassiniSecurityContext;
+import io.vidocq.cassini.internal.context.CassiniUriInfo;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.core.Cookie;
 import jakarta.ws.rs.core.MediaType;
@@ -148,7 +149,9 @@ public final class CassiniRequestContext implements ContainerRequestContext {
     @Override public UriInfo getUriInfo() {
         // §6.6.1: if setRequestUri was called, UriInfo must reflect the
         // new baseUri/requestUri values without rebuilding the whole chain.
-        return new MutableUriInfoView(uriInfo, baseUri, currentRequestUri());
+        // Its path is the one the request is then routed on (vidocq-security-scans#112).
+        String routedPath = requestUri == null ? null : filteredExchange().routingPath();
+        return new MutableUriInfoView(uriInfo, baseUri, currentRequestUri(), routedPath);
     }
     @Override public void setRequestUri(URI requestUri) {
         if (postMatching) throw new IllegalStateException("setRequestUri cannot be called in post-matching filters (§6.6)");
@@ -284,21 +287,25 @@ public final class CassiniRequestContext implements ContainerRequestContext {
         private final UriInfo delegate;
         private final URI base;
         private final URI request;
+        /** The path the request is routed on once a filter set its URI; {@code null} when none did. */
+        private final String routedPath;
 
-        MutableUriInfoView(UriInfo delegate, URI base, URI request) {
-            this.delegate = delegate; this.base = base; this.request = request;
+        MutableUriInfoView(UriInfo delegate, URI base, URI request, String routedPath) {
+            this.delegate = delegate; this.base = base; this.request = request; this.routedPath = routedPath;
         }
-        @Override public String getPath() {
-            URI baseUri = getBaseUri();
-            String b = baseUri == null ? "/" : baseUri.getPath();
-            String r = request == null ? "" : request.getPath();
-            if (b == null) b = "/";
-            if (r == null) r = "";
-            return r.startsWith(b) ? r.substring(b.length()) : r;
+        /**
+         * The path the request is routed on, not the path of its URI, which can differ (vidocq-security-scans#112):
+         * the delegate's, or the one the request URI a pre-matching filter set gives.
+         */
+        @Override public String getPath() { return getPath(true); }
+        @Override public String getPath(boolean decode) {
+            return routedPath == null ? delegate.getPath(decode) : CassiniUriInfo.relativePath(routedPath, decode);
         }
-        @Override public String getPath(boolean decode) { return getPath(); }
-        @Override public java.util.List<jakarta.ws.rs.core.PathSegment> getPathSegments() { return delegate.getPathSegments(); }
-        @Override public java.util.List<jakarta.ws.rs.core.PathSegment> getPathSegments(boolean decode) { return delegate.getPathSegments(decode); }
+        @Override public java.util.List<jakarta.ws.rs.core.PathSegment> getPathSegments() { return getPathSegments(true); }
+        @Override public java.util.List<jakarta.ws.rs.core.PathSegment> getPathSegments(boolean decode) {
+            return routedPath == null ? delegate.getPathSegments(decode)
+                    : CassiniUriInfo.pathSegments(getPath(false), decode);
+        }
         @Override public URI getRequestUri() { return request != null ? request : delegate.getRequestUri(); }
         @Override public jakarta.ws.rs.core.UriBuilder getRequestUriBuilder() {
             return jakarta.ws.rs.core.UriBuilder.fromUri(getRequestUri());

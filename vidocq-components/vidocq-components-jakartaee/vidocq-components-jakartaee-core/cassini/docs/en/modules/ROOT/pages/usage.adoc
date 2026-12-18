@@ -229,6 +229,11 @@ With `setRequestUri(URI)`, the base URI of the application stays the one of the 
 
 Behaviour change:: Up to 0.4.0-RC2, the resource method got the headers and the entity the client sent, whatever a filter changed; after a pre-matching filter's `setRequestUri` or `setMethod`, the request was routed with the new values, but `@QueryParam`, `UriInfo` and `Request` gave the old ones, and the resources that a locator returns as `Object` were routed on the old method. A post-matching filter that called `setEntityStream` or `setSecurityContext` failed the request with an `IllegalStateException` (`500`); both now throw only in a response filter (CASSINI-056). After a pre-matching filter's `setRequestUri(URI, URI)`, the request was matched relative to the context path of the transport, not to the new base, and `UriInfo.getBaseUri()` and a relative `Location` kept the base URI of the request the client sent (CASSINI-059).
 
+[#routed-path]
+`UriInfo.getPath()` and `getPathSegments()` give the path the request is routed on [.tag-new]#NEW#, in the resource method and in every filter: the transport's path after the context path, or, once a `@PreMatching` filter called `setRequestUri`, the path of its new URI relative to the base URI. A filter that decides on the path then agrees with the matching, also where the transport routes a request on another path than the one of its URI: Chappe routes `OPTIONS *` on `*`, whose URI has an empty path, and a Chappe mount that strips its prefix routes `/api/files/x/` on `/files/x`. `getPath(false)` gives the path as the client encoded it in the filters too, and a `@PreMatching` filter that sets no request URI leaves the path the request is routed on as it was.
+
+Behaviour change:: Up to 0.5.0, `UriInfo` read the path of the request URI: under such a mount `getPath()` ended with the `/` the router did not see, and the filters' `getPath(false)` was decoded. Once any `@PreMatching` filter was registered, every request was routed on the path of its URI, so that `OPTIONS *` reached the `@OPTIONS` method of the root resource where it got a `404` without the filter (BUG-20261218-01).
+
 [#locator-filters]
 === Filters on sub-resources
 

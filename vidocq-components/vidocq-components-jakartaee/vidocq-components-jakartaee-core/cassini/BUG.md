@@ -1931,3 +1931,26 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   constructor without arguments, fails the configuration with an `IllegalStateException` naming it and the method:
   at startup the stack does not build; for a method first met at a request the request fails with a 500, and the next
   one runs the features again.
+
+## BUG-20261218-01 — `UriInfo.getPath()` gave the path of the request URI, not the one the request was routed on
+
+- **Date**: 2026-12-18
+- **Status**: FIXED (fix/cassini-uriinfo-routed-path)
+- **Severity**: low (a filter that decides on the path can disagree with the router; vidocq-security-scans#112)
+- **Symptom**: a transport may route a request on another path than the one of its URI: Chappe routes `OPTIONS *`
+  on `*` while its URI has an empty path, and a Chappe mount that strips its prefix hands `/api/files/x/` as
+  `/files/x`. `UriInfo.getPath()` and `getPathSegments()` read the path of the request URI instead: the resource saw
+  `files/x/`, and the filters' `UriInfo` subtracted the decoded base path from the decoded URI path, so that
+  `getPath(false)` was decoded too (`a%2Fb` became `a/b`) and the context path alone gave `/api` instead of an empty
+  path. Worse, once a pre-matching filter was registered, the dispatcher routed every request on the path of its
+  URI, even when no filter set one: with any pre-matching filter, `OPTIONS *` reached the `@OPTIONS` method of the
+  root resource (200), where without one it got a 404.
+- **Minimal repro**: `RoutedPathTest`; `UriInfoTest.thePathIsTheOneTheRequestIsRoutedOn`.
+- **Cause**: the routing path (`CassiniHttpExchange.routingPath()`) and `UriInfo` were computed apart, from
+  different sources; the dispatcher recomputed the routing path from the URI after the pre-matching filters whatever
+  they did.
+- **Fix**: `UriInfo.getPath(boolean)` and `getPathSegments(boolean)` read the routing path of the exchange, which is
+  the one a pre-matching filter's request URI gives once a filter set one; the filters' `UriInfo` gives the same, and
+  honours `decode`. The dispatcher routes on the transport's routing path unless a pre-matching filter set the
+  request URI. Under a Chappe mount that strips its prefix, `getPath()` no longer ends with the `/` the router does not
+  see.

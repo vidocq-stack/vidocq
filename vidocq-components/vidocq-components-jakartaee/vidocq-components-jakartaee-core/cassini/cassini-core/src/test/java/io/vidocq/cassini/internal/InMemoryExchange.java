@@ -105,7 +105,7 @@ public final class InMemoryExchange implements CassiniHttpExchange {
     private boolean failingBody;
 
     /** Serves the request under an application prefix (e.g. {@code /app}). */
-    InMemoryExchange contextPath(String prefix) {
+    public InMemoryExchange contextPath(String prefix) {
         this.contextPath = prefix;
         return this;
     }
@@ -118,8 +118,22 @@ public final class InMemoryExchange implements CassiniHttpExchange {
 
     @Override public String contextPath() { return contextPath; }
 
+    /** The path the transport routes the request on, when a test gives one apart from the request URI. */
+    private String routedPath;
+
+    /**
+     * Routes the request on {@code path}, as a transport whose routing path is not the path of the request URI does:
+     * Chappe routes {@code OPTIONS *} on {@code *} while its URI has an empty path, and a mount that strips its prefix
+     * hands the path without its trailing {@code /}.
+     */
+    InMemoryExchange routedOn(String path) {
+        this.routedPath = path;
+        return this;
+    }
+
     /** As the transports do (Chappe's pathInfo): routing does not ask for the request URI. */
     @Override public String routingPath() {
+        if (routedPath != null) return routedPath;
         String path = uri.getRawPath();
         if (path == null || path.isEmpty()) return "/";
         if (!contextPath.isEmpty() && !"/".equals(contextPath) && path.startsWith(contextPath)) {

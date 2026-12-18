@@ -62,7 +62,7 @@ class UriInfoTest {
     }
 
     private static CassiniUriInfo info(String path, String contextPath) {
-        return new CassiniUriInfo(InMemoryExchange.get(path), contextPath, Map.of());
+        return new CassiniUriInfo(InMemoryExchange.get(path).contextPath(contextPath), contextPath, Map.of());
     }
 
     // ---- paths ----
@@ -75,6 +75,20 @@ class UriInfoTest {
         assertEquals("things", info("/things", "/").getPath());
         assertEquals("other/x", info("/other/x", API).getPath(), "a path outside the context path is kept");
         assertEquals("", info("/api", API).getPath());
+    }
+
+    /** vidocq-security-scans#112: the path the transport routes the request on, not the path of its URI. */
+    @Test
+    void thePathIsTheOneTheRequestIsRoutedOn() {
+        var asterisk = new CassiniUriInfo(InMemoryExchange.request("OPTIONS", "", null, null).routedOn("*"), "",
+                Map.of());
+        assertEquals("*", asterisk.getPath());
+        assertEquals(List.of("*"), asterisk.getPathSegments().stream().map(PathSegment::getPath).toList());
+        var stripped = new CassiniUriInfo(InMemoryExchange.get("/api/a%20b/").contextPath(API).routedOn("/a%20b"),
+                API, Map.of());
+        assertEquals("a b", stripped.getPath());
+        assertEquals("a%20b", stripped.getPath(false));
+        assertEquals(List.of("a b"), stripped.getMatchedURIs());
     }
 
     @Test
@@ -138,10 +152,10 @@ class UriInfoTest {
     }
 
     @Test
-    void anOpaqueRequestUriHasAnEmptyPath() {
+    void anOpaqueRequestUriKeepsTheRoutedPath() {
         var opaque = new CassiniUriInfo(exchange(InMemoryExchange.get("/x"), URI.create("urn:isbn:1"), false),
                 null, null);
-        assertEquals("", opaque.getPath());
+        assertEquals("x", opaque.getPath());
         assertTrue(opaque.getPathParameters().isEmpty());
     }
 

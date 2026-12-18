@@ -20,7 +20,6 @@
 package io.vidocq.cassini.internal;
 
 import io.vidocq.cassini.internal.filter.CassiniRequestContext;
-import io.vidocq.cassini.internal.filter.FilteredExchange;
 import io.vidocq.cassini.internal.transport.CassiniHttpResponse;
 import io.vidocq.cassini.spi.http.CassiniHttpAdapter;
 import io.vidocq.cassini.spi.http.CassiniHttpExchange;
@@ -158,11 +157,13 @@ public final class DefaultCassiniHttpAdapter implements CassiniHttpAdapter {
             // §6.6.1: if a pre-matching filter called setMethod /
             // setRequestUri, route the mutated values; the rest of the request reads
             // what the filters changed (CASSINI-056), relative to the base URI a filter set (CASSINI-059).
+            // A filter that set no request URI leaves the transport's routing path: routing on the path of the
+            // URI instead made a pre-matching filter change the resource a request reaches (vidocq-security-scans#112).
             CassiniRequestContext ctx = preMatched.ctx();
             if (ctx != null) {
                 if (ctx.currentMethod() != null) verb = ctx.currentMethod();
                 filtered = ctx.filteredExchange();
-                path = FilteredExchange.routingPath(ctx.currentRequestUri(), filtered.contextPath(), path);
+                if (filtered != exchange) path = filtered.routingPath();
             }
         }
 

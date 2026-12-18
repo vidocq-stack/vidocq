@@ -89,22 +89,24 @@ public final class CassiniUriInfo implements UriInfo {
         this.matchedTemplate = matchedTemplate;
     }
 
-    /** Path après contextPath (équivalent du {@code pathInfo} servlet). */
-    private String pathInfo() {
-        String p = exchange.requestUri().getRawPath();
-        if (p == null) return "";
-        if (!contextPath.isEmpty() && !"/".equals(contextPath) && p.startsWith(contextPath)) {
-            p = p.substring(contextPath.length());
-        }
-        return p;
-    }
-
     @Override public String getPath() { return getPath(true); }
 
-    @Override public String getPath(boolean decode) {
-        String p = pathInfo();
-        if (p == null || p.isEmpty()) return "";
-        String out = p.startsWith("/") ? p.substring(1) : p;
+    /**
+     * The path the request is routed on, after the context path (the servlet {@code pathInfo}): the transport's, or
+     * the one the request URI a pre-matching filter set gives. Not the path of the request URI, which can differ: Chappe
+     * routes {@code OPTIONS *} on {@code *} while its URI has an empty path, and a mount that strips its prefix hands
+     * the path without its trailing {@code /}. A filter that decides on the path then agrees with the router
+     * (vidocq-security-scans#112).
+     */
+    @Override public String getPath(boolean decode) { return relativePath(exchange.routingPath(), decode); }
+
+    /**
+     * A routing path as {@link UriInfo#getPath(boolean)} gives it: relative to the base URI, so without its leading
+     * {@code /}, and decoded on demand.
+     */
+    public static String relativePath(String routingPath, boolean decode) {
+        if (routingPath == null || routingPath.isEmpty()) return "";
+        String out = routingPath.startsWith("/") ? routingPath.substring(1) : routingPath;
         return decode ? decodePath(out) : out;
     }
 
@@ -123,10 +125,13 @@ public final class CassiniUriInfo implements UriInfo {
 
     @Override public List<PathSegment> getPathSegments() { return getPathSegments(true); }
 
-    @Override public List<PathSegment> getPathSegments(boolean decode) {
+    @Override public List<PathSegment> getPathSegments(boolean decode) { return pathSegments(getPath(false), decode); }
+
+    /** The segments of a path as {@link #getPath(boolean) getPath(false)} gives it, decoded on demand. */
+    public static List<PathSegment> pathSegments(String rawPath, boolean decode) {
         // Split the raw path: an escaped '/' or ';' belongs to its segment (§9.2.1, CASSINI-029).
         List<PathSegment> segs = new ArrayList<>();
-        for (String raw : getPath(false).split("/", -1)) {
+        for (String raw : rawPath.split("/", -1)) {
             if (raw.isEmpty()) continue;
             PathSegment segment = io.vidocq.cassini.internal.ParamValueConverter.parsePathSegment(raw);
             segs.add(decode ? decoded(segment) : segment);
