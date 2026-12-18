@@ -70,6 +70,7 @@
         <module>vidocq-runtime-it-cyrano-javamodule</module>
         <module>vidocq-runtime-it-foy-servlet</module>
         <module>vidocq-runtime-it-cassini-servlet</module>
+        <module>vidocq-runtime-it-cervantes-jwt-servlet</module>
         <module>vidocq-runtime-it-kerckhoffs-security</module>
         <module>vidocq-runtime-it-foy-websocket</module>
         <module>vidocq-runtime-it-ibarra-pages</module>
