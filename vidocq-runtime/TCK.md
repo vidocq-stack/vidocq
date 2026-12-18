@@ -105,9 +105,9 @@ cassini/ (separate repository, in-reactor under the `tck` profile)
 | §6.6.1 abortWith / setRequestUri | ✓ | `CassiniRequestContext` (mutable URI view, response phase) |
 | §6.7.4 Response context (case-insensitive headers, entityStream wrapping, entityAnnotations merge) | ✓ | `CassiniResponseContext` |
 | §7.2 Reader/Writer interceptors (MBR/MBW re-selection after setType) | ✓ | `CassiniReaderInterceptorContext`, `CassiniWriterInterceptorContext` |
-| §9.2 @Context injection (fields + ctor + Application) | ✓ | `FieldInjector`, `Invoker.instantiateProvider`, `ContextProxies` |
-| §9.4 Singleton providers | ✓ | `CassiniTestHarness.Builder.provider` |
-| §10 Feature + Configuration | ✓ | `CassiniFeatureContext`, `Invoker.invoke` |
+| §9.2 @Context injection (fields + ctor + Application) | ✓ | `FieldInjector`, `InjectedConstructors` (§3.1.2, §4.1.3 constructors) |
+| §9.4 Singleton providers | ✓ | `CassiniStackBuilderImpl.registerProviders` |
+| §10 Feature + Configuration | ✓ | `StackFeatures`, `FeatureServices` (§4.1.2 service providers) |
 | §11.1 SSE (basic) | ✓ (buffered) | `CassiniSseEventSink`, `CassiniSseBroadcaster` |
 | §11.2 BASIC authentication | ✓ | `BasicAuthHandler`, `CassiniSecurityContext` |
 

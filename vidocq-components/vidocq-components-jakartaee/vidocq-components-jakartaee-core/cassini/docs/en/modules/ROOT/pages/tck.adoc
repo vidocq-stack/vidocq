@@ -11,9 +11,9 @@ This page consolidates the status of the official TCK tests run against Cassini.
 | Target profile | **Jakarta EE Core Profile / SE-Bootstrap** (standalone, no Servlet, no server-side JAXB)
 | TCK | `jakarta.ws.rs:jakarta-restful-ws-tck:4.0.1`
 | JDK | Eclipse Temurin 25
-| `@Test` count in the TCK | **2670**
-| Tests applicable to the profile | **2539** (2670 run minus the 131 skipped)
-| Passed | **2539**
+| `@Test` count in the TCK | **2672**
+| Tests applicable to the profile | **2541** (2672 run minus the 131 skipped)
+| Passed | **2541**
 | Failures + Errors | **0**
 | Skipped | **131** (out-of-profile `@Tag` exclusions + 3 challenged test methods; the signature test runs since 2026-08-27)
 | Conformance score | **100.00 %** of applicable tests
@@ -21,11 +21,23 @@ This page consolidates the status of the official TCK tests run against Cassini.
 
 [source,text]
 ----
-[INFO] Tests run: 2670, Failures: 0, Errors: 0, Skipped: 131
+[INFO] Tests run: 2672, Failures: 0, Errors: 0, Skipped: 131
 [INFO] BUILD SUCCESS
 ----
 
 Cassini conforms to the Jakarta RESTful Web Services 4.0 specification on the Core Profile / SE-Bootstrap target for 100 % of the tests applicable to standalone mode.
+
+[#deployment]
+== How the TCK deploys an archive
+
+The TCK certifies the stack the product builds [.tag-new]#NEW#: the Arquillian container of `cassini-tck` builds the stack of each archive with `CassiniStack.builder()`, the builder every host uses (the Vidocq runtime, `cassini-servlet`, `SeBootstrap`), and serves it through `ChappeHttpAdapter`. It adds only what a container does around a stack:
+
+* it loads the classes of `WEB-INF/classes` and makes the `Application` subclass among them;
+* when that `Application` lists no class and no singleton, it discovers the `@Path` and `@Provider` classes of the archive (§2.3.2) and hands them to the stack through the `BeanProvider` SPI, as a CDI container does;
+* it builds the stack with the class loader of the archive as the context class loader, through which the stack finds the service providers the archive lists (§4.1.2);
+* it mounts the stack under the context root, the archive name, followed by the `@ApplicationPath`, and asks for the BASIC authentication a security constraint of `web.xml` requires.
+
+Up to 0.5.0, the container assembled the stack in test code. Three gaps of the builder passed the TCK that way: the providers an `Application` lists without `@Provider` and its features (BUG-20261218-02), the constructors with parameters of resources and providers (BUG-20261218-04), and the `Feature` service providers (BUG-20261218-05).
 
 == Coverage by spec section
 
@@ -109,7 +121,7 @@ sdk env
 
 # 3. Run the TCK
 ./run-official-tck-restful-4.0.sh                          # smoke test
-./run-official-tck-restful-4.0.sh all                      # full suite (2670 tests)
+./run-official-tck-restful-4.0.sh all                      # full suite (2672 tests)
 ./run-official-tck-restful-4.0.sh -Dtest=ResourceTests     # targeted class
 ----
 
@@ -121,6 +133,6 @@ Expected output on `all`:
 
 [source,text]
 ----
-[INFO] Tests run: 2670, Failures: 0, Errors: 0, Skipped: 131
+[INFO] Tests run: 2672, Failures: 0, Errors: 0, Skipped: 131
 [INFO] BUILD SUCCESS
 ----

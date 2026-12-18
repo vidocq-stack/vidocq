@@ -67,10 +67,18 @@ The script:
 
 ## Harness architecture
 
+The TCK certifies the stack the product builds: each archive goes through `CassiniStack.builder()`, the builder every
+host uses, which registers the resources, the providers and the features of its `Application`. The container keeps
+only what a container does around the stack: loading the archive, discovering its `@Path` and `@Provider` classes when
+its `Application` lists none (§2.3.2), the context root and `@ApplicationPath`, the BASIC authentication of
+`web.xml`, and one shared Chappe server. Up to December 2026 the container assembled the stack itself in test code,
+so a gap of the builder stayed green (BUG-20261218-02).
+
 | Component | Role |
 |---|---|
-| `CassiniTestHarness` | Mounts Chappe + Cassini on an ephemeral port from a list of `@Path` classes. |
-| `VidocqCassiniDeployableContainer` | Arquillian adapter: scans `WEB-INF/classes/` from the TCK WAR, extracts `@Path` classes, loads them into a harness. |
+| `VidocqCassiniDeployableContainer` | Arquillian adapter: loads `WEB-INF/classes/` of the TCK WAR, builds its `Application` with `CassiniStack.builder()` and mounts the stack, through `ChappeHttpAdapter`, under the context root of the archive on the shared server (port 8080). |
+| `BasicAuthHandler` | Asks for the BASIC credentials a `web.xml` security constraint requires, and hands the user and roles to Cassini's `SecurityContext`. |
+| `CassiniTestHarness` (`cassini-testing`) | Mounts Chappe + Cassini on an ephemeral port from a list of classes; the smoke test drives it. |
 | `VidocqContainerExtension` | Registers the container via the `LoadableExtension` SPI. |
 | `VidocqContainerConfiguration` | Accepts the host via `arquillian.xml`. |
 | `arquillian.xml` | Container configuration (default host `127.0.0.1`). |

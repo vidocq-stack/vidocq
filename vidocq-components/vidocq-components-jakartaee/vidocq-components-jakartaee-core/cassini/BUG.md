@@ -1968,9 +1968,10 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   silently too.
 - **Minimal repro**: `ApplicationProvidersTest`.
 - **Cause**: only `DynamicFeature` was handled on the server; the client alone configured a `Feature`. The official TCK
-  did not see it: its Arquillian container assembles the stack itself (`CassiniTestHarness`), registers the
-  unannotated providers of the `Application` and configures its features in test code, and never goes through
-  `CassiniStackBuilderImpl`.
+  did not see it: its Arquillian container assembled the stack itself (`CassiniTestHarness`), registered the
+  unannotated providers of the `Application` and configured its features in test code, and never went through
+  `CassiniStackBuilderImpl`. It deploys through `CassiniStack.builder()` since branch `cassini-tck-real-builder`,
+  which surfaced BUG-20261218-04 and BUG-20261218-05.
 - **Fix**: a class or a singleton the `Application` lists that implements a provider interface is a provider. A
   `Feature` the `Application` lists, a `@Provider` bean, a provider given to the builder, or one another feature
   registers, is configured once per class when the stack is built (`StackFeatures`), against a server

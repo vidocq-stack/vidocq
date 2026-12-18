@@ -41,8 +41,10 @@ import java.util.Map;
 
 /**
  * Minimal test harness for mounting a complete Cassini runtime in front of
- * Chappe on an ephemeral port. Used by the Arquillian TCK adapter
- * ({@code VidocqCassiniDeployableContainer}).
+ * Chappe on an ephemeral port. Used by the TCK runners of the bricks that
+ * serve REST resources (Cervantes, Humboldt, Knock). It assembles the stack
+ * itself, not through {@code CassiniStack.builder()}: the Jakarta REST TCK
+ * of {@code cassini-tck} goes through the builder instead.
  *
  * <p>Builds:</p>
  * <ul>
@@ -177,9 +179,8 @@ public final class CassiniTestHarness implements AutoCloseable {
 
         public Builder port(int port) { this.fixedPort = port; return this; }
 
-        /** Builds the bridge + handler without starting a server.
-         *  Used by {@code VidocqCassiniDeployableContainer} in cassini-tck
-         *  for the multi-context shared server. */
+        /** Builds the bridge + handler without starting a server, for a
+         *  caller that mounts it on a server of its own. */
         public record BuiltHandler(Handler bridgeHandler, String prefix) {}
 
         public BuiltHandler buildHandler() {

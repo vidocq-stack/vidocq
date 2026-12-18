@@ -20,7 +20,7 @@ mvn test
 # TCK — smoke test only
 ./run-official-tck-restful-4.0.sh
 
-# TCK — full suite (2670 tests, expected: 2539 PASS / 131 SKIP / 0 ERR)
+# TCK — full suite (2672 tests, expected: 2541 PASS / 131 SKIP / 0 ERR)
 ./run-official-tck-restful-4.0.sh all
 
 # TCK — targeted test
@@ -117,7 +117,7 @@ Classpath JARs → write into `target/classes`. Java Modules named-module → fa
 
 1. **Zero `fr.vidocq.chappe` import in `cassini-core`** — transport decoupling is a fundamental constraint (see `cassini-migration.md`).
 2. **Canonical Chappe groupId**: `io.vidocq.chappe` (not `fr.vidocq.chappe`).
-3. **TCK 2535/2535 is a contract** — every modification to `cassini-core` must preserve this score; run the TCK before committing structural changes.
+3. **TCK 2541/2541 is a contract** — every modification to `cassini-core` must preserve this score; run the TCK before committing structural changes.
 4. **`cassini-tck/pom.xml` stays on Model 4.0.0** — do not switch to 4.1.0 until ShrinkWrap is updated.
 
 5. **Architecture rules are tests** (Vidocq/vidocq#289): the test-only module `cassini-architecture-tests` runs the

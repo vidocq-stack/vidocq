@@ -7,21 +7,31 @@
 | Target profile | **Jakarta EE Core Profile / SE-Bootstrap** (standalone, no server-side Servlet or JAXB) |
 | TCK | `jakarta.ws.rs:jakarta-restful-ws-tck:4.0.1` |
 | JDK | Eclipse Temurin 25 |
-| TCK `@Test` tests | **2670** |
-| Tests applicable to profile | **2539** (2670 run minus the 131 skipped: out-of-profile `@Tag`s and the 3 official challenges) |
-| **Passed** | **2539** |
+| TCK `@Test` tests | **2672** |
+| Tests applicable to profile | **2541** (2672 run minus the 131 skipped: out-of-profile `@Tag`s and the 3 official challenges) |
+| **Passed** | **2541** |
 | Failures + Errors | **0** |
 | Skipped | **131** (out-of-profile tags + 3 challenges; the signature test runs since 2026-08-27) |
 | **Conformance score** | **100.00 %** of applicable tests |
 
 ```
-[INFO] Tests run: 2670, Failures: 0, Errors: 0, Skipped: 131
+[INFO] Tests run: 2672, Failures: 0, Errors: 0, Skipped: 131
 [INFO] BUILD SUCCESS
 ```
 
 Cassini is **conformant** with the Jakarta RESTful Web Services 4.0 specification
 on the Core Profile / SE-Bootstrap profile for 100% of tests applicable
 to standalone mode.
+
+### How the TCK deploys an archive
+
+The Arquillian container (`cassini-tck/.../VidocqCassiniDeployableContainer`) builds the stack of each archive with
+`CassiniStack.builder()`, the builder every host uses, and serves it through `ChappeHttpAdapter`. It keeps only what
+a container does around a stack: loading `WEB-INF/classes` and making the `Application`, discovering the `@Path` and
+`@Provider` classes when the `Application` lists none (§2.3.2, through the `BeanProvider` SPI), building with the
+archive's class loader as the context class loader (§4.1.2 service providers), the context root and
+`@ApplicationPath`, the BASIC authentication of `web.xml`, and one shared server on port 8080. It used to assemble the
+stack in test code, which hid BUG-20261218-02, BUG-20261218-04 and BUG-20261218-05 (2026-12-18).
 
 ---
 
@@ -84,7 +94,7 @@ runs it from this folder once a day, on demand on a branch (tag `CASSINI`) and f
 # Smoke (CassiniHarnessSmokeTest only)
 ./run-official-tck-restful-4.0.sh
 
-# Full suite (2670 tests)
+# Full suite (2672 tests)
 ./run-official-tck-restful-4.0.sh all
 
 # Targeted test

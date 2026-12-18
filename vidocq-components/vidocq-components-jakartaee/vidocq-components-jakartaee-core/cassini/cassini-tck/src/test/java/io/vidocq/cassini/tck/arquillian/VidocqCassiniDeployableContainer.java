@@ -19,53 +19,90 @@
  */
 package io.vidocq.cassini.tck.arquillian;
 
+import io.vidocq.cassini.chappe.ChappeHttpAdapter;
+import io.vidocq.cassini.spi.bean.BeanProvider;
+import io.vidocq.cassini.spi.http.CassiniStack;
+import io.vidocq.chappe.api.Body;
+import io.vidocq.chappe.api.ForwardingRequest;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.Server;
 import io.vidocq.chappe.api.StatusCode;
-import io.vidocq.chappe.api.Body;
-import io.vidocq.cassini.testing.CassiniTestHarness;
+import jakarta.ws.rs.ApplicationPath;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.core.Application;
 import jakarta.ws.rs.ext.Provider;
 import org.jboss.arquillian.container.spi.client.container.DeployableContainer;
 import org.jboss.arquillian.container.spi.client.container.DeploymentException;
-import org.jboss.arquillian.container.spi.client.container.LifecycleException;
 import org.jboss.arquillian.container.spi.client.protocol.ProtocolDescription;
 import org.jboss.arquillian.container.spi.client.protocol.metadata.HTTPContext;
 import org.jboss.arquillian.container.spi.client.protocol.metadata.ProtocolMetaData;
 import org.jboss.arquillian.container.spi.client.protocol.metadata.Servlet;
 import org.jboss.shrinkwrap.api.Archive;
 import org.jboss.shrinkwrap.api.Node;
+import org.jboss.shrinkwrap.api.asset.Asset;
 import org.jboss.shrinkwrap.api.spec.WebArchive;
 import org.jboss.shrinkwrap.descriptor.api.Descriptor;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.Modifier;
+import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URL;
+import java.net.URLConnection;
+import java.net.URLDecoder;
+import java.net.URLStreamHandler;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Enumeration;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * Arquillian adapter that deploys a TCK REST test {@link WebArchive}
- * onto a {@link CassiniTestHarness} instance.
+ * Arquillian adapter that deploys a TCK {@link WebArchive} the way the product assembles a REST application: the
+ * {@link Application} of the archive goes to {@link CassiniStack#builder()}, which registers its resources, its
+ * providers and its features, and Cassini's Chappe adapter ({@link ChappeHttpAdapter}) serves the stack. The TCK
+ * therefore certifies the builder every host uses.
  *
- * <p>Strategy: extract classes from {@code /WEB-INF/classes/}, filter those
- * annotated with {@code @Path} (or implementing an {@link Application}
- * declaring classes), instantiate them via reflection (the test classloader
- * sees them — the TCK runtime jar is on the classpath) and load them into the
- * Cassini harness. Returns a {@link ProtocolMetaData} {@code Servlet 3.0}
- * with the baseUrl so the TCK client targets the correct URL.</p>
+ * <p>What remains here is what a container does around the stack, never inside it:</p>
+ * <ul>
+ *   <li>it loads the classes of {@code WEB-INF/classes} and makes the {@code Application} subclass among them;</li>
+ *   <li>when that {@code Application} lists no class and no singleton, or when the archive has none, it discovers the
+ *       {@code @Path} and {@code @Provider} classes of the archive (Jakarta REST 4.0 §2.3.2) and hands them to the
+ *       stack through the {@link BeanProvider} SPI, as a CDI container does ({@link ArchiveClasses});</li>
+ *   <li>it builds the stack with the class loader of the archive as the context class loader, as a container does for
+ *       a web application, so that the stack finds the service providers the archive lists (§4.1.2,
+ *       {@link ArchiveLoader});</li>
+ *   <li>it mounts the stack under the context root, the archive name, followed by the {@code @ApplicationPath};</li>
+ *   <li>it asks for the BASIC authentication a security constraint of {@code web.xml} requires
+ *       ({@link BasicAuthHandler});</li>
+ *   <li>it serves every archive deployed at the same time from one Chappe server, on port 8080.</li>
+ * </ul>
+ *
+ * <p>This adapter used to assemble the stack itself, through {@code CassiniTestHarness}: it registered the providers
+ * and configured the features in test code, so the TCK never ran the builder of the product, and a gap there stayed
+ * green (BUG-20261218-02).</p>
  */
 public class VidocqCassiniDeployableContainer implements DeployableContainer<VidocqContainerConfiguration> {
 
+    private static final String CLASSES = "/WEB-INF/classes/";
+    private static final String CLASS_SUFFIX = ".class";
+    private static final String LOG_PREFIX = "[VidocqCassiniTCK] ";
+
     private VidocqContainerConfiguration config;
 
-    /** prefix → bridge handler (without ContextStrippingHandler — managed by the dispatcher). */
-    private final LinkedHashMap<String, Handler> contextHandlers = new LinkedHashMap<>();
-    /** archive name → prefix (for undeploy). */
-    private final LinkedHashMap<String, String> archivePrefixes = new LinkedHashMap<>();
-    /** archive name → baseUrl (for ProtocolMetaData). */
-    private final LinkedHashMap<String, String> archiveBaseUrls = new LinkedHashMap<>();
+    /** Context prefix → handler of the archive mounted there; the shared dispatcher strips the prefix. */
+    private final Map<String, Handler> contextHandlers = new LinkedHashMap<>();
+    /** Archive name → context prefix (for undeploy). */
+    private final Map<String, String> archivePrefixes = new LinkedHashMap<>();
 
     /** Single shared server on port 8080. */
     private Server sharedServer;
@@ -75,74 +112,276 @@ public class VidocqCassiniDeployableContainer implements DeployableContainer<Vid
         return VidocqContainerConfiguration.class;
     }
 
-    @Override public void setup(VidocqContainerConfiguration cfg) { this.config = cfg; }
+    @Override public void setup(VidocqContainerConfiguration cfg) {
+        this.config = cfg;
+    }
 
     @Override public ProtocolDescription getDefaultProtocol() {
         return new ProtocolDescription("Servlet 3.0");
     }
 
-    @Override public void start() throws LifecycleException {}
+    @Override public void start() {
+        // the shared server starts with the first deployment
+    }
 
-    @Override public void stop() throws LifecycleException {
+    @Override public void stop() {
         stopSharedServer();
         contextHandlers.clear();
         archivePrefixes.clear();
-        archiveBaseUrls.clear();
+    }
+
+    @Override public ProtocolMetaData deploy(Archive<?> archive) throws DeploymentException {
+        if (!(archive instanceof WebArchive war)) {
+            throw new DeploymentException("only WebArchive supported, got " + archive.getClass());
+        }
+        List<Class<?>> classes = archiveClasses(war);
+        Application application = application(classes);
+        CassiniStack stack;
+        try {
+            stack = stack(war, application, classes);
+        } catch (RuntimeException e) {
+            throw new DeploymentException("The REST application of " + war.getName() + " does not start", e);
+        }
+
+        String prefix = contextRoot(war) + applicationPath(application);
+        Handler handler = new ChappeHttpAdapter(stack.adapter());
+        // §6.1 BASIC: the security constraints of web.xml are the container's, as on a Servlet container.
+        String authPattern = basicAuthPattern(war);
+        if (authPattern != null) {
+            System.err.println(LOG_PREFIX + "BASIC auth wrap pattern=" + authPattern);
+            handler = new BasicAuthHandler(handler, authPattern);
+        }
+        contextHandlers.put(prefix, handler);
+        archivePrefixes.put(war.getName(), prefix);
+
+        int port = Integer.getInteger("webServerPort", 8080);
+        restartSharedServer(port);
+
+        String baseUrl = "http://" + config.getHost() + ":" + port + prefix;
+        System.err.println(LOG_PREFIX + "deploy archive=" + war.getName()
+                + " application=" + (application == null ? "-" : application.getClass().getName())
+                + " routes=" + stack.routes().size() + " baseUrl=" + baseUrl);
+
+        ProtocolMetaData pmd = new ProtocolMetaData();
+        HTTPContext ctx = new HTTPContext(config.getHost(), port);
+        ctx.add(new Servlet(application == null ? "_cassini" : application.getClass().getSimpleName(),
+                prefix.isEmpty() ? "/" : prefix));
+        pmd.addContext(ctx);
+        return pmd;
+    }
+
+    @Override public void undeploy(Archive<?> archive) {
+        String prefix = archivePrefixes.remove(archive.getName());
+        if (prefix != null) contextHandlers.remove(prefix);
+        if (contextHandlers.isEmpty()) {
+            stopSharedServer();
+        } else {
+            restartSharedServer(sharedPort);
+        }
+    }
+
+    @Override public void deploy(Descriptor descriptor) {
+        // the TCK deploys archives only
+    }
+
+    @Override public void undeploy(Descriptor descriptor) {
+        // the TCK deploys archives only
+    }
+
+    /**
+     * The stack of the archive, built as a host builds it: the {@code Application}, the classes a deployment discovers
+     * when it lists none, and the class loader of the archive as the context class loader, through which the stack
+     * finds the service providers the archive lists (§4.1.2).
+     */
+    private static CassiniStack stack(WebArchive war, Application application, List<Class<?>> classes) {
+        CassiniStack.Builder builder = CassiniStack.builder();
+        if (application != null) builder.application(application);
+        if (application == null || listsNothing(application)) {
+            builder.beanProvider(new ArchiveClasses(discovered(classes)));
+        }
+        Thread thread = Thread.currentThread();
+        ClassLoader previous = thread.getContextClassLoader();
+        thread.setContextClassLoader(new ArchiveLoader(previous, war));
+        try {
+            return builder.build();
+        } finally {
+            thread.setContextClassLoader(previous);
+        }
+    }
+
+    /**
+     * The class loader of an archive, as a container gives a web application its own: its classes are those of the
+     * test class loader, which sees the TCK jar, and the resources of {@code WEB-INF/classes} come from the archive,
+     * its {@code META-INF/services} files among them.
+     */
+    private static final class ArchiveLoader extends ClassLoader {
+        private final WebArchive war;
+
+        ArchiveLoader(ClassLoader parent, WebArchive war) {
+            super(parent);
+            this.war = war;
+        }
+
+        @Override protected URL findResource(String name) {
+            Node node = war.get(CLASSES + name);
+            if (node == null || node.getAsset() == null) return null;
+            Asset asset = node.getAsset();
+            try {
+                return URL.of(URI.create("archive:/" + war.getName() + CLASSES + name), new URLStreamHandler() {
+                    @Override protected URLConnection openConnection(URL url) {
+                        return new URLConnection(url) {
+                            @Override public void connect() {
+                                // the asset is in memory
+                            }
+
+                            @Override public InputStream getInputStream() {
+                                return asset.openStream();
+                            }
+                        };
+                    }
+                });
+            } catch (MalformedURLException | IllegalArgumentException e) {
+                System.err.println(LOG_PREFIX + "resource " + name + " of " + war.getName() + " left out: " + e);
+                return null;
+            }
+        }
+
+        @Override protected Enumeration<URL> findResources(String name) {
+            URL url = findResource(name);
+            return url == null ? Collections.emptyEnumeration() : Collections.enumeration(List.of(url));
+        }
+    }
+
+    /** The classes of {@code WEB-INF/classes}, loaded by the test class loader, which sees the TCK jar. */
+    private static List<Class<?>> archiveClasses(WebArchive war) {
+        ClassLoader loader = Thread.currentThread().getContextClassLoader();
+        List<Class<?>> classes = new ArrayList<>();
+        for (Node node : war.getContent().values()) {
+            String path = node.getPath().get();
+            if (!path.startsWith(CLASSES) || !path.endsWith(CLASS_SUFFIX)) continue;
+            String className = path.substring(CLASSES.length(), path.length() - CLASS_SUFFIX.length())
+                    .replace('/', '.');
+            try {
+                classes.add(Class.forName(className, true, loader));
+            } catch (ClassNotFoundException | LinkageError e) {
+                System.err.println(LOG_PREFIX + "class " + className + " of " + war.getName()
+                        + " left out: " + e);
+            }
+        }
+        return classes;
+    }
+
+    /** The {@code Application} subclass of the archive, made with its constructor without arguments; else null. */
+    private static Application application(List<Class<?>> classes) {
+        for (Class<?> c : classes) {
+            if (Application.class.isAssignableFrom(c) && !Application.class.equals(c)
+                    && !Modifier.isAbstract(c.getModifiers())) {
+                try {
+                    return (Application) c.getDeclaredConstructor().newInstance();
+                } catch (ReflectiveOperationException e) {
+                    System.err.println(LOG_PREFIX + "application " + c.getName() + " cannot be made: " + e);
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Whether {@code application} lists no class and no singleton: the deployment then discovers them (§2.3.2). */
+    private static boolean listsNothing(Application application) {
+        Set<Class<?>> classes = application.getClasses();
+        Set<Object> singletons = application.getSingletons();
+        return (classes == null || classes.isEmpty()) && (singletons == null || singletons.isEmpty());
+    }
+
+    /** The {@code @Path} and {@code @Provider} classes of the archive a deployment discovers (§2.3.2). */
+    private static Set<Class<?>> discovered(List<Class<?>> classes) {
+        Set<Class<?>> found = new LinkedHashSet<>();
+        for (Class<?> c : classes) {
+            if (c.isInterface() || Modifier.isAbstract(c.getModifiers())) continue;
+            if (c.isAnnotationPresent(Path.class) || c.isAnnotationPresent(Provider.class)) found.add(c);
+        }
+        return found;
+    }
+
+    /**
+     * The classes a deployment discovered, handed to the stack through the {@link BeanProvider} SPI, as a CDI
+     * container hands its {@code @Path} and {@code @Provider} beans. The archive runs without CDI: no class is a bean,
+     * so the stack makes every resource and provider itself.
+     */
+    private record ArchiveClasses(Set<Class<?>> classes) implements BeanProvider {
+        @Override public <T> T getBean(Class<T> type) {
+            throw new IllegalArgumentException(type.getName() + " is no bean: the archive runs without CDI");
+        }
+
+        @Override public Set<Class<?>> getResourceClasses() {
+            return classes;
+        }
+    }
+
+    /** The context root of the archive: {@code /} followed by its name without {@code .war}, or empty. */
+    private static String contextRoot(WebArchive war) {
+        String name = war.getName() == null ? "" : war.getName();
+        if (name.endsWith(".war")) name = name.substring(0, name.length() - ".war".length());
+        return name.isEmpty() ? "" : "/" + name;
+    }
+
+    /**
+     * §2.3.2: the {@code @ApplicationPath} of the {@code Application} subclass, below the context root, decoded since
+     * its value is URI-encoded (so that {@code %21} matches the {@code !} the client sends); empty without one.
+     */
+    private static String applicationPath(Application application) {
+        ApplicationPath path = application == null ? null : application.getClass().getAnnotation(ApplicationPath.class);
+        if (path == null) return "";
+        String decoded = URLDecoder.decode(path.value(), StandardCharsets.UTF_8);
+        while (decoded.endsWith("/")) decoded = decoded.substring(0, decoded.length() - 1);
+        if (decoded.isEmpty()) return "";
+        return decoded.startsWith("/") ? decoded : "/" + decoded;
+    }
+
+    /**
+     * Reads {@code WEB-INF/web.xml}: when it declares a security constraint with {@code <auth-method>BASIC}, returns
+     * a regex matching the protected paths (the shared dispatcher strips the context prefix first, so the regex has
+     * none), otherwise null.
+     */
+    private static String basicAuthPattern(WebArchive war) {
+        Node webXml = war.get("/WEB-INF/web.xml");
+        if (webXml == null || webXml.getAsset() == null) return null;
+        String content;
+        try (InputStream in = webXml.getAsset().openStream()) {
+            content = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return null;
+        }
+        if (!content.contains("<auth-method>BASIC</auth-method>")) return null;
+        Matcher constraint = Pattern.compile("<security-constraint>[\\s\\S]*?</security-constraint>").matcher(content);
+        List<String> patterns = new ArrayList<>();
+        while (constraint.find()) {
+            Matcher urlPattern = Pattern.compile("<url-pattern>([^<]+)</url-pattern>").matcher(constraint.group());
+            while (urlPattern.find()) {
+                patterns.add(urlPattern.group(1).trim().replace(".", "\\.").replace("*", ".*"));
+            }
+        }
+        return patterns.isEmpty() ? null : "^(" + String.join("|", patterns) + ")";
     }
 
     private void stopSharedServer() {
         if (sharedServer != null) {
-            try { sharedServer.stop(); } catch (RuntimeException ignored) {}
+            try {
+                sharedServer.stop();
+            } catch (RuntimeException e) {
+                System.err.println(LOG_PREFIX + "the shared server failed while stopping: " + e);
+            }
             sharedServer = null;
         }
     }
 
-    /** Restarts the shared server with all currently registered contexts. */
+    /** Restarts the shared server with every context registered. */
     private void restartSharedServer(int port) {
         stopSharedServer();
         if (contextHandlers.isEmpty()) return;
-        // Immutable snapshot for the handler
-        var snapshot = new LinkedHashMap<>(contextHandlers);
-        Handler dispatcher = request -> {
-            String path = request.path() == null ? "/" : request.path();
-            // Longest-prefix match
-            String bestPrefix = null;
-            Handler best = null;
-            for (var e : snapshot.entrySet()) {
-                String pfx = e.getKey();
-                if (path.startsWith(pfx) && (bestPrefix == null || pfx.length() > bestPrefix.length())) {
-                    bestPrefix = pfx;
-                    best = e.getValue();
-                }
-            }
-            if (best == null) {
-                return Response.builder().status(StatusCode.NOT_FOUND).body(Body.empty()).build();
-            }
-            final String stripped = path.substring(bestPrefix.length());
-            final String newPath = stripped.isEmpty() ? "/" : stripped;
-            final String finalPrefix = bestPrefix;
-            Request remapped = new Request() {
-                @Override public io.vidocq.chappe.api.HttpMethod method() { return request.method(); }
-                @Override public java.net.URI uri() { return request.uri(); }
-                @Override public String path() { return newPath; }
-                @Override public String query() { return request.query(); }
-                @Override public io.vidocq.chappe.api.HttpVersion version() { return request.version(); }
-                @Override public io.vidocq.chappe.api.Headers headers() { return request.headers(); }
-                @Override public io.vidocq.chappe.api.Body body() { return request.body(); }
-                @Override public java.util.Map<String, String> pathParams() { return request.pathParams(); }
-                @Override public java.util.Map<String, String> queryParams() { return request.queryParams(); }
-                @Override public String contextPath() { return finalPrefix; }
-                @Override public String pathInfo() { return newPath; }
-                @Override public boolean isSecure() { return request.isSecure(); }
-                // Delegate per-request attributes to the wrapped request — the
-                // interface defaults are no-ops and would silently drop state
-                // set by upstream handlers (e.g. cassini.auth from BASIC auth).
-                @Override public Object attribute(String key) { return request.attribute(key); }
-                @Override public Request attribute(String key, Object value) { request.attribute(key, value); return this; }
-            };
-            return best.handle(remapped);
-        };
+        Handler dispatcher = new ContextDispatcher(Map.copyOf(contextHandlers));
         RuntimeException last = null;
+        // A fixed port may remain in TIME_WAIT between deployments: 10 attempts, 100 ms apart.
         for (int attempt = 0; attempt < 10; attempt++) {
             try {
                 sharedServer = Server.builder().host("127.0.0.1").port(port).handler(dispatcher).build();
@@ -151,379 +390,48 @@ public class VidocqCassiniDeployableContainer implements DeployableContainer<Vid
                 return;
             } catch (RuntimeException e) {
                 last = e;
-                try { Thread.sleep(100); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+                pauseBeforeRetry();
             }
         }
         throw last;
     }
 
-    @Override public ProtocolMetaData deploy(Archive<?> archive) throws DeploymentException {
-        if (!(archive instanceof WebArchive war)) {
-            throw new DeploymentException("only WebArchive supported, got " + archive.getClass());
-        }
-
-        CassiniTestHarness.Builder builder = CassiniTestHarness.builder();
-        String archiveName = war.getName();
-        String ctxName = archiveName == null ? "" : archiveName;
-        if (ctxName.endsWith(".war")) ctxName = ctxName.substring(0, ctxName.length() - 4);
-        String prefix = ctxName.isEmpty() ? "" : "/" + ctxName;
-        if (!prefix.isEmpty()) builder.contextPath(prefix);
-
-        String portProp = System.getProperty("webServerPort", "8080");
-        int port = 8080;
-        try { port = Integer.parseInt(portProp); } catch (NumberFormatException ignored) {}
-
-        var cl = Thread.currentThread().getContextClassLoader();
-        List<String> registered = new java.util.ArrayList<>();
-        List<String> providers = new java.util.ArrayList<>();
-
-        // Step 1: collect all classes from the WAR.
-        List<Class<?>> classes = new java.util.ArrayList<>();
-        for (Node node : war.getContent().values()) {
-            String path = node.getPath().get();
-            if (!path.endsWith(".class")) continue;
-            if (!path.startsWith("/WEB-INF/classes/")) continue;
-            String className = path.substring("/WEB-INF/classes/".length(),
-                    path.length() - ".class".length()).replace('/', '.');
-            try { classes.add(Class.forName(className, true, cl)); }
-            catch (Throwable t) { /* ignored */ }
-        }
-
-        // Step 2: Application sub-class → getClasses()/getSingletons().
-        Application appInstance = null;
-        for (Class<?> c : classes) {
-            if (Application.class.isAssignableFrom(c) && !Application.class.equals(c)) {
-                try { appInstance = (Application) c.getDeclaredConstructor().newInstance(); break; }
-                catch (ReflectiveOperationException ignored) {}
-            }
-        }
-        java.util.Set<Class<?>> appClasses = appInstance == null ? java.util.Set.of() : appInstance.getClasses();
-        java.util.Set<Object> appSingletons = appInstance == null ? java.util.Set.of() : appInstance.getSingletons();
-        boolean appFiltersResources = appInstance != null
-                && (!appClasses.isEmpty() || !appSingletons.isEmpty());
-
-        // Step 3: register resources + providers.
-        if (appFiltersResources) {
-            for (Class<?> c : appClasses) registerDiscovered(c, builder, registered, providers);
-            for (Object s : appSingletons) registerSingleton(s, builder, registered, providers);
-        } else {
-            for (Class<?> c : classes) registerDiscovered(c, builder, registered, providers);
-        }
-        // §10 : ServiceLoader (META-INF/services/) — Feature and DynamicFeature
-         // can be declared here in addition to Application.getClasses().
-         java.util.Set<Class<?>> features = new java.util.LinkedHashSet<>();
-        for (Class<?> c : (appFiltersResources ? appClasses : classes)) {
-            if (jakarta.ws.rs.core.Feature.class.isAssignableFrom(c)) features.add(c);
-        }
-        for (String spi : new String[]{
-                "jakarta.ws.rs.core.Feature",
-                "jakarta.ws.rs.container.DynamicFeature"}) {
-            for (Node node : war.getContent().values()) {
-                String np = node.getPath().get();
-                if (!np.equals("/WEB-INF/classes/META-INF/services/" + spi)) continue;
-                try (var br = new java.io.BufferedReader(new java.io.InputStreamReader(
-                        node.getAsset().openStream(), java.nio.charset.StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = br.readLine()) != null) {
-                        String s = line.trim();
-                        if (s.isEmpty() || s.startsWith("#")) continue;
-                        try { features.add(Class.forName(s, true, cl)); }
-                        catch (Throwable ignored) {}
-                    }
-                } catch (java.io.IOException ignored) {}
-            }
-        }
-        // §10 : call Feature.configure() — register() delegates to builder.
-        for (Class<?> c : features) {
-            if (!c.isInterface() && !java.lang.reflect.Modifier.isAbstract(c.getModifiers())
-                    && jakarta.ws.rs.core.Feature.class.isAssignableFrom(c)) {
-                try {
-                    jakarta.ws.rs.core.Feature feature =
-                            (jakarta.ws.rs.core.Feature) c.getDeclaredConstructor().newInstance();
-                    jakarta.ws.rs.core.FeatureContext fctx = new CassiniFeatureContext(builder, registered, providers);
-                    feature.configure(fctx);
-                    providers.add(c.getSimpleName());
-                } catch (ReflectiveOperationException ignored) {}
-            } else if (jakarta.ws.rs.container.DynamicFeature.class.isAssignableFrom(c)) {
-                // DynamicFeature: register as provider — the bridge
-                // calls it per resource method at scan-time (M2g).
-                try {
-                    Object instance = c.getDeclaredConstructor().newInstance();
-                    builder.provider(instance);
-                    providers.add(c.getSimpleName());
-                } catch (ReflectiveOperationException ignored) {}
-            }
-        }
-        if (appInstance != null) {
-            builder.application(appInstance);
-            // §11.2.1 : @ApplicationPath sur la sous-classe Application
-            // s'ajoute au contextPath de l'archive comme servlet path.
-            jakarta.ws.rs.ApplicationPath appPath =
-                    appInstance.getClass().getAnnotation(jakarta.ws.rs.ApplicationPath.class);
-            if (appPath != null && !appPath.value().isEmpty()) {
-                // §2.3.2: @ApplicationPath value is URI-encoded, decode it
-                // to match the form transported by the client (e.g. %21 → !).
-                String ap = java.net.URLDecoder.decode(appPath.value(),
-                        java.nio.charset.StandardCharsets.UTF_8);
-                if (!ap.startsWith("/")) ap = "/" + ap;
-                if (ap.endsWith("/") && ap.length() > 1) ap = ap.substring(0, ap.length() - 1);
-                builder.contextPath(prefix + ap);
-            }
-        }
-
-        // Build the bridge without starting a server, then register it in
-        // the shared dispatcher. The shared server is (re)started to take
-        // into account all known contexts.
-        CassiniTestHarness.Builder.BuiltHandler bh = builder.buildHandler();
-        String actualPrefix = bh.prefix();
-        // §6.1 BASIC: if web.xml declares a security-constraint with
-        // <auth-method>BASIC</auth-method>, wrap the bridge with a
-        // handler that validates Authorization Basic and sets an AuthInfo.
-        io.vidocq.chappe.api.Handler bridgeOrAuth = bh.bridgeHandler();
-        String authPattern = parseBasicAuthPattern(war, actualPrefix);
-        if (authPattern != null) {
-            System.err.println("[VidocqCassiniTCK] BASIC auth wrap pattern=" + authPattern);
-            bridgeOrAuth = new BasicAuthHandler(bridgeOrAuth, authPattern);
-        }
-        contextHandlers.put(actualPrefix, bridgeOrAuth);
-        archivePrefixes.put(archive.getName(), actualPrefix);
-
-        String baseUrl = "http://" + config.getHost() + ":" + port + actualPrefix;
-        archiveBaseUrls.put(archive.getName(), baseUrl);
-
-        restartSharedServer(port);
-
-        System.err.println("[VidocqCassiniTCK] deploy archive=" + war.getName()
-                + " host=" + config.getHost() + " port=" + port
-                + " resources=" + registered + " providers=" + providers
-                + " baseUrl=" + baseUrl);
-
-        ProtocolMetaData pmd = new ProtocolMetaData();
-        HTTPContext ctx = new HTTPContext(config.getHost(), port);
-        String contextRoot = actualPrefix.isEmpty() ? "/" : actualPrefix;
-        ctx.add(new Servlet(registered.isEmpty() ? "_cassini" : registered.get(0), contextRoot));
-        pmd.addContext(ctx);
-        return pmd;
-    }
-
-    @Override public void undeploy(Archive<?> archive) {
-        String prefix = archivePrefixes.remove(archive.getName());
-        if (prefix != null) contextHandlers.remove(prefix);
-        archiveBaseUrls.remove(archive.getName());
-        if (contextHandlers.isEmpty()) {
-            stopSharedServer();
-        } else {
-            restartSharedServer(sharedPort);
-        }
-    }
-
-    @Override public void deploy(Descriptor descriptor) {}
-    @Override public void undeploy(Descriptor descriptor) {}
-
-    private static void registerDiscovered(Class<?> cls, CassiniTestHarness.Builder b,
-                                           List<String> registered, List<String> providers) {
-        if (cls.isAnnotationPresent(Path.class)) {
-            try { b.resourceClass(cls); registered.add(cls.getSimpleName()); }
-            catch (RuntimeException ignored) {}
-         } else if (cls.isAnnotationPresent(Provider.class) || isProviderClass(cls)) {
-             // §9.4 : Application.getClasses() may return a class that
-             // implements a standard provider type without @Provider annotation.
-             // §9.2 : a provider singleton can have @Context-only constructors
-             // — we choose the broadest public and instantiate
-             // with null arguments. The @Context fields will be re-injected
-             // per-request by injectProviderContexts().
-             Object instance = instantiateProvider(cls);
-             if (instance != null) {
-                b.provider(instance);
-                providers.add(cls.getSimpleName());
-            }
-        }
-    }
-
-    private static Object instantiateProvider(Class<?> cls) {
+    private static void pauseBeforeRetry() {
         try {
-            return cls.getDeclaredConstructor().newInstance();
-        } catch (ReflectiveOperationException ignored) {}
-        // No no-arg constructor: §4.5 selects the public constructor with
-        // the most parameters each of which has a resolvable @Context type.
-        // Values are dynamic proxies that delegate to the current request
-        // (per-request scope via Invoker.currentRequest()/currentMatch()).
-        java.lang.reflect.Constructor<?> best = null;
-        int bestParams = -1;
-        for (var c : cls.getConstructors()) {
-            boolean ok = true;
-            for (var pp : c.getParameters()) {
-                if (!isResolvableContext(pp.getType())) { ok = false; break; }
+            Thread.sleep(100);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** Hands a request to the archive mounted on the longest prefix of its path, the prefix stripped. */
+    private record ContextDispatcher(Map<String, Handler> contexts) implements Handler {
+        @Override public Response handle(Request request) throws Exception {
+            String path = request.path() == null ? "/" : request.path();
+            String bestPrefix = null;
+            for (String prefix : contexts.keySet()) {
+                if (path.startsWith(prefix) && (bestPrefix == null || prefix.length() > bestPrefix.length())) {
+                    bestPrefix = prefix;
+                }
             }
-            if (ok && c.getParameterCount() > bestParams) {
-                best = c;
-                bestParams = c.getParameterCount();
+            if (bestPrefix == null) {
+                return Response.builder().status(StatusCode.NOT_FOUND).body(Body.empty()).build();
             }
-        }
-        if (best == null) return null;
-        try {
-            Object[] args = new Object[best.getParameterCount()];
-            for (int i = 0; i < args.length; i++) {
-                args[i] = ContextProxies.proxy(best.getParameterTypes()[i]);
-            }
-            return best.newInstance(args);
-        } catch (ReflectiveOperationException e) {
-            return null;
-        }
-    }
-
-    /**
-     * Parses WEB-INF/web.xml from the WAR: if a security-constraint with
-     * url-pattern and auth-method=BASIC is found, returns a regex matching
-     * the protected paths (the WAR's contextPath has already been stripped
-     * by the shared dispatcher upstream — so the regex is NOT prefixed),
-     * otherwise null.
-     */
-    private static String parseBasicAuthPattern(WebArchive war, String prefix) {
-        Node webXml = war.get("/WEB-INF/web.xml");
-        if (webXml == null || webXml.getAsset() == null) {
-            webXml = war.get("WEB-INF/web.xml");
-        }
-        if (webXml == null || webXml.getAsset() == null) return null;
-        String content;
-        try (var in = webXml.getAsset().openStream()) {
-            content = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        } catch (java.io.IOException e) { return null; }
-        if (!content.contains("<auth-method>BASIC</auth-method>")) return null;
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
-                "<security-constraint>[\\s\\S]*?</security-constraint>").matcher(content);
-        java.util.List<String> patterns = new java.util.ArrayList<>();
-        while (m.find()) {
-            java.util.regex.Matcher up = java.util.regex.Pattern.compile(
-                    "<url-pattern>([^<]+)</url-pattern>").matcher(m.group());
-            while (up.find()) patterns.add(up.group(1).trim());
-        }
-        if (patterns.isEmpty()) return null;
-        StringBuilder sb = new StringBuilder("^(");
-        for (int i = 0; i < patterns.size(); i++) {
-            if (i > 0) sb.append("|");
-            String p = patterns.get(i);
-            String rx = p.replace(".", "\\.").replace("*", ".*");
-            sb.append(rx);
-        }
-        sb.append(")");
-        return sb.toString();
-    }
-
-    private static boolean isResolvableContext(Class<?> type) {
-        return type == jakarta.ws.rs.core.HttpHeaders.class
-                || type == jakarta.ws.rs.core.UriInfo.class
-                || type == jakarta.ws.rs.core.Application.class
-                || type == jakarta.ws.rs.core.Request.class
-                || type == jakarta.ws.rs.core.SecurityContext.class
-                || type == jakarta.ws.rs.ext.Providers.class
-                || type == jakarta.ws.rs.container.ResourceInfo.class
-                || type == jakarta.ws.rs.container.ResourceContext.class
-                || type == jakarta.ws.rs.core.Configuration.class;
-    }
-
-    private static boolean isProviderClass(Class<?> cls) {
-        return jakarta.ws.rs.ext.MessageBodyReader.class.isAssignableFrom(cls)
-                || jakarta.ws.rs.ext.MessageBodyWriter.class.isAssignableFrom(cls)
-                || jakarta.ws.rs.ext.ExceptionMapper.class.isAssignableFrom(cls)
-                || jakarta.ws.rs.ext.ContextResolver.class.isAssignableFrom(cls)
-                || jakarta.ws.rs.ext.ReaderInterceptor.class.isAssignableFrom(cls)
-                || jakarta.ws.rs.ext.WriterInterceptor.class.isAssignableFrom(cls)
-                || jakarta.ws.rs.ext.ParamConverterProvider.class.isAssignableFrom(cls)
-                || jakarta.ws.rs.container.ContainerRequestFilter.class.isAssignableFrom(cls)
-                || jakarta.ws.rs.container.ContainerResponseFilter.class.isAssignableFrom(cls)
-                || jakarta.ws.rs.container.DynamicFeature.class.isAssignableFrom(cls)
-                || jakarta.ws.rs.core.Feature.class.isAssignableFrom(cls);
-    }
-
-    private static void registerSingleton(Object instance, CassiniTestHarness.Builder b,
-                                          List<String> registered, List<String> providers) {
-        Class<?> cls = instance.getClass();
-         if (cls.isAnnotationPresent(Path.class)) {
-             b.resource(instance); registered.add(cls.getSimpleName());
-             return;
-         }
-         // §9.4 : a singleton can be a provider without @Provider annotation
-         // if it implements one of the standard types (MBR, MBW, ExceptionMapper,
-         // ContextResolver, Feature, DynamicFeature, Filter, Interceptor).
-         if (cls.isAnnotationPresent(Provider.class) || isProviderType(instance)) {
-             b.provider(instance); providers.add(cls.getSimpleName());
-             return;
-        }
-        // Utility singleton with no recognised type: expose it as a resource.
-        b.resource(instance); registered.add(cls.getSimpleName());
-    }
-
-    private static boolean isProviderType(Object instance) {
-        return instance instanceof jakarta.ws.rs.ext.MessageBodyReader<?>
-                || instance instanceof jakarta.ws.rs.ext.MessageBodyWriter<?>
-                || instance instanceof jakarta.ws.rs.ext.ExceptionMapper<?>
-                || instance instanceof jakarta.ws.rs.ext.ContextResolver<?>
-                || instance instanceof jakarta.ws.rs.ext.ReaderInterceptor
-                || instance instanceof jakarta.ws.rs.ext.WriterInterceptor
-                || instance instanceof jakarta.ws.rs.ext.ParamConverterProvider
-                || instance instanceof jakarta.ws.rs.container.ContainerRequestFilter
-                || instance instanceof jakarta.ws.rs.container.ContainerResponseFilter
-                || instance instanceof jakarta.ws.rs.container.DynamicFeature
-                || instance instanceof jakarta.ws.rs.core.Feature;
-    }
-
-    /** §10 FeatureContext minimal : .register() délègue au harness builder. */
-    private static final class CassiniFeatureContext implements jakarta.ws.rs.core.FeatureContext {
-        private final CassiniTestHarness.Builder builder;
-        private final List<String> registered;
-        private final List<String> providers;
-        private final java.util.Map<String, Object> properties = new java.util.LinkedHashMap<>();
-
-        CassiniFeatureContext(CassiniTestHarness.Builder b, List<String> r, List<String> p) {
-            this.builder = b;
-            this.registered = r;
-            this.providers = p;
+            String stripped = path.substring(bestPrefix.length());
+            return contexts.get(bestPrefix).handle(mounted(request, bestPrefix, stripped.isEmpty() ? "/" : stripped));
         }
 
-        @Override public jakarta.ws.rs.core.Configuration getConfiguration() {
-            return new jakarta.ws.rs.core.Configuration() {
-                @Override public jakarta.ws.rs.RuntimeType getRuntimeType() { return jakarta.ws.rs.RuntimeType.SERVER; }
-                @Override public java.util.Map<String, Object> getProperties() { return properties; }
-                @Override public Object getProperty(String name) { return properties.get(name); }
-                @Override public java.util.Collection<String> getPropertyNames() { return properties.keySet(); }
-                @Override public boolean isEnabled(jakarta.ws.rs.core.Feature f) { return false; }
-                @Override public boolean isEnabled(Class<? extends jakarta.ws.rs.core.Feature> fc) { return false; }
-                @Override public boolean isRegistered(Object component) { return false; }
-                @Override public boolean isRegistered(Class<?> componentClass) { return false; }
-                @Override public java.util.Map<Class<?>, Integer> getContracts(Class<?> c) { return java.util.Map.of(); }
-                @Override public java.util.Set<Class<?>> getClasses() { return java.util.Set.of(); }
-                @Override public java.util.Set<Object> getInstances() { return java.util.Set.of(); }
+        /**
+         * {@code request} as the archive mounted on {@code prefix} sees it, {@code below} that prefix. Everything else,
+         * the per-request attributes among them (the {@code AuthInfo} of {@link BasicAuthHandler}), is the request's.
+         */
+        private static Request mounted(Request request, String prefix, String below) {
+            return new ForwardingRequest() {
+                @Override public Request delegate() { return request; }
+                @Override public String path() { return below; }
+                @Override public String contextPath() { return prefix; }
+                @Override public String pathInfo() { return below; }
             };
-        }
-        @Override public jakarta.ws.rs.core.FeatureContext property(String name, Object value) {
-            properties.put(name, value); return this;
-        }
-        @Override public jakarta.ws.rs.core.FeatureContext register(Class<?> componentClass) {
-            registerDiscovered(componentClass, builder, registered, providers);
-            return this;
-        }
-        @Override public jakarta.ws.rs.core.FeatureContext register(Class<?> componentClass, int priority) {
-            return register(componentClass);
-        }
-        @Override public jakarta.ws.rs.core.FeatureContext register(Class<?> componentClass, Class<?>... contracts) {
-            return register(componentClass);
-        }
-        @Override public jakarta.ws.rs.core.FeatureContext register(Class<?> componentClass, java.util.Map<Class<?>, Integer> contracts) {
-            return register(componentClass);
-        }
-        @Override public jakarta.ws.rs.core.FeatureContext register(Object component) {
-            registerSingleton(component, builder, registered, providers);
-            return this;
-        }
-        @Override public jakarta.ws.rs.core.FeatureContext register(Object component, int priority) {
-            return register(component);
-        }
-        @Override public jakarta.ws.rs.core.FeatureContext register(Object component, Class<?>... contracts) {
-            return register(component);
-        }
-        @Override public jakarta.ws.rs.core.FeatureContext register(Object component, java.util.Map<Class<?>, Integer> contracts) {
-            return register(component);
         }
     }
 }
