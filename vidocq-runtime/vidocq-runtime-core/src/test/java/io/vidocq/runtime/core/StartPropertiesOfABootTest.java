@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.core;
 
+import io.vidocq.runtime.core.config.VidocqConfigImpl;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.config.StartProperties;
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -40,6 +42,7 @@ class StartPropertiesOfABootTest {
     private static final String KEY = "vidocq.test.bootprops.key";
 
     private final AtomicReference<String> seen = new AtomicReference<>();
+    private final AtomicReference<Optional<String>> profile = new AtomicReference<>();
 
     @AfterEach
     void cleanup() {
@@ -90,6 +93,23 @@ class StartPropertiesOfABootTest {
         assertTrue(StartProperties.current().isEmpty());
     }
 
+    /** {@code @VidocqTest(properties = "vidocq.profile=test")}: the start properties name the profile too. */
+    @Test
+    void aProfileOfTheStartPropertiesIsActive() {
+        // MicroProfile Config reads the profile once, when it builds a configuration, and keeps one configuration
+        // per class loader: a test of this JVM that left one behind would give this boot its profile, none.
+        VidocqConfigImpl.release(Thread.currentThread().getContextClassLoader());
+        VidocqBootstrap bootstrap = bootstrap(false)
+                .properties(Map.of("vidocq.profile", "test", KEY, "plain", "%test." + KEY, "profiled"))
+                .configure().start();
+        try {
+            assertEquals("profiled", seen.get());
+            assertEquals(Optional.of("test"), profile.get());
+        } finally {
+            bootstrap.shutdown();
+        }
+    }
+
     private VidocqBootstrap bootstrap(boolean fail) {
         return VidocqBootstrap.create().banner(BannerMode.OFF).extensions(List.of(new Probe(fail)));
     }
@@ -115,6 +135,7 @@ class StartPropertiesOfABootTest {
         @Override
         public void onStart(ExtensionContext context) {
             seen.set(context.config().getValue(KEY, String.class).orElse(null));
+            profile.set(context.config().activeProfile());
             if (fail) {
                 throw new IllegalStateException("probe refuses to start");
             }

@@ -19,6 +19,8 @@
  */
 package io.vidocq.runtime.core.config.sources;
 
+import io.vidocq.runtime.spi.config.StartProperties;
+
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -30,7 +32,8 @@ import java.util.function.UnaryOperator;
  * (BUG-20261123-46).
  *
  * <p>Ravel discovers it as a MicroProfile {@code ConfigSource}, from {@code vidocq-runtime-core}. It holds the one key {@code mp.config.profile}, and
- * only when {@code vidocq.profile} has a value, read from the system properties, then the environment
+ * only when {@code vidocq.profile} has a value, read from the properties of the boot ({@code @VidocqTest(properties)}),
+ * then the system properties, then the environment
  * ({@code VIDOCQ_PROFILE}), then the external {@code vidocq.properties}, then {@code vidocq.properties} and
  * {@code application.properties} of the application. Its ordinal,
  * {@value #ORDINAL}, is above the system properties': the Vidocq profile wins over an {@code mp.config.profile} set
@@ -48,9 +51,23 @@ public final class VidocqProfileConfigSource implements org.eclipse.microprofile
     /** The Vidocq profile, {@code null} when there is none. */
     private final String profile;
 
-    /** Reads {@code vidocq.profile} from the system properties, the environment, then the Vidocq files. */
+    /**
+     * Reads {@code vidocq.profile} from the properties of the boot, the system properties, the environment, then the
+     * Vidocq files.
+     */
     public VidocqProfileConfigSource() {
-        this(lookup(System::getProperty, System::getenv, VidocqProfileConfigSource::fromFiles));
+        this(startThen(lookup(System::getProperty, System::getenv, VidocqProfileConfigSource::fromFiles)));
+    }
+
+    /**
+     * The properties given to the boot first ({@link StartProperties}, above the system properties): a test names its
+     * profile with {@code @VidocqTest(properties = "vidocq.profile=test")}.
+     */
+    private static UnaryOperator<String> startThen(UnaryOperator<String> next) {
+        return key -> {
+            String value = StartProperties.current().get(key);
+            return value != null ? value : next.apply(key);
+        };
     }
 
     /**

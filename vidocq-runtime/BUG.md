@@ -142,6 +142,27 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   class name, so the start stops when one of them lists classes or singletons; those that list nothing are mounted as
   before. The declarative `restful` mounts, scoped by package, read no `Application` (unchanged).
 
+## BUG-20261218-12 — `vidocq.profile` given by `@VidocqTest(properties)` is ignored when Ravel reads the configuration
+
+- **Date**: 2026-12-18
+- **Status**: FIXED (`refactor/config-ravel-only`, Vidocq/vidocq#1168)
+- **Module**: `vidocq-runtime-core` (`VidocqProfileConfigSource`; before 0.6.0 in
+  `vidocq-runtime-ravel-config-extension`)
+- **Symptom**: `@VidocqTest(properties = "vidocq.profile=test")` on an application with `config-ravel`, or any
+  MicroProfile extension: the `%test.` keys are not read and `VidocqConfig.activeProfile()` is empty. No message.
+  Without `config-ravel` the profile was active, up to 0.5.0. With one configuration engine (Vidocq/vidocq#925), every
+  application had the defect.
+- **Repro**: `StartPropertiesOfABootTest.aProfileOfTheStartPropertiesIsActive`: a boot given `vidocq.profile=test`, a
+  key and its `%test.` twin reads the plain value. `VidocqProfileConfigSourceTest.readsTheProfileFromTheStartPropertiesFirst`.
+- **Cause**: `@VidocqTest` hands its properties to the boot as `StartProperties` (ordinal 450), not as system
+  properties. `VidocqProfileConfigSource`, which hands `vidocq.profile` to MicroProfile Config as `mp.config.profile`,
+  read the system properties, the environment and the files only. The runtime's own engine read the key in every source.
+- **Fix**: the source reads the properties of the boot first, then the system properties, the environment and the
+  files.
+- **Left as it is**: MicroProfile Config reads the profile once, when it builds a configuration, and keeps one
+  configuration per class loader until the boot stops. A configuration built for the same class loader before the boot
+  (`ConfigProvider.getConfig()` called by a test before the application starts) keeps the profile it was built with.
+
 ## BUG-20261216-19 — A `@Dependent` authentication mechanism of the application is made for each request and never destroyed
 
 - **Date**: 2026-12-16

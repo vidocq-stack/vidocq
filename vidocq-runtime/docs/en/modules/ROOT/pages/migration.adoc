@@ -467,12 +467,15 @@ apart. From 0.6.0 there is one, Ravel, which `vidocq-runtime-core` brings (Vidoc
   every packaged application says `cdi extensions  N extensions frozen at build`, also for an application whose
   extensions all ran at compile before and that had no such row.
 
-*What changes for an application that did not declare `config-ravel`.* An application that declared it, or any
-MicroProfile extension, already had these rules.
+*What changes in how a value is read.* It changes in every application for the keys the runtime and its extensions
+read, `vidocq.*`: up to 0.5.0 the runtime's own engine read them, also in an application that declared `config-ravel`
+or a MicroProfile extension. There, only what the application read itself through {spec-mp-config}
+(`@ConfigProperty`, `ConfigProvider.getConfig()`) already had these rules. The last row is for an application that did
+not declare `config-ravel`.
 
 [cols="2,2,2"]
 |===
-| | Up to 0.5.0, without `config-ravel` | From 0.6.0
+| | Up to 0.5.0, the runtime's own engine | From 0.6.0
 
 | A key with an empty value, `vidocq.http.host=`
 | an empty string

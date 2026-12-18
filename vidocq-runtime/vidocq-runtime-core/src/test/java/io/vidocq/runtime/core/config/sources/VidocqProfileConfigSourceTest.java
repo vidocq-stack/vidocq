@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.core.config.sources;
 
+import io.vidocq.runtime.spi.config.StartProperties;
 import org.eclipse.microprofile.config.Config;
 import org.eclipse.microprofile.config.spi.ConfigProviderResolver;
 import org.eclipse.microprofile.config.spi.ConfigSource;
@@ -68,6 +69,17 @@ class VidocqProfileConfigSourceTest {
         assertEquals("sys", VidocqProfileConfigSource.lookup(_ -> "sys", env::get, _ -> "file").apply("vidocq.profile"));
         assertEquals("file", VidocqProfileConfigSource.lookup(sys::get, Map.<String, String>of()::get, _ -> "file")
                 .apply("vidocq.profile"));
+    }
+
+    /** The properties of the boot ({@code @VidocqTest(properties)}, ordinal 450) come before the system properties. */
+    @Test
+    void readsTheProfileFromTheStartPropertiesFirst() {
+        StartProperties.set(Map.of("vidocq.profile", "test"));
+        try {
+            assertEquals("test", new VidocqProfileConfigSource().getValue("mp.config.profile"));
+        } finally {
+            StartProperties.clear();
+        }
     }
 
     @Test
