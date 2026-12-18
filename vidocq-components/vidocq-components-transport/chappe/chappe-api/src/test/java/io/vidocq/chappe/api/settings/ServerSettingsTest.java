@@ -310,8 +310,8 @@ class ServerSettingsTest {
     /** One server per name: the second listener of a name would replace the first, which would never start. */
     @Test
     void aListenerNamedTwiceIsRefusedWhenTheServersAreBuilt() {
-        ServerSettings server = ServerSettings.read(
-                ChappeSettings.of(Map.of("listeners", "admin, admin", "listener.admin.port", "0")));
+        ServerSettings server =
+                ServerSettings.read(ChappeSettings.of(Map.of("listeners", "admin, admin", "listener.admin.port", "0")));
 
         IllegalStateException refused = assertThrows(IllegalStateException.class, () -> server.listen(_ -> null));
 
