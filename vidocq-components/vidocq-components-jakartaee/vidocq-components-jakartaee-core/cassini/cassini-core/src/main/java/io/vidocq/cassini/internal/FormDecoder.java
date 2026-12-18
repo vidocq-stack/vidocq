@@ -40,8 +40,12 @@ import java.util.Map;
  * <p>A form body holds at most {@value #DEFAULT_MAX_FIELDS} fields, non-empty pairs counted as sent, repeated names
  * included; one more is a 413, as for the parts of a multipart body, and the system property {@value #MAX_FIELDS}
  * changes the bound. A 10 MiB body of distinct names kept about 30 times its size as map entries and lists
- * (vidocq-security-scans#133, scan finding {@code 20261203-F27}). A query string is not counted: the request target
- * bounds it.</p>
+ * (vidocq-security-scans#133, scan finding {@code 20261203-F27}).</p>
+ *
+ * <p>A query string holds at most {@value #DEFAULT_MAX_QUERY_PARAMETERS} parameters, counted the same way on the raw
+ * request target before anything splits it ({@link #checkQueryParameters}); one more is a 414, and the system property
+ * {@value #MAX_QUERY_PARAMETERS} changes the bound. Every reader of the query split it whole, so that its distinct
+ * names kept many times its size (vidocq-security-scans#116). {@link #parse(String, boolean)} does not count again.</p>
  */
 public final class FormDecoder {
 
@@ -49,8 +53,14 @@ public final class FormDecoder {
     static final String MAX_FIELDS = "io.vidocq.cassini.form.maxFields";
     /** Default of {@link #MAX_FIELDS}. */
     static final int DEFAULT_MAX_FIELDS = 1_000;
+    /** The system property that bounds the parameters of a query string. */
+    static final String MAX_QUERY_PARAMETERS = "io.vidocq.cassini.query.maxParameters";
+    /** Default of {@link #MAX_QUERY_PARAMETERS}. */
+    static final int DEFAULT_MAX_QUERY_PARAMETERS = 1_000;
     /** RFC 9110 §15.5.14 Content Too Large. */
     private static final int CONTENT_TOO_LARGE = 413;
+    /** RFC 9110 §15.5.15 URI Too Long. */
+    private static final int URI_TOO_LONG = 414;
 
     private FormDecoder() {}
 
@@ -67,7 +77,8 @@ public final class FormDecoder {
         return parse(body, true);
     }
 
-    /** A query string, with no bound on its fields. If {@code decode} is {@code false}, preserves raw {@code %XX}
+    /** A query string, which {@link #checkQueryParameters} counted when the request came in. If {@code decode} is
+     *  {@code false}, preserves raw {@code %XX}
      *  triplets and does not turn {@code '+'} into a space — used for
      *  {@code @Encoded} §3.2. */
     public static Map<String, List<String>> parse(String body, boolean decode) {
@@ -101,10 +112,41 @@ public final class FormDecoder {
         return out;
     }
 
+    /**
+     * Refuses a request target whose query string holds more than {@link #MAX_QUERY_PARAMETERS} parameters, non-empty
+     * pairs counted as sent, repeated names included, with a 414. Counted on the raw target, without splitting it, so
+     * that nothing reads a query past the bound (vidocq-security-scans#116).
+     *
+     * @param rawTarget the request target as the client sent it; its query follows the first {@code ?}
+     * @throws WebApplicationException with status 414, past the bound
+     */
+    public static void checkQueryParameters(String rawTarget) {
+        if (rawTarget == null) return;
+        int from = rawTarget.indexOf('?') + 1;
+        if (from == 0) return;
+        int limit = positive(MAX_QUERY_PARAMETERS, DEFAULT_MAX_QUERY_PARAMETERS);
+        int parameters = 0;
+        int length = rawTarget.length();
+        while (from <= length) {
+            int end = rawTarget.indexOf('&', from);
+            if (end < 0) end = length;
+            if (end > from && ++parameters > limit) {
+                throw new WebApplicationException("Query string with more than " + limit + " parameters (system property "
+                        + MAX_QUERY_PARAMETERS + ")", URI_TOO_LONG);
+            }
+            from = end + 1;
+        }
+    }
+
     /** The positive integer of {@link #MAX_FIELDS}, read when a body is read, or its default. */
     private static int maxFields() {
-        Integer configured = Integer.getInteger(MAX_FIELDS);
-        return configured == null || configured <= 0 ? DEFAULT_MAX_FIELDS : configured;
+        return positive(MAX_FIELDS, DEFAULT_MAX_FIELDS);
+    }
+
+    /** The positive integer of the system property {@code name}, read when asked, or {@code fallback}. */
+    private static int positive(String name, int fallback) {
+        Integer configured = Integer.getInteger(name);
+        return configured == null || configured <= 0 ? fallback : configured;
     }
 
     /** Adds one {@code name[=value]} pair; a pair without {@code '='} has an empty value. */

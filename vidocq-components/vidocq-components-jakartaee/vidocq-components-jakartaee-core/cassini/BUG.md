@@ -2025,3 +2025,23 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   `HumboldtClientTracingFeature`, a `Feature` service that registers client filters only, is now
   `@ConstrainedTo(RuntimeType.CLIENT)`, so that a server leaves it out instead of warning about its filters at each
   start; the Cassini client still loads it.
+
+## BUG-20261218-06 — A query string had no bound on its parameters
+
+- **Date**: 2026-12-18
+- **Status**: FIXED (fix/cassini-query-parameter-limit)
+- **Severity**: medium (memory amplification before any authentication; vidocq-security-scans#116)
+- **Symptom**: every reader of a query string split it whole on `&`, with no count: `UriInfo.getQueryParameters()`
+  (`CassiniHttpExchange.queryParams`, `CassiniUriInfo`), the `@QueryParam` parameters and fields (`FormDecoder.parse`),
+  and the filters' `UriInfo`. Each distinct name kept a string, a map entry and a list, many times its size, on any
+  resource, and a pre-matching filter that read the query did so before any check. The request target bounds the
+  query (Chappe's request line, the JDK server's headers, the servlet container), but a target of tens of kilobytes
+  still makes tens of thousands of parameters. The form body has had its own bound since BUG-20261214-01.
+- **Minimal repro**: `QueryParameterLimitTest`: a `GET` with 1001 parameters was served (`200`, or `404` for no
+  resource) instead of refused, after a pre-matching filter had read them all.
+- **Cause**: the query string was left out of the form bound on the ground that the request target bounds it.
+- **Fix**: `DefaultCassiniHttpAdapter` counts the parameters on the raw target (`FormDecoder.checkQueryParameters`,
+  each non-empty pair, repeated names included, without splitting it) before the pre-matching filters: past 1000,
+  the bound of Tomcat's `maxParameterCount` and of Foy's request parameters, the request is answered `414` through a
+  `WebApplicationException`. The system property `io.vidocq.cassini.query.maxParameters` changes the bound. A query a
+  pre-matching filter sets with `setRequestUri` is the application's and is not counted.

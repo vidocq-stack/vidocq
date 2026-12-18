@@ -138,6 +138,15 @@ public final class DefaultCassiniHttpAdapter implements CassiniHttpAdapter {
 
     /** Routes and answers one request; returns the status written to the exchange. */
     private int dispatchInternal(CassiniHttpExchange exchange) throws Exception {
+        // The parameters of the query string are counted before anything splits it, the pre-matching filters among
+        // them: every reader split it whole, with no bound (vidocq-security-scans#116).
+        try {
+            FormDecoder.checkQueryParameters(exchange.requestUriRaw());
+        } catch (jakarta.ws.rs.WebApplicationException tooMany) {
+            CassiniHttpResponse refused = invoker.renderThrowable(tooMany, exchange);
+            applyResponse(refused, exchange);
+            return refused.status();
+        }
         String method = exchange.method();
         String verb = method == null ? "GET" : method;
         String path = exchange.routingPath();

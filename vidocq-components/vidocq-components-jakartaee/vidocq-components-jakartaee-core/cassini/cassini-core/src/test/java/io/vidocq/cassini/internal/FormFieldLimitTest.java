@@ -50,8 +50,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * 10 MiB body of distinct names retained about 30 times its size, and any form endpoint accepted it before
  * authentication (vidocq-security-scans#133, scan finding {@code 20261203-F27}). A form body now holds at most
  * {@value FormDecoder#DEFAULT_MAX_FIELDS} fields unless the system property {@value FormDecoder#MAX_FIELDS} says
- * otherwise; one more is a 413, as for the parts of a multipart body. A query string, which the request target
- * bounds, is not counted.
+ * otherwise; one more is a 413, as for the parts of a multipart body. The parser does not count a query string: the
+ * dispatch counts it when the request comes in ({@link QueryParameterLimitTest}).
  */
 class FormFieldLimitTest {
 

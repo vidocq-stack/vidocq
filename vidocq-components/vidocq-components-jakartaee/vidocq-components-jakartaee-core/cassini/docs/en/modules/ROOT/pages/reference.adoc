@@ -255,9 +255,16 @@ Behaviour change:: Up to 0.5.0, the JDK and servlet transports handed the body o
 [#form-limits]
 == Limits on form bodies [.tag-new]#NEW#
 
-An `application/x-www-form-urlencoded` body holds at most `1000` fields, whether a `@FormParam` parameter or field, or a `MultivaluedMap<String, String>` entity, reads it. Each non-empty pair counts, a repeated name each time; one more is answered `413`, before the fields are kept. The system property `io.vidocq.cassini.form.maxFields` changes the bound; it is read when a body is read, and a value that is no positive integer is ignored. A query string is not counted: the request target bounds it.
+An `application/x-www-form-urlencoded` body holds at most `1000` fields, whether a `@FormParam` parameter or field, or a `MultivaluedMap<String, String>` entity, reads it. Each non-empty pair counts, a repeated name each time; one more is answered `413`, before the fields are kept. The system property `io.vidocq.cassini.form.maxFields` changes the bound; it is read when a body is read, and a value that is no positive integer is ignored. The query string has a bound of its own, below.
 
 Behaviour change:: Up to 0.5.0, a form body had no such limit: a 10 MiB body of distinct names kept about 30 times its size in memory, as many map entries and lists (BUG-20261214-01). Raise the limit with its system property if your clients send more fields.
+
+[#query-limits]
+=== Limits on query strings [.tag-new]#NEW#
+
+A query string holds at most `1000` parameters, the bound of Tomcat's `maxParameterCount` and of Foy's request parameters. Cassini counts them on the request target the client sent, each non-empty pair and a repeated name each time, before anything reads them: a request with one more is answered `414` (URI Too Long), through a `WebApplicationException` an `ExceptionMapper` can map, before the pre-matching filters, the matching, the `@QueryParam` parameters and fields, and `UriInfo.getQueryParameters()`. The system property `io.vidocq.cassini.query.maxParameters` changes the bound; it is read at each request, and a value that is no positive integer is ignored. A query string a pre-matching filter sets with `setRequestUri` is the application's own, and is not counted.
+
+Behaviour change:: Up to 0.5.0, a query string had no such limit: every reader split it whole, and each distinct name kept a string, a map entry and a list, many times its size, before any authentication (BUG-20261218-06). Raise the limit with its system property if your clients send more parameters.
 
 [#file-entities]
 == `File` entities [.tag-new]#NEW#
