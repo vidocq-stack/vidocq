@@ -112,14 +112,20 @@ final class StandaloneSettings implements ChappeSettings {
     @Override
     public String preferred(String key, String alias) {
         for (Layer layer : layers) {
-            if (layer.lookup().apply(key) != null) {
+            if (sets(layer, key)) {
                 return key;
             }
-            if (layer.lookup().apply(alias) != null) {
+            if (sets(layer, alias)) {
                 return alias;
             }
         }
         return alias;
+    }
+
+    /** Whether a layer sets a key: a blank value does not. */
+    private static boolean sets(Layer layer, String key) {
+        String value = layer.lookup().apply(key);
+        return value != null && !value.isBlank();
     }
 
     /** The variable of a key, under the three names MicroProfile Config tries. */

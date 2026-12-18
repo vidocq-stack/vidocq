@@ -105,8 +105,8 @@ public final class MountSettings {
      */
     public static MountSettings of(ChappeSettings settings, String name) {
         String start = PREFIX + name;
-        String path = normalize(settings.value(start + PATH_SUFFIX).orElse("/"));
-        String listener = settings.value(start + ".listener").orElse(ListenerSettings.DEFAULT);
+        String path = normalize(TlsMaterial.value(settings, start + PATH_SUFFIX).orElse("/"));
+        String listener = TlsMaterial.value(settings, start + ".listener").orElse(ListenerSettings.DEFAULT);
         int priority = settings.value(start + ".priority")
                 .map(String::trim)
                 .filter(raw -> !raw.isEmpty())

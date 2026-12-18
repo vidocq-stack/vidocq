@@ -20,10 +20,12 @@
 package io.vidocq.chappe.api.settings;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.IntSupplier;
 
 import io.vidocq.chappe.api.Handler;
@@ -204,8 +206,12 @@ public final class ServerSettings {
      *
      * @return the servers, not started
      * @throws IllegalArgumentException as {@link #proxies(String)}
+     * @throws IllegalStateException    when {@code listeners} names a listener twice, or names one
+     *         {@value ListenerSettings#HTTPS} while the settings give the HTTPS listener its key material: one
+     *         server would replace the other, which would never start
      */
     public Listeners listen(Handler handler) {
+        requireOneServerPerName();
         Map<String, Server> servers = new LinkedHashMap<>();
         Listeners group = new Listeners(servers);
         for (ListenerSettings listener : listeners) {
@@ -225,6 +231,22 @@ public final class ServerSettings {
             servers.put(ListenerSettings.HTTPS, server(https, handler, proxies(ListenerSettings.HTTPS)));
         }
         return group;
+    }
+
+    /** Each listener has a name of its own, and none takes the name of the HTTPS listener of {@code tls.*}. */
+    private void requireOneServerPerName() {
+        Set<String> names = new HashSet<>();
+        for (ListenerSettings listener : listeners) {
+            if (!names.add(listener.name())) {
+                throw new IllegalStateException(
+                        "Listener '" + listener.name() + "' is named twice in " + settings.name(LISTENERS_KEY));
+            }
+        }
+        if (https != null && names.contains(ListenerSettings.HTTPS)) {
+            throw new IllegalStateException("Listener '" + ListenerSettings.HTTPS + "' is the HTTPS listener of "
+                    + settings.name("https.*") + " and " + settings.name("tls.*") + "; give the listener of "
+                    + settings.name(LISTENERS_KEY) + " another name");
+        }
     }
 
     private Server server(ListenerSettings listener, Handler handler, Optional<TrustedProxySettings> trusted) {

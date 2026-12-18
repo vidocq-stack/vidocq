@@ -53,7 +53,8 @@ import java.util.Set;
 public interface ChappeSettings {
 
     /**
-     * The value of a key, as it is written; empty when it is not set. A blank value is read as not set.
+     * The value of a key, as it is written; empty when it is not set. A blank value is read as not set: an
+     * implementation may return it, the readers of this package leave it out.
      *
      * @param key the key without a prefix, such as {@code http.port}
      */
@@ -84,14 +85,14 @@ public interface ChappeSettings {
      * {@code http.port}: the one the source of highest priority sets, so that the alias given on the command line
      * wins over the key written in a file, as any key would. Within one source the key wins, being the more specific.
      *
-     * <p>The default knows no source: the key when it is set, else the alias.</p>
+     * <p>The default knows no source: the key when it is set, else the alias. A blank value does not set a key.</p>
      *
      * @param key   the key
      * @param alias its alias
      * @return {@code key} or {@code alias}
      */
     default String preferred(String key, String alias) {
-        return value(key).isPresent() ? key : alias;
+        return value(key).filter(value -> !value.isBlank()).isPresent() ? key : alias;
     }
 
     /**

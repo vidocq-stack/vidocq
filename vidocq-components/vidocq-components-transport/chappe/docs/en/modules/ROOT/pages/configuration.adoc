@@ -692,7 +692,8 @@ http.insecure-requests = redirect
 | Key | What it sets | In a Vidocq application
 
 | `listeners`
-| the names of the listeners, comma-separated; `default` alone when unset
+| the names of the listeners, comma-separated; `default` alone when unset. Each name once, and not `https` when
+  `tls.*` gives the HTTPS listener its key material: `ServerSettings.listen` refuses both
 | `vidocq.chappe.listeners`
 
 | `listener.<name>.host`, `listener.<name>.port`

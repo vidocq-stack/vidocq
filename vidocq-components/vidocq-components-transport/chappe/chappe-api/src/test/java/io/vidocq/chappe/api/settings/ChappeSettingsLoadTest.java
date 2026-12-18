@@ -145,6 +145,17 @@ class ChappeSettingsLoadTest {
         assertEquals(key, load().preferred(key, KEY), "the system properties set both: the key");
     }
 
+    /** A blank value is not set: it does not make its key the one to read. */
+    @Test
+    void aBlankKeyIsNotPreferredOverItsAlias() throws IOException {
+        String key = "listener.default.port";
+        Files.writeString(workingDir.resolve("chappe.properties"), "listener.default.port=\nhttp.port=8082\n");
+        assertEquals(KEY, load().preferred(key, KEY), "one source, the key blank: the alias");
+
+        system.put("chappe.listener.default.port", " ");
+        assertEquals(KEY, load().preferred(key, KEY), "the key blank in a higher source too: still the alias");
+    }
+
     @Test
     void aFileIsReadAsUtf8AndAsIso88591WhenItIsNotUtf8() throws IOException {
         Files.writeString(

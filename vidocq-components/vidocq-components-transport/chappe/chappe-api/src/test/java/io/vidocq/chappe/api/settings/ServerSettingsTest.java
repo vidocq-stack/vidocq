@@ -290,6 +290,60 @@ class ServerSettingsTest {
     }
 
     /** Reads the listeners of {@code settings}, for a failure to be asserted. */
+    /** A blank value is not set: the blank key of the default listener leaves its alias to be read. */
+    @Test
+    void aBlankKeyOfTheDefaultListenerLeavesItsAlias() {
+        ServerSettings server =
+                ServerSettings.read(ChappeSettings.of(Map.of("listener.default.port", " ", "http.port", "9090")));
+
+        assertEquals(9090, server.listeners().getFirst().port());
+    }
+
+    @Test
+    void aBlankListenerOfAMountIsTheDefaultOne() {
+        ServerSettings server = ServerSettings.read(
+                ChappeSettings.of(Map.of("http.mount.ui.path", "/ui", "http.mount.ui.listener", " ")));
+
+        assertEquals(ListenerSettings.DEFAULT, server.mounts().getFirst().listener());
+    }
+
+    /** One server per name: the second listener of a name would replace the first, which would never start. */
+    @Test
+    void aListenerNamedTwiceIsRefusedWhenTheServersAreBuilt() {
+        ServerSettings server = ServerSettings.read(
+                ChappeSettings.of(Map.of("listeners", "admin, admin", "listener.admin.port", "0")));
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> server.listen(_ -> null));
+
+        assertEquals("Listener 'admin' is named twice in listeners", refused.getMessage());
+    }
+
+    /** The HTTPS listener of {@code tls.*} is named https: a listener of that name would be replaced by it. */
+    @Test
+    void aListenerNamedAsTheHttpsOneIsRefusedWhenTheServersAreBuilt() throws Exception {
+        TlsFiles files = TlsFiles.generate();
+        try {
+            ServerSettings server = ServerSettings.read(ChappeSettings.of(Map.of(
+                    "listeners",
+                    "default, https",
+                    "listener.https.port",
+                    "0",
+                    "tls.cert",
+                    files.serverCert.toString(),
+                    "tls.key",
+                    files.serverKey.toString())));
+
+            IllegalStateException refused = assertThrows(IllegalStateException.class, () -> server.listen(_ -> null));
+
+            assertEquals(
+                    "Listener 'https' is the HTTPS listener of https.* and tls.*; give the listener of listeners"
+                            + " another name",
+                    refused.getMessage());
+        } finally {
+            files.delete();
+        }
+    }
+
     private static Executable reading(ChappeSettings settings) {
         return () -> ServerSettings.read(settings);
     }
