@@ -110,6 +110,9 @@ The keys of this section are read by the Vidocq REST extension only: Cassini alo
 | `/v2` | `/api` | `/v2/orders`: the key replaces the annotation
 |===
 
+[#chappe-application]
+On Chappe, the mount serves the `Application` whose `@ApplicationPath` it mounts [.tag-new]#NEW#: what its `getClasses()` and `getSingletons()` list, as in servlet mode (xref:usage.adoc#application-beans[An `Application` serves the resources it lists]), and the providers, features and properties it brings (xref:usage.adoc#application-providers[The providers an `Application` lists]). One that lists nothing gets every `@Path` and `@Provider` bean. Cassini makes it with the constructor without arguments its generated descriptor calls (`cassini-processor`), or takes its bean; an `Application` it can make neither way stops the start. With several `Application` classes the mount serves the first by class name, and the start stops when one of them lists classes or singletons: keep one, or serve each as a Servlet (`vidocq.rest.mode=servlet`). Up to 0.5.0 the mount read the annotation alone: a filter the `Application` listed did not run, and the beans it left out were served (BUG-20261218-03).
+
 *When to change it.* When static files or pages take `/`, or behind a proxy that forwards a prefix.
 
 [source,properties]

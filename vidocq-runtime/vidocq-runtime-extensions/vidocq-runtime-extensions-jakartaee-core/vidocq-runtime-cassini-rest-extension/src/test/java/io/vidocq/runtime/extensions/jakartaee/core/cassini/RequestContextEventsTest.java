@@ -220,8 +220,9 @@ class RequestContextEventsTest {
         }
     }
 
-    /** The context of a boot whose only setting is a listener on a port the system gives. */
-    private record StartedContext(VaubanContainer container) implements ExtensionContext {
+    /** The context of a boot whose only setting is a listener on a port the system gives; ChappeApplicationTest
+     *  boots with it too. */
+    record StartedContext(VaubanContainer container) implements ExtensionContext {
 
         private static final Map<String, String> SETTINGS = Map.of("vidocq.http.port", "0", "vidocq.http.host",
                 "127.0.0.1");

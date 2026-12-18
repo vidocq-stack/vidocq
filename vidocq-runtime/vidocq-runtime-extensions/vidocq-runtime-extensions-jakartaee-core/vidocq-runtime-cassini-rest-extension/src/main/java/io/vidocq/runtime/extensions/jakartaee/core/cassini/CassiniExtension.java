@@ -37,6 +37,7 @@ import io.vidocq.runtime.spi.report.StartupReportContributor;
 import io.vidocq.runtime.spi.report.StartupReportSection;
 import io.vidocq.vauban.core.container.VaubanContainer;
 import io.vidocq.vauban.core.container.VaubanContainerBuilder;
+import jakarta.ws.rs.core.Application;
 
 import java.util.List;
 import java.util.Set;
@@ -160,15 +161,19 @@ public final class CassiniExtension implements VidocqExtension, StartupReportCon
 
         BeanProvider beanProvider = new VaubanBeanProvider(context.container());
         Set<Class<?>> resourceClasses = beanProvider.getResourceClasses();
-        if (resourceClasses.isEmpty()) {
+        // The Application whose @ApplicationPath is mounted: the stack serves what it lists, its providers and its
+        // features; built from the beans alone, it ignored them (vidocq-security-scans#101).
+        Application application = ApplicationPaths.mountedApplication(Thread.currentThread().getContextClassLoader(),
+                context.container().getBeanManager());
+        if (resourceClasses.isEmpty() && !ApplicationPaths.lists(application)) {
             LOG.log(System.Logger.Level.INFO,
                     "No @Path beans discovered — Cassini REST extension inactive");
             return;
         }
 
-        CassiniStack stack = CassiniStack.builder()
-                .beanProvider(beanProvider)
-                .build();
+        CassiniStack.Builder builder = CassiniStack.builder().beanProvider(beanProvider);
+        if (application != null) builder.application(application);
+        CassiniStack stack = builder.build();
 
         ChappeHttpAdapter bridge = adapter(stack, context.container());
 

@@ -36,4 +36,16 @@ public interface ApplicationDescriptor {
 
     /** @return the value of its {@code @ApplicationPath}, as written */
     String applicationPath();
+
+    /**
+     * A new instance of the {@code Application}, made without reflection, so that a runtime reads what it lists
+     * ({@code getClasses()}, {@code getSingletons()}, {@code getProperties()}): the Vidocq runtime on Chappe built its
+     * stack from the beans alone and ignored them (vidocq-security-scans#101).
+     *
+     * @return the new instance; {@code null} when the class has no constructor without arguments the descriptor can
+     *         call, or for a descriptor generated before this method
+     */
+    default jakarta.ws.rs.core.Application newApplication() {
+        return null;
+    }
 }

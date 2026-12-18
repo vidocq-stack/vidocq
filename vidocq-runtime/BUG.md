@@ -5,6 +5,28 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261218-03 — On Chappe, the REST stack ignored what the `Application` lists
+
+- **Date**: 2026-12-18
+- **Status**: FIXED (`fix/runtime-chappe-application`)
+- **Module**: `vidocq-runtime-cassini-rest-extension` (`CassiniExtension`, `ApplicationPaths`); `cassini-api`
+  (`ApplicationDescriptor.newApplication`) and `cassini-processor`, which generates it
+- **Symptom**: the automatic Chappe mount read only the `@ApplicationPath` of the `Application`: its `getClasses()`,
+  `getSingletons()` and `getProperties()` were ignored. A filter it listed (an authentication filter, say) did not
+  run, the features it listed were not configured, and the `@Path` beans it left out were served under its path, where
+  servlet mode serves only what the `Application` lists (vidocq-security-scans#101).
+- **Minimal repro**: `ChappeApplicationTest`: an `@ApplicationScoped` `Application` at `/api` listing a resource and
+  an unannotated token filter; `GET /api/listed` without the token answered `200` instead of `401`, and
+  `GET /api/unlisted`, a bean it does not list, `200` instead of `404`.
+- **Cause**: `CassiniExtension.onStart` built the stack with the bean provider alone, never with the `Application`;
+  making it needed reflection, as `cassini-servlet` does, which the runtime's architecture rules leave out.
+- **Fix**: the generated `$$CassiniApplication` descriptor makes its `Application` (`newApplication()`, a `new` call
+  when the class has a constructor without arguments that is not private), and the mount takes it, or else the bean of
+  the class, and hands it to the stack: what it lists is served, its providers and features run (BUG-20261218-02).
+  An `Application` neither can make stops the start. With several `Application` classes, one mount serves the first by
+  class name, so the start stops when one of them lists classes or singletons; those that list nothing are mounted as
+  before. The declarative `restful` mounts, scoped by package, read no `Application` (unchanged).
+
 ## BUG-20261216-19 — A `@Dependent` authentication mechanism of the application is made for each request and never destroyed
 
 - **Date**: 2026-12-16

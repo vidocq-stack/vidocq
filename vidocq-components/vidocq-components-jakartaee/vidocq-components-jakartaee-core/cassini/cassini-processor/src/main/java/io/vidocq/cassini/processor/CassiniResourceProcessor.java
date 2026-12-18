@@ -39,6 +39,7 @@ import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
@@ -347,6 +348,25 @@ public class CassiniResourceProcessor extends AbstractProcessor {
         return path;
     }
 
+    /**
+     * Whether the descriptor, in the package of {@code type}, can call a constructor without arguments of it: a
+     * top-level or static member class that no private type encloses, with such a constructor that is not private.
+     */
+    private static boolean constructible(TypeElement type) {
+        for (Element current = type; current instanceof TypeElement enclosing; current = current.getEnclosingElement()) {
+            if (enclosing.getModifiers().contains(Modifier.PRIVATE)) return false;
+            NestingKind nesting = enclosing.getNestingKind();
+            if (nesting == NestingKind.LOCAL || nesting == NestingKind.ANONYMOUS) return false;
+            if (nesting == NestingKind.MEMBER && !enclosing.getModifiers().contains(Modifier.STATIC)) return false;
+        }
+        for (ExecutableElement constructor : ElementFilter.constructorsIn(type.getEnclosedElements())) {
+            if (constructor.getParameters().isEmpty() && !constructor.getModifiers().contains(Modifier.PRIVATE)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Writes the {@code $$CassiniApplication} source {@code name} of {@code type}. */
     private void writeApplicationDescriptor(TypeElement type, String name, String path) {
         int lastDot = name.lastIndexOf('.');
@@ -367,6 +387,11 @@ public class CassiniResourceProcessor extends AbstractProcessor {
                         + type.getQualifiedName() + ".class; }");
                 String literal = path == null ? "null" : "\"" + escapeString(path) + "\"";
                 w.println("    @Override public String applicationPath() { return " + literal + "; }");
+                // The application made without reflection, so that a runtime reads what it lists (#101)
+                if (constructible(type)) {
+                    w.println("    @Override public jakarta.ws.rs.core.Application newApplication() { return new "
+                            + type.getQualifiedName() + "(); }");
+                }
                 w.println("}");
             }
         } catch (IOException e) {

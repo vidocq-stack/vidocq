@@ -267,6 +267,66 @@ class CassiniResourceProcessorTest {
                 "an Application is no resource: no adapter");
     }
 
+    /**
+     * The descriptor makes its {@code Application} without reflection, so that a runtime reads what it lists
+     * (vidocq-security-scans#101); it makes none when the class has no constructor without arguments it can call.
+     */
+    @Test
+    void theDescriptorMakesItsApplication() throws Throwable {
+        File plain = writeSource("io/vidocq/cassini/test/apt/Made.java", """
+                package io.vidocq.cassini.test.apt;
+
+                @jakarta.ws.rs.ApplicationPath("made")
+                public class Made extends jakarta.ws.rs.core.Application {}
+                """);
+        File nested = writeSource("io/vidocq/cassini/test/apt/Outer.java", """
+                package io.vidocq.cassini.test.apt;
+
+                public class Outer {
+                    @jakarta.ws.rs.ApplicationPath("inner")
+                    public static class Inner extends jakarta.ws.rs.core.Application {
+                        Inner() {}
+                    }
+                }
+                """);
+        File arguments = writeSource("io/vidocq/cassini/test/apt/Configured.java", """
+                package io.vidocq.cassini.test.apt;
+
+                @jakarta.ws.rs.ApplicationPath("configured")
+                public class Configured extends jakarta.ws.rs.core.Application {
+                    public Configured(String name) {}
+                }
+                """);
+        File hidden = writeSource("io/vidocq/cassini/test/apt/Hidden.java", """
+                package io.vidocq.cassini.test.apt;
+
+                @jakarta.ws.rs.ApplicationPath("hidden")
+                public class Hidden extends jakarta.ws.rs.core.Application {
+                    private Hidden() {}
+                }
+                """);
+        File outDir = tempDir.resolve("out-made").toFile();
+        outDir.mkdirs();
+
+        URLClassLoader loader = compileWithProcessor(outDir, plain, nested, arguments, hidden);
+
+        ApplicationDescriptor made = descriptor(loader, "io.vidocq.cassini.test.apt.Made");
+        Object first = made.newApplication();
+        assertSame(loader.loadClass("io.vidocq.cassini.test.apt.Made"), first.getClass());
+        assertNotSame(first, made.newApplication(), "a new instance at each call");
+        assertSame(loader.loadClass("io.vidocq.cassini.test.apt.Outer$Inner"),
+                descriptor(loader, "io.vidocq.cassini.test.apt.Outer$Inner").newApplication().getClass());
+        assertNull(descriptor(loader, "io.vidocq.cassini.test.apt.Configured").newApplication(),
+                "no constructor without arguments");
+        assertNull(descriptor(loader, "io.vidocq.cassini.test.apt.Hidden").newApplication(),
+                "a private constructor the descriptor cannot call");
+    }
+
+    private static ApplicationDescriptor descriptor(URLClassLoader loader, String application) throws Exception {
+        return (ApplicationDescriptor) loader.loadClass(application + "$$CassiniApplication")
+                .getDeclaredConstructor().newInstance();
+    }
+
     @Test
     void aProviderGetsADescriptorOfWhatCassiniReadsOnIt() throws Throwable {
         // CASSINI-040: what FilterEntry, MessageBodyRegistry, ExceptionMapperRegistry and
