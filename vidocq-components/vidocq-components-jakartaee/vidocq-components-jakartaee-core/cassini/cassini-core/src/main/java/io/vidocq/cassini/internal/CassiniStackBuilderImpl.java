@@ -129,8 +129,7 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
                                    Map<Class<?>, Object> singletons) {
         Function<Class<?>, Object> maker = c -> makeProvider(c, providers);
         StackFeatures features = new StackFeatures(maker,
-                c -> c.isAnnotationPresent(jakarta.ws.rs.Path.class),
-                application == null ? null : application.getProperties());
+                c -> c.isAnnotationPresent(jakarta.ws.rs.Path.class), applicationProperties());
         Set<Class<?>> providerClasses = new LinkedHashSet<>();
         for (Class<?> c : classes) {
             if (isProvider(c) || listedProvider(c, listed)) {
@@ -149,19 +148,30 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
             providerClasses.add(c);
             if (inst instanceof jakarta.ws.rs.core.Feature feature) features.configure(feature);
         }
-        // §4.1.2: the Feature and DynamicFeature service providers, unless the Application turns them off.
-        if (FeatureServices.enabled(application == null ? null : application.getProperties())) {
-            for (jakarta.ws.rs.core.Feature feature : FeatureServices.load(jakarta.ws.rs.core.Feature.class)) {
-                features.configure(feature);
-            }
-            for (var dynamic : FeatureServices.load(jakarta.ws.rs.container.DynamicFeature.class)) {
-                if (providerClasses.add(dynamic.getClass())) providers.register(dynamic, dynamic.getClass());
-            }
-        }
+        registerServiceProviders(features, providers, providerClasses);
         for (Object inst : features.components()) {
             Class<?> c = jaxrsAnnotatedClass(inst.getClass());
             if (providerClasses.add(c)) providers.register(inst, c);
         }
+    }
+
+    /**
+     * §4.1.2: configures the {@code Feature} service providers and registers the {@code DynamicFeature} ones, a class
+     * registered already left out, unless the {@code Application} turns them off.
+     */
+    private void registerServiceProviders(StackFeatures features, Registries providers, Set<Class<?>> providerClasses) {
+        if (!FeatureServices.enabled(applicationProperties())) return;
+        for (jakarta.ws.rs.core.Feature feature : FeatureServices.load(jakarta.ws.rs.core.Feature.class)) {
+            features.configure(feature);
+        }
+        for (var dynamic : FeatureServices.load(jakarta.ws.rs.container.DynamicFeature.class)) {
+            if (providerClasses.add(dynamic.getClass())) providers.register(dynamic, dynamic.getClass());
+        }
+    }
+
+    /** The properties of the {@code Application}, or null without one. */
+    private Map<String, Object> applicationProperties() {
+        return application == null ? null : application.getProperties();
     }
 
     /** The registries a provider instance is added to. */

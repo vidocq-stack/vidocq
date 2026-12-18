@@ -94,7 +94,7 @@ class ConstructorInjectionTest {
         }
 
         protected Widest(@QueryParam("q") String q, @Context HttpHeaders headers, @Context UriInfo uri) {
-            this.chosen = "protected";
+            this.chosen = "protected " + q + ", " + headers.getHeaderString(PROBE) + ", " + uri.getPath();
         }
 
         @GET
@@ -181,7 +181,7 @@ class ConstructorInjectionTest {
                                 @Context Providers providers) {
             this.headers = headers;
             this.application = application;
-            this.chosen = "protected";
+            this.chosen = "protected " + providers;
         }
 
         @Override

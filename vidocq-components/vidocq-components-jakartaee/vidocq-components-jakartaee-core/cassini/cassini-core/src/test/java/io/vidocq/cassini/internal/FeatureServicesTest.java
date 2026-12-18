@@ -163,9 +163,9 @@ class FeatureServicesTest {
                     defined.add(c.getName());
                 }
                 try {
-                    java.nio.file.Path services = root.resolve("META-INF/services");
-                    Files.createDirectories(services);
-                    Files.writeString(services.resolve(service.getName()), file, StandardCharsets.UTF_8);
+                    java.nio.file.Path directory = root.resolve("META-INF/services");
+                    Files.createDirectories(directory);
+                    Files.writeString(directory.resolve(service.getName()), file, StandardCharsets.UTF_8);
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
                 }
