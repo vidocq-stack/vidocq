@@ -2045,3 +2045,20 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   the bound of Tomcat's `maxParameterCount` and of Foy's request parameters, the request is answered `414` through a
   `WebApplicationException`. The system property `io.vidocq.cassini.query.maxParameters` changes the bound. A query a
   pre-matching filter sets with `setRequestUri` is the application's and is not counted.
+
+## BUG-20261218-07 — Many short header lines in multipart parts kept many times the body on the heap
+
+- **Date**: 2026-12-18
+- **Status**: FIXED (fix/cassini-multipart-header-lines)
+- **Severity**: medium (memory amplification where a multipart body is read; vidocq-security-scans#98)
+- **Symptom**: the `multipart/form-data` reader bounded the parts of a body (1000) and the bytes of the header section of
+  a part (8192), not its lines. A body of 1000 named parts, each with 8 KiB of distinct short header lines (`h1:`,
+  `h2:`, ...: 8.2 MB), kept 216 MiB on the heap for the whole request, a string, a list and a map entry per line.
+- **Minimal repro**: `MultipartFormDataProviderTest.manyShortHeaderLinesAreContentTooLarge`: a part of 17 header lines
+  was read.
+- **Cause**: BUG-20261204-14 bounded the bytes of a header section, which still allows about 2000 four-byte lines per
+  part.
+- **Fix**: a part holds at most 16 header lines, a line without a colon included (RFC 7578 gives a part a
+  `Content-Disposition`, a `Content-Type` and, deprecated, a `Content-Transfer-Encoding`); one more is a 413, counted
+  before the line is kept. The system property `io.vidocq.cassini.multipart.maxPartHeaders` changes the bound. With the
+  other bounds a body keeps at most 16,000 header lines.

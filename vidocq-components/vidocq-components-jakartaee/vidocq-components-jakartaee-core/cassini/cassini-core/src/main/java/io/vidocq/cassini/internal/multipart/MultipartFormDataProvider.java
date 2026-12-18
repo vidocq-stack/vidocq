@@ -49,9 +49,10 @@ import java.util.UUID;
  *
  * <p>The reader parses in time linear in the body, and refuses a boundary longer than
  * {@value #MAX_BOUNDARY_LENGTH} characters (400), a body with more than {@value #DEFAULT_MAX_PARTS}
- * parts and a part whose header section is longer than {@value #DEFAULT_MAX_PART_HEADER_SIZE} bytes
- * (413); the system properties {@value #MAX_PARTS} and {@value #MAX_PART_HEADER_SIZE} change the
- * last two (BUG-20261204-14).</p>
+ * parts, a part whose header section is longer than {@value #DEFAULT_MAX_PART_HEADER_SIZE} bytes
+ * and a part of more than {@value #DEFAULT_MAX_PART_HEADERS} header lines (413); the system properties
+ * {@value #MAX_PARTS}, {@value #MAX_PART_HEADER_SIZE} and {@value #MAX_PART_HEADERS} change the last three
+ * (BUG-20261204-14, BUG-20261218-07).</p>
  */
 @Consumes("multipart/form-data")
 @Produces("multipart/form-data")
@@ -73,6 +74,10 @@ public final class MultipartFormDataProvider
     static final String MAX_PART_HEADER_SIZE = "io.vidocq.cassini.multipart.maxPartHeaderSize";
     /** Default of {@link #MAX_PART_HEADER_SIZE}. */
     static final int DEFAULT_MAX_PART_HEADER_SIZE = 8_192;
+    /** System property: the header lines of one part of a request body (vidocq-security-scans#98). */
+    static final String MAX_PART_HEADERS = "io.vidocq.cassini.multipart.maxPartHeaders";
+    /** Default of {@link #MAX_PART_HEADERS}. */
+    static final int DEFAULT_MAX_PART_HEADERS = 16;
 
     @Override
     public boolean isReadable(Class<?> type, Type genericType, Annotation[] annotations, MediaType mediaType) {
@@ -110,8 +115,8 @@ public final class MultipartFormDataProvider
         if (boundary.length() > MAX_BOUNDARY_LENGTH)
             throw new WebApplicationException("multipart/form-data boundary longer than " + MAX_BOUNDARY_LENGTH
                     + " characters", 400);
-        return parse(entityStream.readAllBytes(), boundary,
-                limit(MAX_PARTS, DEFAULT_MAX_PARTS), limit(MAX_PART_HEADER_SIZE, DEFAULT_MAX_PART_HEADER_SIZE));
+        return parse(entityStream.readAllBytes(), boundary, limit(MAX_PARTS, DEFAULT_MAX_PARTS),
+                limit(MAX_PART_HEADER_SIZE, DEFAULT_MAX_PART_HEADER_SIZE), limit(MAX_PART_HEADERS, DEFAULT_MAX_PART_HEADERS));
     }
 
     /** The positive integer of a system property, read when a body is read, or its default. */
@@ -191,6 +196,16 @@ public final class MultipartFormDataProvider
      *                           a part whose section does not end within them is a 413
      */
     static List<EntityPart> parse(byte[] body, String boundary, int maxParts, int maxPartHeaderSize) {
+        return parse(body, boundary, maxParts, maxPartHeaderSize, DEFAULT_MAX_PART_HEADERS);
+    }
+
+    /**
+     * As {@link #parse(byte[], String, int, int)}, with at most {@code maxPartHeaders} header lines in a part: within
+     * the other bounds, many short lines kept many times the body on the heap, a string, a list and a map entry each
+     * (vidocq-security-scans#98).
+     */
+    static List<EntityPart> parse(byte[] body, String boundary, int maxParts, int maxPartHeaderSize,
+                                  int maxPartHeaders) {
         List<EntityPart> out = new ArrayList<>();
         Delimiter delimiter = new Delimiter(("--" + boundary).getBytes(StandardCharsets.UTF_8));
         int idx = delimiter.find(body, 0);
@@ -206,7 +221,7 @@ public final class MultipartFormDataProvider
                 throw new WebApplicationException("multipart/form-data body with more than " + maxParts
                         + " parts (system property " + MAX_PARTS + ")", CONTENT_TOO_LARGE);
             }
-            readPart(body, start, next, maxPartHeaderSize, out);
+            readPart(body, start, next, maxPartHeaderSize, maxPartHeaders, out);
             idx = next + delimiter.length();
         }
         return out;
@@ -224,9 +239,10 @@ public final class MultipartFormDataProvider
 
     /** Reads the part between {@code start} and its closing delimiter at {@code end} into {@code out};
      *  a part without a name, or whose headers do not end before {@code end}, is dropped. */
-    private static void readPart(byte[] body, int start, int end, int maxHeaderSize, List<EntityPart> out) {
+    private static void readPart(byte[] body, int start, int end, int maxHeaderSize, int maxHeaders,
+                                 List<EntityPart> out) {
         PartHeaders head = new PartHeaders();
-        int contentStart = head.read(body, start, end, maxHeaderSize);
+        int contentStart = head.read(body, start, end, maxHeaderSize, maxHeaders);
         if (contentStart < 0 || head.name == null) return;
         int contentEnd = end;
         // the CRLF before the delimiter belongs to it
@@ -247,15 +263,20 @@ public final class MultipartFormDataProvider
         /**
          * Reads the header lines from {@code start} up to the empty line, which must end before
          * {@code end}; returns the index of the content, or -1 when no empty line comes before
-         * {@code end}. A section longer than {@code maxSize} bytes is a 413.
+         * {@code end}. A section longer than {@code maxSize} bytes, or of more than {@code maxLines} lines, is a 413.
          */
-        int read(byte[] body, int start, int end, int maxSize) {
+        int read(byte[] body, int start, int end, int maxSize, int maxLines) {
             int limit = (int) Math.min(end, (long) start + maxSize);
             int idx = start;
+            int lines = 0;
             for (int eol = crlf(body, idx, limit); eol >= 0; eol = crlf(body, idx, limit)) {
                 int lineStart = idx;
                 idx = eol + 2;
                 if (eol == lineStart) return idx;
+                if (++lines > maxLines) {
+                    throw new WebApplicationException("multipart/form-data part with more than " + maxLines
+                            + " header lines (system property " + MAX_PART_HEADERS + ")", CONTENT_TOO_LARGE);
+                }
                 add(new String(body, lineStart, eol - lineStart, StandardCharsets.UTF_8));
             }
             if (limit < end) {

@@ -302,6 +302,55 @@ class MultipartFormDataProviderTest {
         assertEquals(413, tooLong.getResponse().getStatus());
     }
 
+    /** {@code lines} header lines for one part: its {@code Content-Disposition}, then short ones, {@code noColon} of them without a colon. */
+    private static String partWithHeaderLines(int lines, int noColon) {
+        StringBuilder part = new StringBuilder(DELIMITER).append(CRLF)
+                .append("Content-Disposition: form-data; name=\"a\"").append(CRLF);
+        for (int i = 1; i < lines; i++) {
+            part.append(i <= noColon ? "n" + i : "h" + i + ":").append(CRLF);
+        }
+        return part.append(CRLF).append("v").append(CRLF).toString();
+    }
+
+    private static InputStream body(String... parts) {
+        return new ByteArrayInputStream((String.join("", parts) + CLOSE_DELIMITER).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * vidocq-security-scans#98: 1000 parts of 8 KiB of distinct short header lines (8.2 MB) kept 216 MiB on the
+     * heap, within the bounds on the parts and on the bytes of a header section. A part holds at most
+     * {@value MultipartFormDataProvider#DEFAULT_MAX_PART_HEADERS} header lines; one more is a 413.
+     */
+    @Test
+    void manyShortHeaderLinesAreContentTooLarge() {
+        int lines = MultipartFormDataProvider.DEFAULT_MAX_PART_HEADERS + 1;
+        var in = body(partWithHeaderLines(lines, 0));
+        var tooMany = assertThrows(WebApplicationException.class, () -> readFrom(FORM_DATA_WITH_BOUNDARY, in));
+        assertEquals(413, tooMany.getResponse().getStatus());
+        var withoutColon = body(partWithHeaderLines(lines, lines - 1));
+        var counted = assertThrows(WebApplicationException.class,
+                () -> readFrom(FORM_DATA_WITH_BOUNDARY, withoutColon));
+        assertEquals(413, counted.getResponse().getStatus(), "a line without a colon counts too");
+    }
+
+    @Test
+    void asManyHeaderLinesAsTheLimitAreRead() throws IOException {
+        int lines = MultipartFormDataProvider.DEFAULT_MAX_PART_HEADERS;
+        List<EntityPart> parts = readFrom(FORM_DATA_WITH_BOUNDARY, body(partWithHeaderLines(lines, 0)));
+        assertEquals(1, parts.size());
+        assertEquals(lines, parts.get(0).getHeaders().size());
+    }
+
+    @Test
+    void theSystemPropertyRaisesTheHeaderLines() throws IOException {
+        System.setProperty(MultipartFormDataProvider.MAX_PART_HEADERS, "32");
+        try {
+            assertEquals(1, readFrom(FORM_DATA_WITH_BOUNDARY, body(partWithHeaderLines(20, 0))).size());
+        } finally {
+            System.clearProperty(MultipartFormDataProvider.MAX_PART_HEADERS);
+        }
+    }
+
     /** RFC 2046 limits a boundary to 70 characters; a longer one made the delimiter search slower. */
     @Test
     void aBoundaryLongerThanSeventyCharactersIsABadRequest() throws IOException {

@@ -235,6 +235,10 @@ The `multipart/form-data` reader of `List<EntityPart>` reads a body in time line
 | `io.vidocq.cassini.multipart.maxPartHeaderSize`
 | `8192`
 | The bytes of the header section of one part, from its first header line to the empty line that ends the section, included. A part whose section does not end within them is answered `413`.
+
+| `io.vidocq.cassini.multipart.maxPartHeaders` [.tag-new]#NEW#
+| `16`
+| The header lines of one part, a line without a colon included; RFC 7578 gives a part a `Content-Disposition`, a `Content-Type` and, deprecated, a `Content-Transfer-Encoding`. One more is answered `413`. Up to 0.5.0 the lines were bounded only by the bytes of the section: 1000 parts of 8 KiB of short lines, an 8.2 MB body, kept 216 MiB on the heap (BUG-20261218-07).
 |===
 
 The boundary of the `Content-Type` has 70 characters at most, as RFC 2046 says: a longer one is answered `400`, whatever the properties. The properties are read when a body is read; a value that is no positive integer is ignored. The size of the body itself is bounded as every request body is: xref:reference.adoc#body-limits[Limits on request bodies].
