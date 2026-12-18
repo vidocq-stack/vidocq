@@ -103,8 +103,8 @@ class ChappeApplicationTest {
         container = VaubanContainer.builder().lookup(MethodHandles.lookup()).addBeanClass(Listed.class)
                 .addBeanClass(Unlisted.class).addBeanClass(ListingApplication.class).build();
         ExtensionContext context = new RequestContextEventsTest.StartedContext(container);
-        new ChappeEngineExtension().configure(context.configuration());
-        cassini.configure(context.configuration());
+        new ChappeEngineExtension().configure(context.config());
+        cassini.configure(context.config());
         cassini.onStart(context);
         servers.onStart(context);
         port = ChappeMountPoint.instance().boundPort(ChappeListener.DEFAULT).orElseThrow();
