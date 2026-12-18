@@ -606,6 +606,9 @@ Each is one WARNING record on `io.vidocq.startup.anomaly`, its code first, logge
 | xref:modules/vidocq-runtime-core.adoc#vidocq-cfg-003[`VIDOCQ-CFG-003`]
 | A configured key under an audited namespace is read by nothing.
 
+| xref:modules/vidocq-runtime-core.adoc#vidocq-cfg-004[`VIDOCQ-CFG-004`]
+| A key the start read is set and empty: it is read as not set, and its default applies.
+
 | xref:modules/vidocq-runtime-core.adoc#vauban-009[`VAUBAN-009`]
 | Load-time weaving was needed and could not be prepared.
 

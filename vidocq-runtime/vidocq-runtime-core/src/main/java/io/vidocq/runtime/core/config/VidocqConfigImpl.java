@@ -24,17 +24,21 @@ import io.vidocq.runtime.core.config.sources.VidocqProfileConfigSource;
 import io.vidocq.runtime.spi.config.ConfigSource;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import org.eclipse.microprofile.config.Config;
+import org.eclipse.microprofile.config.ConfigValue;
 import org.eclipse.microprofile.config.spi.ConfigProviderResolver;
 
 import java.net.URI;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
@@ -76,6 +80,8 @@ public final class VidocqConfigImpl implements VidocqConfig {
     private final Config config;
     /** The {@code vidocq.*} keys asked for so far; {@code null} once {@link #endRecordOfLookups()} took them. */
     private final AtomicReference<Set<String>> lookups = new AtomicReference<>(ConcurrentHashMap.newKeySet());
+    /** The {@code vidocq.*} keys asked for while a source held them empty, each with the name of that source. */
+    private final Map<String, String> emptyValues = new ConcurrentHashMap<>();
 
     /**
      * The configuration of the application: the one MicroProfile Config holds for the context class loader, built at
@@ -226,6 +232,17 @@ public final class VidocqConfigImpl implements VidocqConfig {
         return recorded == null ? Set.of() : Set.copyOf(recorded);
     }
 
+    /**
+     * The {@code vidocq.*} keys asked for, until {@link #endRecordOfLookups()}, while the source that answers for
+     * them held an empty value. MicroProfile Config reads such a key as one that is not set: its default applies,
+     * and the value of a source below is erased, without a word. The audit of the boot reports them.
+     *
+     * @return each key with the name of the source that holds it empty, sorted by key
+     */
+    public Map<String, String> emptyValuesRead() {
+        return Collections.unmodifiableMap(new TreeMap<>(emptyValues));
+    }
+
     private void recordLookup(String key) {
         Set<String> recorded = lookups.get();
         if (recorded == null) {
@@ -234,7 +251,11 @@ public final class VidocqConfigImpl implements VidocqConfig {
         if (audited(key)) {
             recorded.add(key);
         }
-        String raw = rawValue(key);
+        ConfigValue held = held(key);
+        String raw = held == null ? null : held.getRawValue();
+        if (raw != null && raw.isEmpty() && audited(key)) {
+            emptyValues.putIfAbsent(key, String.valueOf(held.getSourceName()));
+        }
         if (raw != null && raw.indexOf('$') >= 0) {
             Matcher named = EXPRESSION_KEY.matcher(raw);
             while (named.find()) {
@@ -245,10 +266,10 @@ public final class VidocqConfigImpl implements VidocqConfig {
         }
     }
 
-    /** The value of {@code key} as its source holds it; {@code null} for none, or when it cannot be read. */
-    private String rawValue(String key) {
+    /** {@code key} as the source that answers for it holds it; {@code null} when it cannot be read. */
+    private ConfigValue held(String key) {
         try {
-            return config.getConfigValue(key).getRawValue();
+            return config.getConfigValue(key);
         } catch (RuntimeException _) {
             // a circular or unterminated expression: the lookup that follows reports it
             return null;

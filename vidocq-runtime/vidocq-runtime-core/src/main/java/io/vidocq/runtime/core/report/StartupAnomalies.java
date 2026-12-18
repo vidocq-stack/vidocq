@@ -40,6 +40,8 @@ public final class StartupAnomalies {
     public static final String AUDIT_FAILED = "VIDOCQ-CFG-002";
     /** A configured key under an audited namespace is read by nothing. */
     public static final String UNREAD_KEY = "VIDOCQ-CFG-003";
+    /** A key the runtime read is set and empty: it was read as not set, and its default applies. */
+    public static final String EMPTY_VALUE = "VIDOCQ-CFG-004";
     /** Load-time weaving was needed and could not be prepared. */
     public static final String WEAVING_FAILED = "VAUBAN-009";
     /**

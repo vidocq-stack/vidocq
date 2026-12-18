@@ -860,10 +860,24 @@ public final class VidocqBootstrap {
             for (String key : ConfigKeyAudit.unconsumedKeys(config.getPropertyNames(), declared)) {
                 anomalies.accept(StartupAnomalies.UNREAD_KEY, ConfigKeyAudit.messageFor(key, declared));
             }
+            auditEmptyValues(config, anomalies);
             auditVariables(config, declared, anomalies);
         } catch (RuntimeException e) {
             anomalies.accept(StartupAnomalies.AUDIT_FAILED, "Configuration key audit failed: " + e
                     + "; keys that nothing reads are not reported");
+        }
+    }
+
+    /**
+     * Warns about every {@code vidocq.*} key the boot read while it was set and empty ({@code VIDOCQ-CFG-004}).
+     * MicroProfile Config reads it as a key that is not set, so its default applies and the value of a source below
+     * is erased: what a variable left empty by a compose file does to {@code vidocq.pool.xa}, without a word.
+     */
+    private static void auditEmptyValues(VidocqConfig config, BiConsumer<String, String> anomalies) {
+        if (config instanceof VidocqConfigImpl recorded) {
+            recorded.emptyValuesRead().forEach((key, source) -> anomalies.accept(StartupAnomalies.EMPTY_VALUE,
+                    "Configuration key '" + key + "' is set and empty in " + source
+                            + ": it is read as not set, so its default applies"));
         }
     }
 

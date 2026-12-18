@@ -583,6 +583,18 @@ The core claims `vidocq.log.`, `vidocq.console.`, `vidocq.banner.`, `vidocq.laun
 
 The keys that hold a name are those the jars of the application describe (xref:reference.adoc#configuration-key-descriptions[Configuration key descriptions]). A variable whose name a key gives, in a file or asked for during the start, such as the pool of a `@VidocqDataSources("orders")`, is not reported, nor are the `VIDOCQ_DEV_*` variables of the tools. No message holds a value.
 
+[#vidocq-cfg-004]
+==== VIDOCQ-CFG-004 — key set and empty
+
+[.tag-new]#NEW# A `vidocq.*` key the start read is set and empty. {spec-mp-config} reads it as a key that is not set: its default applies, and the value a source below gives the key is erased. That is the way to erase a value, and it is also what a variable left empty by a compose file does, without a word. The message names the key and the source that holds it empty:
+
+[source,text]
+----
+[VIDOCQ-CFG-004] Configuration key 'vidocq.pool.maxSize' is set and empty in EnvironmentVariablesConfigSource: it is read as not set, so its default applies
+----
+
+Give the key a value, or remove it where the default is what you want. Only the keys read during the start are reported, under their own name whatever the source: a variable `VIDOCQ_POOL_MAXSIZE=` is reported as `vidocq.pool.maxSize`. A key whose expression gives an empty text, `${POOL_SIZE:}`, is not reported: the expression says it. `vidocq.migration.enabled` goes further and stops the start (xref:schema-migration.adoc#enabled-explained[When do I turn the migration off?]).
+
 [#vauban-009]
 ==== VAUBAN-009 — load-time weaving failed
 
