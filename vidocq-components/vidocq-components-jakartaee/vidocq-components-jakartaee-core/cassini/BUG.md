@@ -1954,3 +1954,28 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   honours `decode`. The dispatcher routes on the transport's routing path unless a pre-matching filter set the
   request URI. Under a Chappe mount that strips its prefix, `getPath()` no longer ends with the `/` the router does not
   see.
+
+## BUG-20261218-02 — Providers an `Application` lists without `@Provider`, and every `Feature`, were left out
+
+- **Date**: 2026-12-18
+- **Status**: FIXED (fix/cassini-application-providers)
+- **Severity**: medium (a security filter silently missing; vidocq-security-scans#101)
+- **Symptom**: `CassiniStackBuilderImpl` registered as a provider only a class annotated with `@Provider`. A filter, or
+  any other provider, that an `Application` lists in `getClasses()` or `getSingletons()` without the annotation, which
+  only marks a class for discovery (Jakarta REST 4.0 §2.1, §4.1), never ran, and the server never configured a
+  `jakarta.ws.rs.core.Feature`: an authentication filter registered either way left its resources open, with no
+  message. A `@Provider` class that could not be made (no bean, no public constructor without arguments) was left out
+  silently too.
+- **Minimal repro**: `ApplicationProvidersTest`.
+- **Cause**: only `DynamicFeature` was handled on the server; the client alone configured a `Feature`. The official TCK
+  did not see it: its Arquillian container assembles the stack itself (`CassiniTestHarness`), registers the
+  unannotated providers of the `Application` and configures its features in test code, and never goes through
+  `CassiniStackBuilderImpl`.
+- **Fix**: a class or a singleton the `Application` lists that implements a provider interface is a provider. A
+  `Feature` the `Application` lists, a `@Provider` bean, a provider given to the builder, or one another feature
+  registers, is configured once per class when the stack is built (`StackFeatures`), against a server
+  `FeatureContext` that sees the properties of the `Application`; the providers it registers are registered as the
+  others, a class registered already left out. A resource, or a class of no provider interface, a feature registers is
+  left out with a WARNING. A feature that throws, and a provider that cannot be made, stop the build with an
+  `IllegalStateException` that names it. On Chappe, the Vidocq runtime does not hand the `Application` to the stack
+  yet: a follow-up pull request does.

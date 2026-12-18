@@ -85,26 +85,16 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
         Set<Class<?>> resourceClasses = new LinkedHashSet<>();
         Map<Class<?>, Object> resourceSingletons = new LinkedHashMap<>();
         collectApplication(resourceClasses, resourceSingletons);
+        Set<Class<?>> listed = Set.copyOf(resourceClasses);
         Set<Class<?>> providersOnly = mergeBeanClasses(resourceClasses);
 
         Set<Class<?>> pathClasses = new LinkedHashSet<>();
         Registries providers = new Registries(new FilterRegistry(), new MessageBodyRegistry(),
                 new ExceptionMapperRegistry());
-
         for (Class<?> c : resourceClasses) {
             if (c.isAnnotationPresent(jakarta.ws.rs.Path.class) && !providersOnly.contains(c)) pathClasses.add(c);
-            if (c.isAnnotationPresent(jakarta.ws.rs.ext.Provider.class)) {
-                Object inst = resourceSingletons.computeIfAbsent(c, this::instantiateProvider);
-                // Its annotations are c's: a bean provider may hand out a client proxy that does not extend c.
-                if (inst != null) providers.register(inst, c);
-            }
         }
-
-        // Extra providers passed explicitly via builder.provider()
-        for (Object inst : extraProviders) {
-            resourceSingletons.putIfAbsent(jaxrsAnnotatedClass(inst.getClass()), inst);
-            providers.register(inst, inst.getClass());
-        }
+        registerProviders(providers, resourceClasses, listed, resourceSingletons);
 
         var routes = RouteRegistry.discover(pathClasses.toArray(Class<?>[]::new));
         RuntimeGeneration.stackBuilt(pathClasses);
@@ -128,6 +118,40 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
         RequestStatistics counters = statistics ? new RequestStatistics() : null;
         var adapter = new DefaultCassiniHttpAdapter(router, invoker, counters);
         return new CassiniStackImpl(adapter, router.routes(), counters);
+    }
+
+    /**
+     * Registers the providers: the {@code @Provider} classes, the providers the {@code Application} lists, the ones
+     * given to the builder, then the ones the features they hold registered, a class registered already left out
+     * (Configurable#register).
+     */
+    private void registerProviders(Registries providers, Set<Class<?>> classes, Set<Class<?>> listed,
+                                   Map<Class<?>, Object> singletons) {
+        StackFeatures features = new StackFeatures(this::makeProvider,
+                c -> c.isAnnotationPresent(jakarta.ws.rs.Path.class),
+                application == null ? null : application.getProperties());
+        Set<Class<?>> providerClasses = new LinkedHashSet<>();
+        for (Class<?> c : classes) {
+            if (isProvider(c) || listedProvider(c, listed)) {
+                Object inst = singletons.computeIfAbsent(c, this::makeProvider);
+                // Its annotations are c's: a bean provider may hand out a client proxy that does not extend c.
+                providers.register(inst, c);
+                providerClasses.add(c);
+                if (inst instanceof jakarta.ws.rs.core.Feature feature) features.configure(feature);
+            }
+        }
+        // Extra providers passed explicitly via builder.provider()
+        for (Object inst : extraProviders) {
+            Class<?> c = jaxrsAnnotatedClass(inst.getClass());
+            singletons.putIfAbsent(c, inst);
+            providers.register(inst, inst.getClass());
+            providerClasses.add(c);
+            if (inst instanceof jakarta.ws.rs.core.Feature feature) features.configure(feature);
+        }
+        for (Object inst : features.components()) {
+            Class<?> c = jaxrsAnnotatedClass(inst.getClass());
+            if (providerClasses.add(c)) providers.register(inst, c);
+        }
     }
 
     /** The registries a provider instance is added to. */
@@ -172,6 +196,17 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
         return c != null && c.isAnnotationPresent(jakarta.ws.rs.ext.Provider.class);
     }
 
+    /**
+     * Whether the {@code Application} lists {@code c} as a provider: a class or a singleton of {@code getClasses()} or
+     * {@code getSingletons()} that implements a provider interface, with or without {@code @Provider}, which marks a
+     * class for discovery only (Jakarta REST 4.0 §2.1, §4.1). Only the annotated ones counted, so that a filter listed
+     * without it did not run (vidocq-security-scans#101). A resource is no provider.
+     */
+    private static boolean listedProvider(Class<?> c, Set<Class<?>> listed) {
+        return c != null && listed.contains(c) && !c.isAnnotationPresent(jakarta.ws.rs.Path.class)
+                && StackFeatures.isProviderType(c);
+    }
+
     /** The classes and singletons of the {@link Application}, singletons keyed by their JAX-RS class. */
     private void collectApplication(Set<Class<?>> resourceClasses, Map<Class<?>, Object> resourceSingletons) {
         if (application == null) return;
@@ -185,8 +220,12 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
         }
     }
 
-    /** A {@code @Provider} class instance: from the BeanProvider when it manages it, else its no-arg constructor. */
-    private Object instantiateProvider(Class<?> k) {
+    /**
+     * A provider instance: from the BeanProvider when it manages it, else its constructor without arguments. One that
+     * cannot be made stops the build: left out, a filter meant as a check (an authentication filter, say) left the
+     * application open (vidocq-security-scans#101).
+     */
+    private Object makeProvider(Class<?> k) {
         if (beanProvider != null) {
             try {
                 return beanProvider.getBean(k);
@@ -196,8 +235,9 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
         }
         try {
             return k.getDeclaredConstructor().newInstance();
-        } catch (ReflectiveOperationException _) {
-            return null;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("The provider " + k.getName() + " cannot be made: it is no bean and has"
+                    + " no public constructor without arguments", e);
         }
     }
 

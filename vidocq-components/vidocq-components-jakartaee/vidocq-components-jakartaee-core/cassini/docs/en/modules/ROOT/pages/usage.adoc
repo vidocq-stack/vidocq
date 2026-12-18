@@ -58,6 +58,11 @@ public class ProtobufProvider
 
 Providers are registered via `Application.getClasses()`, the `BeanProvider` (CDI), or `META-INF/services/jakarta.ws.rs.ext.MessageBodyReader`. Best-match resolution is handled by `MessageBodyRegistry` in `cassini-core`.
 
+[#application-providers]
+*The providers an `Application` lists, and its features* [.tag-new]#NEW# — a class or a singleton of `Application.getClasses()` or `getSingletons()` that implements a provider interface (a filter, an interceptor, a `MessageBodyReader` or `MessageBodyWriter`, an `ExceptionMapper`, a `ContextResolver`, a `ParamConverterProvider`, a `DynamicFeature` or a `Feature`) is a provider, with or without `@Provider`, which only marks a class for discovery (Jakarta REST 4.0 §2.1, §4.1). A `Feature` is configured once per class when the stack is built, whether the `Application` lists it, a bean provider finds it with `@Provider`, or another feature registers it: the providers it registers, by class or by instance, run as the others, and its `FeatureContext` sees the server (`RuntimeType.SERVER`) and the properties of the `Application`. A resource, or a class of no provider interface, that a feature registers is left out with a WARNING. A feature that throws, and a provider that cannot be made (no bean, and no public constructor without arguments), stop the start with an `IllegalStateException` that names it.
+
+Behaviour change:: Up to 0.5.0, only the classes annotated with `@Provider` counted, and no `Feature` ran on the server: an authentication filter registered either way did not run, and a `@Provider` class that could not be made was left out silently (BUG-20261218-02).
+
 == `ContextResolver` and `Providers`
 
 [source,java]
