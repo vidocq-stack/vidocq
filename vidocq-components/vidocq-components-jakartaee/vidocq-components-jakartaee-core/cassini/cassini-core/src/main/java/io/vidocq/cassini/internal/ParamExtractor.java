@@ -291,6 +291,11 @@ public final class ParamExtractor {
             // The SPI HTTP exchange (useful for tests).
             Map.entry(CassiniHttpExchange.class, (_, request) -> request));
 
+    /** Whether a parameter annotated {@code @Context} of type {@code type} gets a value here (§9.2). */
+    static boolean suppliesContext(Class<?> type) {
+        return CONTEXT_VALUES.containsKey(type);
+    }
+
     private static Object resolveContext(Class<?> type, MatchResult match, CassiniHttpExchange request) {
         ContextValue value = CONTEXT_VALUES.get(type);
         Object resolved = value == null ? null : value.resolve(match, request);

@@ -1979,3 +1979,27 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   left out with a WARNING. A feature that throws, and a provider that cannot be made, stop the build with an
   `IllegalStateException` that names it. On Chappe, the Vidocq runtime does not hand the `Application` to the stack
   yet: a follow-up pull request does.
+
+## BUG-20261218-04 — The builder made resources and providers with their constructor without arguments alone
+
+- **Date**: 2026-12-18
+- **Status**: FIXED (cassini-tck-real-builder)
+- **Severity**: medium (a provider of `@Context` constructors stops the start; a resource runs with the wrong
+  constructor)
+- **Symptom**: `CassiniStackBuilderImpl` made a root resource and a provider with their constructor without arguments
+  only. A resource with a wider public constructor (`@QueryParam`, `@HeaderParam`, `@Context`, ...) ran with the one
+  without arguments, its fields left empty; a resource without one answered 500. A provider whose public constructors
+  all take `@Context` parameters (Jakarta REST 4.0 §4.1.3) stopped the build: `The provider ... cannot be made`.
+- **Minimal repro**: `ConstructorInjectionTest`; in the official TCK, `spec.resourceconstructor.JAXRSClientIT` (6
+  errors) and `spec.provider.visibility.JAXRSClientIT` (the deployment fails), once the Arquillian container deploys
+  through `CassiniStack.builder()`.
+- **Cause**: the constructor selection of §3.1.2 and §4.1.3 lived in the TCK's test code (`CassiniTestHarness` and the
+  `ContextProxies` of the Arquillian container), never in the builder, so the TCK stayed green.
+- **Fix**: `InjectedConstructors`: of the public constructors whose every parameter the stack can supply, the one with
+  the most parameters, a tie broken by signature with a WARNING. A root resource constructor takes `@Context`,
+  `@HeaderParam`, `@CookieParam`, `@MatrixParam`, `@QueryParam` and `@PathParam` parameters, resolved for the request
+  that makes the resource (chosen once per class); the constructor without arguments still goes through the generated
+  adapter. A provider constructor takes `@Context` parameters: the deployment's `Application`, `Providers` and
+  `Configuration`, and, for `HttpHeaders`, `UriInfo`, `Request`, `SecurityContext`, `ResourceInfo` and
+  `ResourceContext`, the shared values of `ProviderContexts`, which resolve the request being processed when a provider
+  method uses them. A bean provider or a resource factory still decides when it makes the instance.

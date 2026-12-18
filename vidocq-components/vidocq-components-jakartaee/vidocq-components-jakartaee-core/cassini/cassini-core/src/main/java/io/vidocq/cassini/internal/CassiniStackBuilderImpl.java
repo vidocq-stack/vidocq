@@ -127,13 +127,14 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
      */
     private void registerProviders(Registries providers, Set<Class<?>> classes, Set<Class<?>> listed,
                                    Map<Class<?>, Object> singletons) {
-        StackFeatures features = new StackFeatures(this::makeProvider,
+        Function<Class<?>, Object> maker = c -> makeProvider(c, providers);
+        StackFeatures features = new StackFeatures(maker,
                 c -> c.isAnnotationPresent(jakarta.ws.rs.Path.class),
                 application == null ? null : application.getProperties());
         Set<Class<?>> providerClasses = new LinkedHashSet<>();
         for (Class<?> c : classes) {
             if (isProvider(c) || listedProvider(c, listed)) {
-                Object inst = singletons.computeIfAbsent(c, this::makeProvider);
+                Object inst = singletons.computeIfAbsent(c, maker);
                 // Its annotations are c's: a bean provider may hand out a client proxy that does not extend c.
                 providers.register(inst, c);
                 providerClasses.add(c);
@@ -221,24 +222,43 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
     }
 
     /**
-     * A provider instance: from the BeanProvider when it manages it, else its constructor without arguments. One that
-     * cannot be made stops the build: left out, a filter meant as a check (an authentication filter, say) left the
+     * A provider instance: from the BeanProvider when it manages it, else its widest public constructor whose
+     * parameters are {@code @Context} values the stack supplies (§4.1.3), else its constructor without arguments. One
+     * that cannot be made stops the build: left out, a filter meant as a check (an authentication filter, say) left the
      * application open (vidocq-security-scans#101).
      */
-    private Object makeProvider(Class<?> k) {
+    private Object makeProvider(Class<?> k, Registries registries) {
         if (beanProvider != null) {
             try {
                 return beanProvider.getBean(k);
             } catch (IllegalArgumentException _) {
-                // not managed by the BeanProvider: no-arg constructor below
+                // not managed by the BeanProvider: its constructors below
             }
+        }
+        var injected = InjectedConstructors.providerConstructor(k);
+        if (injected.isPresent()) {
+            return InjectedConstructors.newProvider(injected.get(), type -> providerContext(type, registries));
         }
         try {
             return k.getDeclaredConstructor().newInstance();
         } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("The provider " + k.getName() + " cannot be made: it is no bean and has"
-                    + " no public constructor without arguments", e);
+            throw new IllegalStateException("The provider " + k.getName() + " cannot be made: it is no bean, and has"
+                    + " neither a public constructor without arguments nor one of @Context parameters only", e);
         }
+    }
+
+    /**
+     * §4.1.3: the {@code @Context} value of type {@code type} for a provider constructor. The deployment's
+     * {@code Application} and {@code Providers}; the values of a request resolve the request being processed when a
+     * provider method uses them, since the provider is made before any request ({@link ProviderContexts}).
+     */
+    private Object providerContext(Class<?> type, Registries registries) {
+        if (type == Application.class) return application != null ? application : new Application();
+        if (type == jakarta.ws.rs.ext.Providers.class) {
+            return new io.vidocq.cassini.internal.context.CassiniProviders(registries.bodies(), registries.mappers(),
+                    registries.filters().contextResolvers());
+        }
+        return ProviderContexts.forProvider(type, null, null);
     }
 
     /** Resolves a resource instance: singleton, BeanProvider, ResourceFactory, generated adapter, reflection. */
@@ -264,8 +284,13 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
         };
     }
 
-    /** M6a: prefers the generated adapter's newInstance() over reflection. */
+    /**
+     * §3.1.2: the widest public constructor the request can supply the parameters of; when it is the one without
+     * arguments, M6a: the generated adapter's newInstance() rather than reflection.
+     */
     private static Object newResource(Class<?> cls) {
+        var injected = InjectedConstructors.resourceConstructor(cls);
+        if (injected.isPresent()) return InjectedConstructors.newResource(injected.get());
         var adapter = AdapterRegistry.lookup(cls);
         if (adapter.isPresent()) {
             try {

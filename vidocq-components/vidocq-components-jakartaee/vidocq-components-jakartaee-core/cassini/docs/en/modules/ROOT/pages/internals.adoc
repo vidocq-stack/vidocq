@@ -216,7 +216,7 @@ A provider (message body reader or writer, post-matching filter) whose class dec
 Codegen does not erase reflection entirely; the remainder is one-time or structurally irreducible, never on the hot path:
 
 * `ResourceScanner` runs once at startup, only for classes without a generated `$$CassiniRoutes` (i.e. those with locators).
-* Resource / bean instantiation (`getDeclaredConstructor().newInstance()`) — one-time per scope; M6a prefers a generated `newInstance()` factory when an accessible no-arg constructor exists.
+* Resource / bean instantiation (`getDeclaredConstructor().newInstance()`) — one-time per scope; M6a prefers a generated `newInstance()` factory when an accessible no-arg constructor exists; a resource or a provider whose widest public constructor Cassini can supply takes parameters is made with it, by reflection (`InjectedConstructors`, Jakarta REST 4.0 §3.1.2, §4.1.3).
 * `cassini-servlet` reads the `@ApplicationPath` of the `Application` classes a Servlet container hands to its initializer, and instantiates the one it serves, once, at deployment.
 * The `FieldInjector` filet applies only when codegen *cannot*: a closed application module (no `opens` → `privateLookupIn` fails), or a field whose **type** is a package-private class from another package than the resource (a Java language rule, not a bug).
 

@@ -345,6 +345,8 @@ final class ArchitectureRules {
         for (String instantiating : new String[] {
             "io.vidocq.cassini.spi.resource.ResourceFactory",
             internal + "CassiniStackBuilderImpl",
+            // The constructor of a resource or a provider the stack makes itself (Jakarta REST 4.0 §3.1.2, §4.1.3).
+            internal + "InjectedConstructors",
             internal + "CassiniAsyncResponseImpl",
             internal + "ParamExtractor",
             internal + "ParamValueConverter",
