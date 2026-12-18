@@ -139,8 +139,8 @@ public final class VidocqConfigImpl implements VidocqConfig {
     /**
      * {@inheritDoc}
      *
-     * @throws IllegalArgumentException when MicroProfile Config has no converter for {@code type}, or the value is
-     *         not of it: the message names the key, never the value
+     * @throws IllegalArgumentException when MicroProfile Config has no converter for {@code type}, the value is
+     *         not of it, or its expression cannot be expanded: the message names the key, never the value
      */
     @Override
     public <T> Optional<T> getValue(String key, Class<T> type) {
@@ -155,7 +155,7 @@ public final class VidocqConfigImpl implements VidocqConfig {
             return config.getOptionalValue(key, type);
         } catch (RuntimeException e) {
             // cause dropped on purpose: its message quotes the value
-            throw invalid(key, type.getSimpleName(), type, e);
+            throw unreadable(key, type.getSimpleName(), type, e);
         }
     }
 
@@ -177,7 +177,7 @@ public final class VidocqConfigImpl implements VidocqConfig {
             return config.getOptionalValues(key, elementType).orElseGet(List::of);
         } catch (RuntimeException e) {
             // cause dropped on purpose: its message quotes the value
-            throw invalid(key, "list of " + elementType.getSimpleName(), elementType, e);
+            throw unreadable(key, "list of " + elementType.getSimpleName(), elementType, e);
         }
     }
 
@@ -257,6 +257,21 @@ public final class VidocqConfigImpl implements VidocqConfig {
 
     private static boolean audited(String key) {
         return key.startsWith("vidocq.") || key.startsWith("VIDOCQ_");
+    }
+
+    /**
+     * Why a typed read of {@code key} failed: its property expression when the value cannot even be read as text,
+     * else its type. Without the first, a circular expression read as an {@code Integer} was reported as a value
+     * that is not a valid {@code Integer}.
+     */
+    private IllegalArgumentException unreadable(String key, String expected, Class<?> type,
+                                                RuntimeException cause) {
+        try {
+            getValue(key);
+        } catch (IllegalArgumentException expression) {
+            return expression;
+        }
+        return invalid(key, expected, type, cause);
     }
 
     /**

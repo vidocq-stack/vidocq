@@ -243,6 +243,22 @@ class VidocqConfigImplTest {
                 circular.getMessage());
     }
 
+    /** Whatever type the key is read as, a broken expression is one: it is not a value of the wrong type. */
+    @Test
+    void anExpressionThatCannotBeExpandedIsReportedAsOneForATypedValueAndForAList() {
+        VidocqConfig cfg = new VidocqConfigImpl(List.of(source("s", 100,
+                Map.of("open", "s3cr3t-${unclosed", "a", "${b}", "b", "${a}"))));
+
+        IllegalArgumentException open =
+                assertThrows(IllegalArgumentException.class, () -> cfg.getValue("open", Integer.class));
+        assertEquals("The property expression of open cannot be expanded: a ${ has no closing brace",
+                open.getMessage());
+        IllegalArgumentException circular =
+                assertThrows(IllegalArgumentException.class, () -> cfg.getValues("a", Duration.class));
+        assertEquals("The property expression of a cannot be expanded: it comes back to a key it expands",
+                circular.getMessage());
+    }
+
     /** One configuration for the application and its extensions: MicroProfile Config's, with its sources. */
     @Test
     void theConfigurationOfTheApplicationIsMicroProfileConfigs() {
