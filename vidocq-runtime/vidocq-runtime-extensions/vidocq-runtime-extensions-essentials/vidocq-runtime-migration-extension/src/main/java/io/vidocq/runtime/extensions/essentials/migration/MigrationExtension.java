@@ -22,6 +22,7 @@ package io.vidocq.runtime.extensions.essentials.migration;
 import io.vidocq.runtime.extensions.essentials.migration.live.MigrationControl;
 import io.vidocq.runtime.extensions.essentials.migration.live.MigrationLive;
 import io.vidocq.runtime.spi.ExtensionContext;
+import io.vidocq.runtime.spi.config.ConfigSource;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.report.LaunchMode;
@@ -152,7 +153,7 @@ public final class MigrationExtension implements VidocqExtension, StartupReportC
     @Override
     public void configure(VidocqConfig cfg) {
         this.configKeys = declaredKeys(cfg);
-        if (!cfg.getValue(PREFIX + "enabled").map(Boolean::parseBoolean).orElse(true)) {
+        if (!enabled(cfg)) {
             this.disabled = true;
             LOG.log(System.Logger.Level.DEBUG, "Migration disabled (vidocq.migration.enabled=false)");
             return;
@@ -166,6 +167,34 @@ public final class MigrationExtension implements VidocqExtension, StartupReportC
                 "Migration configured: engine=" + migrator.engine()
                         + " datasources=" + targets.stream().map(MigrationTarget::dataSourceName).toList());
         MigrationLive.publish(control);
+    }
+
+    /**
+     * {@code vidocq.migration.enabled}, {@code true} when it is not set. MicroProfile Config reads a key that is set
+     * and empty as one that is not set, so a variable a compose file leaves empty would run the migrations, which
+     * cannot be undone: this key refuses to be set without a value.
+     *
+     * @throws IllegalStateException when a source holds the key and it has no value
+     */
+    private static boolean enabled(VidocqConfig cfg) {
+        String key = PREFIX + "enabled";
+        Optional<Boolean> enabled = cfg.getValue(key, Boolean.class);
+        if (enabled.isEmpty() && isSet(cfg, key)) {
+            throw new IllegalStateException(key + " is set and has no value: say true or false."
+                    + " An empty value would leave the default, which runs the migrations");
+        }
+        return enabled.orElse(true);
+    }
+
+    /** Whether a source holds {@code key}, plainly or under the active profile, with a value or without. */
+    private static boolean isSet(VidocqConfig cfg, String key) {
+        String profiled = cfg.activeProfile().map(profile -> "%" + profile + "." + key).orElse(key);
+        for (ConfigSource source : cfg.getConfigSources()) {
+            if (source.getValue(key) != null || source.getValue(profiled) != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

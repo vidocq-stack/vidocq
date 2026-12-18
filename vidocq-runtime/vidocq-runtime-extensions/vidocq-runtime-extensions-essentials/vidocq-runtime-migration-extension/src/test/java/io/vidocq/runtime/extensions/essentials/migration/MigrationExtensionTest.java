@@ -20,6 +20,7 @@
 package io.vidocq.runtime.extensions.essentials.migration;
 
 import io.vidocq.runtime.core.config.ConfigKeyAudit;
+import io.vidocq.runtime.core.config.VidocqConfigImpl;
 import io.vidocq.runtime.extensions.essentials.migration.live.MigrationControl;
 import io.vidocq.runtime.extensions.essentials.migration.live.MigrationLive;
 import io.vidocq.runtime.spi.ExtensionContext;
@@ -376,23 +377,15 @@ class MigrationExtensionTest {
 
     // ── test doubles ─────────────────────────────────────────────────────────
 
-    private record MapConfig(Map<String, String> data) implements VidocqConfig {
-        @Override public <T> Optional<T> getValue(String key, Class<T> type) {
-            return getValue(key).map(type::cast);
+    /** The one source of a real configuration: the extension reads it with the rules of an application. */
+    private record MapConfig(Map<String, String> data) implements io.vidocq.runtime.spi.config.ConfigSource {
+        static VidocqConfig of(Map<String, String> data) {
+            return new VidocqConfigImpl(List.of(new MapConfig(data)));
         }
-        @Override public <T> java.util.List<T> getValues(String key, Class<T> elementType) {
-            return java.util.List.of();
-        }
-        @Override public Iterable<io.vidocq.runtime.spi.config.ConfigSource> getConfigSources() {
-            return java.util.List.of();
-        }
-        static MapConfig of(Map<String, String> data) { return new MapConfig(data); }
-        @Override public Optional<String> getValue(String key) {
-            return Optional.ofNullable(data.get(key));
-        }
-        @Override public Iterable<String> getPropertyNames() {
-            return data.keySet();
-        }
+        @Override public String getName() { return "test"; }
+        @Override public int getOrdinal() { return 100; }
+        @Override public String getValue(String key) { return data.get(key); }
+        @Override public Set<String> getPropertyNames() { return data.keySet(); }
     }
 
     private record FakeMigrator(String engine, MigrationResult result, List<String> defaultLocations)

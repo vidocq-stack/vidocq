@@ -60,7 +60,8 @@ The keys go in `src/main/resources/vidocq.properties`, or in any other xref:conf
 
 | `vidocq.migration.enabled`
 | `true`
-| `false` starts the application without migrating anything. <<enabled-explained,When?>>
+| `false` starts the application without migrating anything. Set without a value, as by a variable left empty, it
+  stops the start: an empty value would leave the default. <<enabled-explained,When?>>
 
 | `vidocq.migration.engine`
 | the one that is there

@@ -479,7 +479,7 @@ not declare `config-ravel`.
 
 | A key with an empty value, `vidocq.http.host=`
 | an empty string
-| no value: the default applies
+| no value: the default applies, and the start says so (`VIDOCQ-CFG-004`)
 
 | A boolean, `maybe`
 | `IllegalArgumentException`
@@ -493,6 +493,14 @@ not declare `config-ravel`.
 | not read
 | read, at 100, with `application.properties`
 |===
+
+*A key that is set and empty* is read as a key that is not set, and it erases the value a source below gives the
+key. A variable that a compose file leaves empty, `VIDOCQ_REST_CONTEXT_PATH=`, now gives the default where it gave an
+empty string, and `vidocq.pool.maxSize=` gives the default size where it stopped the start. The start reports each
+such key it read: xref:modules/vidocq-runtime-core.adoc#vidocq-cfg-004[`VIDOCQ-CFG-004`]. One key refuses it:
+`vidocq.migration.enabled`, whose default runs the migrations, stops the start when it is set without a value. The
+same key now reads `yes`, `on`, `y` and `1` as true: up to 0.5.0 only `true` enabled the migrations, and these words
+disabled them.
 
 The keys of the Chappe web server are stricter than a plain boolean and unchanged: a flag such as
 `vidocq.https.hsts.preload`, `vidocq.http.mount.<name>.strip-prefix` or `vidocq.http.mount.<name>.clean-urls` still
