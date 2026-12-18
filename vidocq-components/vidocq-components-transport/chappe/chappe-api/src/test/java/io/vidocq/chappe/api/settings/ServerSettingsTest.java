@@ -289,7 +289,6 @@ class ServerSettingsTest {
         assertEquals(9090, ServerSettings.read(settings).listeners().getFirst().port());
     }
 
-    /** Reads the listeners of {@code settings}, for a failure to be asserted. */
     /** A blank value is not set: the blank key of the default listener leaves its alias to be read. */
     @Test
     void aBlankKeyOfTheDefaultListenerLeavesItsAlias() {
@@ -344,6 +343,7 @@ class ServerSettingsTest {
         }
     }
 
+    /** Reads the listeners of {@code settings}, for a failure to be asserted. */
     private static Executable reading(ChappeSettings settings) {
         return () -> ServerSettings.read(settings);
     }
