@@ -19,6 +19,8 @@
  */
 package io.vidocq.humboldt.rest;
 
+import jakarta.ws.rs.ConstrainedTo;
+import jakarta.ws.rs.RuntimeType;
 import jakarta.ws.rs.core.Feature;
 import jakarta.ws.rs.core.FeatureContext;
 
@@ -32,7 +34,11 @@ import jakarta.ws.rs.core.FeatureContext;
  * <p>Convention: returns {@code true} to signal that the Feature has configured
  * itself successfully; the caller (CassiniClientBuilder) currently ignores the
  * return value, but other JAX-RS implementations read it to enable/disable the Feature.</p>
+ *
+ * <p>Constrained to the client: a server also loads the {@code Feature} service providers (Jakarta REST 4.0 §4.1.2),
+ * and the client filters this one registers are no providers of a server, which would only warn about them.</p>
  */
+@ConstrainedTo(RuntimeType.CLIENT)
 public class HumboldtClientTracingFeature implements Feature {
 
     @Override

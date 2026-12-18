@@ -2003,3 +2003,24 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   `Configuration`, and, for `HttpHeaders`, `UriInfo`, `Request`, `SecurityContext`, `ResourceInfo` and
   `ResourceContext`, the shared values of `ProviderContexts`, which resolve the request being processed when a provider
   method uses them. A bean provider or a resource factory still decides when it makes the instance.
+
+## BUG-20261218-05 — The `Feature` and `DynamicFeature` service providers of an application were not loaded
+
+- **Date**: 2026-12-18
+- **Status**: FIXED (cassini-tck-real-builder)
+- **Severity**: medium (a feature an application registers through `META-INF/services` never runs; a security filter
+  registered that way would leave its resources open)
+- **Symptom**: a `Feature` or a `DynamicFeature` an application lists in `META-INF/services` (Jakarta REST 4.0 §4.1.2)
+  was neither configured nor applied on the server: its filters never ran.
+- **Minimal repro**: `FeatureServicesTest`; in the official TCK, `jaxrs31.spec.extensions.JAXRSClientIT`
+  (`featureIsRegisteredTest`, `dynamicFeatureIsRegisteredTest`) once the Arquillian container deploys through
+  `CassiniStack.builder()`.
+- **Cause**: the server loaded no service provider; the TCK's Arquillian container read the service files of the
+  archive and configured them in test code.
+- **Fix**: `FeatureServices`: when the stack is built, the `Feature` and `DynamicFeature` providers `ServiceLoader`
+  finds through the context class loader, then through the class loader of the API, are registered, one per class,
+  unless the `Application` sets `jakarta.ws.rs.loadServices` to `false`. A provider constrained to the client is left
+  out, unmade; one that cannot be loaded stops the build. `cassini-core` declares `uses` for both services. Humboldt's
+  `HumboldtClientTracingFeature`, a `Feature` service that registers client filters only, is now
+  `@ConstrainedTo(RuntimeType.CLIENT)`, so that a server leaves it out instead of warning about its filters at each
+  start; the Cassini client still loads it.

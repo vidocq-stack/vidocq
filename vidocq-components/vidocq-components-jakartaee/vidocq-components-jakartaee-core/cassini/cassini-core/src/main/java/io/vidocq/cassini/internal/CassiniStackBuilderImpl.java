@@ -122,8 +122,8 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
 
     /**
      * Registers the providers: the {@code @Provider} classes, the providers the {@code Application} lists, the ones
-     * given to the builder, then the ones the features they hold registered, a class registered already left out
-     * (Configurable#register).
+     * given to the builder, the {@code Feature} and {@code DynamicFeature} service providers (§4.1.2), then the ones the
+     * features they hold registered, a class registered already left out (Configurable#register).
      */
     private void registerProviders(Registries providers, Set<Class<?>> classes, Set<Class<?>> listed,
                                    Map<Class<?>, Object> singletons) {
@@ -148,6 +148,15 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
             providers.register(inst, inst.getClass());
             providerClasses.add(c);
             if (inst instanceof jakarta.ws.rs.core.Feature feature) features.configure(feature);
+        }
+        // §4.1.2: the Feature and DynamicFeature service providers, unless the Application turns them off.
+        if (FeatureServices.enabled(application == null ? null : application.getProperties())) {
+            for (jakarta.ws.rs.core.Feature feature : FeatureServices.load(jakarta.ws.rs.core.Feature.class)) {
+                features.configure(feature);
+            }
+            for (var dynamic : FeatureServices.load(jakarta.ws.rs.container.DynamicFeature.class)) {
+                if (providerClasses.add(dynamic.getClass())) providers.register(dynamic, dynamic.getClass());
+            }
         }
         for (Object inst : features.components()) {
             Class<?> c = jaxrsAnnotatedClass(inst.getClass());

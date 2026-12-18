@@ -63,6 +63,11 @@ Providers are registered via `Application.getClasses()`, the `BeanProvider` (CDI
 
 Behaviour change:: Up to 0.5.0, only the classes annotated with `@Provider` counted, and no `Feature` ran on the server: an authentication filter registered either way did not run, and a `@Provider` class that could not be made was left out silently (BUG-20261218-02).
 
+[#feature-services]
+*`Feature` and `DynamicFeature` service providers* [.tag-new]#NEW# — the features an application lists in `META-INF/services/jakarta.ws.rs.core.Feature` or `META-INF/services/jakarta.ws.rs.container.DynamicFeature`, or provides from a named module (`provides jakarta.ws.rs.core.Feature with ...`), are registered when the stack is built (Jakarta REST 4.0 §4.1.2). `ServiceLoader` looks through the context class loader, the one of the application a host deploys, then through the class loader of the API. Each class counts once, the features the `Application` lists included. An `Application` whose `getProperties()` maps `jakarta.ws.rs.loadServices` to `false` turns them off. A provider constrained to the client (`@ConstrainedTo(RuntimeType.CLIENT)`) is left out; one that cannot be loaded or made stops the start.
+
+Behaviour change:: Up to 0.5.0, the server loaded no service provider: a feature registered that way never ran (BUG-20261218-05).
+
 [#constructors]
 *Constructors* [.tag-new]#NEW# — when Cassini makes a root resource or a provider itself, because no bean provider manages it, it calls the public constructor with the most parameters among those whose every parameter it can supply (Jakarta REST 4.0 §3.1.2, §4.1.3). Two of the same width are ambiguous: Cassini warns, and takes the first by signature.
 

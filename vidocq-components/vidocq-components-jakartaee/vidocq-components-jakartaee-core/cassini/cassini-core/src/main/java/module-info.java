@@ -75,6 +75,11 @@ module io.vidocq.cassini.core {
     uses io.vidocq.cassini.spi.gen.RouteProvider;
     uses io.vidocq.cassini.spi.gen.ProviderDescriptor;
 
+    // Jakarta REST 4.0 §4.1.2: the Feature and DynamicFeature service providers of the application, which the stack
+    // registers unless its Application sets jakarta.ws.rs.loadServices to false (FeatureServices).
+    uses jakarta.ws.rs.core.Feature;
+    uses jakarta.ws.rs.container.DynamicFeature;
+
     // jakarta.ws.rs.ext.RuntimeDelegate provided by cassini-chappe or
     // cassini-jdk-http (transport-specific for SeBootstrap). Cassini-core
     // does not expose its CassiniRuntimeDelegate via ServiceLoader to avoid

@@ -83,6 +83,8 @@ provides io.vidocq.cassini.spi.http.CassiniStack.BuilderFactory
 uses io.vidocq.cassini.spi.gen.ResourceAdapter;
 uses io.vidocq.cassini.spi.gen.RouteProvider;
 uses io.vidocq.cassini.spi.gen.ProviderDescriptor;
+uses jakarta.ws.rs.core.Feature;
+uses jakarta.ws.rs.container.DynamicFeature;
 ----
 
 | `io.vidocq.cassini.chappe`

@@ -180,7 +180,7 @@ public final class MessageBodyRegistry {
     }
 
     /** {@code @ConstrainedTo(CLIENT)}, from the generated descriptor when there is one (CASSINI-040). */
-    private static boolean clientOnly(Class<?> cls) {
+    static boolean clientOnly(Class<?> cls) {
         ProviderDescriptor d = ProviderDescriptors.of(cls);
         if (d != null) return jakarta.ws.rs.RuntimeType.CLIENT.name().equals(d.constrainedTo());
         jakarta.ws.rs.ConstrainedTo ct = cls.getAnnotation(jakarta.ws.rs.ConstrainedTo.class);
