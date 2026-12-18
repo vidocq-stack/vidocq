@@ -245,6 +245,9 @@ The boundary of the `Content-Type` has 70 characters at most, as RFC 2046 says: 
 
 A part whose header section does not end before the next delimiter is dropped, as a part without a `name` is. So is a part that starts with an empty line, which has no header at all.
 
+[#multipart-syntax]
+The reader and the writer follow RFC 2046 and RFC 7578 [.tag-new]#NEW#: a delimiter counts only at the start of the body or after a CRLF, and only when padding and a CRLF, or `--`, follow it; anywhere else `--boundary` is content. The parameters of a `Content-Disposition` are split as quoted-strings, their `\"` and `\\` unescaped: `filename="x; name=evil"; name="real"` names the part `real`. The writer escapes `"` and `\` in a name or a file name, refuses a header line with a CR or a LF with an `IllegalArgumentException`, and refuses a boundary RFC 2046 does not allow (more than 70 characters, a character outside its set, a trailing space). Up to 0.5.0 a delimiter in the middle of a line opened a part a conforming proxy did not see, a `name=` inside a quoted file name named the part, and the writer copied a `"`, a CR or a LF as they were (BUG-20261218-08).
+
 Behaviour change:: Up to 0.5.0, the reader had none of these limits, and the time it took could grow with the square of the body length (BUG-20261204-14). Raise a limit with its system property if your clients send more parts or longer part headers.
 
 [#body-limits]

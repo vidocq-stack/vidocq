@@ -265,7 +265,7 @@ class MultipartFormDataProviderTest {
 
     @Test
     void tooManyPartsIsContentTooLarge() {
-        byte[] body = ("--B" + "x--B".repeat(MultipartFormDataProvider.DEFAULT_MAX_PARTS + 1) + "--")
+        byte[] body = ("--B" + "\r\nx\r\n--B".repeat(MultipartFormDataProvider.DEFAULT_MAX_PARTS + 1) + "--")
                 .getBytes(StandardCharsets.US_ASCII);
         var in = new ByteArrayInputStream(body);
         var b = new MediaType("multipart", "form-data", Map.of(BOUNDARY_PARAM, "B"));
@@ -349,6 +349,86 @@ class MultipartFormDataProviderTest {
         } finally {
             System.clearProperty(MultipartFormDataProvider.MAX_PART_HEADERS);
         }
+    }
+
+    // ---- RFC 2046 delimiters and RFC 7578 parameters (vidocq-security-scans#99) ----
+
+    private static final String FIELD_A = "Content-Disposition: form-data; name=\"a\"";
+
+    /** A delimiter in the middle of a line is content: a field cannot make a second one a conforming proxy does not see. */
+    @Test
+    void aDelimiterInTheMiddleOfALineIsContent() throws IOException {
+        String smuggled = "value" + DELIMITER + CRLF + "Content-Disposition: form-data; name=\"b\"" + CRLF + CRLF
+                + "smuggled";
+        List<EntityPart> parts = read(DELIMITER + CRLF + FIELD_A + CRLF + CRLF + smuggled + CRLF + CLOSE_DELIMITER);
+        assertEquals(1, parts.size());
+        assertEquals("a", parts.get(0).getName());
+        assertEquals(smuggled, parts.get(0).getContent(String.class));
+    }
+
+    /** A delimiter is followed by padding and a line end, or by {@code --}: anything else is content. */
+    @Test
+    void aDelimiterFollowedByOtherCharactersIsContent() throws IOException {
+        String content = "x" + CRLF + DELIMITER + "z";
+        List<EntityPart> parts = read(DELIMITER + CRLF + FIELD_A + CRLF + CRLF + content + CRLF + DELIMITER + " \t"
+                + CRLF + "Content-Disposition: form-data; name=\"b\"" + CRLF + CRLF + "y" + CRLF + CLOSE_DELIMITER);
+        assertEquals(2, parts.size());
+        assertEquals(content, parts.get(0).getContent(String.class));
+        assertEquals("b", parts.get(1).getName());
+    }
+
+    /** A {@code name=} inside a quoted file name is no parameter of its own. */
+    @Test
+    void aQuotedFileNameHidesNoName() throws IOException {
+        List<EntityPart> parts = read(DELIMITER + CRLF
+                + "Content-Disposition: form-data; filename=\"x; name=evil\"; name=\"real\"" + CRLF + CRLF + "v" + CRLF
+                + CLOSE_DELIMITER);
+        assertEquals(1, parts.size());
+        assertEquals("real", parts.get(0).getName());
+        assertEquals("x; name=evil", parts.get(0).getFileName().orElseThrow());
+    }
+
+    @Test
+    void aQuotedPairIsUnescaped() throws IOException {
+        List<EntityPart> parts = read(DELIMITER + CRLF
+                + "Content-Disposition: form-data; name=\"a\\\"b\"; filename=\"c\\\\d\"" + CRLF + CRLF + "v" + CRLF
+                + CLOSE_DELIMITER);
+        assertEquals("a\"b", parts.get(0).getName());
+        assertEquals("c\\d", parts.get(0).getFileName().orElseThrow());
+    }
+
+    @Test
+    void aNameAndAFileNameWithQuotesAndBackslashesReadBackIdentically() throws IOException {
+        List<EntityPart> parts = List.of(new CassiniEntityPartBuilder("a\"b\\c").fileName("f\"; name=x.txt")
+                .content(HELLO).build());
+        var out = new ByteArrayOutputStream();
+        MultipartFormDataProvider.write(parts, BOUNDARY, out);
+        List<EntityPart> back = MultipartFormDataProvider.parse(out.toByteArray(), BOUNDARY);
+        assertEquals(1, back.size());
+        assertEquals("a\"b\\c", back.get(0).getName());
+        assertEquals("f\"; name=x.txt", back.get(0).getFileName().orElseThrow());
+    }
+
+    @Test
+    void theWriterRefusesALineBreakInANameAFileNameOrAHeader() throws IOException {
+        var out = new ByteArrayOutputStream();
+        for (EntityPart part : List.of(new CassiniEntityPartBuilder("a\r\nX-Injected: 1").content(HELLO).build(),
+                new CassiniEntityPartBuilder("a").fileName("f\nx").content(HELLO).build(),
+                new CassiniEntityPartBuilder("a").header(X_EXTRA, "1\r\nX-Injected: 1").content(HELLO).build())) {
+            List<EntityPart> one = List.of(part);
+            assertThrows(IllegalArgumentException.class, () -> MultipartFormDataProvider.write(one, BOUNDARY, out));
+        }
+    }
+
+    @Test
+    void theWriterRefusesABoundaryTheReaderRefuses() throws IOException {
+        List<EntityPart> parts = List.of(new CassiniEntityPartBuilder("a").content(HELLO).build());
+        var out = new ByteArrayOutputStream();
+        String tooLong = "b".repeat(71);
+        assertThrows(IllegalArgumentException.class, () -> MultipartFormDataProvider.write(parts, tooLong, out));
+        assertThrows(IllegalArgumentException.class, () -> MultipartFormDataProvider.write(parts, "a\r\nb", out));
+        assertThrows(IllegalArgumentException.class, () -> MultipartFormDataProvider.write(parts, "ends with space ", out));
+        MultipartFormDataProvider.write(parts, "b".repeat(70), out);
     }
 
     /** RFC 2046 limits a boundary to 70 characters; a longer one made the delimiter search slower. */

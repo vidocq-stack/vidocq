@@ -38,7 +38,10 @@ import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -141,8 +144,16 @@ public final class MultipartFormDataProvider
         write(parts, boundary, entityStream);
     }
 
-    /** RFC 7578: serializes parts as multipart/form-data. */
+    /**
+     * RFC 7578: serializes parts as multipart/form-data. The boundary must be one the reader accepts (RFC 2046: 1 to 70
+     * of its characters, not ending with a space); a name or a file name is a quoted-string, its {@code "} and
+     * {@code \} escaped; a header line with a CR or a LF is refused: it would start a header or a part of its own
+     * (vidocq-security-scans#99).
+     *
+     * @throws IllegalArgumentException for such a boundary or header
+     */
     static void write(List<EntityPart> parts, String boundary, OutputStream out) throws IOException {
+        checkBoundary(boundary);
         byte[] dashBoundary = ("--" + boundary).getBytes(StandardCharsets.UTF_8);
         for (EntityPart p : parts) {
             out.write(dashBoundary); out.write(CRLF);
@@ -160,25 +171,57 @@ public final class MultipartFormDataProvider
         out.write(CRLF);
     }
 
+    /** RFC 2046 §5.1.1: 1 to 70 {@code bchars}, the last not a space. */
+    private static void checkBoundary(String boundary) {
+        boolean valid = boundary != null && !boundary.isEmpty() && boundary.length() <= MAX_BOUNDARY_LENGTH
+                && boundary.charAt(boundary.length() - 1) != ' ';
+        for (int i = 0; valid && i < boundary.length(); i++) {
+            char c = boundary.charAt(i);
+            valid = c < 128 && (Character.isLetterOrDigit(c) || "'()+_,-./:=? ".indexOf(c) >= 0);
+        }
+        if (!valid) {
+            throw new IllegalArgumentException("multipart/form-data boundary that RFC 2046 does not allow: 1 to "
+                    + MAX_BOUNDARY_LENGTH + " letters, digits or '()+_,-./:=? characters, not ending with a space");
+        }
+    }
+
     /** Content-Disposition, Content-Type, then the other headers of a part, one per line. */
     private static void writePartHeaders(EntityPart p, OutputStream out) throws IOException {
-        StringBuilder cd = new StringBuilder(CONTENT_DISPOSITION + ": form-data; name=\"")
-                .append(p.getName()).append('"');
-        p.getFileName().ifPresent(fn -> cd.append("; filename=\"").append(fn).append('"'));
-        out.write(cd.toString().getBytes(StandardCharsets.UTF_8));
-        out.write(CRLF);
+        StringBuilder cd = new StringBuilder(CONTENT_DISPOSITION + ": form-data; name=")
+                .append(quoted(p.getName()));
+        p.getFileName().ifPresent(fn -> cd.append("; filename=").append(quoted(fn)));
+        writeLine(cd.toString(), out);
         MediaType mt = p.getMediaType();
         if (mt != null) {
-            out.write((CONTENT_TYPE + ": " + mt.toString()).getBytes(StandardCharsets.UTF_8));
-            out.write(CRLF);
+            writeLine(CONTENT_TYPE + ": " + mt, out);
         }
         for (var e : p.getHeaders().entrySet()) {
             if (CONTENT_DISPOSITION.equalsIgnoreCase(e.getKey()) || CONTENT_TYPE.equalsIgnoreCase(e.getKey())) continue;
             for (String v : e.getValue()) {
-                out.write((e.getKey() + ": " + v).getBytes(StandardCharsets.UTF_8));
-                out.write(CRLF);
+                writeLine(e.getKey() + ": " + v, out);
             }
         }
+    }
+
+    /** {@code value} as an RFC 2045 quoted-string, its {@code "} and {@code \} escaped. */
+    private static String quoted(String value) {
+        StringBuilder out = new StringBuilder(value.length() + 2).append('"');
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c == '"' || c == '\\') out.append('\\');
+            out.append(c);
+        }
+        return out.append('"').toString();
+    }
+
+    /** Writes one header line and its CRLF; a CR or a LF in it is refused. */
+    private static void writeLine(String line, OutputStream out) throws IOException {
+        if (line.indexOf('\r') >= 0 || line.indexOf('\n') >= 0) {
+            throw new IllegalArgumentException("multipart/form-data header with a line break: "
+                    + line.substring(0, line.indexOf(':') + 1));
+        }
+        out.write(line.getBytes(StandardCharsets.UTF_8));
+        out.write(CRLF);
     }
 
     /** RFC 7578: parses a multipart/form-data body into parts, with the default limits. */
@@ -207,34 +250,63 @@ public final class MultipartFormDataProvider
     static List<EntityPart> parse(byte[] body, String boundary, int maxParts, int maxPartHeaderSize,
                                   int maxPartHeaders) {
         List<EntityPart> out = new ArrayList<>();
-        Delimiter delimiter = new Delimiter(("--" + boundary).getBytes(StandardCharsets.UTF_8));
-        int idx = delimiter.find(body, 0);
-        if (idx < 0) return out;
-        idx += delimiter.length();
+        byte[] dashBoundary = ("--" + boundary).getBytes(StandardCharsets.UTF_8);
+        // RFC 2046 §5.1.1: a delimiter is CRLF, then "--" and the boundary; only the first may open the body
+        byte[] crlfDash = new byte[dashBoundary.length + 2];
+        crlfDash[0] = '\r';
+        crlfDash[1] = '\n';
+        System.arraycopy(dashBoundary, 0, crlfDash, 2, dashBoundary.length);
+        Delimiter delimiter = new Delimiter(crlfDash);
+        int afterDash = opening(body, dashBoundary, delimiter);
         int parts = 0;
-        // the close delimiter is followed by "--"
-        while (idx < body.length && !(idx + 1 < body.length && body[idx] == '-' && body[idx + 1] == '-')) {
-            int start = afterLineEnd(body, idx);
-            int next = delimiter.find(body, start);
+        while (afterDash >= 0 && !closes(body, afterDash)) {
+            int start = lineEnd(body, afterDash);
+            int next = next(body, start, delimiter);
             if (next < 0) break; // the body ends before the delimiter that would end this part
             if (++parts > maxParts) {
                 throw new WebApplicationException("multipart/form-data body with more than " + maxParts
                         + " parts (system property " + MAX_PARTS + ")", CONTENT_TOO_LARGE);
             }
             readPart(body, start, next, maxPartHeaderSize, maxPartHeaders, out);
-            idx = next + delimiter.length();
+            afterDash = next + delimiter.length();
         }
         return out;
     }
 
-    /** RFC 2046: skips the transport padding (spaces, tabs) and the line end after a delimiter;
-     *  returns {@code idx} unchanged when no line end follows. */
-    private static int afterLineEnd(byte[] body, int idx) {
+    /** The index after the {@code --boundary} of the first delimiter, at the start of the body or after a preamble; -1. */
+    private static int opening(byte[] body, byte[] dashBoundary, Delimiter delimiter) {
+        if (body.length >= dashBoundary.length
+                && Arrays.equals(body, 0, dashBoundary.length, dashBoundary, 0, dashBoundary.length)
+                && (closes(body, dashBoundary.length) || lineEnd(body, dashBoundary.length) >= 0)) {
+            return dashBoundary.length;
+        }
+        int first = next(body, 0, delimiter);
+        return first < 0 ? -1 : first + delimiter.length();
+    }
+
+    /**
+     * The index of the next delimiter at or after {@code from}: CRLF and {@code --boundary}, then padding and a line
+     * end, or {@code --}. An occurrence followed by anything else is content, as one in the middle of a line, so that
+     * a field cannot open a part a conforming parser does not see (vidocq-security-scans#99).
+     */
+    private static int next(byte[] body, int from, Delimiter delimiter) {
+        for (int at = delimiter.find(body, from); at >= 0; at = delimiter.find(body, at + 1)) {
+            int after = at + delimiter.length();
+            if (closes(body, after) || lineEnd(body, after) >= 0) return at;
+        }
+        return -1;
+    }
+
+    /** Whether {@code --} follows a delimiter at {@code idx}: the close delimiter. */
+    private static boolean closes(byte[] body, int idx) {
+        return idx + 1 < body.length && body[idx] == '-' && body[idx + 1] == '-';
+    }
+
+    /** RFC 2046: the index after the transport padding (spaces, tabs) and the CRLF at {@code idx}; -1 without them. */
+    private static int lineEnd(byte[] body, int idx) {
         int i = idx;
         while (i < body.length && (body[i] == ' ' || body[i] == '\t')) i++;
-        if (i + 1 < body.length && body[i] == '\r' && body[i + 1] == '\n') return i + 2;
-        if (i < body.length && body[i] == '\n') return i + 1;
-        return idx;
+        return i + 1 < body.length && body[i] == '\r' && body[i + 1] == '\n' ? i + 2 : -1;
     }
 
     /** Reads the part between {@code start} and its closing delimiter at {@code end} into {@code out};
@@ -244,13 +316,9 @@ public final class MultipartFormDataProvider
         PartHeaders head = new PartHeaders();
         int contentStart = head.read(body, start, end, maxHeaderSize, maxHeaders);
         if (contentStart < 0 || head.name == null) return;
-        int contentEnd = end;
-        // the CRLF before the delimiter belongs to it
-        if (contentEnd - 2 >= contentStart && body[contentEnd - 2] == '\r' && body[contentEnd - 1] == '\n') {
-            contentEnd -= 2;
-        }
+        // the CRLF before the delimiter belongs to it: the content ends where the delimiter starts
         out.add(new CassiniEntityPart(head.name, head.fileName, head.contentType, head.headers,
-                Arrays.copyOfRange(body, contentStart, contentEnd)));
+                Arrays.copyOfRange(body, contentStart, end)));
     }
 
     /** The headers of one part, with its name, file name and media type. */
@@ -301,8 +369,9 @@ public final class MultipartFormDataProvider
             String hvalue = line.substring(colon + 1).trim();
             headers.add(hname, hvalue);
             if (CONTENT_DISPOSITION.equalsIgnoreCase(hname)) {
-                name = paramValue(hvalue, "name");
-                fileName = paramValue(hvalue, "filename");
+                Map<String, String> parameters = parameters(hvalue);
+                name = parameters.get("name");
+                fileName = parameters.get("filename");
             } else if (CONTENT_TYPE.equalsIgnoreCase(hname)) {
                 try {
                     contentType = MediaType.valueOf(hvalue);
@@ -312,33 +381,50 @@ public final class MultipartFormDataProvider
             }
         }
 
-        private static String paramValue(String header, String name) {
-            // simplistic : name="value" or name=value
-            String search = name + "=";
-            int i = parameterStart(header, search);
-            if (i < 0) return null;
-            i += search.length();
-            if (i < header.length() && header.charAt(i) == '"') {
-                int end = header.indexOf('"', i + 1);
-                return end < 0 ? null : header.substring(i + 1, end);
+        /**
+         * RFC 7578 §4.2, RFC 2045 §5.1: the parameters of a {@code Content-Disposition} value, separated by {@code ;}
+         * after its type, each a token or a quoted-string whose quoted pairs are unescaped. Names are in lower case,
+         * the first of a name wins, and a quoted-string that does not end leaves its parameter out. A {@code name=}
+         * inside a quoted file name is no parameter: it named the part (CASSINI-026, vidocq-security-scans#99).
+         */
+        static Map<String, String> parameters(String value) {
+            Map<String, String> out = new HashMap<>();
+            int n = value.length();
+            int i = value.indexOf(';');
+            while (i >= 0 && i < n) {
+                int equals = i + 1;
+                while (equals < n && value.charAt(equals) != '=' && value.charAt(equals) != ';') equals++;
+                if (equals >= n || value.charAt(equals) == ';') {
+                    i = equals;
+                    continue;
+                }
+                String parameter = value.substring(i + 1, equals).trim().toLowerCase(Locale.ROOT);
+                int v = equals + 1;
+                while (v < n && (value.charAt(v) == ' ' || value.charAt(v) == '\t')) v++;
+                i = v < n && value.charAt(v) == '"' ? quotedValue(value, v, parameter, out)
+                        : tokenValue(value, v, parameter, out);
             }
-            int end = header.indexOf(';', i);
-            if (end < 0) end = header.length();
-            return header.substring(i, end).trim();
+            return out;
         }
 
-        /**
-         * Index of the parameter {@code search} ({@code name=}) in a header value, or -1. A match
-         * must start the value or follow a {@code ;} (whitespace allowed): {@code name=} inside
-         * {@code filename=} is not the {@code name} parameter (CASSINI-026).
-         */
-        private static int parameterStart(String header, String search) {
-            for (int i = header.indexOf(search); i >= 0; i = header.indexOf(search, i + 1)) {
-                int before = i - 1;
-                while (before >= 0 && Character.isWhitespace(header.charAt(before))) before--;
-                if (before < 0 || header.charAt(before) == ';') return i;
+        /** Adds the quoted-string at {@code open} unless it does not end; returns the next {@code ;}, or -1. */
+        private static int quotedValue(String value, int open, String parameter, Map<String, String> out) {
+            StringBuilder text = new StringBuilder();
+            int c = open + 1;
+            while (c < value.length() && value.charAt(c) != '"') {
+                if (value.charAt(c) == '\\' && c + 1 < value.length()) c++;
+                text.append(value.charAt(c++));
             }
-            return -1;
+            if (c >= value.length()) return -1;
+            out.putIfAbsent(parameter, text.toString());
+            return value.indexOf(';', c);
+        }
+
+        /** Adds the token from {@code start} to the next {@code ;}; returns that {@code ;}, or -1. */
+        private static int tokenValue(String value, int start, String parameter, Map<String, String> out) {
+            int end = value.indexOf(';', start);
+            out.putIfAbsent(parameter, value.substring(start, end < 0 ? value.length() : end).trim());
+            return end;
         }
     }
 

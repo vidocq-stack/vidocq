@@ -2062,3 +2062,23 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   `Content-Disposition`, a `Content-Type` and, deprecated, a `Content-Transfer-Encoding`); one more is a 413, counted
   before the line is kept. The system property `io.vidocq.cassini.multipart.maxPartHeaders` changes the bound. With the
   other bounds a body keeps at most 16,000 header lines.
+
+## BUG-20261218-08 — The multipart parser and writer disagreed with RFC 2046 on delimiters, parameters and escaping
+
+- **Date**: 2026-12-18
+- **Status**: FIXED (fix/cassini-multipart-rfc2046)
+- **Severity**: medium (a filtering proxy and Cassini see different fields; vidocq-security-scans#99)
+- **Symptom**: the `multipart/form-data` reader took `--boundary` as a delimiter anywhere, in the middle of a line and
+  whatever followed it, so the content of one field could open a second field where a conforming parser sees one. It
+  found `name=` inside a quoted file name: `filename="x; name=evil"; name="real"` named the part `evil"`. The writer
+  copied `"`, CR and LF into a name or a file name and accepted a boundary the reader refuses.
+- **Minimal repro**: `MultipartFormDataProviderTest`: `aDelimiterInTheMiddleOfALineIsContent`,
+  `aDelimiterFollowedByOtherCharactersIsContent`, `aQuotedFileNameHidesNoName`, `aQuotedPairIsUnescaped`,
+  `aNameAndAFileNameWithQuotesAndBackslashesReadBackIdentically`,
+  `theWriterRefusesALineBreakInANameAFileNameOrAHeader`, `theWriterRefusesABoundaryTheReaderRefuses`.
+- **Cause**: the delimiter search looked for `--boundary` alone; parameters were found by substring.
+- **Fix**: a delimiter is CRLF and `--boundary` (only the first may open the body), followed by transport padding
+  and a CRLF, or by `--`; any other occurrence is content, and the CRLF before a delimiter belongs to it. The
+  parameters of a `Content-Disposition` are split as tokens and quoted-strings, quoted pairs unescaped, the first of a
+  name winning. The writer escapes `"` and `\` as quoted pairs, refuses a header line with a CR or a LF and a
+  boundary RFC 2046 does not allow, with an `IllegalArgumentException`.
