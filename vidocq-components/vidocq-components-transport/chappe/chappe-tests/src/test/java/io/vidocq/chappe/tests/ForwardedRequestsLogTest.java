@@ -86,9 +86,13 @@ class ForwardedRequestsLogTest {
         assertTrue(debugSince(before).getFirst().startsWith("X-Forwarded: the port is not a port"));
     }
 
-    /** The messages the handler logged at DEBUG since the record {@code before}. */
+    /**
+     * The messages the handler logged at DEBUG since the record {@code before}. Read from a snapshot of the list:
+     * every test of this JVM logs into it, and a view of it ({@code subList}) fails on a line that arrives late.
+     */
     private static List<String> debugSince(int before) {
-        return CapturingLoggerFinder.RECORDS.subList(before, CapturingLoggerFinder.RECORDS.size()).stream()
+        return CapturingLoggerFinder.RECORDS.stream()
+                .skip(before)
                 .filter(entry -> LOGGER.equals(entry.logger()) && entry.level() == System.Logger.Level.DEBUG)
                 .map(CapturingLoggerFinder.Entry::message)
                 .toList();
