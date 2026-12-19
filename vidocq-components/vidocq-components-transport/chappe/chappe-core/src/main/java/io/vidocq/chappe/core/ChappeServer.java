@@ -261,6 +261,14 @@ final class ChappeServer implements Server {
         }
     }
 
+    /** Waits for each connection to leave its exchanges, until {@code graceNanos} after {@code startNanos}. */
+    private static void awaitEnded(List<HttpConnection> connections, long graceNanos, long startNanos) {
+        for (HttpConnection connection : connections) {
+            long left = graceNanos - (System.nanoTime() - startNanos);
+            if (left <= 0 || !connection.awaitEnded(left)) return;
+        }
+    }
+
     @Override
     public void stop() {
         if (!running.compareAndSet(true, false)) {
@@ -294,10 +302,16 @@ final class ChappeServer implements Server {
         //    (BUG-20261211-67). HTTP/2: a GOAWAY(NO_ERROR) to each connection names the last stream it serves; the
         //    streams in flight run to their end, within shutdownGracePeriod, before the sockets are closed
         //    (BUG-20261211-65).
-        for (HttpConnection connection : http1Connections) {
+        var draining1 = List.copyOf(http1Connections);
+        for (HttpConnection connection : draining1) {
             connection.shutdownGracefully();
         }
+        long graceNanos = saturatedNanos(config.shutdownGracePeriod());
+        long drainStart = System.nanoTime();
         drainHttp2(config.shutdownGracePeriod());
+        // The response in progress on an HTTP/1.x connection is written before its socket is closed, within the
+        // same grace period: the handler of that request may finish at the very moment the HTTP/2 streams do.
+        awaitEnded(draining1, graceNanos, drainStart);
 
         // 4. Force-close every live client socket. This is what makes any
         //    in-flight `channel.write()` fail with ClosedChannelException —

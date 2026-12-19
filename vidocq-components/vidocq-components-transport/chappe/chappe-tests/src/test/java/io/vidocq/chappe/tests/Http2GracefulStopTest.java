@@ -173,6 +173,39 @@ class Http2GracefulStopTest {
         }
     }
 
+    /**
+     * With no HTTP/2 connection to wait for, {@code stop()} still lets the HTTP/1.1 request in progress finish, within
+     * {@code shutdownGracePeriod}: its response is written, with {@code Connection: close}, before the socket closes.
+     */
+    @Test
+    void stopLetsTheHttp11RequestInProgressCompleteAfterTheHttp2StreamsDid() throws Exception {
+        var entered = new CountDownLatch(1);
+        server = Server.builder()
+                .port(0)
+                .shutdownGracePeriod(Duration.ofSeconds(20))
+                .handler(_ -> {
+                    entered.countDown();
+                    hold.await();
+                    return Response.ok("done");
+                })
+                .build();
+        server.start();
+
+        try (var busy = http11(server.port())) {
+            send(busy, "GET /busy HTTP/1.1\r\nHost: a\r\n\r\n");
+            assertTrue(entered.await(30, TimeUnit.SECONDS), "the handler must start");
+
+            Thread stopper = Thread.ofVirtual().start(server::stop);
+            assertFalse(stopper.join(Duration.ofMillis(500)), "stop() waits for the request in progress");
+
+            hold.countDown();
+            String head = readHead(busy.getInputStream()).toLowerCase(java.util.Locale.ROOT);
+            assertTrue(head.startsWith("http/1.1 200"), head);
+            assertTrue(head.contains("\r\nconnection: close\r\n"), head);
+            assertTrue(stopper.join(Duration.ofSeconds(10)), "stop() returns once the response is out");
+        }
+    }
+
     private static Socket http11(int port) throws IOException {
         var socket = new Socket(InetAddress.getLoopbackAddress(), port);
         socket.setSoTimeout(10_000);

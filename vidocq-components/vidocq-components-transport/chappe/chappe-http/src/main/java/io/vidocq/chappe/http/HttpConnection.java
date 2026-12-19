@@ -32,6 +32,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import io.vidocq.chappe.api.*;
@@ -97,6 +98,8 @@ public final class HttpConnection {
     // first byte of its next request while awaitingRequest holds.
     private volatile boolean stopping;
     private volatile boolean awaitingRequest;
+    /** Counted down when {@link #run()} left its exchanges: the last response, if any, is out. */
+    private final CountDownLatch ended = new CountDownLatch(1);
 
     /** Set when the loop ends after a response on a live connection: close in stages. */
     private boolean lingerOnClose;
@@ -200,6 +203,9 @@ public final class HttpConnection {
             // Lost connection — silent
             lingerOnClose = false;
         } finally {
+            // The exchanges are over: the last response, if any, is out. The close below, lingering or not, is
+            // not waited for by a server that stops.
+            ended.countDown();
             // The lingering close reads through the read buffer: a request body another thread may
             // still read lets go of it first, or the connection closes at once instead, which also
             // ends a read blocked on the channel (BUG-20261205-105).
@@ -209,6 +215,22 @@ public final class HttpConnection {
                 close();
             }
             buffersReusable = detachBody(BODY_DETACH_BOUND_NANOS) && !probeOutlived;
+        }
+    }
+
+    /**
+     * Waits up to {@code nanos} until {@link #run()} left its exchanges: the response in progress, if any, was
+     * written, and the connection closes. Used by a server that stops, after {@link #shutdownGracefully()}, to let
+     * that response out before it closes the sockets.
+     *
+     * @return whether the exchanges ended within {@code nanos}; {@code false} once interrupted
+     */
+    public boolean awaitEnded(long nanos) {
+        try {
+            return ended.await(nanos, TimeUnit.NANOSECONDS);
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 
@@ -524,6 +546,7 @@ public final class HttpConnection {
 
         // 6a. WebSocket upgrade: switch to frame mode and end HTTP loop.
         if (response instanceof WebSocketUpgrade upgrade) {
+            ended.countDown(); // taken over: a stopping server closes it, it does not wait for the application
             runWebSocket(upgrade);
             return false; // closeable already closed by WebSocketConnection
         }
@@ -531,6 +554,7 @@ public final class HttpConnection {
         // 6b. Generic connection upgrade: write the application's head, then hand the
         // raw streams over and park until the application closes the connection.
         if (response instanceof ConnectionUpgrade upgrade) {
+            ended.countDown(); // taken over: a stopping server closes it, it does not wait for the application
             runUpgrade(upgrade);
             return false; // run() closes the connection (idempotent)
         }

@@ -69,6 +69,21 @@ cause hypothesis, and status.
   it for now.
 - **Open**: the payload of one frame, once its header arrived, is still bounded per read: a peer that sends one byte
   of it just under `readTimeout`, again and again, holds that frame.
+## BUG-20261219-17 — `stop()` closed the socket of an HTTP/1.x request in progress as soon as the HTTP/2 streams ended
+
+- **Date**: 2026-12-19
+- **Status**: FIXED on `test/chappe-graceful-stop-deterministic`
+- **Module**: `chappe-core` (`ChappeServer.stop`), `chappe-http` (`HttpConnection.awaitEnded`)
+- **Symptom**: `stop()` promises that the HTTP/1.x request in progress is answered with `Connection: close`, but a
+  client whose handler finished just as `stop()` ended its HTTP/2 drain read no response: the connection ended with
+  no byte (`Http2GracefulStopTest.stopServesNoNewHttp11RequestWhileHttp2StreamsComplete`, about 1 run in 40 under
+  load, more in CI). With no HTTP/2 connection at all, `stop()` cut the request in progress at once.
+- **Minimal repro**: `Http2GracefulStopTest.stopLetsTheHttp11RequestInProgressCompleteAfterTheHttp2StreamsDid`: a
+  handler held, `stop()` returns at once and the socket closes before the response.
+- **Cause**: `stop()` waited for the HTTP/2 connections only (`drainHttp2`), then force-closed every live socket. The
+  HTTP/1.x connections were told to stop (`shutdownGracefully`) but never waited for.
+- **Fix**: after the HTTP/2 drain, `stop()` waits for each HTTP/1.x connection that was running to end
+  (`HttpConnection.awaitEnded`), within the same `shutdownGracePeriod`, before it closes the sockets.
 
 ## BUG-20261219-44 — A filter added to a group after the group's routes did not guard them
 
