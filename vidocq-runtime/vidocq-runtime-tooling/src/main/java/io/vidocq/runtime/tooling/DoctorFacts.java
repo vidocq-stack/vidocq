@@ -56,8 +56,12 @@ public final class DoctorFacts {
      *                  when it is not known
      * @param runtimeCore whether {@code vidocq-runtime-core} is on the runtime class path, through another dependency
      *                  for one; false when it is not known
+     * @param configImplementation whether an extension on the runtime class path implements MicroProfile Config
+     *                  ({@link ExtensionJars#implementsConfig}), through another dependency for one; false when it is
+     *                  not known
      */
-    public record Extensions(int count, String error, List<Path> classPath, boolean runtimeCore) {
+    public record Extensions(int count, String error, List<Path> classPath, boolean runtimeCore,
+                             boolean configImplementation) {
 
         public Extensions {
             classPath = List.copyOf(classPath);
@@ -72,11 +76,16 @@ public final class DoctorFacts {
         }
 
         public static Extensions found(int count, List<Path> classPath, boolean runtimeCore) {
-            return new Extensions(count, null, classPath, runtimeCore);
+            return found(count, classPath, runtimeCore, false);
+        }
+
+        public static Extensions found(int count, List<Path> classPath, boolean runtimeCore,
+                                       boolean configImplementation) {
+            return new Extensions(count, null, classPath, runtimeCore, configImplementation);
         }
 
         public static Extensions failed(String error) {
-            return new Extensions(0, error, List.of(), false);
+            return new Extensions(0, error, List.of(), false, false);
         }
     }
 

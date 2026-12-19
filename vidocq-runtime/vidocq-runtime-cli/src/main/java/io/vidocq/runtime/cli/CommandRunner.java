@@ -46,6 +46,7 @@ import io.vidocq.runtime.tooling.Diagnostics;
 import io.vidocq.runtime.tooling.DoctorFacts;
 import io.vidocq.runtime.tooling.DoctorReport;
 import io.vidocq.runtime.tooling.ExtensionEditor;
+import io.vidocq.runtime.tooling.ExtensionJars;
 import io.vidocq.runtime.tooling.KnownExtensions;
 import io.vidocq.runtime.tooling.ProjectFiles;
 import io.vidocq.runtime.tooling.PropertiesText;
@@ -261,7 +262,8 @@ public final class CommandRunner {
         Path cwd = Path.of("").toAbsolutePath();
         return runDoctor(doctor, cwd, () -> switch (resolveProjectExtensions(cwd, false)) {
             case ProjectExtensions.Resolution.Resolved r ->
-                    DoctorFacts.Extensions.found(r.extensions().size(), r.described(), r.runtimeCore());
+                    DoctorFacts.Extensions.found(r.extensions().size(), r.described(), r.runtimeCore(),
+                            r.extensions().stream().anyMatch(e -> ExtensionJars.implementsConfig(e.artifact().file())));
             case ProjectExtensions.Resolution.Failed f   -> DoctorFacts.Extensions.failed(f.reason());
         });
     }

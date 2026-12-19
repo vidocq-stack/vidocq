@@ -51,7 +51,7 @@ class CommandRunnerDoctorTest {
 
     private static Path project(Path dir) throws IOException {
         CommandRunner.runCreate(new Command.Create(new ProjectSpec("demo", "com.acme", "com.acme.demo",
-                Set.of("rest-cassini"), null, false)), dir);
+                Set.of("config-ravel", "rest-cassini"), null, false)), dir);
         Path project = dir.resolve("demo");
         Path moduleInfo = project.resolve("src/main/java/module-info.java");
         Files.writeString(moduleInfo, Files.readString(moduleInfo).lines()
@@ -92,7 +92,7 @@ class CommandRunnerDoctorTest {
     @Test
     void aHealthyProjectHasNothingToFix(@TempDir Path dir) {
         CommandRunner.runCreate(new Command.Create(new ProjectSpec("demo", "com.acme", "com.acme.demo",
-                Set.of("rest-cassini"), null, false)), dir);
+                Set.of("config-ravel", "rest-cassini"), null, false)), dir);
         StringBuilder out = new StringBuilder();
 
         assertEquals(0, doctor(dir.resolve("demo"), true, out));
@@ -103,7 +103,7 @@ class CommandRunnerDoctorTest {
     /** A project created healthy, whose {@code vidocq.properties} gives {@code vidocq.sample.port} this value. */
     private static Path sampleProject(Path dir, String value) throws IOException {
         CommandRunner.runCreate(new Command.Create(new ProjectSpec("demo", "com.acme", "com.acme.demo",
-                Set.of("rest-cassini"), null, false)), dir);
+                Set.of("config-ravel", "rest-cassini"), null, false)), dir);
         Path config = dir.resolve("demo/src/main/resources/vidocq.properties");
         Files.createDirectories(config.getParent());
         Files.writeString(config, "\nvidocq.sample.port=" + value + "\n",

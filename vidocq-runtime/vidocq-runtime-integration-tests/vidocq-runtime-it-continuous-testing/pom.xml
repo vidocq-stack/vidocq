@@ -31,6 +31,9 @@
         <it.settings>${project.build.directory}/it-settings.xml</it.settings>
         <!-- maven-invoker-plugin reads invoker.skip only; -DskipTests skips the staging too. -->
         <invoker.skip>${skipTests}</invoker.skip>
+        <!-- The Config extension below is here for the staging, not compiled by this module: its codegen bundle is a
+             dependency to stage, not a processor path. -->
+        <vidocq.checkpom.skip>true</vidocq.checkpom.skip>
     </properties>
 
     <dependencies>

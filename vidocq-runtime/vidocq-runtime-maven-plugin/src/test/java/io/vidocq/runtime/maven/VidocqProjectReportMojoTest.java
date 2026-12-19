@@ -74,7 +74,9 @@ class VidocqProjectReportMojoTest {
                 lines.toString());
         assertTrue(lines.contains("info:   ✔ webserver-chappe           io.vidocq.runtime.extensions.essentials:"
                 + "vidocq-runtime-chappe-webserver-extension:0.4.0  (transitive)"), lines.toString());
-        assertEquals(3, lines.size(), "the core jar is no extension: " + lines);
+        assertTrue(lines.contains("info:   ✔ config-ravel               io.vidocq.runtime.extensions.microprofile:"
+                + "vidocq-runtime-ravel-config-extension:0.4.0  (transitive)"), lines.toString());
+        assertEquals(4, lines.size(), "the core jar is no extension: " + lines);
     }
 
     @Test
@@ -112,7 +114,7 @@ class VidocqProjectReportMojoTest {
 
         mojo(new VidocqDoctorMojo(), project).execute();
 
-        assertTrue(lines.stream().anyMatch(l -> l.matches("info: ✔ Extensions +2 extensions in the runtime dependencies")),
+        assertTrue(lines.stream().anyMatch(l -> l.matches("info: ✔ Extensions +3 extensions in the runtime dependencies")),
                 lines.toString());
         assertTrue(lines.stream().anyMatch(l -> l.startsWith("info: ✔ Vidocq project ")), lines.toString());
         assertTrue(lines.getLast().matches("info:   \\d+ checks — \\d+ ok, \\d+ warning\\(s\\), 0 failed"), lines.getLast());
@@ -184,7 +186,7 @@ class VidocqProjectReportMojoTest {
         mojo.execute();
 
         DoctorReport report = DoctorReport.of(dir, System.getenv("JAVA_HOME"),
-                () -> DoctorFacts.Extensions.found(2, List.of(), true));
+                () -> DoctorFacts.Extensions.found(3, List.of(), true, true));
         List<String> expected = report.diagnostics().stream().map(DoctorReport::line).toList();
         List<String> printed = lines.stream().map(l -> l.substring(l.indexOf(": ") + 2))
                 .filter(l -> !l.startsWith(" ")).toList();
@@ -353,7 +355,10 @@ class VidocqProjectReportMojoTest {
         return project;
     }
 
-    /** A project declaring Cassini, which brings Chappe; the core jar provides no extension. */
+    /**
+     * A project declaring Cassini, which brings Chappe, and that resolves config-ravel, the MicroProfile Config
+     * implementation the runtime needs (#925); the core jar provides no extension.
+     */
     private MavenProject project() throws IOException {
         Model model = new Model();
         Dependency cassini = new Dependency();
@@ -367,8 +372,20 @@ class VidocqProjectReportMojoTest {
         artifacts.add(artifact(CASSINI_GROUP, CASSINI, jar("cassini.jar", true)));
         artifacts.add(artifact("io.vidocq.runtime.extensions.essentials", "vidocq-runtime-chappe-webserver-extension",
                 jar("chappe.jar", true)));
+        artifacts.add(artifact("io.vidocq.runtime.extensions.microprofile", "vidocq-runtime-ravel-config-extension",
+                configImplementation(jar("ravel.jar", true))));
         project.setArtifacts(artifacts);
         return project;
+    }
+
+    /** {@code jar} with the descriptor of an extension that implements MicroProfile Config. */
+    private static Path configImplementation(Path jar) throws IOException {
+        try (var zip = java.nio.file.FileSystems.newFileSystem(jar)) {
+            Path descriptor = zip.getPath("META-INF/vidocq/extension.properties");
+            Files.createDirectories(descriptor.getParent());
+            Files.writeString(descriptor, "id = config-ravel\nimplements = microprofile-config\n");
+        }
+        return jar;
     }
 
     private static Artifact artifact(String groupId, String artifactId, Path file) {

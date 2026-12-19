@@ -27,6 +27,8 @@ import java.lang.module.ModuleDescriptor;
 import java.lang.module.ModuleFinder;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Properties;
+import java.util.zip.ZipFile;
 
 /**
  * Which jars are Vidocq extensions: those whose module provides {@value #SPI}. The CLI asks it of the jars Maven
@@ -37,7 +39,45 @@ public final class ExtensionJars {
     /** The service every Vidocq extension provides. */
     public static final String SPI = "io.vidocq.runtime.spi.VidocqExtension";
 
+    /** Where an extension describes itself to the tools (Vidocq/vidocq#314). */
+    static final String DESCRIPTOR = "META-INF/vidocq/extension.properties";
+
     private ExtensionJars() {}
+
+    /**
+     * Whether the extension in {@code jar}, a jar or a reactor module's classes, implements MicroProfile Config: its
+     * descriptor names {@value KnownExtensions#CONFIG_SPECIFICATION} in {@code implements} (#925). False for a file
+     * without a descriptor, or that cannot be read.
+     */
+    public static boolean implementsConfig(Path jar) {
+        Properties descriptor = new Properties();
+        try {
+            if (Files.isDirectory(jar)) {
+                Path file = jar.resolve(DESCRIPTOR);
+                if (!Files.isRegularFile(file)) {
+                    return false;
+                }
+                try (InputStream in = Files.newInputStream(file)) {
+                    descriptor.load(in);
+                }
+            } else if (Files.isRegularFile(jar)) {
+                try (ZipFile zip = new ZipFile(jar.toFile())) {
+                    var entry = zip.getEntry(DESCRIPTOR);
+                    if (entry == null) {
+                        return false;
+                    }
+                    try (InputStream in = zip.getInputStream(entry)) {
+                        descriptor.load(in);
+                    }
+                }
+            } else {
+                return false;
+            }
+        } catch (IOException | IllegalArgumentException _) {
+            return false;
+        }
+        return KnownExtensions.implementsConfig(descriptor.getProperty("implements", ""));
+    }
 
     /**
      * Whether the jar's module — explicit {@code module-info} or, for an automatic module,

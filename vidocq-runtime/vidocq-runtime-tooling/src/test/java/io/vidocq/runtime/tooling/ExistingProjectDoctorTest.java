@@ -51,7 +51,8 @@ class ExistingProjectDoctorTest {
     private static final String MAIN_MODULE_CHECK = "Main module";
     private static final String CORE_CHECK = "Runtime core";
     private static final String MODULE_CHECK = "Module directives";
-    private static final List<String> TO_START = List.of(PLUGIN_CHECK, MAIN_MODULE_CHECK, CORE_CHECK, MODULE_CHECK);
+    private static final List<String> TO_START = List.of(PLUGIN_CHECK, MAIN_MODULE_CHECK, CORE_CHECK,
+            "Config implementation", MODULE_CHECK);
 
     private static final String PLAIN_HEAD = """
             <?xml version="1.0" encoding="UTF-8"?>
@@ -91,6 +92,18 @@ class ExistingProjectDoctorTest {
                         <artifactId>vidocq-runtime-core</artifactId>
                     </dependency>
             """;
+
+    /** The MicroProfile Config implementation a project needs to start (#925), which the core does not bring. */
+    private static final String RAVEL = """
+                    <dependency>
+                        <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+                        <artifactId>vidocq-runtime-ravel-config-extension</artifactId>
+                    </dependency>
+            """;
+
+    /** The line the fix writes for the MicroProfile Config implementation it adds (#925). */
+    private static final String RAVEL_REQUIRES =
+            "    requires io.vidocq.runtime.extensions.microprofile.ravel; // vidocq:config-ravel\n";
 
     private static final String BOM = """
                 <dependencyManagement>
@@ -185,6 +198,8 @@ class ExistingProjectDoctorTest {
         assertFixable(checks, PLUGIN_CHECK, "vidocq-runtime-maven-plugin", "No plugin found for prefix 'vidocq'");
         assertFixable(checks, MAIN_MODULE_CHECK, "vidocq.mainModule", "'mainModule'");
         assertFixable(checks, CORE_CHECK, "vidocq-runtime-core", "Module io.vidocq.runtime.core not found");
+        assertFixable(checks, "Config implementation", "no extension implements MicroProfile Config",
+                "No MicroProfile Config implementation");
         assertFixable(checks, MODULE_CHECK, "no src/main/java/module-info.java", "Java module");
     }
 
@@ -220,6 +235,11 @@ class ExistingProjectDoctorTest {
                             <artifactId>vidocq-runtime-core</artifactId>
                             <version>0.4.0</version>
                         </dependency>
+                        <dependency>
+                            <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+                            <artifactId>vidocq-runtime-ravel-config-extension</artifactId>
+                            <version>0.4.0</version>
+                        </dependency>
                     </dependencies>
                 """ + BUILD + "</project>\n", pom());
         String moduleInfo = Files.readString(project.resolve("src/main/java/module-info.java"));
@@ -239,7 +259,7 @@ class ExistingProjectDoctorTest {
         ProjectDoctor.fix(project, "9.9.9", new RecordingReporter());
 
         assertFalse(pom().contains("9.9.9"), pom());
-        assertEquals(3, pom().split("<version>\\$\\{vidocq\\.runtime}</version>", -1).length - 1, pom());
+        assertEquals(4, pom().split("<version>\\$\\{vidocq\\.runtime}</version>", -1).length - 1, pom());
     }
 
     // -------------------------------------------------------------------------
@@ -266,7 +286,7 @@ class ExistingProjectDoctorTest {
         ProjectDoctor.fix(project, RUNTIME, new RecordingReporter());
 
         assertEquals(List.of(), failed(project));
-        assertTrue(pom().contains(dependencies(CASSINI, CORE)), pom());
+        assertTrue(pom().contains(dependencies(CASSINI, CORE, RAVEL)), pom());
         assertTrue(pom().contains("""
                             <plugin>
                                 <groupId>io.vidocq.runtime</groupId>
@@ -290,7 +310,7 @@ class ExistingProjectDoctorTest {
         ProjectDoctor.fix(project, "9.9.9", new RecordingReporter());
 
         assertEquals(List.of(), failed(project));
-        assertTrue(pom().contains(dependencies(CASSINI, CORE)), pom());
+        assertTrue(pom().contains(dependencies(CASSINI, CORE, RAVEL)), pom());
         assertTrue(pom().contains(PLUGIN.replace("0.4.0", "${vidocq.version}")), pom());
         assertFalse(pom().contains("9.9.9"), pom());
     }
@@ -299,7 +319,7 @@ class ExistingProjectDoctorTest {
     @Test
     void aPluginThatIsOnlyManagedFailsAndIsDeclaredWithoutAVersion() throws IOException {
         moduleInfo(project, "com.acme");
-        pom(PLAIN_HEAD + MAIN_MODULE + dependencies(CORE) + "    <build>\n        <pluginManagement>\n"
+        pom(PLAIN_HEAD + MAIN_MODULE + dependencies(CORE, RAVEL) + "    <build>\n        <pluginManagement>\n"
                 + "            <plugins>\n" + PLUGIN + "            </plugins>\n        </pluginManagement>\n"
                 + "    </build>\n</project>\n");
         assertFixable(check(project), PLUGIN_CHECK, "<build><plugins>", "No plugin found");
@@ -405,7 +425,7 @@ class ExistingProjectDoctorTest {
     @Test
     void whatAProfileGivesIsNotMissing() throws IOException {
         moduleInfo(project, "com.acme");
-        pom(PLAIN_HEAD + "    <profiles>\n    <profile>\n    <id>vidocq</id>\n" + MAIN_MODULE + dependencies(CORE) + BUILD
+        pom(PLAIN_HEAD + "    <profiles>\n    <profile>\n    <id>vidocq</id>\n" + MAIN_MODULE + dependencies(CORE, RAVEL) + BUILD
                 + "    </profile>\n    </profiles>\n</project>\n");
 
         Map<String, Diagnostic> checks = check(project);
@@ -450,7 +470,7 @@ class ExistingProjectDoctorTest {
 
         ProjectDoctor.fix(project, RUNTIME, new RecordingReporter());
 
-        assertEquals("module com.acme.shop {\n}\n",
+        assertEquals("module com.acme.shop {\n" + RAVEL_REQUIRES + "}\n",
                 Files.readString(project.resolve("src/main/java/module-info.java")));
     }
 
@@ -484,7 +504,7 @@ class ExistingProjectDoctorTest {
 
         ProjectDoctor.fix(project, RUNTIME, new RecordingReporter());
 
-        assertEquals("module " + name + " {\n}\n",
+        assertEquals("module " + name + " {\n" + RAVEL_REQUIRES + "}\n",
                 Files.readString(project.resolve("src/main/java/module-info.java")));
         assertTrue(pom().contains("<vidocq.mainModule>" + name + "</vidocq.mainModule>"), pom());
     }
@@ -541,10 +561,13 @@ class ExistingProjectDoctorTest {
         assertTrue(pom().contains("<artifactId>vidocq-runtime-core</artifactId>"), pom());
     }
 
-    /** The resolution may run Maven: a project that declares the runtime is not worth it. */
+    /**
+     * The resolution may run Maven: a project that declares the runtime and its MicroProfile Config implementation is
+     * not worth it.
+     */
     @Test
     void theResolutionIsNotAskedForWhenTheCoreIsDeclared() throws IOException {
-        pom(PLAIN_HEAD + dependencies(CORE) + "</project>\n");
+        pom(PLAIN_HEAD + dependencies(CORE, RAVEL) + "</project>\n");
 
         assertTrue(ProjectDoctor.fix(project, RUNTIME, () -> {
             throw new AssertionError("nothing to resolve");

@@ -25,6 +25,7 @@ import io.vidocq.runtime.tooling.DoctorContext;
 import io.vidocq.runtime.tooling.DoctorFacts;
 import io.vidocq.runtime.tooling.DoctorReport;
 import io.vidocq.runtime.tooling.ExtensionCoordinate;
+import io.vidocq.runtime.tooling.ExtensionJars;
 import io.vidocq.runtime.tooling.KeyDoctor;
 import io.vidocq.runtime.tooling.ProjectDoctor;
 import org.apache.maven.artifact.Artifact;
@@ -88,7 +89,9 @@ public class VidocqDoctorMojo extends AbstractMojo {
 
     private DoctorFacts.Extensions extensions() {
         return DoctorFacts.Extensions.found(ProjectExtensionArtifacts.of(project).size(), classPath(),
-                project.getArtifacts().stream().anyMatch(VidocqDoctorMojo::runtimeCore));
+                project.getArtifacts().stream().anyMatch(VidocqDoctorMojo::runtimeCore),
+                project.getArtifacts().stream().map(Artifact::getFile).filter(Objects::nonNull)
+                        .anyMatch(file -> ExtensionJars.implementsConfig(file.toPath())));
     }
 
     private static boolean runtimeCore(Artifact artifact) {

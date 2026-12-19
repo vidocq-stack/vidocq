@@ -62,6 +62,14 @@ public final class KnownExtensions {
     private static final String ARTIFACT_ID = ".artifactId";
     private static final String OPENS = "opens ";
     private static final String FORMER_IDS = "former-ids";
+    /** The descriptor key naming the specification an extension brings an implementation of. */
+    private static final String IMPLEMENTS = "implements";
+
+    /** The specification the runtime reads its configuration through, and brings no implementation of (#925). */
+    public static final String CONFIG_SPECIFICATION = "microprofile-config";
+
+    /** The extension that implements {@link #CONFIG_SPECIFICATION} in a project whose extensions name none. */
+    public static final String DEFAULT_CONFIG_IMPLEMENTATION = "config-ravel";
 
     /** Every catalog key, prefixed by the extension's short id, e.g. {@code health-knock.groupId}. */
     private static final Properties DESCRIPTORS = load();
@@ -293,6 +301,31 @@ public final class KnownExtensions {
      */
     public static List<String> requiredExtensions(String id) {
         return byId(id).map(e -> csv(property(e.id(), "requires-extensions"))).orElse(List.of());
+    }
+
+    /** Whether the catalog extension {@code id} implements {@link #CONFIG_SPECIFICATION}, from its {@code implements}. */
+    public static boolean isConfigImplementation(String id) {
+        return byId(id).map(e -> implementsConfig(property(e.id(), IMPLEMENTS))).orElse(false);
+    }
+
+    /** Whether {@code implementsValue}, the {@code implements} of a descriptor, names {@link #CONFIG_SPECIFICATION}. */
+    static boolean implementsConfig(String implementsValue) {
+        return csv(implementsValue).contains(CONFIG_SPECIFICATION);
+    }
+
+    /**
+     * {@link #canonicalIds(Collection) The canonical} {@code ids}, after {@link #DEFAULT_CONFIG_IMPLEMENTATION} when
+     * none of them implements MicroProfile Config: the runtime cannot start without an implementation (#925).
+     */
+    public static List<String> withConfigImplementation(Collection<String> ids) {
+        List<String> canonical = canonicalIds(ids);
+        if (canonical.stream().anyMatch(KnownExtensions::isConfigImplementation)) {
+            return canonical;
+        }
+        List<String> out = new ArrayList<>(canonical.size() + 1);
+        out.add(DEFAULT_CONFIG_IMPLEMENTATION);
+        out.addAll(canonical);
+        return List.copyOf(out);
     }
 
     /** {@code ids} with the extensions they require, transitively, each required one before the first that needs it. */
