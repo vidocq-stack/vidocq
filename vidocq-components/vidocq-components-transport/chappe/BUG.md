@@ -5,6 +5,31 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261219-44 — A filter added to a group after the group's routes did not guard them
+
+- **Date**: 2026-12-19
+- **Status**: FIXED on `fix/chappe-group-filter-order`
+- **Module**: `chappe-api` (`DefaultRouterBuilder.group`, `route`, `mount`, `filter`, `build`)
+- **Symptom**: `group("/admin", a -> a.get("/users", list).delete("/users/{id}", del).filter(requireAdmin))` built a
+  router where `GET /admin/users` and `DELETE /admin/users/42` ran without `requireAdmin`, with no message: an
+  authentication filter written at the end of a group left its routes open. The same held for the mounts of a group,
+  for a filter added to a group after a nested group, and, on the root builder, for a filter added after a mount. A
+  call on the builder of a group kept past `group(...)` was dropped silently too.
+- **Minimal repro**: `RouterFilterScopeTest` (`chappe-api`): a group whose filter answers `401` after its routes
+  answered `200`.
+- **Cause**: each route and mount copied the filters of its builder as they stood when it was registered. The root
+  builder made up for it on routes only (the filters added later wrapped every route at request time); a group's
+  builder handed its routes to its parent and its own filter list was dropped, and nothing made up for the mounts.
+- **Fix**: a route or mount keeps its scope, the filter lists of the builders it sits in, and `build()` reads them:
+  every filter added to a builder guards all its routes and mounts, and those of the groups inside it, whatever the
+  order of the calls. A filter added more than once to the builders of a route (in a group and at the root) runs
+  once, at its outermost place. The builder of a group throws `IllegalStateException` on `route`, `mount`, `filter`
+  and `group` once `group(...)` has returned, and on `notFound` always: a group's `notFound` handler was ignored
+  without a message too. `filter(null)` throws at once. Behaviour change: the filters nest by scope, the outer builder's first, then in the
+  order they were added, for every route alike. A root filter added after a route used to wrap that route outside
+  the filters added before it, and now sits after them, as it does for the routes registered after it. A root
+  filter added after a mount now guards it.
+
 ## BUG-20261216-20 — HTTP/2: a window opened just enough for every other write gave each write a new wait
 
 - **Date**: 2026-12-16

@@ -77,11 +77,18 @@ public interface Router extends Handler {
 
         /**
          * Route group with a common prefix.
-         * Filters added within the group apply only to its routes.
+         * Filters added within the group apply only to its routes and mounts, to all of them whatever the order of
+         * the calls, inside the filters of this builder. Once this method has returned, the builder handed to
+         * {@code routes} throws {@link IllegalStateException} on a new route, mount, filter or group.
          */
         Builder group(String prefix, Consumer<Builder> routes);
 
-        /** Adds a filter to all routes of this builder. */
+        /**
+         * Adds a filter to all routes and mounts of this builder and of its groups, those registered before it as
+         * well as after, until {@link #build()}: a router already built does not change. Filters run in the order
+         * they were added, those of an enclosing builder first; a filter added more than once to a route's builders
+         * runs once, at its outermost place.
+         */
         Builder filter(Filter filter);
 
         /**
@@ -169,7 +176,10 @@ public interface Router extends Handler {
          */
         Builder grpcWeb(String pattern, GrpcHandler handler);
 
-        /** Handler for unmatched routes (404 by default). */
+        /**
+         * Handler for unmatched routes (404 by default). Set on the root builder only: the builder of a group throws
+         * {@link IllegalStateException}, as the router has one fallback.
+         */
         Builder notFound(Handler handler);
 
         /** Builds the immutable router. */

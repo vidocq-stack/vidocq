@@ -47,9 +47,9 @@ import io.vidocq.chappe.api.internal.HeaderFields;
  */
 final class DefaultRouterBuilder implements Router.Builder {
 
-    private record Route(HttpMethod method, String pattern, Handler handler, List<Filter> filters) {}
+    private record Route(HttpMethod method, String pattern, Handler handler, Scope scope) {}
 
-    private record Mount(String prefix, Handler handler, List<Filter> filters, boolean stripPrefix) {}
+    private record Mount(String prefix, Handler handler, Scope scope, boolean stripPrefix) {}
 
     private static final String CONTENT_TYPE = "content-type";
     private static final String GRPC_CONTENT_TYPE = "application/grpc";
@@ -78,20 +78,81 @@ final class DefaultRouterBuilder implements Router.Builder {
     private final List<Route> routes = new ArrayList<>();
     private final List<Mount> mounts = new ArrayList<>();
     private final List<Filter> filters = new ArrayList<>();
+    /**
+     * The filters of this builder's scope: those of the enclosing builders, then this one's. A route or mount keeps
+     * the scope, and {@link #build()} reads it, so a filter added after the routes of its scope guards them too
+     * (BUG-20261219-44).
+     */
+    private final Scope scope;
+
     private final String prefix;
     /** {@code false} for the builder a {@link #group} hands out, whose routes the parent builds. */
     private final boolean root;
+    /** Set on the builder of a group once {@link #group} has returned: a later call would be lost. */
+    private volatile boolean closed;
 
     private Handler notFoundHandler = _ -> Response.of(StatusCode.NOT_FOUND);
     private WebSocketOrigins webSocketOrigins = WebSocketOrigins.sameOrigin();
 
     DefaultRouterBuilder() {
-        this("", true);
+        this.prefix = "";
+        this.root = true;
+        this.scope = new Scope(List.of(filters));
     }
 
-    private DefaultRouterBuilder(String prefix, boolean root) {
+    private DefaultRouterBuilder(String prefix, Scope enclosing) {
         this.prefix = prefix;
-        this.root = root;
+        this.root = false;
+        this.scope = enclosing.within(filters);
+    }
+
+    /**
+     * The filters of a scope: the lists of the builders it sits in, outer builder first, each in the order its
+     * filters were added. Until {@link #build()} they are the builders' own lists, still growing.
+     */
+    private record Scope(List<List<Filter>> levels) {
+
+        /** The scope of a group of this scope whose own filters are {@code filters}. */
+        Scope within(List<Filter> filters) {
+            var nested = new ArrayList<>(levels);
+            nested.add(filters);
+            return new Scope(List.copyOf(nested));
+        }
+
+        /**
+         * This scope with its filters as they stand now, in one list that no longer changes. A filter added more than
+         * once in the scope, in a group and at the root for instance, runs once, at its outermost place.
+         */
+        Scope frozen() {
+            var all = new ArrayList<Filter>();
+            for (var level : levels) {
+                for (var filter : level) {
+                    if (!all.contains(filter)) {
+                        all.add(filter);
+                    }
+                }
+            }
+            return new Scope(List.of(List.copyOf(all)));
+        }
+
+        /** {@code handler} behind the filters of this scope, the first one outermost. */
+        Handler wrap(Handler handler) {
+            Handler h = handler;
+            for (int l = levels.size() - 1; l >= 0; l--) {
+                var level = levels.get(l);
+                for (int i = level.size() - 1; i >= 0; i--) {
+                    h = level.get(i).apply(h);
+                }
+            }
+            return h;
+        }
+    }
+
+    private void checkOpen() {
+        if (closed) {
+            throw new IllegalStateException("This builder belongs to a group whose configurator has returned:"
+                    + " a route, mount or filter added now would never be routed; add it inside the configurator");
+        }
     }
 
     @Override
@@ -131,17 +192,21 @@ final class DefaultRouterBuilder implements Router.Builder {
 
     @Override
     public Router.Builder route(HttpMethod method, String pattern, Handler handler) {
-        routes.add(new Route(method, prefix + pattern, handler, List.copyOf(filters)));
+        checkOpen();
+        routes.add(new Route(method, prefix + pattern, handler, scope));
         return this;
     }
 
     @Override
     public Router.Builder group(String groupPrefix, Consumer<Router.Builder> configurator) {
-        var child = new DefaultRouterBuilder(prefix + groupPrefix, false);
-        // Parent filters are inherited by the child group
-        child.filters.addAll(this.filters);
-        configurator.accept(child);
-        // Child routes already include their filters (parent + child)
+        checkOpen();
+        var child = new DefaultRouterBuilder(prefix + groupPrefix, scope);
+        try {
+            configurator.accept(child);
+        } finally {
+            child.closed = true;
+        }
+        // The child's routes and mounts keep its scope: this builder's filters and the group's, read at build().
         routes.addAll(child.routes);
         mounts.addAll(child.mounts);
         return this;
@@ -154,7 +219,8 @@ final class DefaultRouterBuilder implements Router.Builder {
 
     @Override
     public Router.Builder mount(String mountPrefix, Handler handler, boolean stripPrefix) {
-        mounts.add(new Mount(routedPrefix(prefix + mountPrefix), handler, List.copyOf(filters), stripPrefix));
+        checkOpen();
+        mounts.add(new Mount(routedPrefix(prefix + mountPrefix), handler, scope, stripPrefix));
         return this;
     }
 
@@ -165,7 +231,8 @@ final class DefaultRouterBuilder implements Router.Builder {
 
     @Override
     public Router.Builder filter(Filter filter) {
-        filters.add(filter);
+        checkOpen();
+        filters.add(Objects.requireNonNull(filter, "filter"));
         return this;
     }
 
@@ -375,6 +442,11 @@ final class DefaultRouterBuilder implements Router.Builder {
 
     @Override
     public Router.Builder notFound(Handler handler) {
+        checkOpen();
+        if (!root) {
+            throw new IllegalStateException("The notFound handler is set on the root Router.Builder, the one whose"
+                    + " build() runs, not on the builder of a group");
+        }
         this.notFoundHandler = handler;
         return this;
     }
@@ -382,10 +454,17 @@ final class DefaultRouterBuilder implements Router.Builder {
     @Override
     public Router build() {
         var origins = webSocketOrigins;
-        var snapshot =
-                routes.stream().map(r -> withWebSocketOrigins(r, origins)).toList();
-        var mountSnapshot = List.copyOf(mounts);
-        var globalFilters = List.copyOf(filters);
+        // Each route and mount gets the filters of its scope as they stand now, whatever the order of the calls.
+        var snapshot = routes.stream()
+                .map(r -> new Route(
+                        r.method(),
+                        r.pattern(),
+                        withWebSocketOrigins(r.handler(), origins),
+                        r.scope().frozen()))
+                .toList();
+        var mountSnapshot = mounts.stream()
+                .map(m -> new Mount(m.prefix(), m.handler(), m.scope().frozen(), m.stripPrefix()))
+                .toList();
         var fallback = notFoundHandler;
 
         // Fast path: static routes (without {param} or /*) indexed by (path -> method -> route).
@@ -402,15 +481,12 @@ final class DefaultRouterBuilder implements Router.Builder {
                 dynamicRoutes.add(r);
             }
         }
-        return new CompiledRouter(
-                Map.copyOf(staticByPath), List.copyOf(dynamicRoutes), mountSnapshot, globalFilters, fallback);
+        return new CompiledRouter(Map.copyOf(staticByPath), List.copyOf(dynamicRoutes), mountSnapshot, fallback);
     }
 
-    /** {@code route} with its WebSocket handshake bound to {@code origins}; any other route unchanged. */
-    private static Route withWebSocketOrigins(Route route, WebSocketOrigins origins) {
-        return route.handler() instanceof WebSocketRoute ws
-                ? new Route(route.method(), route.pattern(), new WebSocketRoute(ws.handler(), origins), route.filters())
-                : route;
+    /** {@code handler} with its WebSocket handshake bound to {@code origins}; any other handler unchanged. */
+    private static Handler withWebSocketOrigins(Handler handler, WebSocketOrigins origins) {
+        return handler instanceof WebSocketRoute ws ? new WebSocketRoute(ws.handler(), origins) : handler;
     }
 
     /**
@@ -425,7 +501,6 @@ final class DefaultRouterBuilder implements Router.Builder {
         private final List<Route> dynamicRoutes;
 
         private final List<Mount> mounts;
-        private final List<Filter> globalFilters;
         /** The handler answering when nothing matches. */
         private final Handler fallback;
 
@@ -433,12 +508,10 @@ final class DefaultRouterBuilder implements Router.Builder {
                 Map<String, EnumMap<HttpMethod, Route>> staticIndex,
                 List<Route> dynamicRoutes,
                 List<Mount> mounts,
-                List<Filter> globalFilters,
                 Handler fallback) {
             this.staticIndex = staticIndex;
             this.dynamicRoutes = dynamicRoutes;
             this.mounts = mounts;
-            this.globalFilters = globalFilters;
             this.fallback = fallback;
         }
 
@@ -454,7 +527,7 @@ final class DefaultRouterBuilder implements Router.Builder {
             if (methodsForPath != null) {
                 Route route = staticRoute(methodsForPath, method, tryHeadAsGet);
                 if (route != null) {
-                    return invoke(route, request, Collections.emptyMap(), globalFilters);
+                    return invoke(route, request, Collections.emptyMap());
                 }
                 // Path matched but method did not: 405, aggregated with the dynamic routes below.
             }
@@ -468,7 +541,7 @@ final class DefaultRouterBuilder implements Router.Builder {
                 if (isMatch(params)) {
                     allowedMethods = withAllowed(allowedMethods, route.method());
                     if (methodMatches(route, method, tryHeadAsGet)) {
-                        return invokeDecoded(route, request, params, globalFilters);
+                        return invokeDecoded(route, request, params);
                     }
                 }
             }
@@ -484,11 +557,7 @@ final class DefaultRouterBuilder implements Router.Builder {
         private Response dispatchToMount(Request request, String path) throws Exception {
             for (var mount : mounts) {
                 if (path.equals(mount.prefix()) || path.startsWith(mount.prefix() + "/")) {
-                    Handler h = mount.handler();
-                    var mf = mount.filters();
-                    for (int i = mf.size() - 1; i >= 0; i--) {
-                        h = mf.get(i).apply(h);
-                    }
+                    Handler h = mount.scope().wrap(mount.handler());
                     // stripPrefix=true: handler sees the path relative to the mount (context stripping).
                     // stripPrefix=false: routing-only, the handler sees the full path (pathInfo == path),
                     // so resources with absolute @Path match without the prefix doubling.
@@ -536,20 +605,9 @@ final class DefaultRouterBuilder implements Router.Builder {
             return !(params instanceof NoMatch);
         }
 
-        private static Response invoke(
-                Route route, Request request, Map<String, String> params, List<Filter> globalFilters) throws Exception {
+        private static Response invoke(Route route, Request request, Map<String, String> params) throws Exception {
             var routedRequest = params.isEmpty() ? request : withPathParams(request, params);
-            Handler h = route.handler();
-            var routeFilters = route.filters();
-            for (int i = routeFilters.size() - 1; i >= 0; i--) {
-                h = routeFilters.get(i).apply(h);
-            }
-            for (int i = globalFilters.size() - 1; i >= 0; i--) {
-                if (!routeFilters.contains(globalFilters.get(i))) {
-                    h = globalFilters.get(i).apply(h);
-                }
-            }
-            return h.handle(routedRequest);
+            return route.scope().wrap(route.handler()).handle(routedRequest);
         }
 
         /**
@@ -575,10 +633,9 @@ final class DefaultRouterBuilder implements Router.Builder {
          * of them ({@code %zz}, {@code %4}) is the client's error: 400, the handler does not run, and nothing is
          * logged, where the decoder's exception escaped the router with a WARNING and a stack trace (BUG-20261213-02).
          */
-        private static Response invokeDecoded(
-                Route route, Request request, Map<String, String> rawParams, List<Filter> globalFilters)
+        private static Response invokeDecoded(Route route, Request request, Map<String, String> rawParams)
                 throws Exception {
-            if (rawParams.isEmpty()) return invoke(route, request, rawParams, globalFilters);
+            if (rawParams.isEmpty()) return invoke(route, request, rawParams);
             LinkedHashMap<String, String> params = LinkedHashMap.newLinkedHashMap(rawParams.size());
             for (var e : rawParams.entrySet()) {
                 String decoded = decodeSegment(e.getValue());
@@ -590,7 +647,7 @@ final class DefaultRouterBuilder implements Router.Builder {
                 }
                 params.put(e.getKey(), decoded);
             }
-            return invoke(route, request, Collections.unmodifiableMap(params), globalFilters);
+            return invoke(route, request, Collections.unmodifiableMap(params));
         }
 
         /**
