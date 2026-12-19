@@ -639,6 +639,11 @@
             </dependency>
             <dependency>
                 <groupId>io.vidocq.ravel</groupId>
+                <artifactId>ravel-mp-config-api</artifactId>
+                <version>${ravel.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.vidocq.ravel</groupId>
                 <artifactId>ravel-core</artifactId>
                 <version>${ravel.version}</version>
             </dependency>

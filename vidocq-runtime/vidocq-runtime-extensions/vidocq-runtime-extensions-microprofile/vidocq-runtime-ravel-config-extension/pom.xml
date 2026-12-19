@@ -12,16 +12,16 @@
 
     <artifactId>vidocq-runtime-ravel-config-extension</artifactId>
     <name>Vidocq :: Core Extensions :: Config (Ravel)</name>
-    <description>MicroProfile Config 3.1 as the extension config-ravel of the catalogue. Since 0.6.0
-        vidocq-runtime-core brings Ravel itself, its one configuration engine (Vidocq/vidocq#925): this
-        module holds no class, stays accepted in an application that declares it, and still gives the
-        MicroProfile Config API and ravel-cdi-vauban to the module that requires it.</description>
+    <description>MicroProfile Config 3.1 by Ravel, as the extension config-ravel of the catalogue. The runtime
+        reads its configuration through the MicroProfile Config API and brings no implementation
+        (Vidocq/vidocq#925): this extension brings Ravel, the build compatible extension behind
+        @ConfigProperty (ravel-cdi-vauban), and the release of an application's configurations when it
+        stops.</description>
 
     <!--
-        Ravel is intentionally NOT a transitive dependency of vidocq-runtime-core.
-        Apps that want MicroProfile Config 3.1 features (@ConfigProperty, custom
-        MP ConfigSources, profiles, ${} expressions) must opt in by adding THIS
-        extension to their pom — same wrapper pattern as cassini/knock/humboldt.
+        vidocq-runtime-core depends on the MicroProfile Config API alone. Every application declares this
+        extension, or the extension of another implementation: without one the runtime does not start, and
+        says which extension to add.
     -->
 
     <dependencies>

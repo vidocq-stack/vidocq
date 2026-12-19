@@ -19,7 +19,6 @@
  */
 package io.vidocq.runtime.core.config.sources;
 
-import io.vidocq.ravel.spi.PropertiesFiles;
 import org.eclipse.microprofile.config.spi.ConfigSource;
 
 import java.io.IOException;

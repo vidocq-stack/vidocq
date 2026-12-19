@@ -17,9 +17,9 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.runtime.core;
+package io.vidocq.runtime.extensions.microprofile.ravel;
 
-import io.vidocq.runtime.core.config.VidocqConfigImpl;
+import io.vidocq.runtime.spi.config.LayerConfigRelease;
 import org.eclipse.microprofile.config.Config;
 import org.eclipse.microprofile.config.ConfigProvider;
 import org.eclipse.microprofile.config.spi.ConfigProviderResolver;
@@ -29,8 +29,10 @@ import org.junit.jupiter.api.Test;
 import java.lang.ref.WeakReference;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -38,14 +40,20 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 /**
  * The MicroProfile Config registry of Ravel is keyed by class loader and lives as long as the JVM, so the
  * configuration of an application layer stays reachable, and the layer with it, until somebody releases it:
- * the runtime never did, and every hot reload of {@code vidocq dev} kept one more layer in memory. The core releases
- * it when the boot stops, with {@link VidocqConfigImpl#release(ClassLoader)}.
+ * the runtime never did, and every hot reload of {@code vidocq dev} kept one more layer in memory. The core asks for
+ * the release when the boot stops ({@code release().release(ClassLoader)}), and this extension does it:
+ * {@link RavelLayerConfigRelease}, which the core finds as a {@link LayerConfigRelease} service.
  */
 @DisplayName("the configuration of a layer does not outlive it")
 class LayerConfigReleaseTest {
 
     private static ClassLoader loader(ClassLoader parent) {
         return new URLClassLoader(new URL[0], parent);
+    }
+
+    /** The release of this extension. */
+    private static LayerConfigRelease release() {
+        return new RavelLayerConfigRelease();
     }
 
     /** Runs {@code body} with {@code layer} as the context class loader, as the runtime boots a layer. */
@@ -58,6 +66,17 @@ class LayerConfigReleaseTest {
         } finally {
             thread.setContextClassLoader(previous);
         }
+    }
+
+    @Test
+    @DisplayName("the module provides the release as the service the core looks for")
+    void theModuleProvidesTheReleaseAsAService() {
+        List<String> providers = RavelLayerConfigRelease.class.getModule().getDescriptor().provides().stream()
+                .filter(provides -> provides.service().equals(LayerConfigRelease.class.getName()))
+                .flatMap(provides -> provides.providers().stream())
+                .toList();
+
+        assertEquals(List.of(RavelLayerConfigRelease.class.getName()), providers);
     }
 
     @Test
@@ -77,11 +96,11 @@ class LayerConfigReleaseTest {
         ClassLoader layer = loader(getClass().getClassLoader());
         ConfigProviderResolver resolver = ConfigProviderResolver.instance();
         inLayer(layer, () -> {
-            new VidocqConfigImpl();
+            ConfigProviderResolver.instance().getConfig(layer);
             Config booted = resolver.getConfig(layer);
             assertSame(booted, resolver.getConfig(layer), "the layer keeps one configuration while it runs");
 
-            VidocqConfigImpl.release(layer);
+            release().release(layer);
 
             Config afterStop = resolver.getConfig(layer);
             assertNotSame(booted, afterStop, "the registry still held the configuration of the stopped layer");
@@ -96,10 +115,10 @@ class LayerConfigReleaseTest {
         ClassLoader composite = loader(layer);
         ConfigProviderResolver resolver = ConfigProviderResolver.instance();
         inLayer(layer, () -> {
-            new VidocqConfigImpl();
+            ConfigProviderResolver.instance().getConfig(layer);
             Config underComposite = resolver.getConfig(composite);
 
-            VidocqConfigImpl.release(layer);
+            release().release(layer);
 
             Config afterStop = resolver.getConfig(composite);
             assertNotSame(underComposite, afterStop, "the configuration read under the composite loader stayed");
@@ -108,15 +127,13 @@ class LayerConfigReleaseTest {
     }
 
     @Test
-    @DisplayName("a release is harmless without a class loader, and when done twice")
+    @DisplayName("a release is harmless when done twice")
     void releaseIsIdempotent() {
-        assertDoesNotThrow(() -> VidocqConfigImpl.release(null));
-
         ClassLoader layer = loader(getClass().getClassLoader());
         inLayer(layer, () -> {
-            new VidocqConfigImpl();
-            VidocqConfigImpl.release(layer);
-            assertDoesNotThrow(() -> VidocqConfigImpl.release(layer));
+            ConfigProviderResolver.instance().getConfig(layer);
+            release().release(layer);
+            assertDoesNotThrow(() -> release().release(layer));
         });
     }
 
@@ -128,8 +145,8 @@ class LayerConfigReleaseTest {
         ConfigProviderResolver resolver = ConfigProviderResolver.instance();
         Config other = resolver.getConfig(second);
         inLayer(first, () -> {
-            new VidocqConfigImpl();
-            VidocqConfigImpl.release(first);
+            ConfigProviderResolver.instance().getConfig(first);
+            release().release(first);
         });
 
         assertSame(other, resolver.getConfig(second));
@@ -141,12 +158,12 @@ class LayerConfigReleaseTest {
     private WeakReference<ClassLoader> bootAndStopOneLayer() {
         ClassLoader layer = loader(getClass().getClassLoader());
         inLayer(layer, () -> {
-            new VidocqConfigImpl();
+            ConfigProviderResolver.instance().getConfig(layer);
             // the application reads its configuration while it runs, under the layer's loader and under one
             // the container builds on it
             ConfigProvider.getConfig();
             ConfigProviderResolver.instance().getConfig(loader(layer));
-            VidocqConfigImpl.release(layer);
+            release().release(layer);
         });
         return new WeakReference<>(layer);
     }

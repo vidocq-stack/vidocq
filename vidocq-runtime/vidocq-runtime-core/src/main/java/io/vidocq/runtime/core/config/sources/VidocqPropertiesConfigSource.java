@@ -19,7 +19,6 @@
  */
 package io.vidocq.runtime.core.config.sources;
 
-import io.vidocq.ravel.spi.PropertiesFiles;
 
 import java.io.IOException;
 import java.io.InputStream;
