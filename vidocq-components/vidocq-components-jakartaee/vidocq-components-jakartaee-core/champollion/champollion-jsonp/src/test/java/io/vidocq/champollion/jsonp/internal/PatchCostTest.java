@@ -40,6 +40,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -183,6 +184,79 @@ class PatchCostTest {
         assertEquals(1, result.getJsonArray("w").getJsonArray(199).size());
         // One walk of the array: 10,000 values; 200 walks before.
         assertTrue(visits.get() <= 10_000, visits.get() + " values visited");
+    }
+
+    /**
+     * A wide container whose only deepest child leaves keeps its levels: they are those of the child it still holds
+     * as deep as it can tell, and the next check of a move one level down does not walk the container again. Each
+     * round below took the one nested array out of the wide array and put it back, then moved the wide array one
+     * level down and back, where its levels are checked.
+     */
+    @Test
+    void aWideContainerWhoseOnlyDeepestChildLeavesIsNotWalkedAgain() {
+        var visits = new java.util.concurrent.atomic.AtomicInteger();
+        var items = new ArrayList<JsonValue>(countedArray(10_000, visits));
+        items.add(ChampollionJsonArray.of(List.of(Json.createValue(0))));
+        JsonObject doc = ChampollionJsonObject.of(Map.of("a", JsonValue.EMPTY_JSON_OBJECT,
+                "w", ChampollionJsonArray.of(items)));
+        JsonArrayBuilder ops = Json.createArrayBuilder();
+        for (int i = 0; i < 200; i++) {
+            ops.add(Json.createObjectBuilder().add("op", "move").add("from", "/w/10000").add("path", "/w/-"));
+            ops.add(Json.createObjectBuilder().add("op", "move").add("from", "/w").add("path", "/a/w"));
+            ops.add(Json.createObjectBuilder().add("op", "move").add("from", "/a/w").add("path", "/w"));
+        }
+        var patch = new ChampollionJsonPatch(ops.build());
+        visits.set(0);
+        JsonObject result = patch.apply(doc);
+        assertEquals(10_001, result.getJsonArray("w").size());
+        assertEquals(read("[0]"), result.getJsonArray("w").get(10_000));
+        // Two walks of the array at most, 10,000 values each: its levels, then its count once the child left.
+        // It was walked 200 times before.
+        assertTrue(visits.get() <= 20_000, visits.get() + " values visited");
+    }
+
+    /**
+     * The levels of a wide container stay told, whatever the order in which its children get shallower or leave:
+     * one child at each of several levels is taken out from the deepest down, and put back from the shallowest up,
+     * with the levels checked against a count made afresh.
+     */
+    @Test
+    void theLevelsOfAWideContainerFollowItsChildrenWhenTheyLeaveOneByOne() {
+        var items = new ArrayList<JsonValue>(numbers(100).getValuesAs(JsonValue.class));
+        JsonValue nested = JsonValue.EMPTY_JSON_ARRAY;
+        for (int level = 1; level <= 6; level++) {
+            items.add(nested);
+            nested = Json.createArrayBuilder().add(nested).build();
+        }
+        JsonObject doc = ChampollionJsonObject.of(Map.of("w", ChampollionJsonArray.of(items)));
+        var limits = new ChampollionJsonPatch.ApplyLimits(PatchLimits.DEFAULT_MAX_COPY_SIZE, 50);
+        var patch = new ChampollionJsonPatch(JsonValue.EMPTY_JSON_ARRAY);
+        JsonStructure current = doc;
+        // The levels of the array are walked, then each child leaves, the deepest first.
+        PatchLimits.levels(current, 50, limits.knownLevels());
+        for (int index = 105; index >= 100; index--) {
+            current = patch.applyOne(current, op("remove", "/w/" + index, null), limits);
+            assertLevelsKept(current, "/w", limits);
+        }
+        for (int level = 1; level <= 6; level++) {
+            JsonValue child = level == 1 ? JsonValue.EMPTY_JSON_ARRAY : nestedTo(level);
+            current = patch.applyOne(current, op("add", "/w/-", child), limits);
+            assertLevelsKept(current, "/w", limits);
+        }
+    }
+
+    private static JsonValue nestedTo(int levels) {
+        JsonValue nested = JsonValue.EMPTY_JSON_ARRAY;
+        for (int i = 1; i < levels; i++) nested = Json.createArrayBuilder().add(nested).build();
+        return nested;
+    }
+
+    /** The levels kept for the container at {@code pointer}, when kept, are its levels counted afresh. */
+    private static void assertLevelsKept(JsonStructure document, String pointer, ChampollionJsonPatch.ApplyLimits limits) {
+        JsonValue container = new ChampollionJsonPointer(pointer).getValue(document);
+        Integer kept = limits.knownLevels().get(container);
+        assertNotNull(kept, () -> "levels forgotten for " + pointer);
+        assertEquals(PatchLimits.levels(container, 50, freshLevels()), kept, container::toString);
     }
 
     /**

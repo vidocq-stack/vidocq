@@ -6,6 +6,29 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261219-34 — JSON-P: a JSON Patch walks a wide container again each time its only deepest child leaves
+
+- **Date**: 2026-12-19
+- **Status**: FIXED (branch `fix/champollion-json-patch-cost`).
+- **Module**: `champollion-jsonp` (`PatchLimits.KnownLevels`).
+- **Symptom**: a patch that takes the only nested value out of a wide array, puts it back, and moves the array one
+  level down and back walks every item of the array again at each round, for the nesting check: the cost of a patch
+  grows with its number of rounds times the width of the array.
+- **Minimal reproduction**: `PatchCostTest.aWideContainerWhoseOnlyDeepestChildLeavesIsNotWalkedAgain`: an array of
+  10,000 values and one nested array, 200 rounds of `move /w/10000 -> /w/-`, `move /w -> /a/w`, `move /a/w -> /w`;
+  2,000,000 values visited before the fix.
+- **Cause**: the levels kept for a container tell how many of its children are as deep as it allows. When the last of
+  them left, the levels could not be told and were forgotten (BUG-20261211-33 kept them only while another child was as
+  deep), so the next check walked the container again.
+- **Fix**: when that count runs out, the container is counted once and keeps the number of its children at each
+  level. Each later change moves one child from a level to another in that count, and the levels are read off it
+  without a walk. The levels kept are the same as those counted afresh.
+- **Verification**: the test above, red before the fix; `PatchCostTest.theLevelsOfAWideContainerFollowItsChildrenWhenTheyLeaveOneByOne`
+  (levels checked against a count made afresh after each change) and the random patches of `PatchCostTest` and
+  `PatchNestingLimitTest`, which check the nesting decisions and the levels kept after each operation.
+
+---
+
 ## BUG-20261219-33 — Protobuf: serialising a nested message measures every subtree again at each level
 
 - **Date**: 2026-12-19

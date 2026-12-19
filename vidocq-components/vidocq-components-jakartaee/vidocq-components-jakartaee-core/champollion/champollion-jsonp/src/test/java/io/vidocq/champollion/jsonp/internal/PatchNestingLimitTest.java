@@ -287,23 +287,21 @@ class PatchNestingLimitTest {
     }
 
     /**
-     * {@code w}, an object of 1,000 members, an empty {@code a}, and {@code e}, an array of {@code containers}
-     * distinct arrays of one value; then {@code rounds} rounds that take the deepest member of {@code w} out and put
-     * it back, so that its levels are no longer known (BUG-20261210-65), and move it one level down, where its levels
-     * are counted, and back. Returns the number of sweeps.
+     * {@code w}, an array of 1,000 values, an empty {@code a}, and {@code e}, an array of {@code containers}
+     * distinct arrays of one value; then {@code rounds} rounds that replace {@code w} by a new array of 1,000 values,
+     * whose levels are counted, move it one level down and back. Each round so walks 1,000 values. Returns the number
+     * of sweeps.
      */
     private static int sweepsOver(int containers, int rounds) {
         var many = new java.util.ArrayList<JsonValue>(containers);
         for (int i = 0; i < containers; i++) many.add(ChampollionJsonArray.of(java.util.List.of(JsonValue.TRUE)));
         JsonObject doc = ChampollionJsonObject.of(Map.of("a", JsonValue.EMPTY_JSON_OBJECT,
-                "w", wide(1_000, i -> i == 0 ? JsonValue.EMPTY_JSON_ARRAY : Json.createValue(i)),
+                "w", ChampollionJsonArray.of(java.util.Collections.nCopies(1_000, JsonValue.TRUE)),
                 "e", ChampollionJsonArray.of(many)));
-        JsonObject putBack = Json.createObjectBuilder().add("op", "add").add("path", "/w/k0")
-                .add("value", JsonValue.EMPTY_JSON_ARRAY).build();
         JsonArrayBuilder ops = Json.createArrayBuilder();
         for (int i = 0; i < rounds; i++) {
-            ops.add(Json.createObjectBuilder().add("op", "remove").add("path", "/w/k0"));
-            ops.add(putBack);
+            ops.add(Json.createObjectBuilder().add("op", "replace").add("path", "/w")
+                    .add("value", ChampollionJsonArray.of(java.util.Collections.nCopies(1_000, JsonValue.TRUE))));
             ops.add(op("move", "/w", "/a/w"));
             ops.add(op("move", "/a/w", "/w"));
         }
