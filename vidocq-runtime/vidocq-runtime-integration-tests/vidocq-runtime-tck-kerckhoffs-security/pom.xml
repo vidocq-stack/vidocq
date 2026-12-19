@@ -36,6 +36,11 @@
          approach as the other vidocq-runtime-tck-* modules. -->
 
     <dependencies>
+        <!-- The MicroProfile Config implementation of the application (Vidocq/vidocq#925): Ravel. -->
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+            <artifactId>vidocq-runtime-ravel-config-extension</artifactId>
+        </dependency>
         <!-- Vidocq runtime under test: Foy on Chappe with Vauban, and Kerckhoffs on top. -->
         <dependency>
             <groupId>io.vidocq.runtime</groupId>
@@ -108,6 +113,11 @@
                             <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
+                        <path>
+                            <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+                            <artifactId>vidocq-runtime-ravel-config-extension-codegen</artifactId>
+                            <version>${project.version}</version>
+                        </path>
                     </annotationProcessorPaths>
                 </configuration>
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
@@ -129,6 +139,13 @@
                     <dependency>
                         <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
                         <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
+                        <version>${project.version}</version>
+                        <type>pom</type>
+                        <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+                    </dependency>
+                    <dependency>
+                        <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+                        <artifactId>vidocq-runtime-ravel-config-extension-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>

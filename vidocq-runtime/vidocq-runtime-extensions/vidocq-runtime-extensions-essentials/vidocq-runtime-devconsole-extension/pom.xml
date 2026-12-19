@@ -17,6 +17,12 @@
         default.</description>
 
     <dependencies>
+        <!-- The tests read real configurations: Ravel's implementation of MicroProfile Config. -->
+        <dependency>
+            <groupId>io.vidocq.ravel</groupId>
+            <artifactId>ravel-core</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- DevConsolePanel, PanelSample and the startup report view it reads. -->
         <dependency>
             <groupId>io.vidocq.runtime</groupId>

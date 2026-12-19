@@ -32,6 +32,12 @@
     <description>Zero-dep SchemaMigrator SPI + the runner extension that applies migrations at boot from
         vidocq.pool[.&lt;name&gt;].* coordinates. Backends (Flyway, Liquibase) are separate opt-in modules.</description>
     <dependencies>
+        <!-- The tests read real configurations: Ravel's implementation of MicroProfile Config. -->
+        <dependency>
+            <groupId>io.vidocq.ravel</groupId>
+            <artifactId>ravel-core</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>io.vidocq.runtime</groupId>
             <artifactId>vidocq-runtime-spi</artifactId>
