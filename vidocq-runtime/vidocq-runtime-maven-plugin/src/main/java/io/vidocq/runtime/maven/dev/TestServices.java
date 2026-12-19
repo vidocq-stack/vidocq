@@ -43,6 +43,35 @@ interface TestServices {
         // nothing started
     }
 
+    /** How the secrets among the keys reach the tests: {@code vidocq-runtime-junit}'s listener, by default. */
+    default SecretsRoute secretsRoute() {
+        return SecretsRoute.LISTENER;
+    }
+
+    /** {@code services}, their secrets handed over {@code route}. */
+    static TestServices routed(TestServices services, SecretsRoute route) {
+        return new Routed(services, route);
+    }
+
+    /** {@link #routed}. */
+    record Routed(TestServices services, SecretsRoute secretsRoute) implements TestServices {
+
+        @Override
+        public void prepare() {
+            services.prepare();
+        }
+
+        @Override
+        public Map<String, String> keys() {
+            return services.keys();
+        }
+
+        @Override
+        public void close() {
+            services.close();
+        }
+    }
+
     /** Keys known up front, nothing to ready: {@code vidocq:test}'s own session, or no dev service at all. */
     static TestServices fixed(Map<String, String> keys) {
         return new Fixed(Collections.unmodifiableMap(new LinkedHashMap<>(keys)));

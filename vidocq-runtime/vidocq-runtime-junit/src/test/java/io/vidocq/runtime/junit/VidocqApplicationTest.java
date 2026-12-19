@@ -33,11 +33,13 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -194,6 +196,31 @@ class VidocqApplicationTest {
         assertFalse(Files.exists(command.portFile));
     }
 
+    /** A start interrupted while it waits stops the application and deletes its port and argument files. */
+    @Test
+    void anInterruptedStartStopsTheApplicationAndLeavesNoFile() throws IOException {
+        Path program = Files.writeString(dir.resolve("Silent.java"), SILENT);
+        List<Path> files = new ArrayList<>();
+        BiFunction<Path, Path, List<String>> command = (portFile, argFile) -> {
+            files.addAll(List.of(portFile, argFile));
+            return List.of(JAVA, "@" + argFile, program.toString(), portFile.toString());
+        };
+        Duration timeout = Duration.ofSeconds(30);
+        List<String> options = List.of("-Dvidocq.pool.password=s3cret");
+
+        Thread.currentThread().interrupt();
+        try {
+            var e = assertThrows(IllegalStateException.class,
+                    () -> VidocqApplication.start(options, command, timeout));
+            assertEquals("Interrupted while the application started", e.getMessage());
+        } finally {
+            assertTrue(Thread.interrupted(), "the start keeps the interrupt");
+        }
+
+        assertEquals(2, files.size());
+        assertTrue(files.stream().noneMatch(Files::exists), "a file outlived the start: " + files);
+    }
+
     /** A command that cannot be built, from a property without a value for one, starts nothing and leaves no file. */
     @Test
     void aCommandThatCannotBeBuiltLeavesNoPortFile() {
@@ -226,6 +253,58 @@ class VidocqApplicationTest {
         assertThrows(IllegalStateException.class, () -> VidocqApplication.start(command, timeout));
 
         assertEquals(PosixFilePermissions.fromString("rw-------"), permissions.get());
+    }
+
+    /** Writes the password the JVM got, then listens and writes its port as {@link #LISTENER} does. */
+    private static final String PASSWORD = WRITE_PORT + """
+            void main(String[] args) throws Exception {
+                java.nio.file.Files.writeString(java.nio.file.Path.of(args[1]),
+                        System.getProperty("vidocq.pool.password", ""));
+                try (var server = new java.net.ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress())) {
+                    writePort(args[0], server.getLocalPort());
+                    while (true) {
+                        server.accept().close();
+                    }
+                }
+            }
+            """;
+
+    /**
+     * The options reach the application through an argument file only its owner reads, which the command names in
+     * their place and which is deleted with the port file: on the command line, a dev service's password would be
+     * read by any local user with {@code ps} (BUG-20261219-42). A value keeps its blanks, quotes and backslashes.
+     */
+    @Test
+    void theOptionsReachTheApplicationThroughAnArgumentFileOnlyItsOwnerReads() throws Exception {
+        String secret = "s3cret \"quoted\" C:\\dir\\ #x";
+        Path program = Files.writeString(dir.resolve("Password.java"), PASSWORD);
+        Path seen = dir.resolve("seen.txt");
+        List<Path> files = new ArrayList<>();
+        AtomicReference<Set<PosixFilePermission>> permissions = new AtomicReference<>();
+        AtomicReference<List<String>> started = new AtomicReference<>();
+        BiFunction<Path, Path, List<String>> command = (portFile, argFile) -> {
+            files.addAll(List.of(portFile, argFile));
+            if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
+                try {
+                    permissions.set(Files.getPosixFilePermissions(argFile));
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }
+            started.set(List.of(JAVA, "@" + argFile, program.toString(), portFile.toString(), seen.toString()));
+            return started.get();
+        };
+
+        try (var _ = VidocqApplication.start(List.of("-Dvidocq.pool.password=" + secret), command,
+                Duration.ofSeconds(60))) {
+            assertEquals(secret, Files.readString(seen), "the application got the password");
+        }
+
+        assertTrue(started.get().stream().noneMatch(a -> a.contains("s3cret")), started.get().toString());
+        if (permissions.get() != null) {
+            assertEquals(PosixFilePermissions.fromString("rw-------"), permissions.get());
+        }
+        assertTrue(files.stream().noneMatch(Files::exists), "a file outlived the application: " + files);
     }
 
     /**

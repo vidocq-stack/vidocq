@@ -1461,6 +1461,14 @@ never reached the JVM it forks: `mvn vidocq:dev -Dvidocq.chappe.listener.default
 default port, silently. A `vidocq.dev.systemProperties` entry and the goal's own values (`vidocq.profile=dev`)
 win over the command line, as `vidocq.run.systemProperties` does for `vidocq:run`.
 
+Neither goal puts these system properties on the command line of the forked JVM, where any local user reads them
+with `ps`: they hold the dev services' passwords, and whatever secret `systemProperties` carries. They go to a Java
+argument file in the temporary directory, which the command line names as `@<file>` and which is deleted once the JVM
+exited or was stopped (BUG-20261219-42). Where the file system has POSIX permissions the file is created `rw-------`,
+so other accounts cannot read it; on Windows it gets the permissions of the temporary directory. A Maven killed
+outright (`kill -9`) deletes nothing: the file stays in the temporary directory, still `rw-------`. The order of the
+values, and which one wins, are unchanged.
+
 [#run-colours]
 === Colours in the forked JVM
 

@@ -333,6 +333,21 @@ as every test run, no reused container and no pinned port. Every run, under eith
 gets `-Dvidocq.dev.devServices=false`, so the test JVM never starts containers on each run. With dev services off for
 `vidocq:dev`, `-Dvidocq.dev.devServices=false` or in the application's files, the tests get none either.
 
+A run gets the keys of its dev services as `-D` arguments of its Maven, except the secrets: a key that names a password,
+a token or another secret, or a URL that holds credentials, would be read by any local user with `ps`
+(BUG-20261219-42). Those go to a properties file of `target/`, created `rw-------` where the file system has POSIX
+permissions and deleted once the run ended; a Maven killed outright leaves it there. The run's Maven gets its path
+alone, as `-Dvidocq.dev.secrets-file`, and the session listener of `vidocq-runtime-junit` reads it in the test JVM
+before the first test: each secret becomes a system property, unless the test JVM already has that property, from a
+`systemPropertyVariables` entry of the project for one, which wins.
+
+Without `vidocq-runtime-junit` among the test dependencies, nothing in the test JVM reads that file, and the run names
+it in `-Dsurefire.systemPropertiesFile` instead. Surefire then copies the secrets into the files of `target/surefire/`
+it hands its forked JVM, with the default permissions of new files, which other accounts of the machine may read while
+the tests run. The first run that does so says it, once. A `<systemPropertiesFile>` of the project's Surefire replaces
+the file, and its tests then get no secret; `vidocq:dev` and `vidocq:test` warn at start of such a setting, and of a
+`systemPropertyVariables` key that names a secret.
+
 Running `vidocq:dev` with its tests started costs a second set of containers while it runs. Until BUG-20261114-08, the tests
 used the application's containers, and a test that emptied a table emptied it in your dev database.
 

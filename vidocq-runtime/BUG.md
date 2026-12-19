@@ -310,6 +310,52 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   `vidocq`/`vidocq` by default, and the connection block still prints them; Grafana keeps its anonymous
   administrator, now reachable from this machine only; Testcontainers' Ryuk container, which Vidocq does not
   configure, still publishes its port on every interface (`TESTCONTAINERS_RYUK_DISABLED=true` starts none).
+## BUG-20261219-42 — Dev service passwords and configured system properties are on command lines any local user reads
+
+- **Date**: 2026-12-19
+- **Status**: FIXED (`fix/runtime-secrets-off-command-line`)
+- **Module**: `vidocq-runtime-maven-plugin` (`ChildJvm`, `TestRunner`, `SecretsRoute`, `OwnerOnlyFile`,
+  `VidocqDevMojo`, `VidocqTestMojo`); `vidocq-runtime-junit` (`ApplicationLaunch`, `VidocqApplication`,
+  `VidocqIntegrationTestExtension`, `VidocqTestSessionListener`, `DevSecrets`)
+- **Symptom**: three processes got their system properties as `-Dkey=value` arguments: the application JVM of
+  `vidocq:dev` and `vidocq:run` (the dev services' keys, `vidocq.pool[.<name>].password` among them, and the
+  `vidocq.dev.systemProperties` / `vidocq.run.systemProperties` of the build), the Maven of each continuous test run
+  (the dev services' keys), and the application JVM an `@VidocqIntegrationTest` starts (the dev services' keys and
+  `@VidocqIntegrationTest(properties)`). Any local user reads a process's arguments with `ps`, or in
+  `/proc/<pid>/cmdline` on Linux without `hidepid`: on a shared host, a configured dev database password, or a
+  secret passed through `systemProperties`, was readable by every account for as long as the process ran.
+- **Minimal repro**: `ChildJvmTest.system_properties_reach_the_child_through_an_argument_file_not_its_command_line`:
+  a child started with `vidocq.pool.password` had `-Dvidocq.pool.password=…` in its command.
+  `TestRunnerTest.aSecretOfTheDevKeysStaysOffTheCommandLine`: the Maven command held the password;
+  `ApplicationLaunchTest` and `VidocqApplicationTest`: the application command held every property of the test.
+- **Cause**: `ChildJvm.of`, `TestRunner.command` and `ApplicationLaunch.command` turned each property into a `-D`
+  argument; `TestRunner` already kept its command line out of the logs for that reason, but the process table showed
+  it.
+- **Fix**: the values go to a file created `rw-------` where the file system has POSIX permissions (elsewhere, the
+  permissions the directory gives a new file), deleted once the process ended; a file whose write fails is deleted
+  at once. A JVM gets a Java argument file (`@<file>`), named where the `-D` stood, so their order and the
+  last-one-wins rule are unchanged; its options are quoted, so a value keeps its blanks, quotes and backslashes.
+  `vidocq:dev` and `vidocq:run` write it in the temporary directory and delete it when the child exits or is stopped;
+  `@VidocqIntegrationTest` writes it next to its port file and deletes it with it. The Maven of a test run cannot read
+  an argument file, and Surefire must not carry the secrets either: it copies the properties of its forked JVM into
+  `target/surefire/` with the default permissions of new files. The dev keys that name a secret
+  (`SecretMasking.isSecret`), or whose value holds credentials, go to a properties file in the build directory,
+  deleted once the run ended; the run's Maven gets its path alone, `-Dvidocq.dev.secrets-file`, and
+  `VidocqTestSessionListener` loads it in the test JVM before the first test, setting each property the JVM does not
+  have yet. The other keys stay `-D` arguments. Without `vidocq-runtime-junit` (or `vidocq-runtime-junit-mockito`)
+  among the project's dependencies, nothing in the test JVM would read that file: the run names it in
+  `-Dsurefire.systemPropertiesFile` instead, and the first run that does so warns, once, that Surefire copies the
+  secrets into `target/surefire/`. `vidocq:dev` and `vidocq:test` warn at start of a `systemPropertiesFile` in the
+  project's Surefire configuration, global or of an execution, and of a `systemPropertyVariables` key that names a
+  secret.
+- **Behaviour change**: under continuous testing a secret dev key is no longer a user property of the run's Maven. A
+  value the test JVM already has, from a `systemPropertyVariables` entry of the project for one, wins over the dev
+  service's; before, the dev service's `-D` won. In the Surefire fallback, a `systemPropertiesFile` of the project
+  replaces the file, and its tests get no secret. The non-secret keys keep their place and their precedence.
+- **Not done**: the test JVM does not delete the file it read: Surefire may start several JVMs for one run
+  (`forkCount`, `reuseForks=false`), and each reads it; the plugin deletes it when the run ended. An interrupted wait
+  for a test run, or a Maven killed outright (`kill -9`), leaves the file in the build directory, or the argument file
+  in the temporary directory, still `rw-------`.
 
 ## BUG-20261218-03 — On Chappe, the REST stack ignored what the `Application` lists
 

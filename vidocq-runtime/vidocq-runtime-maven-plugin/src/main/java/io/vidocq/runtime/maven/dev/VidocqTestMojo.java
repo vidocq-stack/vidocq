@@ -183,7 +183,9 @@ public class VidocqTestMojo extends AbstractMojo {
     // package-private for the unit test.
     ContinuousTesting continuousTesting(Path projectDir, Map<String, String> testProps,
             Consumer<TestResults> onResult) {
-        return ContinuousTesting.forProject(projectDir, buildDir.toPath(), TestServices.fixed(testProps),
+        SecretsRoute.overrides(project).forEach(warning -> getLog().warn("Tests: " + warning));
+        return ContinuousTesting.forProject(projectDir, buildDir.toPath(),
+                TestServices.routed(TestServices.fixed(testProps), SecretsRoute.of(project, getLog()::warn)),
                 testOutputs(), onResult, getLog()::info, getLog()::warn);
     }
 
