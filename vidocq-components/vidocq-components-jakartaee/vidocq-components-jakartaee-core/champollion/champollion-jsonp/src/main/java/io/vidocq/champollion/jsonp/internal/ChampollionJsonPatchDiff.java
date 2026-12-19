@@ -54,12 +54,21 @@ final class ChampollionJsonPatchDiff {
     private ChampollionJsonPatchDiff() {}
 
     static JsonPatch diff(JsonStructure source, JsonStructure target) {
+        return diff(source, target, new PointerPath.Copied());
+    }
+
+    /**
+     * {@link #diff(JsonStructure, JsonStructure)}, with {@code copied} counting the characters the pointers cost: a
+     * pointer is the link of its parent and one token, and its text is written when something reads it
+     * (BUG-20261219-36).
+     */
+    static JsonPatch diff(JsonStructure source, JsonStructure target, PointerPath.Copied copied) {
         var ops = new ChampollionJsonArrayBuilder();
-        diffValue("", source, target, ops);
+        diffValue(PointerPath.root(copied), source, target, ops);
         return new ChampollionJsonPatch(ops.build());
     }
 
-    private static void diffValue(String pointer, JsonValue source, JsonValue target,
+    private static void diffValue(PointerPath pointer, JsonValue source, JsonValue target,
                                   ChampollionJsonArrayBuilder ops) {
         if (ChampollionJsonPatch.equalsByValue(source, target)) return;
 
@@ -74,12 +83,12 @@ final class ChampollionJsonPatchDiff {
     /** The two values compared at one pointer, deconstructed by structure type. */
     private record Pair(JsonValue source, JsonValue target) {}
 
-    private static void diffObject(String pointer, JsonObject source, JsonObject target,
+    private static void diffObject(PointerPath pointer, JsonObject source, JsonObject target,
                                    ChampollionJsonArrayBuilder ops) {
         var keys = new LinkedHashSet<String>(source.keySet());
         keys.addAll(target.keySet());
         for (String k : keys) {
-            String childPointer = pointer + "/" + escape(k);
+            PointerPath childPointer = pointer.child(escape(k));
             boolean inS = source.containsKey(k);
             boolean inT = target.containsKey(k);
             if (inS && !inT) {
@@ -92,7 +101,7 @@ final class ChampollionJsonPatchDiff {
         }
     }
 
-    private static void diffArray(String pointer, JsonArray source, JsonArray target,
+    private static void diffArray(PointerPath pointer, JsonArray source, JsonArray target,
                                   ChampollionJsonArrayBuilder ops) {
         // Simple approach: different sizes → emit a sequence of remove operations
         // (from the end) then add. Otherwise recurse position by position.
@@ -100,19 +109,19 @@ final class ChampollionJsonPatchDiff {
         int tn = target.size();
         int common = Math.min(sn, tn);
         for (int i = 0; i < common; i++) {
-            diffValue(pointer + "/" + i, source.get(i), target.get(i), ops);
+            diffValue(pointer.child(Integer.toString(i)), source.get(i), target.get(i), ops);
         }
         // Remove extra elements in source (from the end for stable indices).
         for (int i = sn - 1; i >= tn; i--) {
-            ops.add(removeOp(pointer + "/" + i));
+            ops.add(removeOp(pointer.child(Integer.toString(i))));
         }
         // Add extra elements in target.
         for (int i = sn; i < tn; i++) {
-            ops.add(addOp(pointer + "/" + i, target.get(i)));
+            ops.add(addOp(pointer.child(Integer.toString(i)), target.get(i)));
         }
     }
 
-    private static JsonObject addOp(String path, JsonValue value) {
+    private static JsonObject addOp(PointerPath path, JsonValue value) {
         return new ChampollionJsonObjectBuilder()
                 .add("op", "add")
                 .add("path", path)
@@ -120,14 +129,14 @@ final class ChampollionJsonPatchDiff {
                 .build();
     }
 
-    private static JsonObject removeOp(String path) {
+    private static JsonObject removeOp(PointerPath path) {
         return new ChampollionJsonObjectBuilder()
                 .add("op", "remove")
                 .add("path", path)
                 .build();
     }
 
-    private static JsonObject replaceOp(String path, JsonValue value) {
+    private static JsonObject replaceOp(PointerPath path, JsonValue value) {
         return new ChampollionJsonObjectBuilder()
                 .add("op", "replace")
                 .add("path", path)
