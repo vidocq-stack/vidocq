@@ -37,6 +37,7 @@ final class ServletRequestLimits {
     static final String MAX_CHUNKED_REQUEST_BODY_SIZE = "vidocq.servlet.max-chunked-request-body-size";
     static final String MAX_MULTIPART_PARTS = "vidocq.servlet.max-multipart-parts";
     static final String MAX_MULTIPART_PART_HEADER_SIZE = "vidocq.servlet.max-multipart-part-header-size";
+    static final String MAX_MULTIPART_PART_HEADERS = "vidocq.servlet.max-multipart-part-headers";
     static final String MAX_ACTIVE_SESSIONS = "vidocq.servlet.max-active-sessions";
     static final String MAX_SESSIONS_PER_PRINCIPAL = "vidocq.servlet.max-sessions-per-principal";
 
@@ -49,6 +50,7 @@ final class ServletRequestLimits {
         apply(config, MAX_CHUNKED_REQUEST_BODY_SIZE, Long::parseLong, builder::maxChunkedRequestBodySize);
         apply(config, MAX_MULTIPART_PARTS, Integer::parseInt, builder::maxMultipartParts);
         apply(config, MAX_MULTIPART_PART_HEADER_SIZE, Integer::parseInt, builder::maxMultipartPartHeaderSize);
+        apply(config, MAX_MULTIPART_PART_HEADERS, Integer::parseInt, builder::maxMultipartPartHeaders);
         apply(config, MAX_ACTIVE_SESSIONS, Integer::parseInt, builder::maxActiveSessions);
         apply(config, MAX_SESSIONS_PER_PRINCIPAL, Integer::parseInt, builder::maxSessionsPerPrincipal);
     }

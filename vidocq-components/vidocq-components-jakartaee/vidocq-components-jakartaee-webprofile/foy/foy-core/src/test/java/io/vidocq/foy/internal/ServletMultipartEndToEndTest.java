@@ -262,6 +262,34 @@ class ServletMultipartEndToEndTest {
         assertEquals(413, postMultipart(field("a", "too long") + end()).statusCode());
     }
 
+    /** A field part of a Content-Disposition and {@code extra} more header lines. */
+    private static String fieldWithHeaders(String name, int extra) {
+        return "--" + BOUNDARY + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n"
+                + "X-Extra: 1\r\n".repeat(extra) + "\r\nv\r\n";
+    }
+
+    /**
+     * BUG-20261219-46: a part of more header lines than the container allows makes {@code getPart} throw an
+     * {@code IllegalStateException}, and answers 413 when the servlet leaves it uncaught.
+     */
+    @Test
+    void tooManyHeaderLinesInAPartAreRefused() throws Exception {
+        RequestLimits twoLines = RequestLimits.DEFAULTS.withMaxMultipartPartHeaders(2);
+        start(servlet(req -> {
+            try {
+                return new String(req.getPart("a").getInputStream().readAllBytes(), UTF_8);
+            } catch (IllegalStateException e) {
+                return "IllegalStateException: " + e.getMessage();
+            }
+        }), new MultipartConfigElement(""), twoLines);
+        assertEquals("v", postMultipart(fieldWithHeaders("a", 1) + end()).body(), "two lines pass");
+        assertEquals("IllegalStateException: a part has more than 2 header lines",
+                postMultipart(fieldWithHeaders("a", 2) + end()).body());
+        server.stop();
+        start(partCounter(), new MultipartConfigElement(""), twoLines);
+        assertEquals(413, postMultipart(fieldWithHeaders("a", 2) + end()).statusCode());
+    }
+
     @Test
     void anUncaughtBodyCapAnswers413() throws Exception {
         start(partCounter(), new MultipartConfigElement(""), RequestLimits.DEFAULTS.withMaxChunkedRequestBodySize(256));

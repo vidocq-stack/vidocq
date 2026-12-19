@@ -86,7 +86,7 @@ class MultipartParameterSyntaxTest {
         String body = "--B\r\nContent-Disposition: form-data; name=\"f\"; filename=\"fallback.txt\"; filename*="
                 + extended + "\r\n\r\nv\r\n--B--\r\n";
         var parts = MultipartParser.parse(new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)), "B",
-                new MultipartParser.Limits(-1, -1, 1024, -1, 8192), new PartStorage(temp));
+                new MultipartParser.Limits(-1, -1, 1024, -1, 8192, -1), new PartStorage(temp));
         assertEquals(expected, parts.getFirst().getSubmittedFileName());
     }
 }

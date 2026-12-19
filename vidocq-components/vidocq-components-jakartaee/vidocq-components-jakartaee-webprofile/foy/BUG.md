@@ -66,6 +66,29 @@
 - Fix: the path and the Origin are cut at 128 characters in the line, and the line is a `WARNING` once a minute at
   most, the others at `DEBUG`, with the count of the ones held back on the next warning: the `WarningLimiter` that
   already rations the `UnavailableException` line, now in `foy-api` (package `io.vidocq.foy.spi.log`).
+
+## BUG-20261219-46 — Many short header lines in multipart parts keep many times the body size on the heap
+
+- Date: 2026-12-19.
+- Module: `foy-core` (`MultipartParser`, `RequestLimits`), `foy-chappe` (`FoyChappeBoot.Builder`), Vidocq's
+  `vidocq-runtime-foy-servlet-extension` (`ServletRequestLimits`).
+- Symptom: the multipart parser bounded the parts of a body (`maxMultipartParts`, 50) and the bytes of the header
+  section of a part (`maxMultipartPartHeaderSize`, 8 KiB), not its lines. Within those bounds a part could carry about
+  1,600 header lines of 5 bytes (`ab:` and CRLF), kept in the part as a `Header` and a string per line, and a map
+  entry per distinct name: about 400 KiB on the wire held several MiB on the heap, for as long as the client took to send the rest of the body,
+  on any servlet with a multipart configuration that calls `getParts()`, `getPart()` or `getParameter*`.
+- Repro: `MultipartParserTest.manyShortPartHeaderLinesAreRefusedByDefault` (`foy-core`): with the default limits, a
+  part of a `Content-Disposition` and 1,600 `ab:` lines (under 8 KiB) parsed without error.
+- Cause: `MultipartParser.readHeaders` kept every header line until the byte bound of the section; nothing counted
+  them.
+- Fix: a part holds at most 16 header lines by default, its `Content-Disposition` included (the bound Cassini's
+  multipart reader uses); one more fails the parse with `MultipartLimitException` before the line is kept, so
+  `getParts()` throws `IllegalStateException` and an uncaught one answers `413`, as the other multipart limits do.
+  New container limit `RequestLimits.maxMultipartPartHeaders` (`-1` lifts it, `0` is refused), set by
+  `FoyChappeBoot.Builder.maxMultipartPartHeaders(int)` and, on Vidocq, by the key
+  `vidocq.servlet.max-multipart-part-headers` (`FoyExtensionTest.theHeaderLinesOfAPartComeFromTheConfiguration`);
+  the seven-limit `RequestLimits` constructor keeps the default.
+- Behaviour change: a part of more than 16 header lines, which parsed before, is refused.
 - Status: Fixed.
 
 ## BUG-20261216-02 — A session listener that throws keeps the WebSocket container from closing a logged-out WebSocket

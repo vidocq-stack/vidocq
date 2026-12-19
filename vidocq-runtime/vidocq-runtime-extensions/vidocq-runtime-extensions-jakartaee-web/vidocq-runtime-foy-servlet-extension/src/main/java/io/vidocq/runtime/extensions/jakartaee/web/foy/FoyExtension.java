@@ -107,7 +107,7 @@ public final class FoyExtension implements VidocqExtension, StartupReportContrib
                 ServletRequestLimits.MAX_PARAMETER_COUNT, ServletRequestLimits.MAX_FORM_BODY_SIZE,
                 ServletRequestLimits.MAX_CHUNKED_REQUEST_BODY_SIZE, ServletRequestLimits.MAX_MULTIPART_PARTS,
                 ServletRequestLimits.MAX_MULTIPART_PART_HEADER_SIZE, ServletRequestLimits.MAX_ACTIVE_SESSIONS,
-                ServletRequestLimits.MAX_SESSIONS_PER_PRINCIPAL);
+                ServletRequestLimits.MAX_SESSIONS_PER_PRINCIPAL, ServletRequestLimits.MAX_MULTIPART_PART_HEADERS);
     }
 
     @Override

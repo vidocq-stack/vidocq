@@ -100,4 +100,20 @@ class RequestLimitsTest {
                 new RequestLimits(10L * 1024 * 1024, 2L * 1024 * 1024, 50, 8 * 1024, 1000, 10_000),
                 "the six-limit constructor keeps the default bound");
     }
+
+    /** BUG-20261219-46: the header lines of a multipart part are bounded by default. */
+    @Test
+    void theHeaderLinesOfAPartAreBoundedByDefault() {
+        assertEquals(16, RequestLimits.DEFAULTS.maxMultipartPartHeaders());
+        assertEquals(-1, RequestLimits.DEFAULTS.withMaxMultipartPartHeaders(-1).maxMultipartPartHeaders());
+        assertThrows(IllegalArgumentException.class, () -> RequestLimits.DEFAULTS.withMaxMultipartPartHeaders(0));
+        assertThrows(IllegalArgumentException.class, () -> RequestLimits.DEFAULTS.withMaxMultipartPartHeaders(-2));
+        var other = RequestLimits.DEFAULTS.withMaxMultipartPartHeaders(4);
+        assertEquals(4, other.withMaxFormBodySize(1).withMaxChunkedRequestBodySize(1).withMaxMultipartParts(1)
+                .withMaxMultipartPartHeaderSize(1).withMaxParameterCount(1).withMaxActiveSessions(5)
+                .withMaxSessionsPerPrincipal(2).maxMultipartPartHeaders(), "the other withers keep it");
+        assertEquals(RequestLimits.DEFAULTS,
+                new RequestLimits(10L * 1024 * 1024, 2L * 1024 * 1024, 50, 8 * 1024, 1000, 10_000, 10),
+                "the seven-limit constructor keeps the default bound");
+    }
 }

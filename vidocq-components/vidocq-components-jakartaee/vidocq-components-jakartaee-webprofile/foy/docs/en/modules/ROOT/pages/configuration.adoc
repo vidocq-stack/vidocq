@@ -706,6 +706,11 @@ They protect the memory of the server. Alone, they are methods of the builder; w
 | 8 KiB
 | The largest header of one part, in bytes.
 
+| `maxMultipartPartHeaders(int)` [.tag-new]#NEW#
+| `vidocq.servlet.max-multipart-part-headers`
+| `16`
+| The most header lines of one part, its `Content-Disposition` included. Beyond: `getParts()` throws an `IllegalStateException`, a `413` when nobody catches it. `-1`: no limit.
+
 | `maxChunkedRequestBodySize(long)`
 | `vidocq.servlet.max-chunked-request-body-size`
 | 10 MiB

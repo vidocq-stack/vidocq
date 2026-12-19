@@ -412,7 +412,7 @@ After a successful parse, the rest of the body (the epilogue after the closing d
 
 === Container request body limits
 
-`FoyChappeBoot` sets five container ceilings that apply to every application it deploys, whatever their `@MultipartConfig`:
+`FoyChappeBoot` sets six container ceilings that apply to every application it deploys, whatever their `@MultipartConfig`:
 
 [source,java]
 ----
@@ -422,6 +422,7 @@ FoyChappeBoot.builder()
         .maxParameterCount(200)             // default 1000, query string and body together
         .maxChunkedRequestBodySize(-1)      // default 10 MiB; -1 lifts the ceiling
         .maxMultipartPartHeaderSize(4096)   // default 8 KiB
+        .maxMultipartPartHeaders(8)         // default 16 header lines per part (NEW)
         // ...
 ----
 

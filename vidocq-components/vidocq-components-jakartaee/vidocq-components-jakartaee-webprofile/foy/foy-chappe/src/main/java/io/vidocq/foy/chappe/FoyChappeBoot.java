@@ -526,6 +526,17 @@ public final class FoyChappeBoot {
         }
 
         /**
+         * Header lines of one multipart part: 16 by default, {@code -1} for no ceiling (the header size alone then
+         * bounds them). Beyond, {@code getParts()} throws {@code IllegalStateException}.
+         *
+         * @throws IllegalArgumentException when {@code lines} is {@code 0} or below {@code -1}
+         */
+        public Builder maxMultipartPartHeaders(int lines) {
+            this.requestLimits = requestLimits.withMaxMultipartPartHeaders(lines);
+            return this;
+        }
+
+        /**
          * Request parameters, the query string, a form body and multipart fields together, each value
          * counting once: 1,000 by default (Tomcat's {@code maxParameterCount}, Jetty's
          * {@code maxFormKeys}), {@code -1} for no ceiling. Beyond, {@code getParameter*} throws

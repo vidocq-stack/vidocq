@@ -19,6 +19,7 @@
  */
 package io.vidocq.foy.internal.http;
 
+import jakarta.servlet.MultipartConfigElement;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -37,7 +38,7 @@ class MultipartParserTest {
 
     @TempDir Path temp;
 
-    private static final MultipartParser.Limits OPEN = new MultipartParser.Limits(-1, -1, 1024, -1, 8192);
+    private static final MultipartParser.Limits OPEN = new MultipartParser.Limits(-1, -1, 1024, -1, 8192, -1);
 
     private List<PartImpl> parse(String body, String boundary, MultipartParser.Limits limits) throws IOException {
         return parse(new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)), boundary, limits);
@@ -239,14 +240,14 @@ class MultipartParserTest {
 
     @Test
     void tooManyPartsAreRefused() {
-        var limits = new MultipartParser.Limits(-1, -1, 1024, 2, 8192);
+        var limits = new MultipartParser.Limits(-1, -1, 1024, 2, 8192, -1);
         String body = field("B", "a", "1") + field("B", "b", "2") + field("B", "c", "3") + "--B--\r\n";
         assertThrows(MultipartLimitException.class, () -> parse(body, "B", limits));
     }
 
     @Test
     void oversizedPartHeadersAreRefused() {
-        var limits = new MultipartParser.Limits(-1, -1, 1024, -1, 64);
+        var limits = new MultipartParser.Limits(-1, -1, 1024, -1, 64, -1);
         String body = "--B\r\nContent-Disposition: form-data; name=\"a\"\r\nX-Long: " + "y".repeat(100) + "\r\n\r\nv\r\n--B--\r\n";
         assertThrows(MultipartLimitException.class, () -> parse(body, "B", limits));
         var endlessHeader = endless("--B\r\nX-Endless: ");
@@ -254,30 +255,62 @@ class MultipartParserTest {
                 () -> parse(endlessHeader, "B", limits), "an endless header line stops at the limit");
     }
 
+    /** A part of {@code extra} header lines of 5 bytes ({@code ab:} and CRLF) after its Content-Disposition. */
+    private static String manyHeaderLines(int extra) {
+        return "--B\r\nContent-Disposition: form-data; name=\"a\"\r\n" + "ab:\r\n".repeat(extra) + "\r\nv\r\n--B--\r\n";
+    }
+
+    /**
+     * BUG-20261219-46: within the byte bound of a header section, many short lines kept many times their size on the
+     * heap, a {@code Header} and a string per line, and a map entry per distinct name. By default a part holds at
+     * most 16 header lines.
+     */
+    @Test
+    void manyShortPartHeaderLinesAreRefusedByDefault() throws IOException {
+        var limits = MultipartParser.Limits.of(new MultipartConfigElement(""), RequestLimits.DEFAULTS);
+        String flood = manyHeaderLines(1600);
+        assertTrue(flood.length() < 8 * 1024, "within the 8 KiB of a header section");
+        var refused = assertThrows(MultipartLimitException.class, () -> parse(flood, "B", limits));
+        assertEquals("a part has more than 16 header lines", refused.getMessage());
+        assertEquals(1, parse(manyHeaderLines(15), "B", limits).size(), "16 lines, the disposition included, pass");
+        String seventeenLines = manyHeaderLines(16);
+        assertThrows(MultipartLimitException.class, () -> parse(seventeenLines, "B", limits));
+    }
+
+    @Test
+    void theHeaderLineBoundIsTheContainerOneAndMinusOneLiftsIt() throws IOException {
+        var two = MultipartParser.Limits.of(new MultipartConfigElement(""),
+                RequestLimits.DEFAULTS.withMaxMultipartPartHeaders(2));
+        assertEquals(1, parse(manyHeaderLines(1), "B", two).size());
+        String threeLines = manyHeaderLines(2);
+        assertThrows(MultipartLimitException.class, () -> parse(threeLines, "B", two));
+        assertEquals(1, parse(manyHeaderLines(1600), "B", OPEN).size(), "-1: only the bytes bound the section");
+    }
+
     @Test
     void maxFileSizeIsEnforcedWhileStreaming() {
-        var limits = new MultipartParser.Limits(1024, -1, 0, -1, 8192);
+        var limits = new MultipartParser.Limits(1024, -1, 0, -1, 8192, -1);
         var endlessFile = endless("--B\r\nContent-Disposition: form-data; name=\"f\"; filename=\"f\"\r\n\r\n");
         assertThrows(MultipartLimitException.class, () -> parse(endlessFile, "B", limits));
     }
 
     @Test
     void maxRequestSizeIsEnforcedWhileStreaming() {
-        var limits = new MultipartParser.Limits(-1, 64 * 1024, 0, -1, 8192);
+        var limits = new MultipartParser.Limits(-1, 64 * 1024, 0, -1, 8192, -1);
         var endlessFile = endless("--B\r\nContent-Disposition: form-data; name=\"f\"; filename=\"f\"\r\n\r\n");
         assertThrows(MultipartLimitException.class, () -> parse(endlessFile, "B", limits));
     }
 
     @Test
     void contentAboveTheThresholdSpillsAndBelowStaysInMemory() throws IOException {
-        var limits = new MultipartParser.Limits(-1, -1, 4, -1, 8192);
+        var limits = new MultipartParser.Limits(-1, -1, 4, -1, 8192, -1);
         parse(field("B", "small", "abc") + field("B", "big", "0123456789") + "--B--\r\n", "B", limits);
         assertEquals(1, count(temp));
     }
 
     @Test
     void aFailedParseDeletesItsTemporaryFiles() throws IOException {
-        var limits = new MultipartParser.Limits(-1, -1, 0, -1, 8192);
+        var limits = new MultipartParser.Limits(-1, -1, 0, -1, 8192, -1);
         String body = field("B", "complete", "spilled") + "--B\r\nContent-Disposition: form-data; name=\"cut\"\r\n\r\nalso spilled";
         assertThrows(MalformedMultipartException.class, () -> parse(body, "B", limits));
         assertEquals(0, count(temp));

@@ -162,6 +162,9 @@ class FoyChappeBootTest {
                 .maxMultipartParts(5).maxMultipartPartHeaderSize(256).maxParameterCount(20).build().orElseThrow()) {
             assertEquals(new RequestLimits(1024, 512, 5, 256, 20), mounted.deployment().servletContext().requestLimits());
         }
+        try (var mounted = plainApp(null).contextPath("/").maxMultipartPartHeaders(4).build().orElseThrow()) {
+            assertEquals(4, mounted.deployment().servletContext().requestLimits().maxMultipartPartHeaders());
+        }
     }
 
     /** BUG-20261206-110: the live session limit is set on the builder and reaches the session manager. */
@@ -197,6 +200,7 @@ class FoyChappeBootTest {
         assertThrows(IllegalArgumentException.class, () -> b.maxFormBodySize(-2));
         assertThrows(IllegalArgumentException.class, () -> b.maxMultipartParts(0));
         assertThrows(IllegalArgumentException.class, () -> b.maxMultipartPartHeaderSize(0));
+        assertThrows(IllegalArgumentException.class, () -> b.maxMultipartPartHeaders(0));
         assertThrows(IllegalArgumentException.class, () -> b.maxParameterCount(0));
         assertThrows(IllegalArgumentException.class, () -> b.maxActiveSessions(0));
         assertDoesNotThrow(() -> b.maxChunkedRequestBodySize(-1).maxFormBodySize(-1).maxMultipartParts(-1)

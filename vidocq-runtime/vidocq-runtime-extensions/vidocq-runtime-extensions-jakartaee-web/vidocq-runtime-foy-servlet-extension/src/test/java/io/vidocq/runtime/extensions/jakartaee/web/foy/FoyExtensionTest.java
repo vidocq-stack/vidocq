@@ -232,6 +232,33 @@ class FoyExtensionTest {
         }
     }
 
+    /**
+     * BUG-20261219-46: the bound on the header lines of a multipart part is configurable on the runtime, keeps Foy's
+     * default of 16 unset, and a value that is not -1 or a positive count stops the start.
+     */
+    @Test
+    void theHeaderLinesOfAPartComeFromTheConfiguration(@TempDir Path root) throws Exception {
+        try (FoyChappeBoot.Mounted defaults = FoyDeployments.deploy(null, loaderWith(root, WEB_XML), null,
+                1800, "UTF-8", config(Map.of())).orElseThrow()) {
+            assertEquals(16, defaults.deployment().servletContext().requestLimits().maxMultipartPartHeaders());
+        }
+        try (FoyChappeBoot.Mounted mounted = FoyDeployments.deploy(null, loaderWith(root, WEB_XML), null,
+                1800, "UTF-8", config(Map.of("vidocq.servlet.max-multipart-part-headers", " 32 "))).orElseThrow()) {
+            assertEquals(32, mounted.deployment().servletContext().requestLimits().maxMultipartPartHeaders());
+        }
+        ClassLoader loader = loaderWith(root, WEB_XML);
+        VidocqConfig zero = config(Map.of("vidocq.servlet.max-multipart-part-headers", "0"));
+        var refused = assertThrows(IllegalArgumentException.class,
+                () -> FoyDeployments.deploy(null, loader, null, 1800, "UTF-8", zero));
+        assertTrue(refused.getMessage().startsWith("vidocq.servlet.max-multipart-part-headers: "),
+                refused.getMessage());
+        VidocqConfig text = config(Map.of("vidocq.servlet.max-multipart-part-headers", "many"));
+        var notANumber = assertThrows(IllegalArgumentException.class,
+                () -> FoyDeployments.deploy(null, loader, null, 1800, "UTF-8", text));
+        assertEquals("vidocq.servlet.max-multipart-part-headers must be a number, got 'many'",
+                notANumber.getMessage());
+    }
+
     /** BUG-20261206-110: the live session limit is configurable on the runtime, and keeps Foy's default unset. */
     @Test
     void theLiveSessionLimitComesFromTheConfiguration(@TempDir Path root) throws Exception {

@@ -55,16 +55,16 @@ public final class MultipartParser {
 
     /**
      * The limits of one parse ({@code -1}: none): the servlet's {@code maxFileSize},
-     * {@code maxRequestSize} and {@code fileSizeThreshold}, the container's part count and part
-     * header size.
+     * {@code maxRequestSize} and {@code fileSizeThreshold}, the container's part count, part
+     * header size and header lines per part.
      */
     public record Limits(long maxFileSize, long maxRequestSize, int fileSizeThreshold, int maxParts,
-                         int maxPartHeaderSize) {
+                         int maxPartHeaderSize, int maxPartHeaders) {
 
         public static Limits of(MultipartConfigElement config, RequestLimits container) {
             return new Limits(config.getMaxFileSize(), config.getMaxRequestSize(),
                     Math.max(0, config.getFileSizeThreshold()), container.maxMultipartParts(),
-                    container.maxMultipartPartHeaderSize());
+                    container.maxMultipartPartHeaderSize(), container.maxMultipartPartHeaders());
         }
     }
 
@@ -112,7 +112,7 @@ public final class MultipartParser {
                     throw new MultipartLimitException("the request has more than " + limits.maxParts() + " parts");
                 }
                 seen++;
-                List<PartImpl.Header> headers = readHeaders(in, limits.maxPartHeaderSize());
+                List<PartImpl.Header> headers = readHeaders(in, limits.maxPartHeaderSize(), limits.maxPartHeaders());
                 Disposition disposition = Disposition.of(headers);
                 if (disposition == null) {
                     if (!scanner.scan(in, null, false)) throw new MalformedMultipartException("truncated multipart body");
@@ -147,8 +147,14 @@ public final class MultipartParser {
         throw new MalformedMultipartException("malformed delimiter line");
     }
 
-    /** The header section of a part, up to its blank line, at most {@code maxBytes} bytes (CRLFs included). */
-    private static List<PartImpl.Header> readHeaders(CountingReader in, int maxBytes) throws IOException {
+    /**
+     * The header section of a part, up to its blank line, at most {@code maxBytes} bytes (CRLFs included) and
+     * {@code maxLines} lines ({@code -1}: no bound on the lines). A line beyond is refused before it is kept: within
+     * the bytes, many short lines held a {@code Header} and a string per line, and a map entry per distinct name
+     * (BUG-20261219-46).
+     */
+    private static List<PartImpl.Header> readHeaders(CountingReader in, int maxBytes, int maxLines)
+            throws IOException {
         var headers = new ArrayList<PartImpl.Header>();
         var line = new ByteArrayOutputStream();
         int total = 0;
@@ -156,6 +162,9 @@ public final class MultipartParser {
             line.reset();
             total = readHeaderLine(in, line, total, maxBytes);
             if (line.size() == 0) return headers;
+            if (maxLines >= 0 && headers.size() == maxLines) {
+                throw new MultipartLimitException("a part has more than " + maxLines + " header lines");
+            }
             headers.add(parseHeader(line.toByteArray()));
         }
     }
