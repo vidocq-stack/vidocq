@@ -412,11 +412,14 @@ public abstract sealed class CodedInputStream {
             skipGroupContent(fieldNumber, null);
             return;
         }
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        CodedOutputStream content = CodedOutputStream.newInstance(bytes);
-        skipGroupContent(fieldNumber, content);
-        content.flush();
-        byte[] recorded = bytes.toByteArray();
+        if (groupBytes == null) {
+            groupBytes = new ByteArrayOutputStream();
+            groupEncoder = CodedOutputStream.newInstance(groupBytes, GROUP_BUFFER_SIZE);
+        }
+        groupBytes.reset();
+        skipGroupContent(fieldNumber, groupEncoder);
+        groupEncoder.flush();
+        byte[] recorded = groupBytes.toByteArray();
         if (unknownFields instanceof UnknownFieldSet.Builder builder) {
             // Balanced already: read here, field by field. The public recordGroup checks it again.
             builder.recordReadGroup(fieldNumber, recorded);
@@ -424,6 +427,16 @@ public abstract sealed class CodedInputStream {
             unknownFields.recordGroup(fieldNumber, recorded);
         }
     }
+
+    private static final int GROUP_BUFFER_SIZE = 64;
+
+    /**
+     * Where a recorded group is re-encoded: one pair for the whole stream, as groups are skipped one at a time, so a
+     * group costs what it holds and not a buffer of its own.
+     */
+    private ByteArrayOutputStream groupBytes;
+
+    private CodedOutputStream groupEncoder;
 
     /** Reads up to the END_GROUP of {@code fieldNumber}, writing what it reads to {@code content} if not null. */
     private void skipGroupContent(int fieldNumber, CodedOutputStream content) throws IOException {

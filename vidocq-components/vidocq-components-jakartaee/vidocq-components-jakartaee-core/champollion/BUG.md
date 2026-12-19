@@ -6,6 +6,27 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261219-31 — Protobuf: each unknown group that is kept allocates a 4 KiB encoder buffer
+
+- **Date**: 2026-12-19
+- **Status**: FIXED (branch `fix/champollion-protobuf-jsonb-accessors`).
+- **Module**: `champollion-protobuf` (`CodedInputStream.skipGroup`).
+- **Symptom**: parsing a message that keeps its unknown fields (an `UnknownFieldSet unknownFields` component) allocates
+  a 4 KiB buffer for each unknown group, whatever its size: a group of two bytes on the wire (`7B 7C`) costs
+  about two thousand times its size, and a request body made of such groups allocates gigabytes in short-lived
+  garbage.
+- **Minimal reproduction**: `UnknownGroupAllocationTest` (`champollion-protobuf`): 2,000 empty groups skipped into an
+  `UnknownFieldSet.Builder`, from an array and from a stream; the bytes allocated by the thread, per group, must stay
+  under 1 KiB.
+- **Cause**: `skipGroup` created a `ByteArrayOutputStream` and a `CodedOutputStream` over it (a `byte[4096]` buffer)
+  for every group it recorded.
+- **Fix**: the stream keeps one such pair, created at the first recorded group, with a 64-byte buffer, and resets it
+  at each group: groups are skipped one at a time, never inside one another, so a group costs what it holds.
+- **Verification**: the test above, red before the fix and green after it; `UnknownGroupTest`, `UnknownFieldSetTest`
+  and `CodedInputStreamTest` unchanged and green.
+
+---
+
 ## BUG-20261216-04 — JSON-B: a `float`, a `null` into a primitive and `@JsonbPropertyOrder` on a record
 
 - **Date**: 2026-12-16
