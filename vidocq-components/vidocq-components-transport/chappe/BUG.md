@@ -30,6 +30,22 @@ cause hypothesis, and status.
   the filters added before it, and now sits after them, as it does for the routes registered after it. A root
   filter added after a mount now guards it.
 
+## BUG-20261219-12 — The log of a connection's I/O error wrote the exception message as it came
+
+- **Date**: 2026-12-19
+- **Status**: FIXED on `fix/chappe-log-hardening`
+- **Module**: `chappe-core` (`ChappeServer.connectionErrorText`)
+- **Symptom**: when a connection ended with an I/O error, such as a TLS handshake the JSSE provider refused, the
+  DEBUG line of the server appended `getMessage()` as it was. A handshake failure can quote what the client sent (a
+  server name it refused), so a client could put a CR LF and a line of its own in the log, or a control sequence for
+  the terminal of whoever reads it. `HttpConnection` and `Http2Connection` already escape the same kind of text.
+- **Minimal repro**: `ConnectionErrorTextTest.controlCharactersOfTheMessageAreEscaped`: a message with a CR LF and an
+  ESC was written with them in the line.
+- **Cause**: the one log line of `ChappeServer` that carries client-shaped text did not go through `LogText`.
+- **Fix**: the message goes through `LogText.escaped`, cut after 256 characters (`HandlerFailureLog.MESSAGE_MAX`),
+  as in the HTTP/1.1 and HTTP/2 connections. `io.vidocq.chappe.api.internal` is exported to `io.vidocq.chappe.core`
+  too.
+
 ## BUG-20261219-11 — A refused WebSocket handshake wrote a WARNING with the whole origin and path, with no ration
 
 - **Date**: 2026-12-19

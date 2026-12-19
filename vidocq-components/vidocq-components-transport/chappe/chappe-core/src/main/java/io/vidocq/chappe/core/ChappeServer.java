@@ -45,6 +45,8 @@ import io.vidocq.chappe.api.ChappeException;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Server;
 import io.vidocq.chappe.api.ServerConfig;
+import io.vidocq.chappe.api.internal.HandlerFailureLog;
+import io.vidocq.chappe.api.internal.LogText;
 import io.vidocq.chappe.http.BoundedReads;
 import io.vidocq.chappe.http.ByteBufferPool;
 import io.vidocq.chappe.http.ConnectionInfo;
@@ -481,7 +483,7 @@ final class ChappeServer implements Server {
             // HTTP/2 connection, whose buffers only its own thread uses.
             reusable = true;
             ended = true;
-            LOG.log(System.Logger.Level.DEBUG, () -> "I/O error on connection, closing: " + e.getMessage());
+            LOG.log(System.Logger.Level.DEBUG, () -> connectionErrorText(e));
             closeQuietly(channel);
         } finally {
             if (!ended) {
@@ -503,6 +505,14 @@ final class ChappeServer implements Server {
         } catch (IOException _) {
             // best-effort, connection already lost
         }
+    }
+
+    /**
+     * The log line of an I/O error that ended a connection. Its message may carry what the client sent (a failed TLS
+     * handshake quotes the name it refused): escaped and cut, so that the client cannot write lines of the log.
+     */
+    static String connectionErrorText(IOException e) {
+        return "I/O error on connection, closing: " + LogText.escaped(e.getMessage(), HandlerFailureLog.MESSAGE_MAX);
     }
 
     /**
