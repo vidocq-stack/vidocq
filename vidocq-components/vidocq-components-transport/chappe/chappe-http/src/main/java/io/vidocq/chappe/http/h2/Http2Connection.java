@@ -718,8 +718,11 @@ public final class Http2Connection {
         }
 
         // A stream this endpoint reset: the peer may have sent HEADERS (trailers) before it saw the
-        // RST_STREAM. Ignored, but decoded: the block may update the HPACK dynamic table (§5.1).
+        // RST_STREAM. Ignored, but decoded: the block may update the HPACK dynamic table (§5.1). A frame that serves
+        // no request, and the peer may repeat it as long as the id is remembered: it counts against the budget
+        // (BUG-20261219-19).
         if (resetStreams.contains(streamId)) {
+            countControlFrame();
             discardHeaderBlock(streamId, frame);
             return;
         }
@@ -984,8 +987,13 @@ public final class Http2Connection {
         // close cancels it (BUG-20261203-23).
         if (!deadlines.streamServed(streamId)) {
             // The server stops: a stream past the last its GOAWAY named is refused, which a client may retry
-            // (RFC 9113 §6.8, BUG-20261211-65). Otherwise a deadline passed, and the close cancels it.
-            if (drainBegun.get()) resetStream(stream, Http2ErrorCode.REFUSED_STREAM);
+            // (RFC 9113 §6.8, BUG-20261211-65). It costs a RST_STREAM and serves nothing: a client that goes on
+            // opening them after the GOAWAY counts against the budget (BUG-20261219-19). Otherwise a deadline
+            // passed, and the close cancels it.
+            if (drainBegun.get()) {
+                countControlFrame();
+                resetStream(stream, Http2ErrorCode.REFUSED_STREAM);
+            }
             return;
         }
         // Counted from here to the end of the handler, whatever happens to the stream (BUG-20261203-19).

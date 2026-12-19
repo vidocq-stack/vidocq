@@ -26,6 +26,28 @@ cause hypothesis, and status.
   as for the connection's budget, unless it inflates to 64 KiB or less. Default 256 MiB, eight connection budgets;
   system property `io.vidocq.chappe.grpc.serverInflateBudget`, in bytes, read once, like the connection's
   `io.vidocq.chappe.grpc.inflateBudget` it complements (neither is a `ServerConfig` setting).
+## BUG-20261219-19 — HTTP/2: HEADERS on a reset stream, and streams opened after the GOAWAY of a stop, were not counted
+
+- **Date**: 2026-12-19
+- **Status**: FIXED on `fix/chappe-http2-head-and-refused-streams`
+- **Module**: `chappe-http` (`Http2Connection.handleHeaders`, `Http2Connection.completeHeaders`)
+- **Symptom**: two kinds of HEADERS frame cost the server work, and no budget of the connection counted them. A HEADERS
+  frame on a stream the server had reset (an early response that ended the stream with `RST_STREAM(NO_ERROR)`, a
+  malformed request) was copied, HPACK-decoded and dropped, with a new `Http2Stream` allocated for it, and a client
+  could repeat it on the same stream id for as long as the server remembered it. While the server was stopping, each
+  stream a client opened after the `GOAWAY` was decoded and answered with a flushed `RST_STREAM(REFUSED_STREAM)`, with
+  nothing to end the connection before the grace period did, and each earned the client one free frame of an unknown
+  type.
+- **Minimal repro**: `Http2UnservedStreamBudgetTest.aFloodOfHeadersOnAResetStreamEndsTheConnection` and
+  `aFloodOfStreamsOpenedAfterTheStopEndsTheConnection`: 20,000 frames, and the connection was still open.
+- **Cause**: `handleHeaders` returned from the reset-stream branch, and `completeHeaders` from the refusal at stop,
+  without `countControlFrame()`, which every other refusal calls.
+- **Fix**: both count one frame of the budget of frames that serve no request (`PeerBudget`, 1,000 in a burst, 100 per
+  second); past it the connection ends with `GOAWAY(ENHANCE_YOUR_CALM)`. The header block is still decoded, as RFC 9113
+  §4.3 requires: `aFewHeadersOnAResetStreamAreIgnoredAndTheTableStaysInStep` and
+  `aFewStreamsOpenedAfterTheStopAreRefusedAndTheTableStaysInStep` check that the dynamic table the next request refers
+  to is the one the client built.
+
 ## BUG-20261219-18 — HTTP/2: a `HEAD` answered with a body of unknown length ran the whole body and dropped it
 
 - **Date**: 2026-12-19
