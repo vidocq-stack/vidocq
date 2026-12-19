@@ -108,9 +108,10 @@ public final class VidocqIntegrationTestExtension implements BeforeAllCallback, 
                 warning -> LOG.log(System.Logger.Level.WARNING, warning));
         String java = ProcessHandle.current().info().command()
                 .orElse(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+        List<String> options = ApplicationLaunch.options(properties);
         try {
-            return VidocqApplication.start(
-                    portFile -> ApplicationLaunch.command(java, layout, module, properties, portFile),
+            return VidocqApplication.start(options,
+                    (portFile, argFile) -> ApplicationLaunch.command(java, layout, module, argFile, portFile),
                     Duration.ofSeconds(settings.startupTimeoutSeconds()));
         } catch (IOException e) {
             throw new UncheckedIOException("Could not start the application module " + module, e);

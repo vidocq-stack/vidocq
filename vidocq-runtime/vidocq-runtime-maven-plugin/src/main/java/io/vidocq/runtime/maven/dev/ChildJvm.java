@@ -38,6 +38,13 @@ import java.util.concurrent.TimeUnit;
  * <p>{@link #stop(Duration)} sends a SIGTERM-equivalent ({@link Process#destroy()})
  * and waits for the screed drain to complete. If the child has not exited after
  * the grace period, {@link Process#destroyForcibly()} takes over.</p>
+ *
+ * <p>The system properties of the launch, a dev service's password among them, go to an argument file of the temporary
+ * directory, created {@code rw-------} where the file system has POSIX permissions, which the command line names in
+ * their place and which is deleted once the child exited or was stopped: on the command line, any local user would
+ * read them with {@code ps} (BUG-20261219-42). The {@code java} launcher reads that file itself, so it must outlive
+ * the start. A Maven killed outright ({@code SIGKILL}) deletes nothing: the file stays in the temporary directory,
+ * still {@code rw-------}.</p>
  */
 public final class ChildJvm {
 
@@ -45,11 +52,19 @@ public final class ChildJvm {
     private static final String JAVA_BIN = resolveJavaBin();
 
     private final ProcessBuilder builder;
+    /** The {@code -D} options of the argument file, and where the command line names that file. */
+    private final List<String> options;
+    private final int optionsAt;
     private Process process;
+    private Path argFile;
+    /** Completes with the exit code once the child exited and its argument file was deleted. */
+    private CompletableFuture<Integer> ended;
     private volatile boolean stoppedByHost;
 
-    private ChildJvm(ProcessBuilder builder) {
+    private ChildJvm(ProcessBuilder builder, List<String> options, int optionsAt) {
         this.builder = builder;
+        this.options = List.copyOf(options);
+        this.optionsAt = optionsAt;
     }
 
     /**
@@ -120,10 +135,12 @@ public final class ChildJvm {
         // The common pool's workers get the application's loader (BUG-20261118-93); a -D of the caller comes after,
         // and wins.
         command.add(io.vidocq.runtime.maven.CommonPoolOption.OPTION);
-        // System properties — at minimum -Dvidocq.profile=dev (caller injects it).
+        // System properties — at minimum -Dvidocq.profile=dev (caller injects it): the argument file, named here.
+        List<String> options = new ArrayList<>();
         for (Map.Entry<String, String> e : systemProps.entrySet()) {
-            command.add("-D" + e.getKey() + "=" + e.getValue());
+            options.add("-D" + e.getKey() + "=" + e.getValue());
         }
+        int optionsAt = command.size();
         if (layerMode) {
             command.add("-Dvidocq.app.path=" + joinPath(appPath));
             applicationOption(mainModule, mainClass).ifPresent(command::add);
@@ -162,17 +179,36 @@ public final class ChildJvm {
                 .directory(workingDir.toFile())
                 .redirectErrorStream(true)
                 .inheritIO();
-        return new ChildJvm(pb);
+        return new ChildJvm(pb, options, optionsAt);
     }
 
-    /** The assembled command line (tests). */
+    /**
+     * The assembled command line (tests): once {@link #start()} wrote the argument file, it names it where the system
+     * properties stand; before, they are not on it.
+     */
     public List<String> command() {
         return List.copyOf(builder.command());
     }
 
     /** Start the child process. Returns the spawned PID for logging. */
     public long start() throws IOException {
-        process = builder.start();
+        Path file = options.isEmpty() ? null : OwnerOnlyFile.argFile(options);
+        if (file != null) {
+            List<String> command = new ArrayList<>(builder.command());
+            command.add(optionsAt, "@" + file);
+            builder.command(command);
+        }
+        try {
+            process = builder.start();
+        } catch (IOException e) {
+            OwnerOnlyFile.delete(file);
+            throw e;
+        }
+        argFile = file;
+        ended = process.onExit().thenApply(exited -> {
+            OwnerOnlyFile.delete(file);
+            return exited.exitValue();
+        });
         return process.pid();
     }
 
@@ -197,19 +233,28 @@ public final class ChildJvm {
             process.destroyForcibly();
             process.waitFor(5, TimeUnit.SECONDS);
         }
+        OwnerOnlyFile.delete(argFile);
     }
 
     /**
      * Waits for the child to exit and returns its exit code — what {@code vidocq:run} propagates as
-     * the result of the goal. Returns {@code 0} when no process was ever started.
+     * the result of the goal. Returns {@code 0} when no process was ever started. The argument file is deleted then.
      */
     public int waitFor() throws InterruptedException {
-        return process == null ? 0 : process.waitFor();
+        if (process == null) {
+            return 0;
+        }
+        int code = process.waitFor();
+        OwnerOnlyFile.delete(argFile);
+        return code;
     }
 
-    /** Completes with the exit code when the child ends, whoever ended it; never completes before {@link #start()}. */
+    /**
+     * Completes with the exit code when the child ends, whoever ended it, once its argument file was deleted; never
+     * completes before {@link #start()}.
+     */
     public CompletableFuture<Integer> onExit() {
-        return process == null ? new CompletableFuture<>() : process.onExit().thenApply(Process::exitValue);
+        return ended == null ? new CompletableFuture<>() : ended.copy();
     }
 
     /** Whether the host asked this child to stop ({@link #stop(Duration)}), as opposed to the child ending by itself. */

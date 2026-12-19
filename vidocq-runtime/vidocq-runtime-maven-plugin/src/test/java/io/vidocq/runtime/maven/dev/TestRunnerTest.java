@@ -40,6 +40,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TestRunnerTest {
@@ -59,7 +60,7 @@ class TestRunnerTest {
         assertEquals(List.of("mvn", "-ntp", "-o", "-q", "process-test-classes", "surefire:test",
                         "-DfailIfNoTests=false", "-Dsurefire.failIfNoSpecifiedTests=false",
                         "-Dvidocq.dev.devServices=false"),
-                TestRunner.command("mvn", BOTH, List.of(), Map.of(), true));
+                TestRunner.command("mvn", BOTH, List.of(), Map.of(), null, true));
     }
 
     /**
@@ -76,7 +77,7 @@ class TestRunnerTest {
                         "-Dtest=com.acme.ATest#x", "-Dvidocq.dev.devServices=false"),
                 TestRunner.command("mvn",
                         TestOutputs.ofVidocqDev(new TestOutputs.Output(Path.of("target/test-classes"), List.of())),
-                        List.of("com.acme.ATest#x"), Map.of(), true));
+                        List.of("com.acme.ATest#x"), Map.of(), null, true));
     }
 
     /** BUG-20261117-01: a run that was stopped loses what it wrote in the outputs its runner builds. */
@@ -139,7 +140,7 @@ class TestRunnerTest {
         assertEquals(List.of("mvn", "-ntp", "-q", "process-test-classes", "surefire:test",
                         "-DfailIfNoTests=false", "-Dsurefire.failIfNoSpecifiedTests=false",
                         "-Dvidocq.dev.devServices=false"),
-                TestRunner.command("mvn", BOTH, List.of(), Map.of(), false));
+                TestRunner.command("mvn", BOTH, List.of(), Map.of(), null, false));
     }
 
     @Test
@@ -155,8 +156,111 @@ class TestRunnerTest {
                         "-Dvidocq.pool.url=jdbc:postgresql://localhost:5432/dev",
                         "-Dvidocq.dev.provided.vidocq.pool.url=postgres",
                         "-Dvidocq.dev.devServices=false"),
-                TestRunner.command("/w/mvnw", BOTH, List.of("com.acme.ATest#x", "com.acme.BTest#y"), keys, true),
+                TestRunner.command("/w/mvnw", BOTH, List.of("com.acme.ATest#x", "com.acme.BTest#y"), keys, null,
+                        true),
                 "a switch among the keys never reaches the tests: the plugin hosts their containers");
+    }
+
+    /**
+     * A password, or a URL that holds credentials, never goes on the command line of a run, which any local user reads
+     * with {@code ps}: the option of the run's route names the file that holds them (BUG-20261219-42).
+     */
+    @Test
+    void aSecretOfTheDevKeysStaysOffTheCommandLine() {
+        Map<String, String> keys = new LinkedHashMap<>();
+        keys.put("vidocq.pool.url", "jdbc:postgresql://localhost:5432/dev");
+        keys.put("vidocq.pool.password", "s3cret");
+        keys.put("vidocq.pool.other.url", "jdbc:postgresql://bob:hunter2@localhost:5432/dev");
+        Path file = Path.of("target/secrets.properties");
+
+        List<String> command = TestRunner.command("mvn", BOTH, List.of(), keys, SecretsRoute.LISTENER.option(file),
+                true);
+
+        assertEquals(List.of("mvn", "-ntp", "-o", "-q", "process-test-classes", "surefire:test",
+                "-DfailIfNoTests=false", "-Dsurefire.failIfNoSpecifiedTests=false",
+                "-Dvidocq.pool.url=jdbc:postgresql://localhost:5432/dev",
+                "-Dvidocq.dev.secrets-file=" + file.toAbsolutePath(),
+                "-Dvidocq.dev.devServices=false"), command);
+        assertEquals(Map.of("vidocq.pool.password", "s3cret",
+                        "vidocq.pool.other.url", "jdbc:postgresql://bob:hunter2@localhost:5432/dev"),
+                TestRunner.secrets(keys));
+    }
+
+    /** A fake Maven that shows the file an option of {@code property} names: its path, its permissions, its content. */
+    private static Path showing(Path dir, String property) throws Exception {
+        return script(dir, """
+                for a in "$@"; do
+                  case "$a" in
+                    -D%s=*) f="${a#*=}"; echo "file: $f"; ls -l "$f"; cat "$f" ;;
+                  esac
+                done
+                echo "args: $*"
+                """.formatted(property));
+    }
+
+    /**
+     * The run's Maven gets the path of a file only its owner reads, {@code vidocq-runtime-junit} reads the secrets
+     * from it in the test JVM, and Surefire never sees them; the file is deleted once the run ended
+     * (BUG-20261219-42).
+     */
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    @Timeout(30)
+    void aRunHandsItsSecretsOverInAFileOnlyItsOwnerReads(@TempDir Path dir) throws Exception {
+        Path log = dir.resolve("target/vidocq-dev-tests.log");
+        TestRunner runner = new TestRunner(dir, showing(dir, SecretsRoute.FILE_PROPERTY).toString(),
+                TestServices.fixed(Map.of("vidocq.pool.password", "s3cret")), log,
+                dir.resolve("target/surefire-reports"), BOTH, List.of());
+
+        assertEquals(0, runner.launch(List.of()).waitFor());
+
+        List<String> lines = Files.readAllLines(log);
+        assertTrue(lines.contains("vidocq.pool.password=s3cret"), lines.toString());
+        assertTrue(lines.stream().anyMatch(l -> l.startsWith("-rw-------")), lines.toString());
+        String args = lines.stream().filter(l -> l.startsWith("args: ")).findFirst().orElseThrow();
+        assertFalse(args.contains("s3cret"), args);
+        assertFalse(args.contains(SecretsRoute.SUREFIRE_PROPERTY), args);
+        Path file = Path.of(lines.stream().filter(l -> l.startsWith("file: ")).findFirst().orElseThrow()
+                .substring("file: ".length()));
+        assertFalse(Files.exists(file), "the file outlived the run");
+    }
+
+    /**
+     * Without {@code vidocq-runtime-junit} in the tests, Surefire's {@code systemPropertiesFile} carries the secrets,
+     * and the first run that hands some over says so, once.
+     */
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    @Timeout(30)
+    void withoutTheListenerSurefireCarriesTheSecretsAndTheFirstRunSaysSo(@TempDir Path dir) throws Exception {
+        Path log = dir.resolve("target/vidocq-dev-tests.log");
+        List<String> warnings = new ArrayList<>();
+        TestRunner runner = new TestRunner(dir, showing(dir, SecretsRoute.SUREFIRE_PROPERTY).toString(),
+                TestServices.routed(TestServices.fixed(Map.of("vidocq.pool.password", "s3cret")),
+                        SecretsRoute.surefire(warnings::add)), log,
+                dir.resolve("target/surefire-reports"), BOTH, List.of());
+
+        assertEquals(0, runner.launch(List.of()).waitFor());
+        assertEquals(0, runner.launch(List.of()).waitFor());
+
+        assertTrue(Files.readAllLines(log).contains("vidocq.pool.password=s3cret"), Files.readString(log));
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.getFirst().contains("through Surefire's systemPropertiesFile"), warnings.getFirst());
+    }
+
+    /** A Maven that cannot start leaves no file of secrets behind. */
+    @Test
+    void aRunThatCannotStartLeavesNoFileOfSecrets(@TempDir Path dir) throws Exception {
+        Path target = dir.resolve("target");
+        TestRunner runner = new TestRunner(dir, dir.resolve("no-such-mvn").toString(),
+                TestServices.fixed(Map.of("vidocq.pool.password", "s3cret")), target.resolve("t.log"),
+                target.resolve("surefire-reports"), BOTH, List.of());
+
+        assertThrows(IOException.class, () -> runner.launch(List.of()));
+
+        try (var files = Files.list(target)) {
+            assertEquals(List.of(), files.filter(f -> f.getFileName().toString().endsWith(".properties")).toList());
+        }
     }
 
     /** {@code vidocq:test}'s keys, or none: there is nothing to ready, nothing to close, and they keep their order. */

@@ -347,6 +347,12 @@ before.
   `vidocq.properties` names. A key set by hand in the test JVM stays there; `properties` below wins over a dev
   service's key. Without that listener on the test class path, a plain `mvn test` starts no dev service, and the
   application uses what `vidocq.properties` points to.
++
+These keys and `properties` below, a database password among them, never go on the command line of the application's
+JVM, where any local user reads them with `ps`: they go to a Java argument file of the temporary directory, which the
+command line names as `@<file>` and which is deleted with the port file when the application stops
+(BUG-20261219-42). Where the file system has POSIX permissions the file is created `rw-------`, so other accounts
+cannot read it; a test JVM killed outright leaves it in the temporary directory.
 * [[http-port]]**Its HTTP listener** is the `default` Chappe listener, on `127.0.0.1` and port `0`
   (`vidocq.chappe.listener.default.host` and `.port`, which win over `vidocq.properties`): the system
   picks a free port as the listener binds it, so no other process can take it first. A port that

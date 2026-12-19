@@ -26,6 +26,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -33,12 +34,14 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.OptionalInt;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -112,12 +115,31 @@ public final class VidocqApplication implements AutoCloseable {
      * deleted then, or by {@link #close()}.
      */
     static VidocqApplication start(Function<Path, List<String>> command, Duration timeout) throws IOException {
-        Path portFile = Files.createTempFile("vidocq-test-", ".port", OWNER_ONLY);
+        return start(List.of(), (portFile, _) -> command.apply(portFile), timeout);
+    }
+
+    /**
+     * {@link #start(Function, Duration)}, with {@code options} in an argument file only its owner reads, which the
+     * {@code command} names in their place ({@code @<file>}): the options hold the dev services' passwords, which the
+     * command line, readable by any local user with {@code ps}, must not (BUG-20261219-42). The argument file is
+     * deleted with the port file.
+     *
+     * @param command the command, given the port file, then the argument file
+     */
+    static VidocqApplication start(List<String> options, BiFunction<Path, Path, List<String>> command,
+                                   Duration timeout) throws IOException {
+        List<Path> files = new ArrayList<>(List.of(Files.createTempFile("vidocq-test-", ".port", OWNER_ONLY)));
+        Path portFile = files.getFirst();
         Process process;
         try {
-            process = new ProcessBuilder(command.apply(portFile)).redirectErrorStream(true).start();
+            Path argFile = Files.createTempFile("vidocq-test-", ".args", OWNER_ONLY);
+            files.add(argFile);
+            // The launcher reads the file in the platform's encoding, as it reads its command line.
+            Files.writeString(argFile, argFileText(options), Charset.forName(System.getProperty("native.encoding"),
+                    StandardCharsets.UTF_8));
+            process = new ProcessBuilder(command.apply(portFile, argFile)).redirectErrorStream(true).start();
         } catch (IOException | RuntimeException e) {
-            delete(portFile);
+            delete(files);
             throw e;
         }
         Output output = new Output();
@@ -138,15 +160,25 @@ public final class VidocqApplication implements AutoCloseable {
                 port = port(portFile);
             }
             return new VidocqApplication(URI.create("http://127.0.0.1:" + port.getAsInt()), output::text,
-                    process::isAlive, () -> stop(process, portFile));
+                    process::isAlive, () -> stop(process, files));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            stop(process, portFile);
+            stop(process, files);
             throw new IllegalStateException("Interrupted while the application started", e);
         } catch (RuntimeException e) {
-            stop(process, portFile);
+            stop(process, files);
             throw e;
         }
+    }
+
+    /** {@code options}, one per line, each quoted as the {@code java} launcher reads an argument file. */
+    private static String argFileText(List<String> options) {
+        StringBuilder text = new StringBuilder();
+        for (String option : options) {
+            text.append('"').append(option.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+                    .replace("\r", "\\r")).append("\"\n");
+        }
+        return text.toString();
     }
 
     /**
@@ -253,7 +285,7 @@ public final class VidocqApplication implements AutoCloseable {
 
     /**
      * Stops an application {@code @VidocqIntegrationTest} started, as Ctrl+C would, then forcibly after a grace
-     * period, and deletes its port file. Does nothing for the application of an in-process {@code @VidocqTest}, which
+     * period, and deletes its port and argument files. Does nothing for the application of an in-process {@code @VidocqTest}, which
      * the next test classes share: it stops at the end of the test run.
      */
     @Override
@@ -264,7 +296,7 @@ public final class VidocqApplication implements AutoCloseable {
         }
     }
 
-    private static void stop(Process process, Path portFile) {
+    private static void stop(Process process, List<Path> files) {
         process.destroy();
         try {
             if (!process.waitFor(STOP_GRACE.toMillis(), TimeUnit.MILLISECONDS)) {
@@ -274,15 +306,18 @@ public final class VidocqApplication implements AutoCloseable {
             Thread.currentThread().interrupt();
             process.destroyForcibly();
         } finally {
-            delete(portFile);
+            delete(files);
         }
     }
 
-    private static void delete(Path portFile) {
-        try {
-            Files.deleteIfExists(portFile);
-        } catch (IOException _) {
-            // left in the temporary directory, where it harms nothing
+    /** Deletes the files of a start: its port file, and its argument file once created. */
+    private static void delete(List<Path> files) {
+        for (Path file : files) {
+            try {
+                Files.deleteIfExists(file);
+            } catch (IOException _) {
+                // left in the temporary directory, readable by its owner alone
+            }
         }
     }
 

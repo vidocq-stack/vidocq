@@ -709,8 +709,10 @@ public class VidocqDevMojo extends AbstractMojo {
         List<Path> testWatch = parseDirs(projectDir, testWatchDirs);
         Path results = buildDirPath().resolve(TestResultsFile.FILE_NAME);
         sysProps.put(TestResultsFile.PROPERTY, results.toAbsolutePath().toString());
+        SecretsRoute.overrides(project).forEach(warning -> getLog().warn(TESTS_PREFIX + warning));
         ContinuousTesting started = ContinuousTesting.forProject(projectDir, buildDirPath(),
-                testServices(devs.session(), devs.tests(), getLog()::info, getLog()::warn), testOutputs(),
+                TestServices.routed(testServices(devs.session(), devs.tests(), getLog()::info, getLog()::warn),
+                        SecretsRoute.of(project, getLog()::warn)), testOutputs(),
                 result -> TestSummaryPrinter.lines(result, false, false).forEach(getLog()::info), getLog()::info,
                 getLog()::warn);
         if (mode == ContinuousTesting.Mode.PAUSED && !testsStarted) {

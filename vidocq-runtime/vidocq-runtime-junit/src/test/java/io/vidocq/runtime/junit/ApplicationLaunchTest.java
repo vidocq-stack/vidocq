@@ -62,17 +62,17 @@ class ApplicationLaunchTest {
                 List.of(Path.of("/app/classes"), Path.of("/m2/lib.jar")),
                 List.of("vidocq.app.layer.pinned=acme.codec=vidocq.app.layer.keep"), "ALL-MODULE-PATH,java.net.http");
 
+        Path argFile = dir.resolve("vidocq-test.args");
         Path portFile = dir.resolve("vidocq-test.port");
 
-        List<String> command = ApplicationLaunch.command("/jdk/bin/java", layout, "com.acme.demo",
-                List.of("greeting=hi"), portFile);
+        List<String> command = ApplicationLaunch.command("/jdk/bin/java", layout, "com.acme.demo", argFile, portFile);
 
         assertEquals(List.of("/jdk/bin/java",
                 "-Dvidocq.chappe.listener.default.host=127.0.0.1",
                 "-Dvidocq.chappe.listener.default.port=0",
                 "-Dvidocq.launch.mode=test",
                 "-Dvidocq.app.layer.pinned=acme.codec=vidocq.app.layer.keep",
-                "-Dgreeting=hi",
+                "@" + argFile,
                 "-Dvidocq.chappe.listener.default.port-file=" + portFile,
                 "-Dvidocq.app.module=com.acme.demo",
                 "-Dvidocq.app.path=" + path("/app/classes", "/m2/lib.jar"),
@@ -82,62 +82,41 @@ class ApplicationLaunchTest {
     }
 
     /**
-     * The listener binds port {@code 0} unless the test names a port: a {@code -D} the JVM reads later wins, so the
-     * port of {@code @VidocqIntegrationTest(properties)} stays as given, and the start reads whichever port was bound.
+     * The properties of the test and of its dev services, a database password among them, go to the argument file the
+     * command names, never on the command line, which any local user reads with {@code ps} (BUG-20261219-42).
      */
     @Test
-    void aPortOfTheTestComesAfterPortZeroAndWins() {
-        var layout = new ApplicationLaunch.Layout(List.of(Path.of("/p")), List.of(Path.of("/a")), List.of(),
-                "ALL-MODULE-PATH");
-
-        List<String> command = ApplicationLaunch.command("java", layout, "m",
-                List.of("vidocq.chappe.listener.default.port=9000"), dir.resolve("port"));
-
-        int zero = command.indexOf("-Dvidocq.chappe.listener.default.port=0");
-        assertTrue(zero > 0, command.toString());
-        assertTrue(command.indexOf("-Dvidocq.chappe.listener.default.port=9000") > zero, command.toString());
-    }
-
-    /** The application JVM holds no JUnit and runs target/classes: only its launcher knows it is a test (BUG-20261205-27). */
-    @Test
-    void theLaunchModeIsTestUnlessTheTestNamesAnother() {
-        var layout = new ApplicationLaunch.Layout(List.of(Path.of("/p")), List.of(Path.of("/a")), List.of(),
-                "ALL-MODULE-PATH");
-
-        List<String> command = ApplicationLaunch.command("java", layout, "m", List.of("vidocq.launch.mode=dev"),
-                dir.resolve("port"));
-
-        int test = command.indexOf("-Dvidocq.launch.mode=test");
-        assertTrue(test > 0, command.toString());
-        assertTrue(command.indexOf("-Dvidocq.launch.mode=dev") > test, command.toString());
+    void thePropertiesOfTheTestAreOptionsOfAnArgumentFile() {
+        assertEquals(List.of("-Dgreeting=hi", "-Dvidocq.pool.password=s3cret"),
+                ApplicationLaunch.options(List.of("greeting=hi", "vidocq.pool.password=s3cret")));
     }
 
     /**
-     * The port file is the launcher's: it comes after the properties of the test, so the start reads the file it
-     * created, whatever the test sets.
+     * The listener binds port {@code 0} and the launch mode is {@code test} unless the test names another: the JVM
+     * reads the options of the argument file where it stands, and the last {@code -D} wins. So a port or a mode of
+     * {@code @VidocqIntegrationTest(properties)} stays as given (BUG-20261205-27), and the start reads whichever port
+     * was bound. The port file is the launcher's: it comes after them, so the start reads the file it created.
      */
     @Test
-    void thePortFileOfTheLauncherComesAfterThePropertiesOfTheTest() {
+    void theOptionsOfTheTestComeAfterTheDefaultsAndBeforeThePortFile() {
         var layout = new ApplicationLaunch.Layout(List.of(Path.of("/p")), List.of(Path.of("/a")), List.of(),
                 "ALL-MODULE-PATH");
         Path portFile = dir.resolve("port");
 
-        List<String> command = ApplicationLaunch.command("java", layout, "m",
-                List.of("vidocq.chappe.listener.default.port-file=elsewhere"), portFile);
+        List<String> command = ApplicationLaunch.command("java", layout, "m", dir.resolve("args"), portFile);
 
-        assertTrue(command.indexOf("-Dvidocq.chappe.listener.default.port-file=" + portFile)
-                > command.indexOf("-Dvidocq.chappe.listener.default.port-file=elsewhere"), command.toString());
+        int options = command.indexOf("@" + dir.resolve("args"));
+        assertTrue(options > command.indexOf("-Dvidocq.chappe.listener.default.port=0"), command.toString());
+        assertTrue(options > command.indexOf("-Dvidocq.launch.mode=test"), command.toString());
+        assertTrue(options < command.indexOf("-Dvidocq.chappe.listener.default.port-file=" + portFile),
+                command.toString());
     }
 
     @Test
     void aPropertyWithoutValueIsRefused() {
         List<String> properties = List.of("greeting");
-        var layout = new ApplicationLaunch.Layout(List.of(Path.of("/p")), List.of(Path.of("/a")), List.of(),
-                "ALL-MODULE-PATH");
-        Path portFile = dir.resolve("port");
 
-        var e = assertThrows(IllegalArgumentException.class,
-                () -> ApplicationLaunch.command("java", layout, "m", properties, portFile));
+        var e = assertThrows(IllegalArgumentException.class, () -> ApplicationLaunch.options(properties));
 
         assertEquals("@VidocqIntegrationTest(properties) takes key=value entries, not 'greeting'", e.getMessage());
     }

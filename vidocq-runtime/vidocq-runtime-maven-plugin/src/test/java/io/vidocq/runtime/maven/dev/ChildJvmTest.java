@@ -36,6 +36,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -68,6 +69,8 @@ class ChildJvmTest {
         // call stop() and verify isAlive() stays false.
         assertTrue(Poll.until(Duration.ofSeconds(20), () -> !jvm.isAlive()), "an unknown module ends the child");
         assertNotEquals(0, jvm.onExit().get(5, TimeUnit.SECONDS), "onExit gives the child's own exit code");
+        assertTrue(jvm.command().stream().filter(a -> a.startsWith("@")).map(a -> Path.of(a.substring(1)))
+                .noneMatch(Files::exists), "onExit completes once the argument file is deleted");
         assertFalse(jvm.stoppedByHost(), "the child ended by itself");
         jvm.stop(Duration.ofSeconds(5));
         assertFalse(jvm.isAlive(), "child JVM should have exited");
@@ -174,5 +177,106 @@ class ChildJvmTest {
 
         assertTrue(jvm.command().stream().noneMatch(a -> a.startsWith("-Dvidocq.app.layer.off")),
                 jvm.command().toString());
+    }
+
+    /**
+     * A system property, a dev service's password for one, reaches the child through an argument file only its owner
+     * reads, which is deleted once the child exited: on its command line, any local user would read it with
+     * {@code ps} (BUG-20261219-42). The value keeps its blanks, quotes and backslashes.
+     */
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void system_properties_reach_the_child_through_an_argument_file_not_its_command_line(@TempDir Path tmp)
+            throws Exception {
+        String secret = "s3cret \"quoted\" C:\\dir\\ #x";
+        Path modules = probe(tmp);
+        Path seen = tmp.resolve("seen.txt");
+        Path arguments = tmp.resolve("arguments.txt");
+        ChildJvm jvm = ChildJvm.of(new ChildJvm.Application(List.of(modules), List.of(), "probe", "probe.Main"),
+                List.of(), Map.of("vidocq.pool.password", secret), tmp,
+                List.of(seen.toString(), arguments.toString()));
+
+        jvm.start();
+
+        assertEquals(0, jvm.waitFor());
+        assertEquals(secret, Files.readString(seen), "the child got the property");
+        assertTrue(jvm.command().stream().noneMatch(a -> a.contains("s3cret")), jvm.command().toString());
+        assertFalse(Files.readString(arguments).contains("s3cret"), Files.readString(arguments));
+        Path argFile = Path.of(jvm.command().stream().filter(a -> a.startsWith("@")).findFirst().orElseThrow()
+                .substring(1));
+        assertFalse(Files.exists(argFile), "the argument file outlived the child");
+    }
+
+    /** The host that stops a running child deletes its argument file; a child never started waits for nothing. */
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void stopping_a_running_child_deletes_its_argument_file(@TempDir Path tmp) throws Exception {
+        Path seen = tmp.resolve("seen.txt");
+        ChildJvm jvm = ChildJvm.of(new ChildJvm.Application(List.of(probe(tmp)), List.of(), "probe", "probe.Main"),
+                List.of(), Map.of("vidocq.pool.password", "s3cret"), tmp,
+                List.of(seen.toString(), tmp.resolve("arguments.txt").toString(), "wait"));
+        assertEquals(0, jvm.waitFor(), "nothing started yet");
+        assertFalse(jvm.onExit().isDone(), "nothing started yet");
+
+        jvm.start();
+        assertTrue(Poll.until(Duration.ofSeconds(30), () -> Files.exists(seen)), "the child read its properties");
+        jvm.stop(Duration.ofSeconds(5));
+
+        Path argFile = Path.of(jvm.command().stream().filter(a -> a.startsWith("@")).findFirst().orElseThrow()
+                .substring(1));
+        assertFalse(Files.exists(argFile), "the argument file of a stopped child");
+    }
+
+    /** A child that cannot start leaves no argument file behind. */
+    @Test
+    void a_child_that_cannot_start_leaves_no_argument_file(@TempDir Path tmp) {
+        ChildJvm jvm = ChildJvm.of(new ChildJvm.Application(List.of(tmp), List.of(), "probe", "probe.Main"),
+                List.of(), Map.of("vidocq.pool.password", "s3cret"), tmp.resolve("no-such-directory"), List.of());
+
+        assertThrows(java.io.IOException.class, jvm::start);
+
+        Path argFile = Path.of(jvm.command().stream().filter(a -> a.startsWith("@")).findFirst().orElseThrow()
+                .substring(1));
+        assertFalse(Files.exists(argFile), "the argument file of a child that never started");
+    }
+
+    /** No system property, no argument file. */
+    @Test
+    void no_system_property_no_argument_file(@TempDir Path tmp) throws Exception {
+        ChildJvm jvm = ChildJvm.of(new ChildJvm.Application(List.of(probe(tmp)), List.of(), "probe", "probe.Main"),
+                List.of(), Map.of(), tmp, List.of(tmp.resolve("a").toString(), tmp.resolve("b").toString()));
+
+        jvm.start();
+
+        assertEquals(0, jvm.waitFor());
+        assertTrue(jvm.command().stream().noneMatch(a -> a.startsWith("@")), jvm.command().toString());
+    }
+
+    /**
+     * Compiles a module {@code probe} whose main writes {@code vidocq.pool.password} to the file of its first argument,
+     * and the arguments of its own JVM, as the system reports them, to the file of its second.
+     */
+    private static Path probe(Path tmp) throws Exception {
+        Path src = Files.createDirectories(tmp.resolve("src/probe"));
+        Path moduleInfo = Files.writeString(tmp.resolve("src/module-info.java"), "module probe {}\n");
+        Path main = Files.writeString(src.resolve("Main.java"), """
+                package probe;
+                public class Main {
+                    public static void main(String[] args) throws Exception {
+                        java.nio.file.Files.writeString(java.nio.file.Path.of(args[0]),
+                                System.getProperty("vidocq.pool.password", ""));
+                        java.nio.file.Files.writeString(java.nio.file.Path.of(args[1]), String.join("\\n",
+                                ProcessHandle.current().info().arguments().orElse(new String[0])));
+                        if (args.length > 2) {
+                            Thread.sleep(60_000);
+                        }
+                    }
+                }
+                """);
+        Path out = tmp.resolve("mods/probe");
+        int compiled = javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, null,
+                "-d", out.toString(), moduleInfo.toString(), main.toString());
+        assertEquals(0, compiled, "the probe compiles");
+        return tmp.resolve("mods");
     }
 }

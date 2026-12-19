@@ -33,6 +33,9 @@ import java.util.Properties;
  *
  * <p>Sets {@value #ORDER} to {@link VidocqTestClassOrderer} when neither a system property nor
  * {@code junit-platform.properties} sets it, so that each configuration starts once.</p>
+ *
+ * <p>First of all, it reads the {@linkplain DevSecrets dev services' secrets} of a {@code vidocq:dev} or
+ * {@code vidocq:test} run into the system properties.</p>
  */
 public final class VidocqTestSessionListener implements LauncherSessionListener {
 
@@ -57,6 +60,7 @@ public final class VidocqTestSessionListener implements LauncherSessionListener 
         if (depth++ > 0) {
             return;
         }
+        DevSecrets.load(System.getProperties());
         Thread thread = Thread.currentThread();
         before = thread.getContextClassLoader();
         TestLayerFacade facade = new TestLayerFacade(before);

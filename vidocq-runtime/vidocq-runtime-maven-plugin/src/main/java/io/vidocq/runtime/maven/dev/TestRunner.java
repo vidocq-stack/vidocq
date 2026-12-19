@@ -20,6 +20,7 @@
 package io.vidocq.runtime.maven.dev;
 
 import io.vidocq.runtime.devservices.host.DevServicesFlag;
+import io.vidocq.runtime.devservices.host.SecretMasking;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -29,8 +30,10 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -41,8 +44,12 @@ import java.util.stream.Stream;
  * so the tests run exactly as {@code mvn test} runs them — the same module path, {@code argLine} and JUnit launcher
  * listeners, and the runtime dependencies {@code vidocq:test-path} names at {@code process-test-classes} for the
  * application {@code @VidocqIntegrationTest} starts (BUG-20261030-06). Its output goes to the log file, overwritten per run; the stale {@code TEST-*.xml} are deleted first,
- * so that the reports found afterwards are this run's. The command line is never logged: it may hold a dev
- * service's password.
+ * so that the reports found afterwards are this run's. The command line holds no secret of the dev services: their
+ * passwords, and the URLs that hold credentials, go to a properties file of the build directory, created
+ * {@code rw-------} where the file system has POSIX permissions and deleted once the run ended, and the command line
+ * names that file the way {@link SecretsRoute} says; on the command line, any local user would read them with
+ * {@code ps} (BUG-20261219-42). A Maven killed outright leaves the file there. The command line is still never
+ * logged.
  *
  * <p>A run that misses an artifact offline runs again online, once, with the same tests: {@code vidocq:dev} resolves
  * only the runtime dependencies, so on a new project, or after a test dependency was added, the test-scope jars and
@@ -86,10 +93,11 @@ final class TestRunner implements ContinuousTesting.Launcher {
      * switches of {@code outputs}: under {@code vidocq:dev} a run leaves the main output to the recompile
      * (BUG-20261117-01). {@code vidocq.dev.devServices=false} comes last and a key of that name in
      * {@code properties} is dropped: the test JVM never starts containers of its own, since the plugin JVM hosts
-     * them, once for every run (BUG-20261114-08).
+     * them, once for every run (BUG-20261114-08). The {@link #secrets} of {@code properties} stay off it:
+     * {@code secretsOption}, which names the file that holds them, follows the others, when there is one.
      */
     static List<String> command(String maven, TestOutputs outputs, List<String> tests,
-            Map<String, String> properties, boolean offline) {
+            Map<String, String> properties, String secretsOption, boolean offline) {
         List<String> cmd = new ArrayList<>(List.of(maven, "-ntp"));
         if (offline) {
             cmd.add("-o");
@@ -101,12 +109,30 @@ final class TestRunner implements ContinuousTesting.Launcher {
             cmd.add("-Dtest=" + String.join(",", tests));
         }
         properties.forEach((key, value) -> {
-            if (!DevServicesFlag.KEY.equals(key)) {
+            if (!DevServicesFlag.KEY.equals(key) && !secret(key, value)) {
                 cmd.add("-D" + key + "=" + value);
             }
         });
+        if (secretsOption != null) {
+            cmd.add(secretsOption);
+        }
         cmd.add("-D" + DevServicesFlag.KEY + "=false");
         return cmd;
+    }
+
+    /** The keys of {@code properties} that name a secret, or whose value holds credentials, in their order. */
+    static Map<String, String> secrets(Map<String, String> properties) {
+        Map<String, String> secrets = new LinkedHashMap<>();
+        properties.forEach((key, value) -> {
+            if (secret(key, value)) {
+                secrets.put(key, value);
+            }
+        });
+        return secrets;
+    }
+
+    private static boolean secret(String key, String value) {
+        return SecretMasking.isSecret(key) || !Objects.equals(SecretMasking.withoutCredentials(value), value);
     }
 
     /** Readies the dev services of the run: under {@code vidocq:dev}, the tests' own, at the first run. */
@@ -118,17 +144,33 @@ final class TestRunner implements ContinuousTesting.Launcher {
     /**
      * The run gets the keys of its dev services as they are when it starts. Before its Maven starts, a source saved
      * while the previous run compiled it loses the class that run left, so that this run compiles it; when the run
-     * ends, the classes it leaves are noted for the next one (BUG-20261117-03).
+     * ends, the classes it leaves are noted for the next one (BUG-20261117-03). Its secrets go to a file next to the
+     * log, which the run's processes share and which is deleted once it ended.
      */
     @Override
     public ContinuousTesting.Launched launch(List<String> tests) throws IOException {
         deleteReports(reportsDir);
-        Files.createDirectories(logFile.toAbsolutePath().getParent());
+        Path buildDir = Files.createDirectories(logFile.toAbsolutePath().getParent());
         Map<String, String> keys = services.keys();
+        Map<String, String> secrets = secrets(keys);
+        Path secretsFile = secrets.isEmpty() ? null : OwnerOnlyFile.properties(buildDir, secrets);
+        String option = secretsFile == null ? null : services.secretsRoute().option(secretsFile);
+        if (secretsFile != null) {
+            services.secretsRoute().used();
+        }
         saved.forEach(SavedWhileCompiling::compileStarts);
-        Process offline = start(command(maven, outputs, tests, keys, true));
-        return new Running(offline, logFile, () -> start(command(maven, outputs, tests, keys, false)),
-                () -> saved.forEach(SavedWhileCompiling::compileEnds));
+        Process offline;
+        try {
+            offline = start(command(maven, outputs, tests, keys, option, true));
+        } catch (IOException | RuntimeException e) {
+            OwnerOnlyFile.delete(secretsFile);
+            throw e;
+        }
+        return new Running(offline, logFile, () -> start(command(maven, outputs, tests, keys, option, false)),
+                () -> {
+                    OwnerOnlyFile.delete(secretsFile);
+                    saved.forEach(SavedWhileCompiling::compileEnds);
+                });
     }
 
     /** Deletes what the run that started at {@code since} wrote in the outputs the runs build, once it was stopped. */

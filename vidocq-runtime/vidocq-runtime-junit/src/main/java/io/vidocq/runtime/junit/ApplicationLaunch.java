@@ -190,34 +190,48 @@ final class ApplicationLaunch {
     }
 
     /**
-     * {@code java} with the {@code default} Chappe listener on {@code 127.0.0.1}, port {@code 0}, in the launch mode
-     * {@code test}, then the properties of the layout and {@code properties} ({@code key=value}, as {@code -D}), then
-     * {@code portFile}, then the application {@code module} on the paths of {@code layout}. Every module of the module
-     * path is resolved, as in {@code vidocq:dev} and the packaged application, so that a driver or a provider no module
-     * requires is still found through {@link java.util.ServiceLoader}.
+     * {@code properties} ({@code key=value}) as {@code -D} options, for the argument file of {@link #command}: they
+     * hold the dev services' passwords, which the command line, readable by any local user with {@code ps}, must not
+     * (BUG-20261219-42).
      *
-     * <p>The launch mode is given because the application cannot detect it: JUnit is out of its sight, and the
-     * {@code target/classes} it runs from means {@code dev} (BUG-20261205-27). {@code properties} may name another.</p>
-     *
-     * <p>Port {@code 0} lets the system pick the port as the listener binds it, and the listener writes the port it
-     * got to {@code portFile} ({@value #PORT_FILE_PROPERTY}), where {@link VidocqApplication#start} reads it: a port
-     * picked here, then closed and bound by the application, could be taken in between (BUG-20261114-09). A port
-     * {@code properties} name comes later on the command line, and the JVM keeps the last {@code -D}: that port stays
-     * as the test gives it. {@code portFile} comes after them: the start reads the file it created.
+     * @throws IllegalArgumentException for an entry that is not {@code key=value}
      */
-    static List<String> command(String java, Layout layout, String module, List<String> properties, Path portFile) {
-        List<String> command = new ArrayList<>(List.of(java,
-                "-Dvidocq.chappe.listener.default.host=127.0.0.1",
-                "-Dvidocq.chappe.listener.default.port=0",
-                "-Dvidocq.launch.mode=test"));
-        layout.properties().forEach(property -> command.add("-D" + property));
+    static List<String> options(List<String> properties) {
+        List<String> options = new ArrayList<>();
         for (String property : properties) {
             if (property.indexOf('=') <= 0) {
                 throw new IllegalArgumentException(
                         "@VidocqIntegrationTest(properties) takes key=value entries, not '" + property + "'");
             }
-            command.add("-D" + property);
+            options.add("-D" + property);
         }
+        return options;
+    }
+
+    /**
+     * {@code java} with the {@code default} Chappe listener on {@code 127.0.0.1}, port {@code 0}, in the launch mode
+     * {@code test}, then the properties of the layout, then {@code argFile}, which holds the {@link #options} of the
+     * test, then {@code portFile}, then the application {@code module} on the paths of {@code layout}. Every module of
+     * the module path is resolved, as in {@code vidocq:dev} and the packaged application, so that a driver or a
+     * provider no module requires is still found through {@link java.util.ServiceLoader}.
+     *
+     * <p>The launch mode is given because the application cannot detect it: JUnit is out of its sight, and the
+     * {@code target/classes} it runs from means {@code dev} (BUG-20261205-27). The options of the test may name
+     * another.</p>
+     *
+     * <p>Port {@code 0} lets the system pick the port as the listener binds it, and the listener writes the port it
+     * got to {@code portFile} ({@value #PORT_FILE_PROPERTY}), where {@link VidocqApplication#start} reads it: a port
+     * picked here, then closed and bound by the application, could be taken in between (BUG-20261114-09). The JVM
+     * reads the options of {@code argFile} where the file stands, and keeps the last {@code -D}: a port the test names
+     * stays as the test gives it. {@code portFile} comes after them: the start reads the file it created.
+     */
+    static List<String> command(String java, Layout layout, String module, Path argFile, Path portFile) {
+        List<String> command = new ArrayList<>(List.of(java,
+                "-Dvidocq.chappe.listener.default.host=127.0.0.1",
+                "-Dvidocq.chappe.listener.default.port=0",
+                "-Dvidocq.launch.mode=test"));
+        layout.properties().forEach(property -> command.add("-D" + property));
+        command.add("@" + argFile);
         command.addAll(List.of("-D" + PORT_FILE_PROPERTY + "=" + portFile,
                 "-D" + VidocqAppLayer.APP_MODULE_PROPERTY + "=" + module,
                 "-D" + VidocqAppLayer.APP_PATH_PROPERTY + "=" + join(layout.appPath()),
