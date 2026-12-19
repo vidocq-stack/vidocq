@@ -61,7 +61,12 @@ public final class LoggedFailure extends Throwable {
         return copy;
     }
 
+    /**
+     * The class name of the original failure, then its message. Kept as {@code toString()}: a {@code getMessage()}
+     * override would leave the trace head prefixed with this class's own name.
+     */
     @Override
+    @SuppressWarnings("OverrideThrowableToString")
     public String toString() {
         String message = getLocalizedMessage();
         return message == null ? className : className + ": " + message;
