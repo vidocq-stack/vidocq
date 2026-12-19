@@ -18,15 +18,20 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 /**
- * MicroProfile Config for an application, as the extension {@code config-ravel} of the catalogue.
+ * MicroProfile Config for an application, by Ravel: the extension {@code config-ravel} of the catalogue.
  *
- * <p>Since 0.6.0 the runtime itself brings Ravel: MicroProfile Config is its one configuration engine
- * (Vidocq/vidocq#925), {@code vidocq-runtime-core} holds the sources and {@code @Inject @ConfigProperty} works in every
- * application. Declaring this extension is no longer needed. It stays so that an application that declares it keeps
- * building: its module still gives the MicroProfile Config API and Ravel's CDI module to the module that requires
- * it.</p>
+ * <p>The runtime reads its configuration through the MicroProfile Config API and brings no implementation
+ * (Vidocq/vidocq#925): this extension brings Ravel, its CDI side behind {@code @Inject @ConfigProperty}, and what the
+ * runtime needs from an implementation when an application stops. An application declares it, or the extension of
+ * another implementation. The sources of the runtime ({@code vidocq.properties}, the properties of the boot, ...) are
+ * in {@code vidocq-runtime-core}, as standard {@code ConfigSource}s any implementation discovers.</p>
  */
 module io.vidocq.runtime.extensions.microprofile.ravel {
+    requires io.vidocq.runtime.spi;
     // Transitive so that a module that requires this one uses @Inject @ConfigProperty without another requires.
     requires transitive io.vidocq.ravel.cdi.vauban;
+
+    // Not exported: the runtime finds the release as a service.
+    provides io.vidocq.runtime.spi.config.LayerConfigRelease
+            with io.vidocq.runtime.extensions.microprofile.ravel.RavelLayerConfigRelease;
 }

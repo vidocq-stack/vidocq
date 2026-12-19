@@ -19,9 +19,9 @@
  */
 package io.vidocq.runtime.core.config;
 
-import io.vidocq.ravel.spi.LayeredConfigProviderResolver;
 import io.vidocq.runtime.core.config.sources.VidocqProfileConfigSource;
 import io.vidocq.runtime.spi.config.ConfigSource;
+import io.vidocq.runtime.spi.config.LayerConfigRelease;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import org.eclipse.microprofile.config.Config;
 import org.eclipse.microprofile.config.ConfigValue;
@@ -37,17 +37,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * {@link VidocqConfig} as a facade over the MicroProfile {@link Config} of the application, which Ravel builds
- * (Vidocq/vidocq#925). The runtime has no configuration engine of its own: the sources, their ordinals, the profiles,
- * the property expressions, the conversions and the lists are those of MicroProfile Config 3.1.
+ * {@link VidocqConfig} as a facade over the MicroProfile {@link Config} of the application (Vidocq/vidocq#925).
+ * The runtime has no configuration engine of its own, and no MicroProfile Config implementation either: it reads the
+ * API, and the extension of an implementation brings one ({@code config-ravel} for Ravel). The sources, their
+ * ordinals, the profiles, the property expressions, the conversions and the lists are those of MicroProfile
+ * Config 3.1.
  *
  * <ul>
  *   <li>{@link #VidocqConfigImpl()} is the configuration of the application, the one
@@ -88,7 +92,7 @@ public final class VidocqConfigImpl implements VidocqConfig {
      * the first call and kept until {@link #release(ClassLoader)}.
      */
     public VidocqConfigImpl() {
-        this(ConfigProviderResolver.instance().getConfig(contextLoader()));
+        this(resolver().getConfig(contextLoader()));
     }
 
     /**
@@ -104,22 +108,56 @@ public final class VidocqConfigImpl implements VidocqConfig {
     }
 
     /**
-     * Takes the configuration of an application out of MicroProfile Config's registry when the application stops:
-     * the one of {@code loader} and of every class loader built on it, which the container reads its configuration
-     * under. The registry lives as long as the JVM, so without it each reload of {@code vidocq:dev} kept a stopped
-     * layer reachable, and a second boot of the same JVM read the files of the first.
+     * Takes the configuration of an application out of MicroProfile Config's registry when the application stops.
+     * The registry lives as long as the JVM, so without it each reload of {@code vidocq:dev} kept a stopped layer
+     * reachable, and a second boot of the same JVM read the files of the first.
+     *
+     * <p>The extension of the implementation releases, when it provides a {@link LayerConfigRelease}: the
+     * configuration of {@code loader} and of every class loader built on it, which the container reads its
+     * configuration under. Without one, the configuration of {@code loader} alone is released, in the standard way.</p>
      *
      * @param loader the class loader the application booted under; {@code null} releases nothing
      */
     public static void release(ClassLoader loader) {
+        if (loader != null) {
+            release(loader, ServiceLoader.load(LayerConfigRelease.class, loader));
+        }
+    }
+
+    /** {@link #release(ClassLoader)} with the given releases instead of those the {@link ServiceLoader} finds. */
+    static void release(ClassLoader loader, Iterable<LayerConfigRelease> releases) {
         if (loader == null) {
             return;
         }
-        ConfigProviderResolver resolver = ConfigProviderResolver.instance();
-        if (resolver instanceof LayeredConfigProviderResolver layered) {
-            layered.releaseConfigs(loader);
-        } else {
+        boolean released = false;
+        for (LayerConfigRelease release : releases) {
+            release.release(loader);
+            released = true;
+        }
+        if (!released) {
+            ConfigProviderResolver resolver = resolver();
             resolver.releaseConfig(resolver.getConfig(loader));
+        }
+    }
+
+    /** The MicroProfile Config implementation of the application, which an extension brings. */
+    private static ConfigProviderResolver resolver() {
+        return resolver(ConfigProviderResolver::instance);
+    }
+
+    /**
+     * {@link #resolver()} from the given lookup: the runtime has the API alone, so an application without the
+     * extension of an implementation is told which one to add.
+     */
+    static ConfigProviderResolver resolver(Supplier<ConfigProviderResolver> lookup) {
+        try {
+            return lookup.get();
+        } catch (IllegalStateException none) {
+            throw new IllegalStateException(
+                    "No MicroProfile Config implementation: Vidocq reads its configuration through MicroProfile Config."
+                            + " Add the config-ravel extension (vidocq extension add config-ravel),"
+                            + " or the extension of another implementation",
+                    none);
         }
     }
 
@@ -341,7 +379,7 @@ public final class VidocqConfigImpl implements VidocqConfig {
         if (!profile.getPropertyNames().isEmpty()) {
             all.add(profile);
         }
-        return ConfigProviderResolver.instance().getBuilder()
+        return resolver().getBuilder()
                 .withSources(all.toArray(org.eclipse.microprofile.config.spi.ConfigSource[]::new))
                 .build();
     }

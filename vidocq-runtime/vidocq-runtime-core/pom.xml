@@ -49,11 +49,18 @@
         </dependency>
 
         <dependency>
-            <!-- The one configuration engine of the runtime (Vidocq/vidocq#925): MicroProfile Config 3.1 by Ravel.
-                 ravel-cdi-vauban brings ravel-core, ravel-api and the repackaged org.eclipse.microprofile.config
-                 module, and the build compatible extension behind @ConfigProperty. -->
+            <!-- The configuration of the runtime is MicroProfile Config's (Vidocq/vidocq#925): the API alone, as the
+                 named module org.eclipse.microprofile.config that Ravel repackages. No implementation here: the
+                 extension of one brings it (vidocq-runtime-ravel-config-extension for Ravel). -->
+            <groupId>io.vidocq.ravel</groupId>
+            <artifactId>ravel-mp-config-api</artifactId>
+        </dependency>
+
+        <dependency>
+            <!-- The tests read real configurations: Ravel, as an application with config-ravel has it. -->
             <groupId>io.vidocq.ravel</groupId>
             <artifactId>ravel-cdi-vauban</artifactId>
+            <scope>test</scope>
         </dependency>
 
         <dependency>

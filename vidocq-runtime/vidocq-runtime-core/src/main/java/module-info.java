@@ -37,10 +37,11 @@ module io.vidocq.runtime.core {
     // The -dev companions told of a redefinition (RedefinitionListeners): read only when vidocq:dev put the dev SPI in
     // the boot layer with the console; a packaged application never has it.
     requires static io.vidocq.runtime.spi.devconsole;
-    // The one configuration engine of the runtime (Vidocq/vidocq#925): MicroProfile Config by Ravel, and its CDI side,
-    // so that @ConfigProperty works in every application. Not transitive: an extension reads VidocqConfig and needs
-    // neither; an application that injects a property requires org.eclipse.microprofile.config itself.
-    requires io.vidocq.ravel.cdi.vauban;
+    // The configuration of the runtime is MicroProfile Config's (Vidocq/vidocq#925). The runtime reads the API and
+    // brings no implementation: the extension of one does (config-ravel for Ravel), with its CDI side behind
+    // @ConfigProperty. Not transitive: an extension reads VidocqConfig, and an application that injects a property
+    // requires org.eclipse.microprofile.config itself.
+    requires org.eclipse.microprofile.config;
 
     exports io.vidocq.runtime.core;
     exports io.vidocq.runtime.core.config;
@@ -53,6 +54,8 @@ module io.vidocq.runtime.core {
     uses io.vidocq.runtime.spi.report.StartupReportContributor;
     // The -dev companions' listeners of a redefinition of vidocq:dev, loaded from the application layer.
     uses io.vidocq.runtime.spi.devconsole.RedefinitionListener;
+    // What the extension of a MicroProfile Config implementation releases when an application stops.
+    uses io.vidocq.runtime.spi.config.LayerConfigRelease;
 
     // The application layer, for an extension that lists a directory of the application (vidocq#96).
     provides io.vidocq.runtime.spi.ApplicationLayer with io.vidocq.runtime.core.InstalledApplicationLayer;
