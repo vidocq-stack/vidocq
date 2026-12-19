@@ -1847,11 +1847,13 @@ public final class Http2Connection {
         Body body = response.body();
         int status = response.status().code();
         long length = body == null ? 0 : body.contentLength();
-        // A response that has no content sends no DATA (RFC 9113 §8.1.1, BUG-20261211-64). Its body of unknown length
-        // is still read to its end, discarded, before END_STREAM: a servlet container ties the end of its exchange to
-        // it. One of known length is not read.
+        // A response that has no content sends no DATA (RFC 9113 §8.1.1, BUG-20261211-64), and its body is not read, as
+        // over HTTP/1.1: a body of unknown length would run its producer for nothing (BUG-20261219-18). The one that
+        // ends the exchange (Body.endsTheExchange) is read to its end, discarded, before END_STREAM: a servlet
+        // container
+        // ties the end of its exchange to it.
         boolean noContent = hasNoContent(stream.request().method(), status);
-        boolean hasBody = length != 0 && !(noContent && length > 0);
+        boolean hasBody = length != 0 && !(noContent && !(length < 0 && body.endsTheExchange()));
 
         // A reset (RST_STREAM) or the end of the connection releases the body while it is sent.
         if (body != null) stream.attachResponseBody(body);
@@ -1945,8 +1947,8 @@ public final class Http2Connection {
      * Sends the response body as DATA frames without END_STREAM, within the flow-control windows: at most {@code limit}
      * bytes, or every byte for {@code -1}. A body that ends short of {@code limit}, or, when {@code checkEnd}, holds a
      * byte past it, fails with an {@link IOException}, and the stream is reset: its {@code content-length} would not be
-     * the length of its DATA (BUG-20261211-55). For a {@code limit} of 0, a response with no content, the body is read
-     * to its end and nothing is sent.
+     * the length of its DATA (BUG-20261211-55). For a {@code limit} of 0, the body of a response with no content that
+     * ends the exchange, it is read to its end and nothing is sent.
      */
     private void sendBody(Http2Stream stream, Body body, long limit, boolean checkEnd) throws IOException {
         try (InputStream is = body.asInputStream()) {

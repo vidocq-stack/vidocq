@@ -363,8 +363,9 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
      *
      * <p>The exchange ends with the pipeline (BUG-20261205-87). A response with no body on the wire
      * is HEAD, 204, 304, or a declared length of 0: chappe reads no body for any of them. Over
-     * HTTP/2 chappe reads such a body to its end when its length is unknown, so the stream (and its
-     * place among the concurrent streams) lasts as long as the pipeline; over HTTP/1.x it keeps the
+     * HTTP/2 chappe reads such a body to its end when its length is unknown and it says its end ends
+     * the exchange ({@link PipelineEndBody}), so the stream (and its place among the concurrent
+     * streams) lasts as long as the pipeline; over HTTP/1.x it keeps the
      * declared length (a {@code Content-Length: 0} is still sent), and the release of every committed
      * body waits for the pipeline instead ({@link ExchangeHold}).</p>
      */
@@ -379,7 +380,8 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
             if (!requests.isEmpty()) maybeAttachSessionCookie(requests.getLast(), res);
             pipe = bodyless ? res.suppressBody() : res.startStreaming();
             long length = bodyless && http2 ? -1 : res.declaredContentLength();
-            response = toChappeResponse(res, Body.of(pipe.reader(), length));
+            Body body = Body.of(pipe.reader(), length);
+            response = toChappeResponse(res, bodyless && http2 ? new PipelineEndBody(body) : body);
         } catch (RuntimeException e) {
             // An Error reaches the pipeline's boundary (runPipeline), which settles the head or aborts
             // the live body the same way.

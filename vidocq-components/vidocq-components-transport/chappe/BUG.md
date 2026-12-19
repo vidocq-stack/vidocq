@@ -26,6 +26,27 @@ cause hypothesis, and status.
   as for the connection's budget, unless it inflates to 64 KiB or less. Default 256 MiB, eight connection budgets;
   system property `io.vidocq.chappe.grpc.serverInflateBudget`, in bytes, read once, like the connection's
   `io.vidocq.chappe.grpc.inflateBudget` it complements (neither is a `ServerConfig` setting).
+## BUG-20261219-18 — HTTP/2: a `HEAD` answered with a body of unknown length ran the whole body and dropped it
+
+- **Date**: 2026-12-19
+- **Status**: FIXED on `fix/chappe-http2-head-and-refused-streams`
+- **Module**: `chappe-http` (`Http2Connection.sendResponse`), `chappe-api` (`Body.endsTheExchange`), `foy-core`
+  (`PipelineEndBody`)
+- **Symptom**: the router answers a `HEAD` with the `GET` handler of the path. When that handler returned a body of
+  unknown length (`Body.ofOutputStream`, `Body.streaming`, `Body.of(InputStream)`), the HTTP/2 connection read it to its
+  end and dropped every byte, with no bound of time or size: the writer of an export ran to its end, and an endless
+  stream ran for as long as the connection stayed open, for a client that sent one small frame and downloaded nothing.
+  Over HTTP/1.1 the same request never reads the body, as the contract of `Body.release()` says.
+- **Minimal repro**: `Http2HeadRequestTest.aHeadNeverRunsTheWriterOfABodyOfUnknownLength` (the writer ran, and the
+  stream did not end with its head), `Http2HeadRequestTest.aHeadStopsTheProducerOfAnEndlessBody` (the response never
+  came), `Http2NoContentBodyUnitTest`.
+- **Cause**: BUG-20261211-64 kept the read of such a body to its end, for Foy: the bridge hands a committed `HEAD`
+  response a body that carries no byte and ends with the servlet pipeline, and ties the end of the stream to its read.
+  The read applied to every body of unknown length, application bodies included.
+- **Fix**: a response with no content (`HEAD`, `204`, `304`) does not read its body over HTTP/2: HEADERS with
+  END_STREAM, then the body is released. `Body.endsTheExchange()` (default `false`) names the one body still read to its
+  end with no byte sent: Foy's `PipelineEndBody` answers `true`, so the stream of a `HEAD` servlet lasts as long as its
+  pipeline, as before (`ExchangeEndsWithPipelineEndToEndTest`).
 
 ## BUG-20261219-15 — TLS 1.3: a peer could send KeyUpdate messages without limit
 

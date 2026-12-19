@@ -71,6 +71,20 @@ public interface Body {
      */
     default void release() {}
 
+    /**
+     * Whether the end of this response body is the end of the application's work on the exchange. It matters to a
+     * response that has no content, the answer to a {@code HEAD}, a {@code 204} or a {@code 304}, whose body is never
+     * sent: the server does not read it, so a body of unknown length that is never read does not run its producer,
+     * and its stream ends with its head, as over HTTP/1.1. Over HTTP/2 a body that answers {@code true} is still read
+     * to its end, without a byte of it sent, and the stream ends once it does: a host that runs the exchange on
+     * threads of its own, and ties its end to the end of this body, keeps the stream, and its place among the
+     * concurrent streams, until then. The body that answers {@code true} is bounded by the host, not by the server:
+     * the default, {@code false}, suits every body that produces content.
+     */
+    default boolean endsTheExchange() {
+        return false;
+    }
+
     /** Empty body (singleton). */
     static Body empty() {
         return EmptyBody.INSTANCE;
