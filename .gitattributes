@@ -1,2 +1,10 @@
 # The startup banner art is printed byte for byte: a CRLF checkout would add a carriage return to each line.
 *.txt text eol=lf
+
+# Each pull request adds its entry at the top of its component's BUG.md, so every merge used to put the open pull
+# requests of that component in conflict on the same lines. A union merge keeps the lines of both sides: a rebase or
+# a merge goes through without a hand-made resolution. When two branches change the same lines of an entry (its
+# status, say), both versions are kept one after the other and nothing fails: read the entry after such a rebase.
+# The rule works where git reads the attributes of a checkout (a rebase, the merge-bot); a bare repository reads
+# them only with attr.tree set.
+BUG.md merge=union
