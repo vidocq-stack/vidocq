@@ -5,6 +5,26 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261219-15 — TLS 1.3: a peer could send KeyUpdate messages without limit
+
+- **Date**: 2026-12-19
+- **Status**: FIXED on `fix/chappe-tls-keyupdate-limit`
+- **Module**: `chappe-http` (`SslHandler`)
+- **Symptom**: a client that completed a TLS 1.3 handshake and sent KeyUpdate messages one after the other, which
+  take a few bytes each, made the server derive new read keys for each, derive new write keys and write a record back
+  when the message asked for an answer, which starts a write watchdog each time. The client's cost per message is
+  lower than the server's, and nothing ended the connection: CPU, threads and writes of the server went to it for as
+  long as the connection stayed open.
+- **Minimal repro**: `TlsHandshakeHardeningTest.aTls13PeerThatFloodsKeyUpdatesIsDisconnected`: a TLS 1.3 client calls
+  `SSLSocket.startHandshake()` 500 times in a loop, each call sending a KeyUpdate; the connection stayed open and kept
+  serving. `SslHandlerProgressTest.aPeerThatFloodsKeyUpdatesIsDisconnected` does the same with a scripted engine.
+- **Cause**: `SslHandler.handlePostUnwrap` ran the delegated task and the wrap of each post-handshake message the
+  engine reported, with no count and no rate.
+- **Fix**: a token bucket per connection (`PeerBudget`, as the HTTP/2 and WebSocket connections use): 32 messages in a
+  burst, refilled at one per second. A real peer sends one per 2^24 records, or when its application asks for one,
+  which is far below that. Past it, `SslHandler` closes the engine's outbound side and throws an `SSLException`, as
+  for a TLS 1.2 renegotiation: the connection ends, with a `close_notify` and no alert saying why.
+
 ## BUG-20261219-44 — A filter added to a group after the group's routes did not guard them
 
 - **Date**: 2026-12-19

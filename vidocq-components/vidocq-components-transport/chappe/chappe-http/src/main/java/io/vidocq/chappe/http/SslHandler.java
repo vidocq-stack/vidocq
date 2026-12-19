@@ -49,6 +49,7 @@ import javax.net.ssl.SSLSession;
 
 import io.vidocq.chappe.api.TlsInfo;
 import io.vidocq.chappe.http.internal.LingeringClose;
+import io.vidocq.chappe.http.internal.PeerBudget;
 
 /**
  * Wraps a {@link SocketChannel} and {@link SSLEngine} to provide transparent TLS
@@ -70,8 +71,24 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
     /** How long a writer parks while the engine waits for a delegated task the reading thread runs. */
     private static final long TASK_WAIT_NANOS = TimeUnit.MILLISECONDS.toNanos(1);
 
+    /**
+     * How many post-handshake messages that make the engine work (TLS 1.3 KeyUpdate) a peer may send in a burst:
+     * each one derives keys, and a request for an answer makes the server wrap and write a record. OpenSSL stops
+     * at 32 in a row.
+     */
+    static final int KEY_UPDATE_BURST = 32;
+
+    /**
+     * How many of them a peer may send each second once the burst is spent. A real peer sends one per 2^24
+     * records or so, or when its application asks for it: a few per minute at most.
+     */
+    static final int KEY_UPDATES_PER_SECOND = 1;
+
     private final SocketChannel channel;
     private final SSLEngine engine;
+
+    // The token bucket of the post-handshake messages the peer makes the engine work on (reading thread only).
+    private final PeerBudget keyUpdates = new PeerBudget(KEY_UPDATE_BURST, KEY_UPDATES_PER_SECOND);
 
     // Read buffers (unwrap) — accessed only under readLock, or by the handshaking thread. Each one is
     // replaced by a larger one when the engine enlarges the session's sizes (BUG-20261203-17).
@@ -603,10 +620,16 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
     /**
      * Post-unwrap: handles delegated tasks and TLS 1.3 key updates.
      * Required wraps are performed under writeLock, and their writes bounded: a client that floods
-     * KeyUpdate requests and never reads cannot hold the reading thread there (BUG-20261210-91).
+     * KeyUpdate requests and never reads cannot hold the reading thread there (BUG-20261210-91). A peer
+     * that sends more of them than {@link #KEY_UPDATE_BURST} in a burst, then {@link #KEY_UPDATES_PER_SECOND}
+     * a second, is disconnected as a renegotiation is, without the engine running its task.
      */
     private void handlePostUnwrap(SSLEngineResult result) throws IOException {
         HandshakeStatus hs = result.getHandshakeStatus();
+        if ((hs == HandshakeStatus.NEED_TASK || hs == HandshakeStatus.NEED_WRAP) && !keyUpdates.take()) {
+            engine.closeOutbound();
+            throw new SSLException("TLS KeyUpdate refused: the peer sends them faster than any real one does");
+        }
         while (hs == HandshakeStatus.NEED_TASK || hs == HandshakeStatus.NEED_WRAP) {
             if (hs == HandshakeStatus.NEED_TASK) {
                 Runnable task;

@@ -151,6 +151,47 @@ class TlsHandshakeHardeningTest {
     }
 
     @Test
+    void tls13KeyUpdatesWithinTheAllowanceKeepTheConnectionOpen() throws Exception {
+        start(ClientAuth.NONE);
+        try (var socket = connect("TLSv1.3")) {
+            for (int i = 0; i < 5; i++) {
+                socket.startHandshake(); // one KeyUpdate (update_requested) each
+                assertTrue(exchange(socket).startsWith("HTTP/1.1 200"), "KeyUpdate " + (i + 1));
+            }
+        }
+        assertEquals(5, handled.get());
+    }
+
+    @Test
+    void aTls13PeerThatFloodsKeyUpdatesIsDisconnected() throws Exception {
+        start(ClientAuth.NONE);
+        try (var socket = connect("TLSv1.3")) {
+            assertTrue(exchange(socket).startsWith("HTTP/1.1 200"));
+            // The JDK sends a KeyUpdate (update_requested) at each startHandshake() on an established
+            // TLS 1.3 connection: far past the allowance, in a tight loop.
+            boolean refused = false;
+            try {
+                for (int i = 0; i < 500 && !refused; i++) {
+                    socket.startHandshake();
+                    refused = socket.isClosed();
+                }
+            } catch (IOException _) {
+                refused = true;
+            }
+            if (!refused) {
+                String after;
+                try {
+                    after = exchange(socket);
+                } catch (IOException e) {
+                    after = "failed: " + e;
+                }
+                assertFalse(after.startsWith("HTTP/1.1 200"), "a flood of KeyUpdates must end the connection");
+            }
+        }
+        assertEquals(1, handled.get(), "no request is served once the flood is refused");
+    }
+
+    @Test
     void tls12NeedRejectionSendsTheAlert() throws Exception {
         start(ClientAuth.NEED);
         try (var socket = connect("TLSv1.2")) {

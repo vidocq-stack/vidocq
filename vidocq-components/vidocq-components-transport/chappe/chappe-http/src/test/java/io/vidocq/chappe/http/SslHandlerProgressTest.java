@@ -266,6 +266,61 @@ class SslHandlerProgressTest {
         assertInstanceOf(IOException.class, failureOf(read));
     }
 
+    // -------------------------------------------------------------------------
+    // Post-handshake messages a peer sends in a loop
+    // -------------------------------------------------------------------------
+
+    /**
+     * A peer that sends TLS 1.3 KeyUpdate requests one after the other makes the engine derive keys and wrap an
+     * answer for each. The connection answers the first {@link SslHandler#KEY_UPDATE_BURST}, then ends: the read
+     * fails, the engine's outbound side is closed, and no further answer is wrapped.
+     */
+    @Test
+    void aPeerThatFloodsKeyUpdatesIsDisconnected() {
+        var wraps = new java.util.concurrent.atomic.AtomicInteger();
+        scriptKeyUpdates(wraps);
+
+        var failure = assertThrows(SSLException.class, () -> ssl.read(ByteBuffer.allocate(10)));
+
+        assertTrue(failure.getMessage().contains("KeyUpdate"), failure.getMessage());
+        assertEquals(SslHandler.KEY_UPDATE_BURST, wraps.get(), "answers written before the connection ends");
+        assertTrue(engine.isOutboundDone(), "a writer gets CLOSED, not NEED_TASK for ever");
+    }
+
+    /** A few KeyUpdates are not abuse: the peer that stays within the allowance is never cut. */
+    @Test
+    void aPeerThatStaysWithinTheKeyUpdateAllowanceIsNotDisconnected() throws IOException {
+        var wraps = new java.util.concurrent.atomic.AtomicInteger();
+        scriptKeyUpdates(wraps);
+        var updates = new java.util.concurrent.atomic.AtomicInteger();
+        var plainUnwrap = engine.unwrap;
+        engine.unwrap = (src, dst) -> {
+            if (updates.incrementAndGet() > SslHandler.KEY_UPDATE_BURST) {
+                dst.put((byte) 1);
+                return result(Status.OK, HandshakeStatus.NOT_HANDSHAKING, 0, 1);
+            }
+            return plainUnwrap.apply(src, dst);
+        };
+
+        assertEquals(1, ssl.read(ByteBuffer.allocate(10)));
+        assertEquals(SslHandler.KEY_UPDATE_BURST, wraps.get());
+        assertFalse(engine.isOutboundDone());
+    }
+
+    /** Each unwrap is a KeyUpdate whose answer the engine wraps: one small record, then back to no handshake. */
+    private void scriptKeyUpdates(java.util.concurrent.atomic.AtomicInteger wraps) {
+        engine.unwrap = (_, _) -> {
+            engine.handshakeStatus = HandshakeStatus.NEED_WRAP;
+            return result(Status.OK, HandshakeStatus.NEED_WRAP, 0, 0);
+        };
+        engine.wrap = (_, dst) -> {
+            wraps.incrementAndGet();
+            dst.put((byte) 0);
+            engine.handshakeStatus = HandshakeStatus.NOT_HANDSHAKING;
+            return result(Status.OK, HandshakeStatus.NOT_HANDSHAKING, 0, 1);
+        };
+    }
+
     /** The handshake's own flight to a client that does not read is bounded too, with or without a deadline. */
     @Test
     void aHandshakeWriteToAPeerThatDoesNotReadIsBounded() throws Exception {
