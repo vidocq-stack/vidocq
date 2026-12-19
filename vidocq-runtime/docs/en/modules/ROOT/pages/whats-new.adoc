@@ -27,6 +27,7 @@ New in the `{project-version}` development line — everything listed here lande
 
 == Configuration
 
+* xref:modules/vidocq-runtime-extensions.adoc#chappe-websocket-origins[*Behaviour change: `vidocq.websocket.require-same-scheme` is `true` by default.*] The same-origin check of every WebSocket, native or Jakarta, compares the scheme of the server's own origin with the connection's, as well as host and port: a plain HTTP page of the host of an HTTPS site gets `403`. Behind a proxy that ends TLS and forwards over plain HTTP, name it in `vidocq.http.proxy.trusted`, or every browser handshake is refused; `vidocq.websocket.require-same-scheme=false` gives back the former rule, host and port only. The `WARNING` of a handshake refused for its scheme says so and names the key, and the startup report shows `same scheme required  yes` (Foy BUG-20261219-47).
 * *The external `vidocq.properties` applies with MicroProfile Config too.* The file in `$VIDOCQ_CONFIG_DIR`, or in `conf/` of a jlink image, was ignored as soon as a MicroProfile extension was present. It now overrides the files of the application in every case. See xref:usage.adoc#microprofile-configuration[MicroProfile configuration].
 * *The start reports an environment variable that declares a pool, a mount or a migration alone*, such as `VIDOCQ_POOL_ORDERS_URL` with no `vidocq.pool.orders.*` key: it has no effect, and `VIDOCQ-CFG-003` gives the line to write in `vidocq.properties` (Vidocq/vidocq#950).
 

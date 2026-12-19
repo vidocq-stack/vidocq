@@ -91,6 +91,60 @@
 - Behaviour change: a part of more than 16 header lines, which parsed before, is refused.
 - Status: Fixed.
 
+## BUG-20261219-47 — WebSocket: the same-origin check left the scheme aside unless asked
+
+- Date: 2026-12-19.
+- Module: `foy-websocket` (`OriginPolicy`, `HandshakeScope`, `WebSocketInitializer`, `FoyServerContainer`),
+  `chappe-api` (`WebSocketOrigins`, `DefaultRouterBuilder`), and the Vidocq runtime
+  (`vidocq-runtime-foy-websocket-extension`, `vidocq-runtime-chappe-webserver-extension`).
+- Symptom: out of the box, a TLS server accepted a WebSocket handshake whose `Origin` is the `http://` origin of its
+  own host (`Host: app.example.com`, `Origin: http://app.example.com`), on a Jakarta endpoint as on a native route of
+  the Vidocq runtime. A page served over plain HTTP from that host, which anyone on the network path can rewrite,
+  then opened an authenticated `wss://` WebSocket with the user's cookies. The check that refuses it
+  (BUG-20261214-28) was off unless `io.vidocq.foy.websocket.require-same-scheme` or
+  `vidocq.websocket.require-same-scheme` was `true`: the same origin was the same host and port only.
+- Repro: a Foy server with no init parameter answers `101` to `Origin: https://127.0.0.1:<port>` on a cleartext
+  connection (`HandshakeEndToEndTest.theServerOriginOnAnotherSchemeIsRefusedByDefault`); the runtime behind a
+  trusted proxy (`Forwarded: proto=https;host=shop.example`) answers `101` to `Origin: http://shop.example`, on Foy
+  and on a native route (`FoyWebSocketForwardedTest.anHttpPageOfTheProxiedHttpsSiteIsRefusedByDefault`,
+  `ChappeServerEndToEndTest.nativeRoutesCompareTheSchemeOfTheServerOriginByDefault`).
+- Cause: `OriginPolicy.sameSchemeRequired` read an absent or blank parameter as `false`, and the runtime's
+  `AllowedOriginsParameter.sameSchemeRequired` and `ChappeServerBootstrap` read an absent key as `false`, a choice
+  made so that a TLS-terminating proxy nobody declared as trusted kept working.
+- Fix: the same origin is the same scheme, host and port by default. An absent or blank
+  `io.vidocq.foy.websocket.require-same-scheme` is `true`; `false` turns the scheme check off. The runtime key
+  `vidocq.websocket.require-same-scheme` defaults to `true` (`config-user-keys.properties` of both extensions,
+  `Hsts.flag(config, key, absent)`), sets the Foy parameter when given and applies
+  `WebSocketOrigins.requireSameScheme(key)` to the native routes otherwise; the startup report shows
+  `same scheme required  yes`. A `Host` without a port stands for the default port of the connection's scheme, as
+  under the option before. A handshake refused for its scheme alone (the server's host and port on the other scheme:
+  `OriginPolicy.refusesOnlyForTheScheme`, `WebSocketOrigins.refusesOnlyForTheScheme`) has a WARNING that says so
+  and ends with `<setting>=false compares host and port only`: the init parameter, or the setting named by the new
+  `io.vidocq.foy.websocket.require-same-scheme.setting-name`, which the runtime sets to its key. Foy gives that
+  hint only when the container's own `checkOrigin` refused (the default configurator, or the API's base one, which
+  delegates to it): an application configurator that refuses gets the plain WARNING. Chappe gains
+  `WebSocketOrigins.requireSameScheme(String setting)`, whose WARNING ends the same way (without a setting:
+  `a policy without WebSocketOrigins.requireSameScheme() compares host and port only`). Both lines keep
+  their rationing and length cap (BUG-20261219-21 here, Chappe BUG-20261219-11: the hint is passed to
+  `WebSocketRefusalLog.refused` as the policy's detail). A router built with Chappe's own API keeps `sameOrigin()` without the scheme, as
+  before; `OriginPolicy.parse` alone also leaves it aside, `WebSocketInitializer` adds it.
+- Behaviour change: a page of the server's host on the other scheme than the connection is refused (`403`). Behind a
+  proxy that ends TLS and forwards over plain HTTP, every browser handshake is refused unless the proxy is trusted
+  (`vidocq.http.proxy.trusted`, which makes the forwarded `https` request secure) or the scheme check is turned off
+  (`vidocq.websocket.require-same-scheme=false`, `io.vidocq.foy.websocket.require-same-scheme=false`).
+- Tests: `OriginPolicyTest` (`theSameSchemeParameterIsOnUnlessFalse`, `theSameSchemeParameterFalseTurnsTheOptionOff`,
+  `aRefusalForTheSchemeIsTheServerOriginOnTheOtherScheme`, `theSchemeSwitchIsTheParameterUnlessTheRuntimeNamesItsKey`,
+  `theDeployedDefaultComparesTheScheme`: `[::1]:8443` and `a:443`; `theSchemeIsIgnoredByDefault` of
+  BUG-20261214-28 is now `parseAloneLeavesTheSchemeAside`),
+  `HandshakeEndToEndTest` (`theServerOriginOnAnotherSchemeIsRefusedByDefault`,
+  `aPortlessHostIsTheDefaultPortOfTheConnectionsScheme`, `theSameSchemeParameterFalseLetsTheServerOriginOnAnotherSchemeOpen`,
+  `theSchemeRefusalNamesTheSettingTheRuntimeReports`, `anApplicationRefusalGetsNoSchemeHint`), `WebSocketOriginsTest`
+  and `WebSocketOriginTest` (Chappe: the scheme setting, IPv6 and explicit default ports, the WARNING), `FoyWebSocketExtensionTest`, `ChappeServerEndToEndTest`
+  (`nativeRoutesCompareTheSchemeOfTheServerOriginByDefault`, `theSameSchemeKeyFalseComparesHostAndPortOnly`,
+  `theSchemeATrustedProxyForwardsIsComparedByDefault`), `FoyWebSocketForwardedTest`
+  (`anHttpPageOfTheProxiedHttpsSiteIsRefusedByDefault`, `theSameSchemeKeyFalseLetsAnHttpPageOfTheProxiedHttpsSiteOpen`).
+- Status: Fixed.
+
 ## BUG-20261216-02 — A session listener that throws keeps the WebSocket container from closing a logged-out WebSocket
 
 - Date: 2026-12-16.
@@ -221,7 +275,8 @@
 ## BUG-20261214-28 — WebSocket: the same-origin check could not refuse an `http://` page on a TLS server
 
 - Date: 2026-12-14.
-- Status: fixed on `fix/foy-websocket-origin-scheme` (opt-in; the default is unchanged).
+- Status: fixed on `fix/foy-websocket-origin-scheme` (opt-in; the default is unchanged). The default is on since
+  BUG-20261219-47.
 - Module: `foy-websocket` (`OriginPolicy`, `HandshakeScope`, `WebSocketInitializer`), and the Vidocq runtime
   (`vidocq-runtime-foy-websocket-extension`, `vidocq-runtime-chappe-webserver-extension`).
 - Symptom: on a server that terminates TLS, a Jakarta WebSocket endpoint accepts a handshake whose `Origin` is the

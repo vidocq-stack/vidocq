@@ -162,14 +162,36 @@ class OriginPolicyTest {
         assertFalse(OriginPolicy.isAuthority(null));
     }
 
-    /** By default the scheme of the server's own origin never decides, whatever the connection. */
+    /**
+     * {@code parse} alone leaves the scheme aside, as Chappe's {@code WebSocketOrigins.parse}: the deployment
+     * ({@link WebSocketInitializer}, and so the Vidocq runtime) adds {@code requireSameScheme()} unless the
+     * parameter is {@code false}, see {@link #theDeployedDefaultComparesTheScheme()}.
+     */
     @Test
-    void theSchemeIsIgnoredByDefault() {
+    void parseAloneLeavesTheSchemeAside() {
         var origins = OriginPolicy.parse(null);
 
         assertFalse(origins.requiresSameScheme());
         assertTrue(origins.allows("http://app.example.com", "app.example.com", true));
         assertTrue(origins.allows("https://app.example.com", "app.example.com", false));
+    }
+
+    /** The policy a deployment without the parameter gets, as {@link WebSocketInitializer} builds it. */
+    private static OriginPolicy deployedDefault() {
+        var origins = OriginPolicy.parse(null);
+        return OriginPolicy.sameSchemeRequired(null) ? origins.requireSameScheme() : origins;
+    }
+
+    /** The default of a deployment: the same scheme, host and port, IPv6 literals and explicit default ports too. */
+    @Test
+    void theDeployedDefaultComparesTheScheme() {
+        var origins = deployedDefault();
+
+        assertTrue(origins.requiresSameScheme());
+        assertTrue(origins.allows("https://[::1]:8443", "[::1]:8443", true));
+        assertFalse(origins.allows("http://[::1]:8443", "[::1]:8443", true));
+        assertTrue(origins.allows("https://a", "a:443", true));
+        assertFalse(origins.allows("http://a", "a:443", true));
     }
 
     @Test
@@ -235,17 +257,43 @@ class OriginPolicyTest {
         assertTrue(OriginPolicy.parse(null).requireSameScheme().allows("http://app.example.com", "app.example.com"));
     }
 
+    /** The scheme is compared unless the parameter says {@code false}: absent or blank means on. */
     @ParameterizedTest
-    @ValueSource(strings = {"true", "TRUE", " True ", "\ttrue\n"})
-    void theSameSchemeParameterTurnsTheOptionOn(String value) {
+    @ValueSource(strings = {"true", "TRUE", " True ", "\ttrue\n", "", "  "})
+    void theSameSchemeParameterIsOnUnlessFalse(String value) {
         assertTrue(OriginPolicy.sameSchemeRequired(value));
+        assertTrue(OriginPolicy.sameSchemeRequired(null));
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"false", "FALSE", "", "  "})
-    void theSameSchemeParameterIsOffWhenFalseOrBlank(String value) {
+    @ValueSource(strings = {"false", "FALSE", " False "})
+    void theSameSchemeParameterFalseTurnsTheOptionOff(String value) {
         assertFalse(OriginPolicy.sameSchemeRequired(value));
-        assertFalse(OriginPolicy.sameSchemeRequired(null));
+    }
+
+    /** Only the server's own origin on the other scheme is a refusal the scheme decided. */
+    @Test
+    void aRefusalForTheSchemeIsTheServerOriginOnTheOtherScheme() {
+        var origins = OriginPolicy.parse(null).requireSameScheme();
+
+        assertTrue(origins.refusesOnlyForTheScheme("http://app.example.com", "app.example.com", true));
+        assertTrue(origins.refusesOnlyForTheScheme("https://a:8080", "a:8080", false));
+        assertFalse(origins.refusesOnlyForTheScheme("https://app.example.com", "app.example.com", true));
+        assertFalse(origins.refusesOnlyForTheScheme("http://evil.example", "app.example.com", true));
+        assertFalse(origins.refusesOnlyForTheScheme(null, "app.example.com", true));
+        assertFalse(OriginPolicy.parse(null).refusesOnlyForTheScheme("http://app.example.com", "app.example.com",
+                true));
+    }
+
+    @Test
+    void theSchemeSwitchIsTheParameterUnlessTheRuntimeNamesItsKey() {
+        assertEquals(OriginPolicy.SAME_SCHEME_PARAMETER, OriginPolicy.parse(null).requireSameScheme().schemeSetting());
+        assertEquals("app.ws.same-scheme",
+                OriginPolicy.parse("*").requireSameScheme(" app.ws.same-scheme ").schemeSetting());
+        assertEquals(OriginPolicy.SAME_SCHEME_PARAMETER,
+                OriginPolicy.parse(null).requireSameScheme(" ").schemeSetting());
+        var sameOrigin = OriginPolicy.parse(null);
+        assertThrows(IllegalArgumentException.class, () -> sameOrigin.requireSameScheme("app.ws\nsame-scheme"));
     }
 
     @ParameterizedTest

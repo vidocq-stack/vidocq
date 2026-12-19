@@ -59,6 +59,11 @@ record HandshakeScope(ComponentInstantiator instantiator, OriginPolicy origins, 
         return origins.allows(origin, host, secure);
     }
 
+    /** Whether the policy refuses this {@code Origin} only because its scheme is not the connection's. */
+    boolean refusesOnlyForTheScheme(String origin) {
+        return origins.refusesOnlyForTheScheme(origin, host, secure);
+    }
+
     /**
      * A new endpoint instance from the web application's component factory.
      *

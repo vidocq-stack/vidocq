@@ -262,6 +262,14 @@ class HandshakeEndToEndTest {
         }
     }
 
+    /** Refuses every origin for its endpoint. */
+    public static final class RefusingConfigurator extends ServerEndpointConfig.Configurator {
+        @Override
+        public boolean checkOrigin(String originHeaderValue) {
+            return false;
+        }
+    }
+
     /** Not an {@code Endpoint}: an annotated endpoint, which lot 2 brings. */
     public static final class NotAnEndpoint {
     }
@@ -506,7 +514,8 @@ class HandshakeEndToEndTest {
             assertTrue(head.startsWith("HTTP/1.1 403 "), head);
             assertTrue(head.toLowerCase(Locale.ROOT).contains("\r\ncontent-length: 0\r\n"), head);
             assertTrue(warnings.messages().stream()
-                    .anyMatch(m -> m.contains("http://evil.example") && m.contains(ALLOWED_ORIGINS)),
+                    .anyMatch(m -> m.contains("http://evil.example") && m.contains(ALLOWED_ORIGINS)
+                            && !m.contains("another scheme")),
                     warnings.messages()::toString);
         }
         assertEquals(0, INSTANCES.get());
@@ -581,27 +590,82 @@ class HandshakeEndToEndTest {
         assertTrue(messages(failure).contains(SETTING_NAME), messages(failure));
     }
 
-    /** By default the scheme of the server's own origin never decides: an {@code https://} page on cleartext opens. */
+    /**
+     * By default the server's own origin must have the connection's scheme: an {@code https://} page of the host
+     * is refused on cleartext, and the WARNING says the scheme decided and how to turn the check off.
+     */
     @Test
-    void theServerOriginOnAnotherSchemeOpensByDefault() throws Exception {
+    void theServerOriginOnAnotherSchemeIsRefusedByDefault() throws Exception {
         server = WebSocketTestServer.start(endpoints(config(EchoEndpoint.class, "/ws")));
 
-        String head = RawHandshake.send(server.port(), "/ws", "Origin: https://127.0.0.1:" + server.port());
+        try (var warnings = new LogLines(LogLines.FOY_WEBSOCKET, Level.WARNING)) {
+            String refused = RawHandshake.send(server.port(), "/ws", "Origin: https://127.0.0.1:" + server.port());
+            String opened = RawHandshake.send(server.port(), "/ws", "Origin: http://127.0.0.1:" + server.port());
 
-        assertTrue(head.startsWith("HTTP/1.1 101 "), head);
+            assertTrue(refused.startsWith("HTTP/1.1 403 "), refused);
+            assertTrue(opened.startsWith("HTTP/1.1 101 "), opened);
+            assertTrue(warnings.messages().stream()
+                    .anyMatch(m -> m.contains("another scheme than the connection") && m.contains(SAME_SCHEME + "=false")),
+                    warnings.messages()::toString);
+        }
     }
 
-    /** With the option, the server's own origin must have the connection's scheme: {@code http} on cleartext. */
+    /** An application's {@code checkOrigin} that refuses gets no advice to turn the scheme check off. */
     @Test
-    void theSameSchemeParameterRefusesTheServerOriginOnAnotherScheme() throws Exception {
-        server = WebSocketTestServer.builder(endpoints(config(EchoEndpoint.class, "/ws")))
-                .initParameter(SAME_SCHEME, "true").start();
+    void anApplicationRefusalGetsNoSchemeHint() throws Exception {
+        server = WebSocketTestServer.start(endpoints(ServerEndpointConfig.Builder.create(EchoEndpoint.class, "/ws")
+                .configurator(new RefusingConfigurator()).build()));
 
-        String refused = RawHandshake.send(server.port(), "/ws", "Origin: https://127.0.0.1:" + server.port());
-        String opened = RawHandshake.send(server.port(), "/ws", "Origin: http://127.0.0.1:" + server.port());
+        try (var warnings = new LogLines(LogLines.FOY_WEBSOCKET, Level.WARNING)) {
+            String origin = "https://127.0.0.1:" + server.port();
+            String refused = RawHandshake.send(server.port(), "/ws", "Origin: " + origin);
 
-        assertTrue(refused.startsWith("HTTP/1.1 403 "), refused);
+            assertTrue(refused.startsWith("HTTP/1.1 403 "), refused);
+            assertTrue(warnings.messages().stream().anyMatch(m -> m.contains(origin)), warnings.messages()::toString);
+            assertTrue(warnings.messages().stream().noneMatch(m -> m.contains("another scheme")),
+                    warnings.messages()::toString);
+        }
+    }
+
+    /** A {@code Host} without a port stands for the default port of the connection's scheme: 80 on cleartext. */
+    @Test
+    void aPortlessHostIsTheDefaultPortOfTheConnectionsScheme() throws Exception {
+        server = WebSocketTestServer.start(endpoints(config(EchoEndpoint.class, "/ws")));
+
+        String opened = RawHandshake.sendWithHost(server.port(), "app.example.com", "/ws",
+                "Origin: http://app.example.com");
+        String refused = RawHandshake.sendWithHost(server.port(), "app.example.com", "/ws",
+                "Origin: https://app.example.com");
+
         assertTrue(opened.startsWith("HTTP/1.1 101 "), opened);
+        assertTrue(refused.startsWith("HTTP/1.1 403 "), refused);
+    }
+
+    /** {@code false} compares host and port only: an {@code https://} page of the host opens on cleartext. */
+    @Test
+    void theSameSchemeParameterFalseLetsTheServerOriginOnAnotherSchemeOpen() throws Exception {
+        server = WebSocketTestServer.builder(endpoints(config(EchoEndpoint.class, "/ws")))
+                .initParameter(SAME_SCHEME, "false").start();
+
+        String opened = RawHandshake.send(server.port(), "/ws", "Origin: https://127.0.0.1:" + server.port());
+
+        assertTrue(opened.startsWith("HTTP/1.1 101 "), opened);
+    }
+
+    /** The refusal names the setting the runtime reports as the switch of the scheme check. */
+    @Test
+    void theSchemeRefusalNamesTheSettingTheRuntimeReports() throws Exception {
+        server = WebSocketTestServer.builder(endpoints(config(EchoEndpoint.class, "/ws")))
+                .initParameter(SAME_SCHEME + ".setting-name", "app.ws.same-scheme").start();
+
+        try (var warnings = new LogLines(LogLines.FOY_WEBSOCKET, Level.WARNING)) {
+            String refused = RawHandshake.send(server.port(), "/ws", "Origin: https://127.0.0.1:" + server.port());
+
+            assertTrue(refused.startsWith("HTTP/1.1 403 "), refused);
+            assertTrue(warnings.messages().stream()
+                    .anyMatch(m -> m.contains("app.ws.same-scheme=false") && !m.contains(SAME_SCHEME)),
+                    warnings.messages()::toString);
+        }
     }
 
     @Test

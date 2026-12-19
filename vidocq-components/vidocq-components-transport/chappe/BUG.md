@@ -376,6 +376,12 @@ cause hypothesis, and status.
   option (both since BUG-20261214-28: the key `vidocq.websocket.require-same-scheme`). Tests: `WebSocketOriginsTest` (`requireSameScheme*`, `theSchemeIsIgnoredByDefault`), `WebSocketOriginTest`
   (`anHttpOriginOfTheSameHostGets101OnTlsByDefault`, `requireSameSchemeRefusesAnHttpOriginOnTls`,
   `requireSameSchemeRefusesAnHttpsOriginOnCleartext`).
+- **Cross-reference**: Foy BUG-20261219-47 (`foy/BUG.md`). In the Vidocq runtime the native routes now have
+  `requireSameScheme` by default (`vidocq.websocket.require-same-scheme` is `true` unless set to `false`); a router
+  built with this API keeps the default above. `WebSocketOrigins.requireSameScheme(String setting)` names the setting
+  that turns the check off, and the refusal WARNING of a handshake refused for its scheme alone says so and names it
+  (`WebSocketOriginsTest.theSchemeSwitchIsTheMethodUnlessASettingIsNamed`,
+  `aRefusalForTheSchemeIsTheServerOriginOnTheOtherScheme`; `WebSocketOriginTest.aRefusalForTheScheme*`).
 
 ## BUG-20261213-03 — Access log: the client of `X-Forwarded-For` was the leftmost entry, and a CIDR list could not narrow the trusted peers
 

@@ -132,9 +132,19 @@ record Hsts(Duration maxAge, boolean includeSubDomains, boolean preload) {
      * @throws IllegalArgumentException naming the key, for any other value
      */
     static boolean flag(VidocqConfig config, String key) {
+        return flag(config, key, false);
+    }
+
+    /**
+     * The boolean value of {@code key}: {@code true} or {@code false}, ignoring case; {@code absent} when absent or
+     * blank.
+     *
+     * @throws IllegalArgumentException naming the key, for any other value
+     */
+    static boolean flag(VidocqConfig config, String key, boolean absent) {
         Optional<String> raw = TlsMaterial.value(config, key);
         if (raw.isEmpty()) {
-            return false;
+            return absent;
         }
         return switch (raw.get().toLowerCase(Locale.ROOT)) {
             case "true" -> true;

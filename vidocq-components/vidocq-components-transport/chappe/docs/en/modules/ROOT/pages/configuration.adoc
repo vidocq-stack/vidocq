@@ -495,8 +495,8 @@ The REST resources may stay on `/`: they are asked first, since a handler mounte
 | The other sites whose pages may open a WebSocket here, comma-separated. It covers every WebSocket of the application, the Jakarta ones included. <<websocket-origins-explained,Why am I getting 403?>>
 
 | `vidocq.websocket.require-same-scheme` [.tag-new]#NEW#
-| `false`
-| `true`: the server's own origin must also have the scheme of the connection, `https` on TLS or for a request a trusted proxy forwards as `https`. It covers every WebSocket of the application, the Jakarta ones included. `true` or `false`; another value stops the start.
+| `true`
+| The server's own origin must also have the scheme of the connection, `https` on TLS or for a request a trusted proxy forwards as `https`; `false` compares host and port only. It covers every WebSocket of the application, the Jakarta ones included. `true` or `false`; another value stops the start. On by default since BUG-20261219-47.
 |===
 
 [source,properties]
@@ -536,7 +536,7 @@ vidocq.websocket.allowed-origins=https://shop.example,http://localhost:5173
 
 An entry without a scheme, `shop.example`, stops the start. `*` allows every site, which turns the protection off.
 
-*What it does not cover.* A reverse proxy that replaces the `Host` header: every page then looks like another site. Make the proxy keep `Host`, or name it in xref:https.adoc#trusted-proxies[`vidocq.http.proxy.trusted`]. The scheme of a page of the application itself: by default a page served over `http://` from the same host and port may open a WebSocket of the TLS server too. `vidocq.websocket.require-same-scheme=true` refuses it, here and on the Jakarta WebSocket endpoints: the server's own origin must then have the scheme of the connection (`WebSocketOrigins.requireSameScheme()` on a Chappe router). Behind a proxy that ends TLS, name the proxy in xref:https.adoc#trusted-proxies[`vidocq.http.proxy.trusted`] first, or every page is refused. The exact rule: xref:reference.adoc#websocket-origins[Reference, origin policy].
+*What it does not cover.* A reverse proxy that replaces the `Host` header: every page then looks like another site. Make the proxy keep `Host`, or name it in xref:https.adoc#trusted-proxies[`vidocq.http.proxy.trusted`]. *The scheme of a page of the application itself.* The server's own origin must have the scheme of the connection, here and on the Jakarta WebSocket endpoints (`vidocq.websocket.require-same-scheme`, `true` by default; `WebSocketOrigins.requireSameScheme()` on a Chappe router): a page served over `http://` from the same host and port cannot open a WebSocket of the TLS server. Behind a proxy that ends TLS and forwards over plain HTTP, name the proxy in xref:https.adoc#trusted-proxies[`vidocq.http.proxy.trusted`], or every page is refused; the `WARNING` of such a refusal says the origin is on another scheme than the connection and names the key. `vidocq.websocket.require-same-scheme=false` compares host and port only. The exact rule: xref:reference.adoc#websocket-origins[Reference, origin policy].
 ====
 
 [#vidocq-limits]

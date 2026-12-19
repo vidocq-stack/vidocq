@@ -41,11 +41,14 @@ import io.vidocq.chappe.api.internal.HeaderFields;
  *   <li>an {@code Origin} that is not {@code http(s)://host[:port]} is refused: the {@code null}
  *       origin of a sandboxed page or of a {@code file:} document among them;</li>
  *   <li>the server's own origin is allowed: the same host, ignoring case, and the same port. A
- *       {@code Host} without a port stands for the origin's scheme default. By default the scheme
- *       never decides: a page served over HTTPS by a TLS-terminating proxy that keeps {@code Host}
- *       still reaches a server listening on plain HTTP, and a page served over plain HTTP from the
- *       same host and port reaches a TLS server. {@link #requireSameScheme()} makes the scheme
- *       decide too: {@code https} on a secure connection, {@code http} on a cleartext one;</li>
+ *       {@code Host} without a port stands for the origin's scheme default. The policies this class
+ *       builds ({@link #sameOrigin()}, the default of a router built with this API, and
+ *       {@link #parse}) leave the scheme aside: a page served over HTTPS by a TLS-terminating proxy
+ *       that keeps {@code Host} still reaches a server listening on plain HTTP, and a page served
+ *       over plain HTTP from the same host and port reaches a TLS server.
+ *       {@link #requireSameScheme()} makes the scheme decide too: {@code https} on a secure
+ *       connection, {@code http} on a cleartext one. The Vidocq runtime applies it to its native
+ *       routes by default, and Foy to its Jakarta WebSocket endpoints;</li>
  *   <li>a {@linkplain #parse listed} origin is allowed: the same scheme, host and port;</li>
  *   <li>any other origin is refused.</li>
  * </ol>
@@ -65,9 +68,14 @@ public final class WebSocketOrigins {
     /** The setting the refusal WARNING names when the caller did not say which one configured the policy. */
     private static final String DEFAULT_SETTING = "Router.Builder.webSocketOrigins";
 
-    private static final WebSocketOrigins SAME_ORIGIN = new WebSocketOrigins(false, List.of(), DEFAULT_SETTING, false);
+    /** The switch a refusal for the scheme names when the caller did not say which setting turned the check on. */
+    private static final String DEFAULT_SCHEME_SETTING = "WebSocketOrigins.requireSameScheme()";
 
-    private static final WebSocketOrigins ANY = new WebSocketOrigins(true, List.of(), DEFAULT_SETTING, false);
+    private static final WebSocketOrigins SAME_ORIGIN =
+            new WebSocketOrigins(false, List.of(), DEFAULT_SETTING, false, DEFAULT_SCHEME_SETTING);
+
+    private static final WebSocketOrigins ANY =
+            new WebSocketOrigins(true, List.of(), DEFAULT_SETTING, false, DEFAULT_SCHEME_SETTING);
 
     /** An origin with a lower-case scheme and host, and its port: the scheme's default when it has none. */
     private record Origin(String scheme, String host, int port) {
@@ -82,12 +90,15 @@ public final class WebSocketOrigins {
     private final List<Origin> listed;
     private final String setting;
     private final boolean sameScheme;
+    private final String schemeSetting;
 
-    private WebSocketOrigins(boolean anyOrigin, List<Origin> listed, String setting, boolean sameScheme) {
+    private WebSocketOrigins(
+            boolean anyOrigin, List<Origin> listed, String setting, boolean sameScheme, String schemeSetting) {
         this.anyOrigin = anyOrigin;
         this.listed = listed;
         this.setting = setting;
         this.sameScheme = sameScheme;
+        this.schemeSetting = schemeSetting;
     }
 
     /** The default: the server's own origin only, and handshakes without {@code Origin}. */
@@ -128,7 +139,7 @@ public final class WebSocketOrigins {
         }
         return origins.isEmpty()
                 ? SAME_ORIGIN
-                : new WebSocketOrigins(false, List.copyOf(origins), DEFAULT_SETTING, false);
+                : new WebSocketOrigins(false, List.copyOf(origins), DEFAULT_SETTING, false, DEFAULT_SCHEME_SETTING);
     }
 
     /**
@@ -178,20 +189,59 @@ public final class WebSocketOrigins {
      * plain HTTP, which a network attacker can alter, then cannot open a WebSocket to the TLS server
      * of the same host with the user's cookies.
      * <p>
-     * It is off by default, because a TLS-terminating proxy that forwards to a server listening on
-     * plain HTTP makes every browser handshake an {@code https://} origin on a cleartext
-     * connection: with it, such a proxy must be named as trusted, so that the request it forwards
-     * as {@code https} is {@linkplain Request#isSecure() secure}. The {@linkplain #parse listed}
-     * origins always match their scheme, and {@link #any()} stays {@link #any()}. This instance is
-     * not changed.
+     * A router built with this API leaves it off unless asked, because a TLS-terminating proxy that
+     * forwards to a server listening on plain HTTP makes every browser handshake an {@code https://}
+     * origin on a cleartext connection: with it, such a proxy must be named as trusted, so that the
+     * request it forwards as {@code https} is {@linkplain Request#isSecure() secure}. The Vidocq
+     * runtime turns it on by default ({@code vidocq.websocket.require-same-scheme}). The
+     * {@linkplain #parse listed} origins always match their scheme, and {@link #any()} stays
+     * {@link #any()}. A refusal for the scheme names {@code WebSocketOrigins.requireSameScheme()}
+     * in its {@code WARNING}; {@link #requireSameScheme(String)} names a setting instead. This
+     * instance is not changed.
      */
     public WebSocketOrigins requireSameScheme() {
-        return new WebSocketOrigins(anyOrigin, listed, setting, true);
+        return new WebSocketOrigins(anyOrigin, listed, setting, true, DEFAULT_SCHEME_SETTING);
+    }
+
+    /**
+     * Like {@link #requireSameScheme()}, the {@code WARNING} of a handshake refused for its scheme
+     * naming {@code setting} as the switch of the check: the configuration key a caller that reads
+     * it from configuration offers to turn it off. This instance is not changed.
+     *
+     * @param setting the name of that setting; stripped, with no ISO control character
+     * @throws NullPointerException if {@code setting} is {@code null}
+     * @throws IllegalArgumentException if {@code setting} is blank or holds an ISO control character
+     */
+    public WebSocketOrigins requireSameScheme(String setting) {
+        return new WebSocketOrigins(anyOrigin, listed, this.setting, true, settingName(setting));
     }
 
     /** Whether this policy compares the scheme of the server's own origin: {@link #requireSameScheme()}. */
     public boolean requiresSameScheme() {
         return sameScheme;
+    }
+
+    /**
+     * Whether this policy refuses the handshake only because of the scheme: it compares the
+     * scheme, refuses {@code origin}, and would allow it with the scheme left aside.
+     */
+    boolean refusesOnlyForTheScheme(String origin, String host, boolean secure) {
+        return sameScheme && !allows(origin, host, true, secure) && allows(origin, host, false, false);
+    }
+
+    /** The switch a refusal for the scheme names: {@code WebSocketOrigins.requireSameScheme()}, or a setting. */
+    String schemeSetting() {
+        return schemeSetting;
+    }
+
+    /**
+     * What turns the scheme check off, for the refusal {@code WARNING}: {@code <setting>=false} for a named setting,
+     * else a policy without {@code requireSameScheme()}.
+     */
+    String schemeSwitch() {
+        return DEFAULT_SCHEME_SETTING.equals(schemeSetting)
+                ? "a policy without " + DEFAULT_SCHEME_SETTING
+                : schemeSetting + "=false";
     }
 
     /** Whether this policy allows every origin: {@link #any()}, or a {@link #parse parsed} list holding {@code *}. */
@@ -216,6 +266,11 @@ public final class WebSocketOrigins {
      * @throws IllegalArgumentException if {@code setting} is blank or holds an ISO control character
      */
     public WebSocketOrigins configuredBy(String setting) {
+        return new WebSocketOrigins(anyOrigin, listed, settingName(setting), sameScheme, schemeSetting);
+    }
+
+    /** {@code setting} stripped, refused when {@code null}, blank or holding an ISO control character. */
+    private static String settingName(String setting) {
         String name = Objects.requireNonNull(setting, "setting").strip();
         if (name.isEmpty()) {
             throw new IllegalArgumentException("The setting name must not be blank");
@@ -223,7 +278,7 @@ public final class WebSocketOrigins {
         if (name.chars().anyMatch(Character::isISOControl)) {
             throw new IllegalArgumentException("The setting name must not hold a control character");
         }
-        return new WebSocketOrigins(anyOrigin, listed, name, sameScheme);
+        return name;
     }
 
     /** The name of the setting this policy was configured by, for the refusal warning. */

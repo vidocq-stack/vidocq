@@ -70,7 +70,7 @@ Only `vidocq dev` adds the module that measures them, `vidocq-runtime-foy-servle
 websocket     Jakarta WebSocket (Foy) | 0 ms
   Jakarta WebSocket 2.2
   allowed origins  https://admin.example.com, http://localhost:5173
-  same scheme required  no
+  same scheme required  yes
 ----
 
-The detailed report shows the `allowed origins` row: `same origin only`, `any`, or the list of xref:configuration.adoc#allowed-origins-explained[`vidocq.websocket.allowed-origins`]; and the `same scheme required` row, `yes` or `no`, from xref:configuration.adoc#same-scheme-explained[`vidocq.websocket.require-same-scheme`].
+The detailed report shows the `allowed origins` row: `same origin only`, `any`, or the list of xref:configuration.adoc#allowed-origins-explained[`vidocq.websocket.allowed-origins`]; and the `same scheme required` row from xref:configuration.adoc#same-scheme-explained[`vidocq.websocket.require-same-scheme`]: `yes` by default, `no` when the key is `false`.

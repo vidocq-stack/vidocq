@@ -285,8 +285,17 @@ final class DefaultRouterBuilder implements Router.Builder {
                 return badRequest("Sec-WebSocket-Key must be the base64 encoding of 16 bytes");
             }
             var origin = headers.firstOrNull("Origin");
-            if (!origins.allows(origin, headers.firstOrNull("Host"), request.isSecure())) {
-                WebSocketRefusalLog.refused(LOG, origin, request.path(), origins.setting());
+            var host = headers.firstOrNull("Host");
+            if (!origins.allows(origin, host, request.isSecure())) {
+                WebSocketRefusalLog.refused(
+                        LOG,
+                        origin,
+                        request.path(),
+                        origins.setting(),
+                        origins.refusesOnlyForTheScheme(origin, host, request.isSecure())
+                                ? ". The origin is the server host and port on another scheme than the connection"
+                                        + " (https on TLS); " + origins.schemeSwitch() + " compares host and port only"
+                                : "");
                 return Response.builder()
                         .status(StatusCode.FORBIDDEN)
                         .body("WebSocket origin not allowed")

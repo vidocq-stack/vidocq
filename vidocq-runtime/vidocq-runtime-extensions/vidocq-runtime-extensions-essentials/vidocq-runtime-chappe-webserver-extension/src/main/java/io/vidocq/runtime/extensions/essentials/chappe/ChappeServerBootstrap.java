@@ -109,7 +109,7 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
 
     /**
      * {@code true} makes the server's own origin match the scheme of the connection on the native WebSocket routes
-     * (Chappe {@code WebSocketOrigins.requireSameScheme()}); {@code false} by default.
+     * (Chappe {@code WebSocketOrigins.requireSameScheme()}), as by default; {@code false} compares host and port only.
      */
     static final String WEBSOCKET_SAME_SCHEME_KEY = "vidocq.websocket.require-same-scheme";
 
@@ -503,8 +503,9 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException(WEBSOCKET_ORIGINS_KEY + " is invalid: " + e.getMessage(), e);
         }
-        // true or false, ignoring case; absent or blank is off; anything else stops the start, naming the key.
-        return Hsts.flag(config, WEBSOCKET_SAME_SCHEME_KEY) ? origins.requireSameScheme() : origins;
+        // true or false, ignoring case; absent or blank is on; anything else stops the start, naming the key.
+        return Hsts.flag(config, WEBSOCKET_SAME_SCHEME_KEY, true)
+                ? origins.requireSameScheme(WEBSOCKET_SAME_SCHEME_KEY) : origins;
     }
 
     List<ChappeListener> resolveListeners(VidocqConfig config) {

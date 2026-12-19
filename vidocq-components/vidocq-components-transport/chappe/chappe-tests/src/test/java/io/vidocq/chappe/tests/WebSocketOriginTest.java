@@ -124,10 +124,15 @@ class WebSocketOriginTest {
     }
 
     private static String warningFor(String origin) {
+        return warningFor(origin, "");
+    }
+
+    private static String warningFor(String origin, String path) {
         return CapturingLoggerFinder.RECORDS.stream()
                 .filter(r -> ROUTER_LOGGER.equals(r.logger())
                         && r.level() == System.Logger.Level.WARNING
-                        && r.message().contains(origin))
+                        && r.message().contains(origin)
+                        && r.message().contains(path))
                 .map(CapturingLoggerFinder.Entry::message)
                 .findFirst()
                 .orElse("");
@@ -172,6 +177,39 @@ class WebSocketOriginTest {
 
         assertEquals(101, status(port, "/ws", Map.of("Origin", "http://127.0.0.1:" + port)));
         assertEquals(403, status(port, "/ws", Map.of("Origin", "https://127.0.0.1:" + port)));
+    }
+
+    @Test
+    void aRefusalForTheSchemeSaysSoAndNamesTheSettingThatTurnsTheCheckOff() throws Exception {
+        int port = start(Router.builder()
+                .webSocket("/scheme-named", HANDLER)
+                .webSocketOrigins(WebSocketOrigins.sameOrigin().requireSameScheme("app.ws.same-scheme"))
+                .build());
+
+        String origin = "https://127.0.0.1:" + port;
+        assertEquals(403, status(port, "/scheme-named", Map.of("Origin", origin)));
+        String warning = warningFor(origin, "/scheme-named");
+        assertTrue(
+                warning.contains("another scheme than the connection")
+                        && warning.contains("app.ws.same-scheme=false compares host and port only"),
+                "records=" + CapturingLoggerFinder.RECORDS);
+    }
+
+    @Test
+    void aRefusalForTheSchemeNamesTheMethodByDefault() throws Exception {
+        int port = start(
+                Router.builder()
+                        .webSocket("/scheme-defaulted", HANDLER)
+                        .webSocketOrigins(WebSocketOrigins.sameOrigin().requireSameScheme())
+                        .build(),
+                serverContext);
+
+        String origin = "http://127.0.0.1:" + port;
+        assertEquals(403, status(clientContext, port, "/scheme-defaulted", Map.of("Origin", origin)));
+        assertTrue(
+                warningFor(origin, "/scheme-defaulted")
+                        .contains("a policy without WebSocketOrigins.requireSameScheme() compares host and port only"),
+                "records=" + CapturingLoggerFinder.RECORDS);
     }
 
     private static Router sameSchemeRouter() {

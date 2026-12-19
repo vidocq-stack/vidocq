@@ -197,20 +197,22 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
 - A browser handshake whose `Origin` does not match the server is refused with 403 and a
   WARNING naming the refused origin, so a Vaadin page silently falling back to long
   polling shows up in the log.
-- By default matching compares host and port, not the scheme, so a TLS-terminating proxy
-  that keeps `Host` does not break it. The server side is the host and port of the request's
-  single `Host` line, a `Host` without a port standing for the default port of the origin's
-  scheme; a request with no `Host` or several refuses every origin not listed.
-- The price of ignoring the scheme: a TLS server accepts a page of its own host served over
-  plain HTTP, which a network attacker can rewrite. The opt-in
-  `io.vidocq.foy.websocket.require-same-scheme=true` (Vidocq:
-  `vidocq.websocket.require-same-scheme`, which also sets Chappe's
-  `WebSocketOrigins.requireSameScheme()` for the native routes) makes the server's own origin
-  match the connection's scheme too: `https` when `HttpServletRequest.isSecure()`, `http`
-  otherwise, a `Host` without a port then standing for the connection's default port. Behind
-  a TLS-terminating proxy the request must reach Foy as secure: Foy reads no forwarding
-  header, the Vidocq runtime does for a proxy in `vidocq.http.proxy.trusted`. Off by
-  default, so that an undeclared proxy keeps working (BUG-20261214-28).
+- The same origin is the same scheme, host and port. The server side is the scheme of the
+  connection (`https` when `HttpServletRequest.isSecure()`, `http` otherwise) and the host and
+  port of the request's single `Host` line, a `Host` without a port standing for the default
+  port of the connection's scheme; a request with no `Host` or several refuses every origin
+  not listed. A TLS server thus refuses a page of its own host served over plain HTTP, which a
+  network attacker can rewrite (BUG-20261219-47; opt-in before, BUG-20261214-28).
+- Behind a TLS-terminating proxy the request must reach Foy as secure: Foy reads no
+  forwarding header, the Vidocq runtime does for a proxy in `vidocq.http.proxy.trusted`.
+  An undeclared proxy that forwards over plain HTTP makes every browser handshake an
+  `https://` origin on a cleartext connection, refused. The opt-out
+  `io.vidocq.foy.websocket.require-same-scheme=false` (Vidocq:
+  `vidocq.websocket.require-same-scheme=false`, which also leaves Chappe's
+  `WebSocketOrigins.requireSameScheme()` off the native routes) compares host and port only,
+  a `Host` without a port then standing for the default port of the origin's scheme. A
+  handshake refused for its scheme says so in its WARNING and names that setting
+  (`io.vidocq.foy.websocket.require-same-scheme.setting-name` lets a runtime name its own key).
 - A handshake without `Origin` (a non-browser client) is accepted: hijacking needs a
   browser, and browsers always send it.
 - Opening is configuration, never code: a comma-separated list of origins
@@ -434,8 +436,8 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
 - The two `chappe-http` bugs of §5.7 are fixed in lot 1.
 - `WebSocketUpgrade` gains extra handshake headers in lot 1 rather than lot 3, since
   `chappe-api` changes anyway for the origin policy.
-- The origin check compares host and port, ignores the scheme unless
-  `require-same-scheme` is on, and accepts a handshake without `Origin` (§5.3.1).
+- The origin check compares scheme, host and port, leaves the scheme aside when
+  `require-same-scheme` is `false`, and accepts a handshake without `Origin` (§5.3.1).
 - The 1006 of a close the container initiates (§5.4 "Close.") is applied where the close is
   known: by the session for the closes it initiates, and by the takeover in the SPI's
   `WebSocketListener.onClose` contract for the undeploy, a failed `onOpen` and the closes Chappe

@@ -50,6 +50,7 @@ class FoyWebSocketExtensionTest {
     private static final String FOY_SETTING_NAME = "io.vidocq.foy.websocket.allowed-origins.setting-name";
     private static final String SAME_SCHEME_KEY = "vidocq.websocket.require-same-scheme";
     private static final String FOY_SAME_SCHEME = "io.vidocq.foy.websocket.require-same-scheme";
+    private static final String FOY_SAME_SCHEME_SETTING_NAME = FOY_SAME_SCHEME + ".setting-name";
 
     /** A configuration over a map. */
     private record MapConfig(Map<String, String> values) implements VidocqConfig {
@@ -101,12 +102,14 @@ class FoyWebSocketExtensionTest {
         assertEquals(Set.of(KEY, SAME_SCHEME_KEY), extension.configKeys());
     }
 
+    /** Absent or blank, the key leaves Foy's default, which compares the scheme. */
     @Test
-    void sameSchemeIsOffWhenTheKeyIsAbsentOrBlank() {
+    void sameSchemeIsLeftToFoysDefaultWhenTheKeyIsAbsentOrBlank() {
         assertFalse(new AllowedOriginsParameter().initParameters(new MapConfig(Map.of()))
                 .containsKey(FOY_SAME_SCHEME));
         assertFalse(new AllowedOriginsParameter().initParameters(new MapConfig(Map.of(SAME_SCHEME_KEY, "  ")))
                 .containsKey(FOY_SAME_SCHEME));
+        assertTrue(AllowedOriginsParameter.sameSchemeRequired(new MapConfig(Map.of())));
     }
 
     @ParameterizedTest
@@ -115,7 +118,8 @@ class FoyWebSocketExtensionTest {
         var parameters = new AllowedOriginsParameter()
                 .initParameters(new MapConfig(Map.of(SAME_SCHEME_KEY, value)));
 
-        assertEquals(Map.of(FOY_SAME_SCHEME, forwarded, FOY_SETTING_NAME, KEY), parameters);
+        assertEquals(Map.of(FOY_SAME_SCHEME, forwarded, FOY_SETTING_NAME, KEY,
+                FOY_SAME_SCHEME_SETTING_NAME, SAME_SCHEME_KEY), parameters);
     }
 
     @ParameterizedTest
@@ -131,8 +135,8 @@ class FoyWebSocketExtensionTest {
 
     @Test
     void reportsWhetherTheSchemeMustMatch() {
-        assertEquals("no", sameSchemeRow(null));
-        assertEquals("no", sameSchemeRow(" "));
+        assertEquals("yes", sameSchemeRow(null));
+        assertEquals("yes", sameSchemeRow(" "));
         assertEquals("no", sameSchemeRow("false"));
         assertEquals("yes", sameSchemeRow("true"));
         assertEquals("yes", sameSchemeRow("\ttrue "));
@@ -152,8 +156,8 @@ class FoyWebSocketExtensionTest {
         var parameters = new AllowedOriginsParameter()
                 .initParameters(new MapConfig(Map.of(KEY, "https://a.example, https://b.example")));
 
-        assertEquals(Map.of(FOY_PARAMETER, "https://a.example, https://b.example", FOY_SETTING_NAME, KEY),
-                parameters);
+        assertEquals(Map.of(FOY_PARAMETER, "https://a.example, https://b.example", FOY_SETTING_NAME, KEY,
+                FOY_SAME_SCHEME_SETTING_NAME, SAME_SCHEME_KEY), parameters);
     }
 
     @Test
@@ -168,7 +172,7 @@ class FoyWebSocketExtensionTest {
 
     @Test
     void onlyNamesTheSettingWhenTheKeyIsAbsent() {
-        assertEquals(Map.of(FOY_SETTING_NAME, KEY),
+        assertEquals(Map.of(FOY_SETTING_NAME, KEY, FOY_SAME_SCHEME_SETTING_NAME, SAME_SCHEME_KEY),
                 new AllowedOriginsParameter().initParameters(new MapConfig(Map.of())));
     }
 

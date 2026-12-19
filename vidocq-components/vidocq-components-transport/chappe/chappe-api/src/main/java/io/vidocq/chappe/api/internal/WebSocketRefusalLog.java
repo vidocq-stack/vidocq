@@ -43,17 +43,27 @@ public final class WebSocketRefusalLog {
         this.ration = new LogRation(clock);
     }
 
-    /** Logs to {@code log} that the handshake from {@code origin} on {@code path} was refused by {@code setting}. */
-    public static void refused(System.Logger log, String origin, String path, String setting) {
-        SHARED.write(log, origin, path, setting);
+    /**
+     * Logs to {@code log} that the handshake from {@code origin} on {@code path} was refused by {@code setting}.
+     * {@code detail}, empty or the reason the policy gives from its own configuration (never from the request), is
+     * added after the setting.
+     */
+    public static void refused(System.Logger log, String origin, String path, String setting, String detail) {
+        SHARED.write(log, origin, path, setting, detail);
     }
 
     void write(System.Logger log, String origin, String path, String setting) {
+        write(log, origin, path, setting, "");
+    }
+
+    void write(System.Logger log, String origin, String path, String setting, String detail) {
         var line = new StringBuilder("WebSocket handshake from origin ");
         LogText.appendEscaped(line, origin == null ? "null" : origin, VALUE_MAX);
         line.append(" refused on ");
         LogText.appendEscaped(line, path == null ? "null" : path, VALUE_MAX);
-        line.append(": not the server's origin and not allowed by ").append(setting);
+        line.append(": not the server's origin and not allowed by ")
+                .append(setting)
+                .append(detail);
         String text = line.toString();
         long skipped = ration.take();
         if (skipped >= 0) {

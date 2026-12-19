@@ -52,7 +52,8 @@ public final class WebSocketInitializer implements ServletContainerInitializer {
         OriginPolicy origins = OriginPolicy.parse(context.getInitParameter(OriginPolicy.INIT_PARAMETER),
                 context.getInitParameter(OriginPolicy.SETTING_NAME_PARAMETER));
         if (OriginPolicy.sameSchemeRequired(context.getInitParameter(OriginPolicy.SAME_SCHEME_PARAMETER))) {
-            origins = origins.requireSameScheme();
+            origins = origins.requireSameScheme(
+                    context.getInitParameter(OriginPolicy.SAME_SCHEME_SETTING_NAME_PARAMETER));
         }
         var instantiator = context.getAttribute(ComponentInstantiator.ATTRIBUTE) instanceof ComponentInstantiator i
                 ? i : null;

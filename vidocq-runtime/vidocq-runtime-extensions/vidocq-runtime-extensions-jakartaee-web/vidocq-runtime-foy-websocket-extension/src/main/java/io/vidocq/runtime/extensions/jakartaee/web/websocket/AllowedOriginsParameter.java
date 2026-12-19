@@ -35,7 +35,8 @@ import java.util.Optional;
  * a malformed value, naming its own init parameter: the key's syntax is checked here, with the parser the Chappe
  * extension applies to the native WebSocket upgrade, and the failure names the key. Likewise
  * {@value FoyWebSocketExtension#SAME_SCHEME_KEY}, when set, is checked here and given to Foy as {@code true} or
- * {@code false}.
+ * {@code false}; absent, Foy compares the scheme, as the Chappe web server extension does. Foy is always told the
+ * name of that key, so that a handshake refused for its scheme names the key that turns the check off.
  */
 public final class AllowedOriginsParameter implements ServletInitParameters {
 
@@ -48,10 +49,14 @@ public final class AllowedOriginsParameter implements ServletInitParameters {
     /** The init parameter of {@code foy-websocket} that makes the server's own origin match the connection's scheme. */
     static final String FOY_SAME_SCHEME_PARAMETER = "io.vidocq.foy.websocket.require-same-scheme";
 
+    /** The init parameter of {@code foy-websocket} that names the setting a refusal for the scheme points to. */
+    static final String FOY_SAME_SCHEME_SETTING_NAME_PARAMETER = FOY_SAME_SCHEME_PARAMETER + ".setting-name";
+
     @Override
     public Map<String, String> initParameters(VidocqConfig config) {
         var parameters = new HashMap<String, String>();
         parameters.put(FOY_SETTING_NAME_PARAMETER, FoyWebSocketExtension.ORIGINS_KEY);
+        parameters.put(FOY_SAME_SCHEME_SETTING_NAME_PARAMETER, FoyWebSocketExtension.SAME_SCHEME_KEY);
         config.getValue(FoyWebSocketExtension.ORIGINS_KEY, String.class)
                 .map(AllowedOriginsParameter::checked)
                 .ifPresent(origins -> parameters.put(FOY_PARAMETER, origins));
@@ -59,9 +64,9 @@ public final class AllowedOriginsParameter implements ServletInitParameters {
         return Map.copyOf(parameters);
     }
 
-    /** Whether {@value FoyWebSocketExtension#SAME_SCHEME_KEY} is {@code true}; absent or blank is {@code false}. */
+    /** Whether {@value FoyWebSocketExtension#SAME_SCHEME_KEY} is {@code true}; absent or blank is {@code true}. */
     static boolean sameSchemeRequired(VidocqConfig config) {
-        return sameScheme(config).orElse(Boolean.FALSE);
+        return sameScheme(config).orElse(Boolean.TRUE);
     }
 
     /**

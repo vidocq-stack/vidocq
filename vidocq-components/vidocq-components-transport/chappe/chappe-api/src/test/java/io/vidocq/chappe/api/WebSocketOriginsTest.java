@@ -101,6 +101,51 @@ class WebSocketOriginsTest {
     }
 
     @Test
+    void theSchemeSwitchIsTheMethodUnlessASettingIsNamed() {
+        assertEquals(
+                "WebSocketOrigins.requireSameScheme()",
+                WebSocketOrigins.sameOrigin().requireSameScheme().schemeSetting());
+        var named = WebSocketOrigins.parse(LISTED)
+                .requireSameScheme(" app.ws.same-scheme ")
+                .configuredBy("o");
+        assertTrue(named.requiresSameScheme());
+        assertEquals("app.ws.same-scheme", named.schemeSetting());
+        assertEquals("app.ws.same-scheme=false", named.schemeSwitch());
+        assertEquals(
+                "a policy without WebSocketOrigins.requireSameScheme()",
+                WebSocketOrigins.sameOrigin().requireSameScheme().schemeSwitch());
+        assertEquals("o", named.setting());
+        var sameOrigin = WebSocketOrigins.sameOrigin();
+        assertThrows(NullPointerException.class, () -> sameOrigin.requireSameScheme(null));
+        assertThrows(IllegalArgumentException.class, () -> sameOrigin.requireSameScheme(" "));
+        assertThrows(IllegalArgumentException.class, () -> sameOrigin.requireSameScheme("a\nb"));
+    }
+
+    /** The policy the Vidocq runtime gives its native routes by default: IPv6 literals and explicit default ports. */
+    @Test
+    void requireSameSchemeComparesIpv6LiteralsAndExplicitDefaultPorts() {
+        var origins = WebSocketOrigins.sameOrigin().requireSameScheme("vidocq.websocket.require-same-scheme");
+
+        assertTrue(origins.allows("https://[::1]:8443", "[::1]:8443", true));
+        assertFalse(origins.allows("http://[::1]:8443", "[::1]:8443", true));
+        assertTrue(origins.allows("https://a", "a:443", true));
+        assertFalse(origins.allows("http://a", "a:443", true));
+    }
+
+    /** Only the server's own origin on the other scheme is a refusal the scheme decided. */
+    @Test
+    void aRefusalForTheSchemeIsTheServerOriginOnTheOtherScheme() {
+        var origins = WebSocketOrigins.parse(LISTED).requireSameScheme();
+
+        assertTrue(origins.refusesOnlyForTheScheme("http://a", "a", true));
+        assertTrue(origins.refusesOnlyForTheScheme("https://a:8080", "a:8080", false));
+        assertFalse(origins.refusesOnlyForTheScheme("https://a", "a", true));
+        assertFalse(origins.refusesOnlyForTheScheme("http://evil.example", "a", true));
+        assertFalse(origins.refusesOnlyForTheScheme(null, "a", true));
+        assertFalse(WebSocketOrigins.sameOrigin().refusesOnlyForTheScheme("http://a", "a", true));
+    }
+
+    @Test
     void requireSameSchemeDoesNotChangeTheInstanceItIsCalledOn() {
         var origins = WebSocketOrigins.sameOrigin();
 

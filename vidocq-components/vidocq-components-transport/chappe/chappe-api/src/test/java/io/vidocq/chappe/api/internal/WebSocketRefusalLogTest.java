@@ -82,6 +82,14 @@ class WebSocketRefusalLogTest {
     }
 
     @Test
+    void theDetailOfThePolicyFollowsTheSetting() {
+        refusals.write(log, "http://a", "/ws", "the setting", ". Because");
+
+        String line = log.at(System.Logger.Level.WARNING).getFirst().message();
+        assertTrue(line.endsWith("not allowed by the setting. Because"), line);
+    }
+
+    @Test
     void aMissingOriginIsNamedNull() {
         refusals.write(log, null, "/ws", "the setting");
 

@@ -209,8 +209,9 @@ final class FoyServerContainer implements ServerContainer {
         String origin = request.getHeader("Origin");
         var handshakeResponse = new HandshakeResponseImpl();
         Negotiated negotiated;
+        HandshakeScope scope = HandshakeScope.of(request, instantiator, origins);
         try {
-            negotiated = ScopedValue.where(HandshakeScope.CURRENT, HandshakeScope.of(request, instantiator, origins))
+            negotiated = ScopedValue.where(HandshakeScope.CURRENT, scope)
                     .call(() -> negotiate(config, origin, handshakeRequest, handshakeResponse));
         } catch (InstantiationException e) {
             LOG.log(System.Logger.Level.WARNING, () -> "WebSocket handshake on " + config.getPath()
@@ -219,7 +220,9 @@ final class FoyServerContainer implements ServerContainer {
             return;
         }
         if (negotiated == null) {
-            refuseOrigin(request, response, origin, origins);
+            // The scheme hint holds only when the container's own check refused: an application's checkOrigin may not.
+            refuseOrigin(request, response, origin, origins,
+                    checksWithThePolicy(configuratorOf(config)) && scope.refusesOnlyForTheScheme(origin));
             return;
         }
         handshakeResponse.getHeaders()
@@ -240,16 +243,19 @@ final class FoyServerContainer implements ServerContainer {
      * silently falling back to long polling shows in the log (WEBSOCKET.md section 5.3.1). A client can repeat
      * the refusal at will and chooses the request path and the Origin, so the line holds at most
      * {@link #LOGGED_LENGTH} characters of each, and comes once a minute at most (the others go to
-     * {@code DEBUG}, with the same cap).
+     * {@code DEBUG}, with the same cap). When only the scheme decided, it says so and names the setting that
+     * turns the scheme check off.
      */
     private void refuseOrigin(HttpServletRequest request, HttpServletResponse response, String origin,
-            OriginPolicy policy) {
+            OriginPolicy policy, boolean forTheScheme) {
         String message = MessageFormat.format("WebSocket handshake on {0} refused (403): origin {1} is not "
                         + "allowed. Foy allows the server origin{2} and the origins listed in {3} "
-                        + "(comma-separated, or * for any)",
+                        + "(comma-separated, or * for any){4}",
                 OriginPolicy.printable(cut(request.getRequestURI())),
                 origin == null ? "(none)" : OriginPolicy.printable(cut(origin)),
-                policy.requiresSameScheme() ? " on the scheme of the connection" : "", policy.settingName());
+                policy.requiresSameScheme() ? " on the scheme of the connection" : "", policy.settingName(),
+                forTheScheme ? ". The origin is the server host and port on another scheme than the connection "
+                        + "(https on TLS); " + policy.schemeSetting() + "=false compares host and port only" : "");
         long heldBack = refusalWarnings.admit("origin-refused");
         if (heldBack < 0) {
             LOG.log(System.Logger.Level.DEBUG, message);
@@ -258,6 +264,20 @@ final class FoyServerContainer implements ServerContainer {
                     : message + " (" + heldBack + " more since the previous warning, logged at DEBUG)");
         }
         response.setStatus(FORBIDDEN);
+    }
+
+    /**
+     * Whether {@code configurator}'s {@code checkOrigin} is the origin policy: the container default, or the API's
+     * base configurator, which delegates to it. An application's subclass may decide otherwise.
+     */
+    private static boolean checksWithThePolicy(ServerEndpointConfig.Configurator configurator) {
+        Class<?> type = configurator.getClass();
+        return DefaultConfigurator.class.equals(type) || ServerEndpointConfig.Configurator.class.equals(type);
+    }
+
+    /** The configurator of {@code config}, the container default when it has none. */
+    private ServerEndpointConfig.Configurator configuratorOf(ServerEndpointConfig config) {
+        return config.getConfigurator() != null ? config.getConfigurator() : defaultConfigurator;
     }
 
     /**
@@ -271,8 +291,7 @@ final class FoyServerContainer implements ServerContainer {
      */
     private Negotiated negotiate(ConnectionConfig config, String origin, HandshakeRequestImpl request,
                                  HandshakeResponseImpl response) throws InstantiationException {
-        ServerEndpointConfig.Configurator configurator =
-                config.getConfigurator() != null ? config.getConfigurator() : defaultConfigurator;
+        ServerEndpointConfig.Configurator configurator = configuratorOf(config);
         if (!configurator.checkOrigin(origin)) {
             return null;
         }

@@ -7,6 +7,7 @@ New in the `{project-version}` development line — everything listed here lande
 == Changes
 
 * xref:reference.adoc#grpc-web-client[gRPC-Web client]: *upgrade note*: `GrpcWebClient` now bounds the time of the whole response body, 30 s by default from the response headers (`bodyTimeout`). A server-streaming call whose body takes longer, which used to run to its end, now ends `DEADLINE_EXCEEDED`: raise `bodyTimeout` for such calls, or set `Duration.ZERO` to remove the bound. A call may last up to `timeout` + `bodyTimeout`, 60 s by default (BUG-20261216-14).
+* xref:reference.adoc#websocket-origins[WebSocket origin policy]: *upgrade note*: in a Vidocq application, the native WebSocket routes compare the scheme of the server's own origin with the connection's by default (`vidocq.websocket.require-same-scheme`, `true` by default): a plain HTTP page of the host of a TLS server gets `403`. Behind a proxy that ends TLS, trust it with `vidocq.http.proxy.trusted`, or set the key to `false`. A router built with the API keeps its default. A handshake refused for its scheme says so in its `WARNING`, which names the key, and `WebSocketOrigins.requireSameScheme(String setting)` names a key of your own (Foy BUG-20261219-47).
 
 == Fixes
 

@@ -404,27 +404,28 @@ With such a mount:
 | the server's own origin only
 | The other sites whose pages may open a WebSocket here, separated by commas, or `*` for all of them. <<allowed-origins-explained,Why is my handshake a 403?>>
 
-| `vidocq.websocket.require-same-scheme`
-| `false`
-| `true`: the server's own origin must also have the scheme of the connection, `https` on TLS, so that a plain HTTP page of your host cannot open a WebSocket to your HTTPS site. `true` or `false`; another value stops the start. <<same-scheme-explained,When to turn it on>>
+| `vidocq.websocket.require-same-scheme` [.tag-new]#NEW# default
+| `true`
+| The server's own origin must also have the scheme of the connection, `https` on TLS, so that a plain HTTP page of your host cannot open a WebSocket to your HTTPS site. `false` compares host and port only. `true` or `false`; another value stops the start. <<same-scheme-explained,Why is my handshake refused for its scheme?>>
 |===
 
 [#same-scheme-explained%collapsible]
-.vidocq.websocket.require-same-scheme: when to turn it on
+.vidocq.websocket.require-same-scheme: why is my handshake refused for its scheme?
 ====
-*Why it exists.* By default the same-origin rule compares the host and the port, not the scheme. On an HTTPS site, a page served over plain HTTP from the same host, `http://app.example.com`, may then open a WebSocket with your user's cookies. Anyone on the network path can rewrite a plain HTTP page, for instance the answer to the first `http://` request of a browser that has not met your HSTS header yet.
+*Why it exists.* The same origin is the same scheme, host and port. Without the scheme, on an HTTPS site, a page served over plain HTTP from the same host, `http://app.example.com`, could open a WebSocket with your user's cookies. Anyone on the network path can rewrite a plain HTTP page, for instance the answer to the first `http://` request of a browser that has not met your HSTS header yet.
 
-*What you observe.* With `true`, a handshake over TLS from `http://app.example.com` gets `403`, and one over plain HTTP from `https://app.example.com` too. A `Host` without a port stands for the default port of the connection's scheme: `443` on TLS. The listed origins (`vidocq.websocket.allowed-origins`) keep their own scheme, and `*` still allows every origin.
+*What you observe.* A handshake over TLS from `http://app.example.com` gets `403`, and one over plain HTTP from `https://app.example.com` too. The WARNING says the origin is the server's host and port on another scheme than the connection, and names `vidocq.websocket.require-same-scheme`. A `Host` without a port stands for the default port of the connection's scheme: `443` on TLS. The listed origins (`vidocq.websocket.allowed-origins`) keep their own scheme, and `*` still allows every origin.
 
-*Behind a proxy that ends TLS.* The proxy forwards plain HTTP, so every browser page, `https://`, would arrive on a cleartext connection and be refused. Trust the proxy with `vidocq.http.proxy.trusted` (and `vidocq.http.proxy.headers` for `X-Forwarded-Proto`): the request it forwards as `https` is then secure, and the rule compares with that scheme. Turn the key on only once the proxy is trusted.
+*Behind a proxy that ends TLS.* The proxy forwards plain HTTP, so every browser page, `https://`, arrives on a cleartext connection and is refused. Trust the proxy with `vidocq.http.proxy.trusted` (and `vidocq.http.proxy.headers` for `X-Forwarded-Proto`): the request it forwards as `https` is then secure, and the rule compares with that scheme.
 
 [source,properties]
 ----
 vidocq.http.proxy.trusted=10.0.0.5
-vidocq.websocket.require-same-scheme=true
 ----
 
-*What it covers.* The Jakarta WebSocket endpoints and every native WebSocket route of the server, as `vidocq.websocket.allowed-origins`. Off by default, so that a proxy nobody declared keeps working.
+*Turning it off.* When the proxy cannot be trusted, `vidocq.websocket.require-same-scheme=false` compares host and port only, as before this release: a plain HTTP page of your host may then open a WebSocket to your HTTPS site.
+
+*What it covers.* The Jakarta WebSocket endpoints and every native WebSocket route of the server, as `vidocq.websocket.allowed-origins`. It was off by default until this release (BUG-20261219-47).
 ====
 
 [#allowed-origins-explained%collapsible]
@@ -813,8 +814,12 @@ vidocq.servlet.max-sessions-per-principal=20
 | For a runtime that fills the previous one from its own configuration: the name the messages give.
 
 | Context parameter `io.vidocq.foy.websocket.require-same-scheme` [.tag-new]#NEW#
-| `false`
-| As <<same-scheme-explained,`vidocq.websocket.require-same-scheme`>>: `true` makes the server's own origin match the scheme of the connection, `HttpServletRequest.isSecure()`. Foy reads no forwarding header itself: behind a proxy that ends TLS, the request must reach Foy as secure (the Vidocq runtime does it for a trusted proxy), or every browser handshake is refused. `true` or `false`, ignoring case; another value stops the deployment.
+| `true`
+| As <<same-scheme-explained,`vidocq.websocket.require-same-scheme`>>: the server's own origin must match the scheme of the connection, `HttpServletRequest.isSecure()`; `false` compares host and port only. Foy reads no forwarding header itself: behind a proxy that ends TLS, the request must reach Foy as secure (the Vidocq runtime does it for a trusted proxy), or every browser handshake is refused. `true` or `false`, ignoring case; another value stops the deployment.
+
+| Context parameter `io.vidocq.foy.websocket.require-same-scheme.setting-name` [.tag-new]#NEW#
+| the name above
+| For a runtime that fills the previous one from its own configuration: the name a handshake refused for its scheme gives as the setting that turns the check off.
 
 | Context parameter `io.vidocq.foy.websocket.idle-timeout` [.tag-new]#NEW#
 | `120000`

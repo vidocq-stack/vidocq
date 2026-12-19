@@ -323,36 +323,45 @@ class ChappeServerEndToEndTest {
         assertEquals(101, handshakeStatus("http://evil.example"));
     }
 
-    /** By default the scheme of the server's own origin never decides: an https:// page on cleartext opens. */
+    /**
+     * By default the server's own origin must have the scheme of the connection: an https:// page on cleartext is
+     * refused, and the WARNING says the scheme decided and names the key that turns the check off.
+     */
     @Test
-    void nativeRoutesIgnoreTheSchemeOfTheServerOriginByDefault() throws Exception {
+    void nativeRoutesCompareTheSchemeOfTheServerOriginByDefault() throws Exception {
         mountEchoSocket();
-        start(ANY_PORT);
+        try (LogRecords logs = new LogRecords("io.vidocq.chappe")) {
+            start(ANY_PORT);
+            int port = port(ChappeListener.DEFAULT);
 
-        assertEquals(101, handshakeStatus("https://127.0.0.1:" + port(ChappeListener.DEFAULT)));
+            assertEquals(403, handshakeStatus("https://127.0.0.1:" + port));
+            assertEquals(101, handshakeStatus("http://127.0.0.1:" + port));
+            var warnings = logs.messages(Level.WARNING);
+            assertTrue(warnings.stream().anyMatch(m -> m.contains("another scheme than the connection")
+                    && m.contains(SAME_SCHEME_KEY + "=false compares host and port only")), warnings.toString());
+        }
     }
 
     @Test
-    void theSameSchemeKeyRefusesTheServerOriginOnAnotherScheme() throws Exception {
+    void theSameSchemeKeyFalseComparesHostAndPortOnly() throws Exception {
         mountEchoSocket();
         start(Map.of(
                 "vidocq.chappe.listener.default.port", "0",
-                SAME_SCHEME_KEY, "true"));
+                SAME_SCHEME_KEY, "false"));
         int port = port(ChappeListener.DEFAULT);
 
-        assertEquals(403, handshakeStatus("https://127.0.0.1:" + port));
+        assertEquals(101, handshakeStatus("https://127.0.0.1:" + port));
         assertEquals(101, handshakeStatus("http://127.0.0.1:" + port));
     }
 
     /** Behind a trusted proxy, the forwarded scheme is the connection's: an http:// page of the site is refused. */
     @Test
-    void theSameSchemeKeyComparesTheSchemeATrustedProxyForwards() throws Exception {
+    void theSchemeATrustedProxyForwardsIsComparedByDefault() throws Exception {
         mountEchoSocket();
         start(Map.of(
                 "vidocq.chappe.listener.default.port", "0",
                 "vidocq.http.proxy.trusted", "127.0.0.1",
-                "vidocq.http.proxy.headers", "x-forwarded",
-                SAME_SCHEME_KEY, "true"));
+                "vidocq.http.proxy.headers", "x-forwarded"));
         int port = port(ChappeListener.DEFAULT);
 
         assertEquals(403, handshakeStatus("http://127.0.0.1:" + port, "X-Forwarded-Proto: https"));

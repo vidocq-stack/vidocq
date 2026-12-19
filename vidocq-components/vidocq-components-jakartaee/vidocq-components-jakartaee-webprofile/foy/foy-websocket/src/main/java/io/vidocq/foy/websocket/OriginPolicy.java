@@ -35,11 +35,11 @@ import java.util.regex.Pattern;
  *   <li>{@code *} allows every origin;</li>
  *   <li>an {@code Origin} that is not {@code http(s)://host[:port]} is refused, {@code null} among them;</li>
  *   <li>the server's own origin is allowed: same host (ignoring case) and port, a {@code Host} without
- *       port standing for the origin's scheme default. By default the scheme never decides, so that a
- *       TLS-terminating proxy that keeps {@code Host} and forwards over plain HTTP works;
- *       {@link #requireSameScheme()} ({@value #SAME_SCHEME_PARAMETER}) makes it decide too: {@code https}
- *       on a secure connection, {@code http} on a cleartext one, a {@code Host} without port then standing
- *       for the default port of the connection's scheme;</li>
+ *       port standing for the origin's scheme default. The parsed policy leaves the scheme aside, as
+ *       Chappe's does; {@link #requireSameScheme()} makes it decide too: {@code https} on a secure
+ *       connection, {@code http} on a cleartext one, a {@code Host} without port then standing for the
+ *       default port of the connection's scheme. {@link WebSocketInitializer} applies it unless
+ *       {@value #SAME_SCHEME_PARAMETER} is {@code false};</li>
  *   <li>a listed origin is allowed: same scheme, host and port; any other is refused.</li>
  * </ol>
  */
@@ -48,10 +48,16 @@ final class OriginPolicy {
     static final String INIT_PARAMETER = "io.vidocq.foy.websocket.allowed-origins";
 
     /**
-     * The context init parameter that turns on {@link #requireSameScheme()}: {@code true} or {@code false}
-     * (ignoring case), {@code false} when absent or blank.
+     * The context init parameter that turns off {@link #requireSameScheme()}: {@code true} or {@code false}
+     * (ignoring case), {@code true} when absent or blank.
      */
     static final String SAME_SCHEME_PARAMETER = "io.vidocq.foy.websocket.require-same-scheme";
+
+    /**
+     * The context init parameter through which a runtime that fills {@link #SAME_SCHEME_PARAMETER} from its own
+     * configuration says which setting the user writes, so that a refusal for the scheme names that setting.
+     */
+    static final String SAME_SCHEME_SETTING_NAME_PARAMETER = SAME_SCHEME_PARAMETER + ".setting-name";
 
     /** {@code host[:port]}: a registered name or an IPv4 address, or an IPv6 literal in brackets. */
     private static final String AUTHORITY = "(\\[[\\da-f:.]+\\]|[a-z\\d._~-]+)(?::(\\d{1,5}))?";
@@ -76,12 +82,15 @@ final class OriginPolicy {
     private final List<Origin> listed;
     private final String settingName;
     private final boolean sameScheme;
+    private final String schemeSetting;
 
-    private OriginPolicy(boolean anyOrigin, List<Origin> listed, String settingName, boolean sameScheme) {
+    private OriginPolicy(boolean anyOrigin, List<Origin> listed, String settingName, boolean sameScheme,
+                         String schemeSetting) {
         this.anyOrigin = anyOrigin;
         this.listed = listed;
         this.settingName = settingName;
         this.sameScheme = sameScheme;
+        this.schemeSetting = schemeSetting;
     }
 
     /**
@@ -103,13 +112,9 @@ final class OriginPolicy {
      * @throws IllegalArgumentException if the setting name has a control character, or an entry is invalid
      */
     static OriginPolicy parse(String initParameter, String settingName) {
-        String name = settingName == null || settingName.isBlank() ? INIT_PARAMETER : settingName.strip();
-        if (name.chars().anyMatch(Character::isISOControl)) {
-            throw new IllegalArgumentException("Invalid value of the init parameter " + SETTING_NAME_PARAMETER
-                    + ": a setting name has no control character");
-        }
+        String name = settingName(settingName, INIT_PARAMETER, SETTING_NAME_PARAMETER);
         if (initParameter == null || initParameter.isBlank()) {
-            return new OriginPolicy(false, List.of(), name, false);
+            return new OriginPolicy(false, List.of(), name, false, SAME_SCHEME_PARAMETER);
         }
         boolean star = false;
         var origins = new ArrayList<Origin>();
@@ -122,26 +127,37 @@ final class OriginPolicy {
             }
         }
         if (star) {
-            return new OriginPolicy(true, List.of(), name, false);
+            return new OriginPolicy(true, List.of(), name, false, SAME_SCHEME_PARAMETER);
         }
-        return new OriginPolicy(false, List.copyOf(origins), name, false);
+        return new OriginPolicy(false, List.copyOf(origins), name, false, SAME_SCHEME_PARAMETER);
+    }
+
+    /** {@code raw} stripped, {@code fallback} when blank; a control character is refused, naming {@code parameter}. */
+    private static String settingName(String raw, String fallback, String parameter) {
+        String name = raw == null || raw.isBlank() ? fallback : raw.strip();
+        if (name.chars().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("Invalid value of the init parameter " + parameter
+                    + ": a setting name has no control character");
+        }
+        return name;
     }
 
     /**
-     * Whether the {@value #SAME_SCHEME_PARAMETER} value turns {@link #requireSameScheme()} on.
+     * Whether the {@value #SAME_SCHEME_PARAMETER} value keeps {@link #requireSameScheme()} on: the same origin is
+     * the same scheme, host and port unless the value is {@code false}.
      *
      * @param value {@code true} or {@code false}, ignoring case and the surrounding characters {@link String#trim()}
      *              removes (as the Vidocq runtime reads its boolean keys); {@code null} or empty once trimmed gives
-     *              {@code false}
+     *              {@code true}
      * @throws IllegalArgumentException if the value is anything else
      */
     static boolean sameSchemeRequired(String value) {
         if (value == null) {
-            return false;
+            return true;
         }
         String trimmed = value.trim();
         if (trimmed.isEmpty()) {
-            return false;
+            return true;
         }
         return switch (trimmed.toLowerCase(Locale.ROOT)) {
             case "true" -> true;
@@ -158,16 +174,43 @@ final class OriginPolicy {
      * attacker can alter, then cannot open a WebSocket to the TLS server of the same host with the user's
      * cookies. Behind a TLS-terminating proxy that forwards over plain HTTP, the request must reach Foy as
      * secure ({@code isSecure()}), from the forwarded scheme of a trusted proxy: else every browser handshake
-     * is refused. Listed origins always match their scheme, and {@code *} still allows any. This instance is
+     * is refused. Listed origins always match their scheme, and {@code *} still allows any. A refusal for the
+     * scheme names {@value #SAME_SCHEME_PARAMETER} as the setting that turns the check off. This instance is
      * not changed.
      */
     OriginPolicy requireSameScheme() {
-        return new OriginPolicy(anyOrigin, listed, settingName, true);
+        return requireSameScheme(null);
+    }
+
+    /**
+     * Like {@link #requireSameScheme()}, a refusal for the scheme naming {@code schemeSetting}: the setting the
+     * user writes when a runtime fills {@value #SAME_SCHEME_PARAMETER} from its own configuration.
+     *
+     * @param schemeSetting the setting to name, stripped; {@code null} or blank gives {@value #SAME_SCHEME_PARAMETER}
+     * @throws IllegalArgumentException if the setting name has a control character
+     */
+    OriginPolicy requireSameScheme(String schemeSetting) {
+        return new OriginPolicy(anyOrigin, listed, settingName, true,
+                settingName(schemeSetting, SAME_SCHEME_PARAMETER, SAME_SCHEME_SETTING_NAME_PARAMETER));
     }
 
     /** Whether this policy compares the scheme of the server's own origin with the connection's. */
     boolean requiresSameScheme() {
         return sameScheme;
+    }
+
+    /** The setting a refusal for the scheme names as the one that turns the check off. */
+    String schemeSetting() {
+        return schemeSetting;
+    }
+
+    /**
+     * Whether this policy refuses the handshake only because of the scheme: it compares the scheme, refuses
+     * {@code origin}, and would allow it with the scheme left aside. That is the server's own host and port on
+     * the other scheme than the connection's.
+     */
+    boolean refusesOnlyForTheScheme(String origin, String host, boolean secure) {
+        return sameScheme && !allows(origin, host, true, secure) && allows(origin, host, false, false);
     }
 
     /** The setting the messages name: the init parameter, or the runtime's own key. */

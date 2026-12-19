@@ -34,15 +34,15 @@ import java.util.concurrent.atomic.AtomicReference;
  * application; this extension puts the module in the application and reports the origins it accepts. The origins
  * come from {@value #ORIGINS_KEY}. {@link AllowedOriginsParameter} checks the key first, at start, with the parser
  * of the native WebSocket upgrade, and gives it to Foy; the Chappe web server extension then applies it to the native
- * routes. {@value #SAME_SCHEME_KEY} makes the server's own origin match the scheme of the connection, in Foy and on
- * the native routes alike. The startup report reads a snapshot taken at start.
+ * routes. The server's own origin must match the scheme of the connection, in Foy and on the native routes alike,
+ * unless {@value #SAME_SCHEME_KEY} is {@code false}. The startup report reads a snapshot taken at start.
  */
 public final class FoyWebSocketExtension implements VidocqExtension, StartupReportContributor {
 
     /** The configuration key of the allowed origins. */
     static final String ORIGINS_KEY = "vidocq.websocket.allowed-origins";
 
-    /** The configuration key that makes the server's own origin match the scheme of the connection. */
+    /** The configuration key that turns off the scheme check of the server's own origin when {@code false}. */
     static final String SAME_SCHEME_KEY = "vidocq.websocket.require-same-scheme";
 
     private static final String ORIGINS_ROW = "allowed origins";
