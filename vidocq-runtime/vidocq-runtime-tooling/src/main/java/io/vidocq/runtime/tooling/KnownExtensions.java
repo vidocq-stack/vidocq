@@ -33,9 +33,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * The catalog of first-party Vidocq extensions built into the CLI and the plugin, and the resolver
@@ -296,16 +298,45 @@ public final class KnownExtensions {
     }
 
     /**
-     * The extensions {@code id} cannot work without, from its descriptor's {@code requires-extensions}: Mansart Data
-     * reads the pool's DataSource. Empty for most.
+     * What {@code id} cannot work without, from its descriptor's {@code requires-extensions}: extensions (Mansart Data
+     * reads the pool's DataSource) and capabilities, which any extension that {@link #implemented implements} them
+     * meets (a MicroProfile extension reads its keys through {@link #CONFIG_SPECIFICATION}, Vidocq/vidocq#925).
+     * Empty for most.
      */
     public static List<String> requiredExtensions(String id) {
         return byId(id).map(e -> csv(property(e.id(), "requires-extensions"))).orElse(List.of());
     }
 
+    /** The capabilities the catalog extension {@code id} implements, from its descriptor's {@code implements}. */
+    public static List<String> implemented(String id) {
+        return byId(id).map(e -> csv(property(e.id(), IMPLEMENTS))).orElse(List.of());
+    }
+
+    /**
+     * Whether {@code name} is a capability: no extension of the catalog, but what one {@link #implemented implements},
+     * as {@link #CONFIG_SPECIFICATION}.
+     */
+    public static boolean isCapability(String name) {
+        return name != null && byId(name).isEmpty()
+                && CATALOG.stream().anyMatch(e -> implemented(e.id()).contains(name.strip()));
+    }
+
+    /** Whether the extension {@code id} meets the requirement {@code required}: it is that one, or implements it. */
+    public static boolean meets(String id, String required) {
+        return Objects.equals(canonicalId(id), canonicalId(required)) || implemented(id).contains(required);
+    }
+
+    /**
+     * The extension the tooling adds for {@code capability} when no extension of the project implements it:
+     * {@link #DEFAULT_CONFIG_IMPLEMENTATION} for {@link #CONFIG_SPECIFICATION}; empty for anything else.
+     */
+    public static Optional<String> defaultImplementation(String capability) {
+        return CONFIG_SPECIFICATION.equals(capability) ? Optional.of(DEFAULT_CONFIG_IMPLEMENTATION) : Optional.empty();
+    }
+
     /** Whether the catalog extension {@code id} implements {@link #CONFIG_SPECIFICATION}, from its {@code implements}. */
     public static boolean isConfigImplementation(String id) {
-        return byId(id).map(e -> implementsConfig(property(e.id(), IMPLEMENTS))).orElse(false);
+        return implemented(id).contains(CONFIG_SPECIFICATION);
     }
 
     /** Whether {@code implementsValue}, the {@code implements} of a descriptor, names {@link #CONFIG_SPECIFICATION}. */
@@ -328,23 +359,122 @@ public final class KnownExtensions {
         return List.copyOf(out);
     }
 
-    /** {@code ids} with the extensions they require, transitively, each required one before the first that needs it. */
+    /**
+     * {@code ids} with the extensions they require, transitively, each required one before the first that needs it. A
+     * required capability is met by one of {@code ids} that implements it, else by its
+     * {@link #defaultImplementation default implementation} (Vidocq/vidocq#925).
+     */
     public static List<String> withRequired(Collection<String> ids) {
-        Set<String> ordered = new LinkedHashSet<>();
-        for (String id : canonicalIds(ids)) {
-            addWithRequired(id, ordered);
-        }
-        return List.copyOf(ordered);
+        return withRequired(ids, Set.of());
     }
 
-    private static void addWithRequired(String id, Set<String> ordered) {
-        if (ordered.contains(id)) {
-            return;
+    /**
+     * {@link #withRequired(Collection)}, the extensions of {@code present}, which the project already declares, meeting
+     * what they can: they are neither added nor followed. {@code vidocq extension add} adds no second implementation of
+     * MicroProfile Config to a project that has one.
+     */
+    public static List<String> withRequired(Collection<String> ids, Collection<String> present) {
+        return withRequired(canonicalIds(ids), canonicalIds(present), CATALOG_REQUIREMENTS);
+    }
+
+    /**
+     * What the resolution of required extensions reads of a catalog: the built-in one, or a test's with another
+     * implementation of a capability.
+     */
+    interface Requirements {
+
+        /** Whether {@code name} is an extension of the catalog. */
+        boolean isExtension(String name);
+
+        /** Whether {@code name} is what an extension of the catalog implements. */
+        boolean isCapability(String name);
+
+        /** What the extension {@code id} requires: extensions and capabilities. */
+        List<String> requiredBy(String id);
+
+        /** The capabilities the extension {@code id} implements. */
+        List<String> implementedBy(String id);
+
+        /** The extension added for {@code capability} when nothing meets it. */
+        Optional<String> defaultImplementation(String capability);
+    }
+
+    private static final Requirements CATALOG_REQUIREMENTS = new Requirements() {
+        @Override
+        public boolean isExtension(String name) {
+            return byId(name).isPresent();
         }
-        for (String required : requiredExtensions(id)) {
-            addWithRequired(required, ordered);
+
+        @Override
+        public boolean isCapability(String name) {
+            return KnownExtensions.isCapability(name);
         }
-        ordered.add(id);
+
+        @Override
+        public List<String> requiredBy(String id) {
+            return requiredExtensions(id);
+        }
+
+        @Override
+        public List<String> implementedBy(String id) {
+            return implemented(id);
+        }
+
+        @Override
+        public Optional<String> defaultImplementation(String capability) {
+            return KnownExtensions.defaultImplementation(capability);
+        }
+    };
+
+    /**
+     * {@link #withRequired(Collection, Collection)} over {@code catalog}, {@code ids} and {@code present} canonical.
+     *
+     * @throws IllegalStateException for a required name that is neither an extension nor a capability with a default
+     */
+    static List<String> withRequired(List<String> ids, Collection<String> present, Requirements catalog) {
+        Resolution resolution = new Resolution(ids, present, catalog, new LinkedHashSet<>());
+        for (String id : ids) {
+            resolution.add(id);
+        }
+        return List.copyOf(resolution.ordered());
+    }
+
+    /** One resolution of required extensions: what was asked, what the project has, what is ordered so far. */
+    private record Resolution(List<String> asked, Collection<String> present, Requirements catalog,
+                              Set<String> ordered) {
+
+        void add(String id) {
+            if (ordered.contains(id)) {
+                return;
+            }
+            for (String required : catalog.requiredBy(id)) {
+                if (catalog.isExtension(required)) {
+                    if (!present.contains(required)) {
+                        add(required);
+                    }
+                } else if (catalog.isCapability(required)) {
+                    addImplementation(id, required);
+                } else {
+                    throw new IllegalStateException(id + " requires " + required
+                            + ", which is neither an extension nor a capability an extension implements");
+                }
+            }
+            ordered.add(id);
+        }
+
+        /** Meets {@code capability}: an extension present or ordered, else one asked for, else the default. */
+        private void addImplementation(String id, String capability) {
+            if (Stream.concat(present.stream(), ordered.stream())
+                    .anyMatch(e -> catalog.implementedBy(e).contains(capability))) {
+                return;
+            }
+            Optional<String> implementation = asked.stream()
+                    .filter(e -> catalog.implementedBy(e).contains(capability))
+                    .findFirst()
+                    .or(() -> catalog.defaultImplementation(capability));
+            add(implementation.orElseThrow(() -> new IllegalStateException(id + " requires " + capability
+                    + ", which no extension asked for implements and which has no default implementation")));
+        }
     }
 
     /**

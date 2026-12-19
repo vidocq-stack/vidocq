@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -37,54 +38,82 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Every MicroProfile extension requires the Config extension (Vidocq/vidocq#829): without Ravel there is no MicroProfile
- * Config implementation, and Heisenberg, Cyrano, Grimm and the others silently ignore their keys. So each one depends
- * on {@code vidocq-runtime-ravel-config-extension}, {@code requires} its module, has its codegen bundle depend on
- * Ravel's, and names {@code config-ravel} in {@code requires-extensions}, for {@code vidocq extension add} to declare
- * it with its own codegen bundle.
+ * Every MicroProfile extension requires an implementation of MicroProfile Config, not Ravel by name (Vidocq/vidocq#925):
+ * without one its keys would be ignored, and the runtime does not start without one anyway. So each one names the
+ * capability, {@code microprofile-config}, in {@code requires-extensions}, for {@code vidocq extension add} to add the
+ * default implementation when the project has none, depends on the MicroProfile Config API and {@code requires} it
+ * transitively, and neither it nor its codegen bundle depends on an implementation: an application that declares
+ * another one gets no Ravel, and no processor of Ravel's that would generate code bound to it.
  */
 class MicroProfileExtensionsRequireConfigTest {
 
     private static final Path EXTENSIONS = Path.of("..", "vidocq-runtime-extensions");
-    private static final String CONFIG = "config-ravel";
-    private static final String RAVEL = "vidocq-runtime-ravel-config-extension";
-    private static final String RAVEL_CODEGEN = RAVEL + "-codegen";
+    private static final String CAPABILITY = KnownExtensions.CONFIG_SPECIFICATION;
+    private static final String CONFIG_API = "ravel-mp-config-api";
+    private static final Pattern REQUIRES_CONFIG_API =
+            Pattern.compile("\\brequires\\s+transitive\\s+org\\.eclipse\\.microprofile\\.config\\s*;");
     private static final Pattern REQUIRES_RAVEL =
             Pattern.compile("\\brequires\\s+(transitive\\s+)?io\\.vidocq\\.runtime\\.extensions\\.microprofile\\.ravel\\s*;");
-    /** Serves the Swagger UI's static files: it reads no key, and goes with Grimm, which brings Ravel. */
+    /** Serves the Swagger UI's static files: it reads no key, and goes with Grimm, which requires the capability. */
     private static final Set<String> READ_NO_CONFIGURATION = Set.of("openapi-ui-grimm");
     private static final String DEPENDENCY_ARTIFACT_ID = "project/dependencies/dependency/artifactId";
 
     @Test
-    void everyMicroProfileExtensionRequiresTheConfigExtension() throws IOException {
+    void everyMicroProfileExtensionRequiresAnImplementationOfMicroProfileConfig() throws IOException {
         Properties catalog = new Properties();
         catalog.load(new StringReader(ExtensionCatalogTest.render(EXTENSIONS)));
+        Set<String> implementations = implementationArtifacts(catalog);
         List<String> checked = new ArrayList<>();
         for (String id : microProfileExtensions(catalog)) {
-            assertTrue(csv(catalog.getProperty(id + ".requires-extensions")).contains(CONFIG),
-                    id + ": its descriptor's requires-extensions must name " + CONFIG);
-
             Path module = module(catalog.getProperty(id + ".artifactId"));
-            assertTrue(dependencies(module.resolve("pom.xml")).contains(RAVEL), id + ": its pom must depend on " + RAVEL);
-            assertTrue(REQUIRES_RAVEL.matcher(uncommented(module.resolve("src/main/java/module-info.java"))).find(),
-                    id + ": its module-info must require the Ravel extension's module");
+            List<String> dependencies = dependencies(module.resolve("pom.xml"));
+            assertEquals(List.of(), dependencies.stream().filter(implementations::contains).toList(),
+                    id + ": its pom must depend on no implementation of " + CAPABILITY);
+            assertTrue(dependencies.contains(CONFIG_API), id + ": its pom must depend on " + CONFIG_API);
+            String moduleInfo = uncommented(module.resolve("src/main/java/module-info.java"));
+            assertFalse(REQUIRES_RAVEL.matcher(moduleInfo).find(), id + ": its module-info must not require Ravel's");
+            assertTrue(REQUIRES_CONFIG_API.matcher(moduleInfo).find(),
+                    id + ": its module-info must require org.eclipse.microprofile.config transitively");
 
             String codegen = catalog.getProperty(id + ".codegen");
             if (codegen != null) {
-                assertTrue(dependencies(module(codegen).resolve("pom.xml")).contains(RAVEL_CODEGEN),
-                        codegen + " must depend on " + RAVEL_CODEGEN);
+                assertEquals(List.of(), dependencies(module(codegen).resolve("pom.xml")).stream()
+                                .filter(implementations::contains).toList(),
+                        codegen + " must bring the codegen of no implementation of " + CAPABILITY);
             }
+
+            List<String> required = csv(catalog.getProperty(id + ".requires-extensions"));
+            assertTrue(required.contains(CAPABILITY), id + ": its requires-extensions must name " + CAPABILITY);
+            assertEquals(List.of(), required.stream().filter(KnownExtensions::isConfigImplementation).toList(),
+                    id + ": its requires-extensions must name the capability, not an implementation");
             checked.add(id);
         }
         assertEquals(List.of("fault-tolerance-heisenberg", "health-knock", "jwt-cervantes", "metrics-dirac",
                 "openapi-grimm", "rest-client-cyrano", "telemetry-humboldt"), checked);
     }
 
+    /** The artifactIds of the extensions implementing the capability, and of their codegen bundles. */
+    private static Set<String> implementationArtifacts(Properties catalog) {
+        Set<String> artifacts = new TreeSet<>();
+        for (String key : catalog.stringPropertyNames()) {
+            if (key.endsWith(".implements") && csv(catalog.getProperty(key)).contains(CAPABILITY)) {
+                String id = key.substring(0, key.length() - ".implements".length());
+                artifacts.add(catalog.getProperty(id + ".artifactId"));
+                if (catalog.getProperty(id + ".codegen") != null) {
+                    artifacts.add(catalog.getProperty(id + ".codegen"));
+                }
+            }
+        }
+        assertFalse(artifacts.isEmpty(), "no extension implements " + CAPABILITY);
+        return artifacts;
+    }
+
     private static List<String> microProfileExtensions(Properties catalog) {
         return catalog.stringPropertyNames().stream()
                 .filter(key -> key.endsWith(".family") && "microprofile".equals(catalog.getProperty(key)))
                 .map(key -> key.substring(0, key.length() - ".family".length()))
-                .filter(id -> !id.equals(CONFIG) && !READ_NO_CONFIGURATION.contains(id))
+                .filter(id -> !csv(catalog.getProperty(id + ".implements")).contains(CAPABILITY))
+                .filter(id -> !READ_NO_CONFIGURATION.contains(id))
                 .sorted()
                 .toList();
     }

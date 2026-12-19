@@ -795,6 +795,30 @@ class ProjectDoctorTest {
         assertFalse(required.fixable());
     }
 
+    /**
+     * Vidocq/vidocq#925: Health requires an implementation of MicroProfile Config, which the Config implementation check
+     * reports, with its fix and the jars of the resolution counting; the required extensions say nothing more.
+     */
+    @Test
+    void aMicroProfileExtensionWithoutConfigImplementationFailsTheConfigCheckOnly(@TempDir Path dir) throws IOException {
+        Path project = create(dir, Set.of("rest-cassini", "health-knock"), false);
+
+        Map<String, Diagnostic> checks = check(project);
+
+        assertEquals(Diagnostic.Status.FAIL, checks.get("Config implementation").status());
+        assertFalse(checks.containsKey("Required extensions"), String.valueOf(checks.get("Required extensions")));
+    }
+
+    @Test
+    void aMicroProfileExtensionWithRavelHasNothingToSay(@TempDir Path dir) throws IOException {
+        Path project = create(dir, Set.of("config-ravel", "rest-cassini", "health-knock"), false);
+
+        Map<String, Diagnostic> checks = check(project);
+
+        assertEquals(Diagnostic.Status.OK, checks.get("Config implementation").status());
+        assertFalse(checks.containsKey("Required extensions"), String.valueOf(checks.get("Required extensions")));
+    }
+
     @Test
     void mansartDataWithThePoolHasNothingToSay(@TempDir Path dir) throws IOException {
         // as vidocq create does: ProjectSpec.of brings the pool data-mansart requires

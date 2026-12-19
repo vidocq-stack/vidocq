@@ -32,11 +32,10 @@ module io.vidocq.runtime.extensions.microprofile.cervantes {
     requires transitive io.vidocq.cervantes.cdi.vauban;
     requires transitive io.vidocq.cervantes.jaxrs;
 
-    // MP JWT 2.2 §6.1 — the spec requires reading mp.jwt.verify.* keys via
-    // MicroProfile Config. Cervantes-core uses @ConfigProperty for this, so
-    // we transitively draw the Ravel extension (which brings ravel-cdi-vauban +
-    // the RavelConfigSourceProvider).
-    requires transitive io.vidocq.runtime.extensions.microprofile.ravel;
+    // The MicroProfile Config API, which this extension reads its keys through and an application's
+    // @Inject @ConfigProperty needs. The implementation is the application's own extension, config-ravel by
+    // default (Vidocq/vidocq#925).
+    requires transitive org.eclipse.microprofile.config;
 
     requires jakarta.cdi;
 }

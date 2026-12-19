@@ -391,7 +391,10 @@ public final class ProjectDoctor {
     private static Optional<Diagnostic> checkRequiredExtensions(Set<String> declared) {
         List<String> missing = new ArrayList<>();
         for (String id : declared) {
-            KnownExtensions.requiredExtensions(id).stream().filter(required -> !declared.contains(required))
+            KnownExtensions.requiredExtensions(id).stream()
+                    // The Config implementation check reports this one, with its fix and the resolved jars (#925).
+                    .filter(required -> !KnownExtensions.CONFIG_SPECIFICATION.equals(required))
+                    .filter(required -> declared.stream().noneMatch(d -> KnownExtensions.meets(d, required)))
                     .forEach(required -> missing.add(id + " needs " + required));
         }
         if (missing.isEmpty()) {

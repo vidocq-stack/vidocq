@@ -98,16 +98,27 @@ class ExtensionCatalogTest {
      */
     private static final Map<String, Set<String>> INTERNAL = Map.of(
             // Their endpoints are theirs. A resource of the application needs `requires` the two do not write.
-            "health-knock", Set.of("rest-cassini", "config-ravel"),
-            "metrics-dirac", Set.of("rest-cassini", "config-ravel"),
+            "health-knock", Set.of("rest-cassini"),
+            "metrics-dirac", Set.of("rest-cassini"),
             // The expressions of the annotations. The accessors of a @Named bean need `requires io.vidocq.peano.api`.
-            "security-kerckhoffs", Set.of("el-peano"),
-            // The bundle of each runs Ravel's extension itself.
-            "fault-tolerance-heisenberg", Set.of("config-ravel"),
-            "jwt-cervantes", Set.of("config-ravel"),
-            "openapi-grimm", Set.of("config-ravel"),
-            "rest-client-cyrano", Set.of("config-ravel"),
-            "telemetry-humboldt", Set.of("config-ravel"));
+            "security-kerckhoffs", Set.of("el-peano"));
+
+    /**
+     * Vidocq/vidocq#925: {@code requires-extensions} names extensions, or capabilities some extension implements, which
+     * the tooling meets with the default implementation when the project has none: anything else is a typo.
+     */
+    @Test
+    void everyRequiredNameIsAnExtensionOrACapabilityWithADefault() {
+        for (RegistryEntry e : KnownExtensions.catalog()) {
+            for (String required : KnownExtensions.requiredExtensions(e.id())) {
+                boolean extension = KnownExtensions.byId(required).isPresent();
+                boolean capability = KnownExtensions.isCapability(required)
+                        && KnownExtensions.defaultImplementation(required).isPresent();
+                assertTrue(extension || capability, e.id() + " requires " + required
+                        + ", which is no extension of the catalog, nor a capability with a default implementation");
+            }
+        }
+    }
 
     /**
      * BUG-20261204-72, -76: an extension whose pom depends on one with a codegen bundle says whether the application uses

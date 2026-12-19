@@ -556,6 +556,70 @@ class ExtensionEditorTest {
                 reporter.lines.toString());
     }
 
+    /**
+     * Vidocq/vidocq#925: Health requires an implementation of MicroProfile Config, not Ravel by name. Without one in the
+     * project, the default comes along, and the output says why.
+     */
+    @Test
+    void aMicroProfileExtensionBringsTheDefaultConfigImplementation() throws IOException {
+        writePom("");
+        writeModuleInfo();
+
+        edit(List.of("health-knock"), true);
+
+        assertTrue(pom().contains("<artifactId>vidocq-runtime-ravel-config-extension</artifactId>"), pom());
+        assertTrue(reporter.lines.contains(
+                        "note: config-ravel added too: health-knock needs an implementation of microprofile-config"),
+                reporter.lines.toString());
+    }
+
+    /** An implementation the project declares meets the requirement: nothing more comes. */
+    @Test
+    void aDeclaredImplementationMeetsWhatAMicroProfileExtensionRequires() throws IOException {
+        writePom("");
+        writeModuleInfo();
+        edit(List.of("config-ravel"), true);
+        reporter.lines.clear();
+
+        edit(List.of("health-knock"), true);
+
+        assertFalse(reporter.lines.stream().anyMatch(l -> l.contains("added too")), reporter.lines.toString());
+        assertEquals(1, pom().split("<artifactId>vidocq-runtime-ravel-config-extension</artifactId>", -1).length - 1,
+                pom());
+    }
+
+    /**
+     * Removing a MicroProfile extension keeps the Config implementation without offering to drop it: the application
+     * chose it, and the runtime does not start without one.
+     */
+    @Test
+    void removingAMicroProfileExtensionSaysNothingOfTheConfigImplementation() throws IOException {
+        writePom("");
+        writeModuleInfo();
+        edit(List.of("health-knock"), true);
+        reporter.lines.clear();
+
+        edit(List.of("health-knock"), false);
+
+        assertTrue(pom().contains("<artifactId>vidocq-runtime-ravel-config-extension</artifactId>"), pom());
+        assertFalse(reporter.lines.stream().anyMatch(l -> l.contains("config-ravel")), reporter.lines.toString());
+    }
+
+    /** Removing the one implementation a MicroProfile extension needs warns, naming the capability. */
+    @Test
+    void removingTheConfigImplementationAMicroProfileExtensionNeedsWarns() throws IOException {
+        writePom("");
+        writeModuleInfo();
+        edit(List.of("health-knock"), true);
+        reporter.lines.clear();
+
+        edit(List.of("config-ravel"), false);
+
+        assertTrue(reporter.lines.stream().anyMatch(l -> l.startsWith(
+                        "warning: health-knock needs an implementation of microprofile-config")),
+                reporter.lines.toString());
+    }
+
     /** An open module opens every package: Flyway's folder is created, and nothing claims an opens line. */
     @Test
     void addingFlywayToAnOpenModuleWritesNoOpensAndSaysNone() throws IOException {

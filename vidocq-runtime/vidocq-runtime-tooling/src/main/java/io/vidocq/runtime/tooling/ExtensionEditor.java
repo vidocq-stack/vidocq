@@ -171,12 +171,13 @@ public final class ExtensionEditor {
         }
         if (add) {
             List<String> all = new ArrayList<>();
-            for (String id : KnownExtensions.withRequired(ids)) {
+            // What the project declares meets what it can: no second implementation of MicroProfile Config (#925).
+            for (String id : KnownExtensions.withRequired(ids, declared)) {
                 if (!ids.contains(id) && declared.contains(id)) {
                     continue;
                 }
                 if (!ids.contains(id)) {
-                    reporter.note(id + " added too: " + neededBy(id, ids) + " needs it");
+                    reporter.note(id + " added too: " + neededBy(id, ids) + " needs " + whatItMeets(id, ids));
                 }
                 all.add(id);
             }
@@ -204,8 +205,24 @@ public final class ExtensionEditor {
     }
 
     /**
+     * What {@code added} is to the extensions of {@code ids} that need it, for a message: {@code it}, or an
+     * implementation of the capability they require, which it meets as the default (#925).
+     */
+    private static String whatItMeets(String added, List<String> ids) {
+        return ids.stream()
+                .flatMap(id -> KnownExtensions.requiredExtensions(id).stream())
+                .filter(KnownExtensions::isCapability)
+                .filter(capability -> KnownExtensions.meets(added, capability))
+                .findFirst()
+                .map(capability -> "an implementation of " + capability)
+                .orElse("it");
+    }
+
+    /**
      * On remove: an extension the removed ones required stays, as it works alone, and the output says how to drop it;
-     * one a remaining extension requires is removed with a warning, as that extension then lacks it.
+     * one a remaining extension requires is removed with a warning, as that extension then lacks it. The
+     * implementation of a required capability is the application's choice: it stays without a word, and its removal
+     * warns only when no remaining extension implements the capability (#925).
      */
     private static void reportRequired(List<String> removed, Set<String> remaining, Reporter reporter) {
         for (String id : removed) {
@@ -216,10 +233,22 @@ public final class ExtensionEditor {
                 }
             }
             for (String other : remaining) {
-                if (KnownExtensions.requiredExtensions(other).contains(id)) {
-                    reporter.warning(other + " needs " + id + ": without it, " + other
-                            + " has nothing to read from unless the application provides it itself");
-                }
+                warnIfUnmet(id, other, remaining, reporter);
+            }
+        }
+    }
+
+    /** Warns when {@code other}, which stays, required what the removed {@code id} met and nothing remaining meets. */
+    private static void warnIfUnmet(String id, String other, Set<String> remaining, Reporter reporter) {
+        for (String required : KnownExtensions.requiredExtensions(other)) {
+            boolean capability = KnownExtensions.isCapability(required);
+            if (!capability && required.equals(id)) {
+                reporter.warning(other + " needs " + id + ": without it, " + other
+                        + " has nothing to read from unless the application provides it itself");
+            } else if (capability && KnownExtensions.meets(id, required)
+                    && remaining.stream().noneMatch(r -> KnownExtensions.meets(r, required))) {
+                reporter.warning(other + " needs an implementation of " + required + ", which " + id
+                        + " was: declare the extension of another one");
             }
         }
     }

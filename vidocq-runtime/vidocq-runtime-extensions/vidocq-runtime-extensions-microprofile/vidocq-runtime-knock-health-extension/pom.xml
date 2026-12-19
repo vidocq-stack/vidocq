@@ -96,11 +96,12 @@
             <artifactId>vidocq-runtime-devconsole-spi</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- Every MicroProfile extension requires the Config extension (Vidocq/vidocq#829): without Ravel there is no
-             MicroProfile Config implementation, and this extension's keys would be ignored without a word. -->
+        <!-- The MicroProfile Config API, as a named module: this extension reads its keys through it, and its module
+             requires it transitively for an application's @ConfigProperty. The application declares the
+             implementation, config-ravel by default (Vidocq/vidocq#925). -->
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
-            <artifactId>vidocq-runtime-ravel-config-extension</artifactId>
+            <groupId>io.vidocq.ravel</groupId>
+            <artifactId>ravel-mp-config-api</artifactId>
         </dependency>
     </dependencies>
 
@@ -116,11 +117,6 @@
                             <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
-                        <path>
-                            <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
-                            <artifactId>vidocq-runtime-ravel-config-extension-codegen</artifactId>
-                            <version>${project.version}</version>
-                        </path>
                     </annotationProcessorPaths>
                 </configuration>
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
@@ -128,13 +124,6 @@
                     <dependency>
                         <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
                         <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
-                        <version>${project.version}</version>
-                        <type>pom</type>
-                        <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
-                    </dependency>
-                    <dependency>
-                        <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
-                        <artifactId>vidocq-runtime-ravel-config-extension-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>

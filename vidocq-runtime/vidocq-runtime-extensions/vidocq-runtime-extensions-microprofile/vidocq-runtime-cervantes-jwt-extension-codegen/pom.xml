@@ -32,13 +32,6 @@
             <artifactId>cervantes-cdi-vauban</artifactId>
             <version>${cervantes.version}</version>
         </dependency>
-        <!-- The JWT extension requires the Config extension (MP JWT 2.2 §6.1 reads mp.jwt.verify.* through MicroProfile
-             Config), so its codegen comes along: an application that declares JWT only gets Ravel's processors too. -->
-        <dependency>
-            <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
-            <artifactId>vidocq-runtime-ravel-config-extension-codegen</artifactId>
-            <version>${project.version}</version>
-        </dependency>
         <!-- cervantes-cdi-vauban leaves the CDI API to the runtime (provided): on the processor path nothing else
              brings it, and CervantesClaimExtension could not be loaded. -->
         <dependency>
