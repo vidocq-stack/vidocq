@@ -379,7 +379,7 @@ public final class ClassFileDescriptorReader {
     private static WebComponentDescriptor decode(Parsed p, Class<?> type, boolean annotationsMayBeDropped) {
         Kind kind = kind(p, type);
         if (kind == null) {
-            return null;
+            return securityOfANonComponent(p, type, annotationsMayBeDropped);
         }
         Map<String, Object> webServlet = p.annotations().get(WEB_SERVLET);
         Map<String, Object> main = webServlet != null ? webServlet : p.annotations().get(WEB_FILTER);
@@ -394,6 +394,20 @@ public final class ClassFileDescriptorReader {
                 roles == null ? List.of() : strings(roles, VALUE),
                 runAs == null ? null : string(runAs, VALUE, null),
                 handlesTypes(p, type));
+    }
+
+    /**
+     * A servlet that is no component (an enum or a record, which {@link #kind} leaves out, and carries no
+     * {@code @WebServlet}) still has the {@code @ServletSecurity} it declares or inherits: a plain descriptor holding
+     * it, as for a class whose bytes cannot be read; {@code null} without one, or for another class.
+     */
+    private static WebComponentDescriptor securityOfANonComponent(Parsed p, Class<?> type,
+                                                                  boolean annotationsMayBeDropped) {
+        if (!Servlet.class.isAssignableFrom(type)) {
+            return null;
+        }
+        ServletSecurityElement security = inheritedSecurity(type, p, annotationsMayBeDropped);
+        return security == null ? null : WebComponentDescriptor.plain().withServletSecurity(security);
     }
 
     /**

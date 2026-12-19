@@ -1,5 +1,20 @@
 # BUG.md — foy
 
+## BUG-20261219-24 — `@ServletSecurity` is ignored on a servlet that is an enum or a record
+
+- Date: 2026-12-19.
+- Module: `foy-core` (`ClassFileDescriptorReader`).
+- Symptom: a servlet whose class is an enum or a record (so with no `@WebServlet`), annotated with
+  `@ServletSecurity` and registered from `web.xml` or with `ServletContext.addServlet`, was deployed with no
+  constraint and no message: its URLs answered without credentials. The same annotation on a class whose bytes
+  cannot be read was applied.
+- Repro: `ClassFileDescriptorReaderTest.servletSecurityOfAnEnumOrRecordServletIsRead`.
+- Cause: the reader decided whether a class is a component and whether its `@ServletSecurity` applies in one step;
+  an enum or a record is no plain class, so it returned no descriptor before reading the annotation.
+- Fix: for a servlet that is no component, the reader still returns a plain descriptor holding the
+  `@ServletSecurity` it declares or inherits, as it does for a class whose bytes cannot be read.
+- Status: Fixed. The build-time record is not changed: such a class gets no companion, and the runtime reader reads it.
+
 ## BUG-20261219-23 — `encodeURL` of a query-only URL copies the request's last path segment as the client wrote it
 
 - Date: 2026-12-19.

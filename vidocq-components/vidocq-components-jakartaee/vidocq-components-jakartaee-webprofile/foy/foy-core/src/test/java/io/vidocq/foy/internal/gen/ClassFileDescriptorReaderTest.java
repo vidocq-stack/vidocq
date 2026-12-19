@@ -243,6 +243,38 @@ class ClassFileDescriptorReaderTest {
     @ServletSecurity(@HttpConstraint(value = EmptyRoleSemantic.DENY, rolesAllowed = "admin"))
     public static class DenyWithRoles extends HttpServlet {}
 
+    /** A servlet an enum or a record can implement: it extends no class. */
+    public interface BareServlet extends jakarta.servlet.Servlet {
+        @Override default void init(jakarta.servlet.ServletConfig config) {}
+        @Override default jakarta.servlet.ServletConfig getServletConfig() { return null; }
+        @Override default void service(jakarta.servlet.ServletRequest req, jakarta.servlet.ServletResponse res) {}
+        @Override default String getServletInfo() { return ""; }
+        @Override default void destroy() {}
+    }
+
+    @ServletSecurity(@HttpConstraint(rolesAllowed = "admin"))
+    public enum EnumServlet implements BareServlet { INSTANCE }
+
+    @ServletSecurity(@HttpConstraint(rolesAllowed = "admin"))
+    public record RecordServlet() implements BareServlet {}
+
+    public enum EnumServletWithoutSecurity implements BareServlet { INSTANCE }
+
+    /** The {@code @ServletSecurity} of a servlet that is an enum or a record applies, as for any other class. */
+    @Test
+    void servletSecurityOfAnEnumOrRecordServletIsRead() {
+        for (Class<?> type : List.of(EnumServlet.class, RecordServlet.class)) {
+            var descriptor = ClassFileDescriptorReader.read(type).orElseThrow(() -> new AssertionError(type));
+            assertEquals(Kind.PLAIN, descriptor.kind(), type.getName());
+            assertEquals(List.of("admin"), List.of(descriptor.servletSecurity().getRolesAllowed()), type.getName());
+        }
+    }
+
+    @Test
+    void anEnumServletWithoutServletSecurityHasNoDescriptor() {
+        assertTrue(ClassFileDescriptorReader.read(EnumServletWithoutSecurity.class).isEmpty());
+    }
+
     @WebServlet("/x")
     public static class NotAServlet {}
 
