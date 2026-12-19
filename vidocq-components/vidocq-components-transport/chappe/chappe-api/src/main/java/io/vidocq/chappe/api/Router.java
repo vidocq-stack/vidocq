@@ -110,6 +110,12 @@ public interface Router extends Handler {
          * resources carry absolute paths (e.g. a JAX-RS resource {@code @Path("/health")} mounted at
          * the {@code /health} prefix matches {@code GET /health}, {@code /health/live}, … without the
          * prefix doubling), while still leaving sibling prefixes (static {@code /}, {@code /api}) untouched.
+         * <p>
+         * The router chooses a mount on its routing key: the path with its dot and empty segments resolved, its path
+         * parameters dropped and its escaped unreserved characters decoded. The filters of the mount, and a stripping
+         * mount's handler, get that path; the handler of a mount that keeps its prefix gets the request its filters
+         * pass on with the raw path, for a container that resolves the path under its own specification (a Servlet
+         * {@code getRequestURI()} stays raw).
          */
         Builder mount(String prefix, Handler handler, boolean stripPrefix);
 

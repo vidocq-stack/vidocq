@@ -22,6 +22,7 @@ package io.vidocq.chappe.api;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.AbstractMap;
@@ -40,6 +41,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import io.vidocq.chappe.api.internal.HandlerFailureLog;
+import io.vidocq.chappe.api.internal.PathNormalization;
 import io.vidocq.chappe.api.internal.WebSocketRefusalLog;
 
 /**
@@ -518,9 +520,26 @@ final class DefaultRouterBuilder implements Router.Builder {
             this.fallback = fallback;
         }
 
+        /**
+         * Routes {@code raw} on its path normalized once ({@link PathNormalization#normalize}) and read as a Servlet
+         * container reads it ({@link PathNormalization#routingKey}): every route, mount and filter chain sees that
+         * path, in {@code path()}, {@code pathInfo()} and {@code uri()}; only the handler of a mount that keeps its
+         * prefix gets the path as it came, for a container that resolves it the way its own specification says. A
+         * path that does not resolve within the root, or spells a dot segment another way, is refused with 400 before
+         * any filter runs (BUG-20261219-43).
+         */
         @Override
-        public Response handle(Request request) throws Exception {
-            String path = withoutTrailingSlash(request.path());
+        public Response handle(Request raw) throws Exception {
+            String normalized = PathNormalization.normalize(raw.path());
+            if (normalized == null) {
+                return Response.builder()
+                        .status(StatusCode.BAD_REQUEST)
+                        .body("The request path does not resolve within the root")
+                        .build();
+            }
+            String key = PathNormalization.routingKey(normalized);
+            Request request = key.equals(raw.path()) ? raw : withNormalizedPath(raw, key);
+            String path = withoutTrailingSlash(key);
             HttpMethod method = request.method();
             // Auto HEAD for GET routes (RFC 9110 §9.3.2)
             boolean tryHeadAsGet = method == HttpMethod.HEAD;
@@ -538,7 +557,7 @@ final class DefaultRouterBuilder implements Router.Builder {
             // Dynamic scan: parameterized patterns. A non-null set means the path matched.
             Set<HttpMethod> allowedMethods = methodsForPath != null ? EnumSet.copyOf(methodsForPath.keySet()) : null;
             for (var route : dynamicRoutes) {
-                // Matched on the path as it came, the captures still raw: a malformed escape in a capture no longer
+                // Matched on the routing key, the captures still undecoded: a malformed escape in a capture no longer
                 // stops the route loop before the later literal segments are compared (BUG-20261216-13).
                 Map<String, String> params = matchPath(route.pattern(), path);
                 if (isMatch(params)) {
@@ -553,17 +572,23 @@ final class DefaultRouterBuilder implements Router.Builder {
             if (allowedMethods != null) {
                 return methodNotAllowed(allowedMethods, tryHeadAsGet);
             }
-            return dispatchToMount(request, path);
+            return dispatchToMount(raw, request, path);
         }
 
-        /** Checks the mounts (after the routes, before notFound). */
-        private Response dispatchToMount(Request request, String path) throws Exception {
+        /**
+         * Checks the mounts (after the routes, before notFound), on the normalized {@code path}: {@code request} has
+         * it, {@code raw} is the request as it came.
+         */
+        private Response dispatchToMount(Request raw, Request request, String path) throws Exception {
             for (var mount : mounts) {
                 if (path.equals(mount.prefix()) || path.startsWith(mount.prefix() + "/")) {
-                    Handler h = mount.scope().wrap(mount.handler());
+                    // stripPrefix=false: routing-only, the handler sees the full path (pathInfo == path), so
+                    // resources with absolute @Path match without the prefix doubling. Its filters see the path the
+                    // mount was chosen on; the handler alone gets it as it came: a Servlet or REST container
+                    // resolves it itself (getRequestURI stays raw).
+                    Handler h = mount.scope()
+                            .wrap(mount.stripPrefix() ? mount.handler() : withRawPathOf(raw, mount.handler()));
                     // stripPrefix=true: handler sees the path relative to the mount (context stripping).
-                    // stripPrefix=false: routing-only, the handler sees the full path (pathInfo == path),
-                    // so resources with absolute @Path match without the prefix doubling.
                     return h.handle(mount.stripPrefix() ? withMount(request, mount.prefix(), path) : request);
                 }
             }
@@ -703,6 +728,78 @@ final class DefaultRouterBuilder implements Router.Builder {
                     return pathParams;
                 }
             };
+        }
+
+        /**
+         * {@code delegate} with {@code path} as its path, its path info and the path of its URI, built on the first
+         * {@code uri()} call only: the scheme, authority and query of {@code delegate.uri()} are kept as they are.
+         */
+        private static Request withNormalizedPath(Request delegate, String path) {
+            return new ForwardingRequest() {
+                private URI uri;
+
+                @Override
+                public Request delegate() {
+                    return delegate;
+                }
+
+                @Override
+                public String path() {
+                    return path;
+                }
+
+                @Override
+                public String pathInfo() {
+                    return path;
+                }
+
+                @Override
+                public URI uri() {
+                    if (uri == null) uri = withPath(delegate.uri(), path);
+                    return uri;
+                }
+            };
+        }
+
+        /**
+         * {@code handler} given the request its filters pass on, with the path, the path info and the URI of
+         * {@code raw}, the request as it came: whatever else the filters put on it reaches the handler.
+         */
+        private static Handler withRawPathOf(Request raw, Handler handler) {
+            return passed -> handler.handle(
+                    passed.path().equals(raw.path())
+                            ? passed
+                            : new ForwardingRequest() {
+                                @Override
+                                public Request delegate() {
+                                    return passed;
+                                }
+
+                                @Override
+                                public String path() {
+                                    return raw.path();
+                                }
+
+                                @Override
+                                public String pathInfo() {
+                                    return raw.pathInfo();
+                                }
+
+                                @Override
+                                public URI uri() {
+                                    return raw.uri();
+                                }
+                            });
+        }
+
+        /** {@code uri} with {@code path} as its raw path. */
+        private static URI withPath(URI uri, String path) {
+            var resolved = new StringBuilder();
+            if (uri.getScheme() != null) resolved.append(uri.getScheme()).append(':');
+            if (uri.getRawAuthority() != null) resolved.append("//").append(uri.getRawAuthority());
+            resolved.append(path);
+            if (uri.getRawQuery() != null) resolved.append('?').append(uri.getRawQuery());
+            return URI.create(resolved.toString());
         }
 
         private static Request withMount(Request delegate, String mountPrefix, String originalPath) {

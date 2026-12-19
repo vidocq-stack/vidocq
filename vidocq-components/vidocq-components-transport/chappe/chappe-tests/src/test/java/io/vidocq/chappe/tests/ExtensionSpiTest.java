@@ -157,7 +157,10 @@ class ExtensionSpiTest {
                 Router.builder().mount("/static", StaticFileHandler.of(tempDir)).build();
         startServer(router);
 
-        assertEquals(403, get("/static/../../../etc/passwd").statusCode());
+        // The router refuses a path above the root before any handler runs; within the root, the resolved path
+        // leaves the mount (BUG-20261219-43).
+        assertEquals(400, get("/static/../../../etc/passwd").statusCode());
+        assertEquals(404, get("/static/../etc/passwd").statusCode());
     }
 
     @Test

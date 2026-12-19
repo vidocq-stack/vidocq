@@ -154,6 +154,50 @@ cause hypothesis, and status.
   consumes and gives back window at once); the credits of a client whose `SETTINGS_INITIAL_WINDOW_SIZE` is 1 wake the
   senders each time, as the floor is then one byte.
 
+## BUG-20261219-43 — The router matched the raw request path: `..`, `//` and `/./` got past path-scoped filters
+
+- **Date**: 2026-12-19
+- **Status**: FIXED on `fix/chappe-normalised-path` for the router; OPEN for two spellings a file system reads
+  (below)
+- **Module**: `chappe-api` (`DefaultRouterBuilder.CompiledRouter.handle`, `PathNormalization`)
+- **Symptom**: `Request.path()` is the request target as it came, over HTTP/1.1 and HTTP/2, and nothing resolved
+  its dot or empty segments before the router. The router compared it as a plain string, so `GET /public/../admin/x`
+  matched a `/public/*` route, `GET /admin/../public/x` an `/admin` mount, and `/api/admin/../users/42` the template
+  `/api/admin/{tenant}/users/{id}` with `tenant` = `..` (`%2e%2e` was captured, then decoded to `..`). A front proxy
+  that resolves dot segments before it applies its path rules, and forwards the raw target, saw `/admin/x`,
+  `/public/x` and `/api/users/42`. `StaticFileHandler` refused `..` but dropped empty and `.` segments itself, so
+  `GET //admin/secret.txt` or `/./admin/secret.txt` missed a group `/admin` and its authentication filter, fell to a
+  `/` mount, and was served `admin/secret.txt` without the filter. Behind mounts that keep their prefix, as Foy is
+  mounted, `/admin;x/secret`, `/;x/admin/secret` and `/%61dmin/secret` missed the `/admin` group the same way, and
+  the Servlet container behind the `/` mount, which drops path parameters and decodes escapes, served
+  `/admin/secret`.
+- **Minimal repro**: `NormalizedPathRoutingTest`: `Router.builder().group("/admin", a -> a.filter(requireLogin)
+  .mount("/", site, false)).get("/public/*", …).mount("/", site)`; `GET /admin/secret.txt` got 401, while
+  `//admin/secret.txt`, `/./admin/secret.txt` and `/public/../admin/secret.txt` got 200 (the file, or the public
+  route), over HTTP/1.1 and HTTP/2. `PathNormalizationTest` covers the normalization alone.
+- **Cause**: the router picked a route on the raw path, and `StaticFileHandler` behind it resolved another spelling
+  of it. Cassini had fixed the same class of defect in its own router (BUG-20261209-143); Chappe's router was left as
+  it was.
+- **Fix**: the router reads the path once, before it picks a route, into a routing key: a `.` segment is removed, a
+  `..` segment removes the one before it (RFC 3986 §5.2.4), an empty segment is folded, a trailing slash kept; then the
+  path parameters of each segment are dropped and the escaped unreserved characters decoded (RFC 3986 §6.2.2.2), as a
+  Servlet container reads the path; the other escapes and the query are left as they came. Routes, groups, mounts and
+  captures are chosen on that key. A route, every filter, a mount that strips its prefix and the `notFound` handler
+  get it in `path()`, `pathInfo()` and the path of `uri()`; only the handler of a mount that keeps its prefix (Foy,
+  Cassini) gets the raw target, on the request its filters pass on, so a Servlet container keeps a raw
+  `getRequestURI()` and resolves the path under its own specification. A path that does not resolve within the root
+  (`/..`, `/a/../..`), and a dot segment spelt another way, as Cassini refuses it (percent-encoded dots, path parameters
+  `..;x`, cut by `%2F`, `%5C` or a backslash), get `400` from the router before any filter, a mount that keeps its
+  prefix included. A path with nothing to resolve is routed as it came, without a copy. The connection does not
+  normalize: a handler set on the server without a router, and a `Filter` applied to it there, still see the raw
+  target; `StaticFileHandler` used alone folds `//` and `/./` and refuses `..` itself, as before. Documented in
+  Reference and Migration. A `{param}` value holding `a%2F.` or `a%2F..` now gets `400` too.
+- **Open**: two spellings are not part of the routing key and still reach a `StaticFileHandler` behind a `/` mount
+  without the filters of a narrower group: a backslash that is not around a dot segment (`/admin\secret.html`), which
+  a Windows file system reads as a separator, and a path whose case differs from the file's (`/ADMIN/secret.html`) on
+  a case-insensitive file system (Windows, macOS by default). The Reference warns against guarding part of a static
+  tree with a group filter on such a system.
+
 ## BUG-20261216-20 — HTTP/2: a window opened just enough for every other write gave each write a new wait
 
 - **Date**: 2026-12-16
