@@ -90,6 +90,19 @@ public final class HttpSessionImpl implements HttpSession {
     private volatile boolean invalidated;
     /** Requests currently using the session; guarded by {@code this}. */
     private int accessCount;
+    /**
+     * A request with an authenticated caller uses the session ({@link #useByCaller()}): until no request uses it, it
+     * never makes room while in use, even before the end of that request marks its login; guarded by {@code this}
+     * (BUG-20261219-53).
+     */
+    private boolean callerInUse;
+    /** Its end was claimed while a request used it, to make room for a new session (BUG-20261219-53). */
+    private volatile boolean endedInUse;
+    /**
+     * The thread that claimed an end while a request used the session, until it completed it: only its
+     * {@code sessionDestroyed} listeners may still change the attributes; guarded by {@code this}.
+     */
+    private Thread endingThread;
     /** Orders the uses of every session: the least recently used one has the smallest {@link #lastUse}. */
     private static final AtomicLong USES = new AtomicLong();
     /**
@@ -189,11 +202,32 @@ public final class HttpSessionImpl implements HttpSession {
         return true;
     }
 
-    /** Begins an access by the request that created the session. */
-    public synchronized void beginAccess() {
+    /** Begins an access by the request that created the session, a request without an authenticated caller. */
+    public void beginAccess() {
+        beginAccess(false);
+    }
+
+    /**
+     * Begins an access by the request that created the session.
+     *
+     * @param byCaller the request has an authenticated caller: the session never makes room while it runs
+     */
+    synchronized void beginAccess(boolean byCaller) {
         accessCount++;
+        if (byCaller) callerInUse = true;
         lastUse = USES.incrementAndGet();
         thisAccessedTime = System.currentTimeMillis();
+    }
+
+    /**
+     * A request with an authenticated caller uses the session: until no request uses it any more, it is not anonymous
+     * and never makes room while in use (BUG-20261219-53). Returns {@code false}, changing nothing, when its end was
+     * claimed already: the request then finds no session ({@link #isGone()}).
+     */
+    public synchronized boolean useByCaller() {
+        if (invalidating || invalidated) return false;
+        callerInUse = true;
+        return true;
     }
 
     /**
@@ -203,6 +237,7 @@ public final class HttpSessionImpl implements HttpSession {
      */
     public synchronized void endAccess() {
         if (accessCount > 0) accessCount--;
+        if (accessCount == 0) callerInUse = false;
         lastUse = USES.incrementAndGet();
         long now = System.currentTimeMillis();
         thisAccessedTime = now;
@@ -219,14 +254,25 @@ public final class HttpSessionImpl implements HttpSession {
     }
 
     /**
-     * Tells the manager that this session may make room as the least recently used one, when it may: a scan of the
-     * sessions that found none is then worth running again. A session in use, or holding a login, never wakes it,
-     * so the requests of logged-in users cost the refused creations no scan (BUG-20261206-110).
+     * Whether the session may make room while a request uses it, as an anonymous one (BUG-20261219-53): announced, in
+     * use, not ending, no id change running, holding no login, counted for no caller, and used by no authenticated
+     * request. Guarded by {@code this}.
+     */
+    private boolean isAnonymousInUse() {
+        return announced && !invalidating && !invalidated && accessCount > 0 && idChanges == 0 && !callerInUse
+                && loginCaller == null && !holdsLogin();
+    }
+
+    /**
+     * Tells the manager that this session may make room, idle as the least recently used one or in use as an
+     * anonymous one, when it may: a scan of the sessions that found none is then worth running again. A session
+     * holding a login, or used by an authenticated request, never wakes it, so the requests of logged-in users cost
+     * the refused creations no scan (BUG-20261206-110).
      */
     void signalIfSecondChoice() {
         boolean candidate;
         synchronized (this) {
-            candidate = isSecondChoice();
+            candidate = isSecondChoice() || isAnonymousInUse();
         }
         if (candidate) signalSecondChoice();
     }
@@ -366,6 +412,28 @@ public final class HttpSessionImpl implements HttpSession {
     }
 
     /**
+     * When the session may make room while a request uses it, as an anonymous one, the position of its latest use
+     * ({@link #lastUse}, the start of its latest access); {@code -1} otherwise (BUG-20261219-53).
+     */
+    synchronized long inUseSince() {
+        return isAnonymousInUse() ? lastUse : -1;
+    }
+
+    /**
+     * Claims the session to make room while a request uses it, last choice (BUG-20261219-53): it is anonymous (no
+     * login, counted for no caller, used by no authenticated request), and no request began or ended an access since
+     * {@link #inUseSince()} answered {@code seen}. The request that uses it keeps running: from now on it finds no
+     * session ({@link #isGone()}), and the caller {@linkplain #completeInvalidation() completes} the invalidation.
+     */
+    synchronized Eviction claimAnonymousInUse(long seen) {
+        if (lastUse != seen || !isAnonymousInUse()) return Eviction.KEPT;
+        invalidating = true;
+        endedInUse = true;
+        endingThread = Thread.currentThread();
+        return Eviction.CLAIMED;
+    }
+
+    /**
      * Claims the session to keep its caller within {@code maxSessionsPerPrincipal} (BUG-20261214-16): only while no
      * request and no id change uses it, so that the bound never ends a session under a request. {@code KEPT}: it
      * ended, or its end was claimed already.
@@ -421,6 +489,9 @@ public final class HttpSessionImpl implements HttpSession {
             }
         }
         manager.onInvalidated(this);
+        synchronized (this) {
+            endingThread = null;
+        }
     }
 
     /**
@@ -488,7 +559,11 @@ public final class HttpSessionImpl implements HttpSession {
     @Override public void setAttribute(String name, Object value) {
         checkValid();
         if (value == null) { removeAttribute(name); return; }
-        Object previous = attributes.put(name, value);
+        Object previous;
+        synchronized (this) {
+            checkWritable();
+            previous = attributes.put(name, value);
+        }
         // HttpSessionBindingListener (spec Servlet 6.1 §7.7.3). Each listener is told whatever the ones before it
         // threw; the first failure is rethrown once all were told.
         var failures = new ListenerFailures();
@@ -507,7 +582,11 @@ public final class HttpSessionImpl implements HttpSession {
     }
     @Override public void removeAttribute(String name) {
         checkValid();
-        Object previous = attributes.remove(name);
+        Object previous;
+        synchronized (this) {
+            checkWritable();
+            previous = attributes.remove(name);
+        }
         if (previous == null) return;
         var failures = new ListenerFailures();
         if (previous instanceof HttpSessionBindingListener l) {
@@ -527,7 +606,26 @@ public final class HttpSessionImpl implements HttpSession {
 
     public boolean isInvalidated() { return invalidated; }
 
+    /**
+     * {@code true} once the session is {@linkplain #isInvalidated() invalidated}, or once its end was claimed to make
+     * room while a request used it ({@link #claimAnonymousInUse}): the request that used it then finds no session any
+     * more, even while the {@code sessionDestroyed} listeners of the end still run on the thread that claimed it.
+     */
+    public boolean isGone() { return invalidated || endedInUse; }
+
     private void checkValid() {
         if (invalidated) throw new IllegalStateException("session invalidated");
+    }
+
+    /**
+     * Refuses a change of the attributes once an end was claimed while a request used the session, from any thread
+     * but the one that ends it (its {@code sessionDestroyed} listeners): a value set after the unbinding started would
+     * never be unbound (BUG-20261219-53). Called under {@code this}, which the claim takes too, around the change.
+     */
+    private void checkWritable() {
+        checkValid();
+        if (endedInUse &&!Thread.currentThread().equals(endingThread)) {
+            throw new IllegalStateException("session invalidated");
+        }
     }
 }

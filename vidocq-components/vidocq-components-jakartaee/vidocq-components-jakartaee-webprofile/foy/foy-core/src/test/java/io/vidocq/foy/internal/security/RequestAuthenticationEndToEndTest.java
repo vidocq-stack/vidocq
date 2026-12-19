@@ -340,4 +340,49 @@ class RequestAuthenticationEndToEndTest {
             assertEquals(3, app.deployment.sessionManager().store().size());
         }
     }
+
+    /**
+     * At the end of a login request, while its session is still in use and not marked yet, asks for a new session, as
+     * another client's request would at that moment, and records what it got.
+     */
+    public static class CreatesAtTheEndOfTheLogin implements jakarta.servlet.ServletRequestListener {
+        static volatile io.vidocq.foy.internal.session.SessionManager manager;
+        static final List<String> outcomes = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        @Override public void requestDestroyed(jakarta.servlet.ServletRequestEvent event) {
+            if (!"login".equals(((HttpServletRequest) event.getServletRequest()).getQueryString())) return;
+            try {
+                manager.createNew();
+                outcomes.add("created");
+            } catch (IllegalStateException e) {
+                outcomes.add(e.getClass().getSimpleName());
+            }
+        }
+    }
+
+    /**
+     * BUG-20261219-53: the session of a login the runtime answers itself (it redirects) holds the login from the moment
+     * the runtime says so, before the end of the request marks it: no creation ends it while that request runs.
+     */
+    @Test
+    void theSessionOfALoginTheRuntimeAnswersIsNotEndedWhileTheLoginRuns() throws Exception {
+        var model = WebAppModel.builder("/")
+                .servlet(new ServletDecl("who", Who.class, Who::new, List.of("/open", "/admin/*"), Map.of(), -1, false))
+                .listener(new WebAppModel.ListenerDecl(CreatesAtTheEndOfTheLogin.class, CreatesAtTheEndOfTheLogin::new))
+                .securityConstraints(List.of(constraint(List.of("/admin/*"), List.of(), List.of(), List.of("admin"), null)))
+                .loginConfig(new LoginConfigDef("BASIC", "Corp", null, null))
+                .build();
+        CreatesAtTheEndOfTheLogin.outcomes.clear();
+        try (var app = new SecureApp(model, DeployOptions.defaults(SecureApp.class.getClassLoader())
+                .withSecurity(with(new TellingLogins()))
+                .withRequestLimits(RequestLimits.DEFAULTS.withMaxActiveSessions(1)))) {
+            CreatesAtTheEndOfTheLogin.manager = app.deployment.sessionManager();
+
+            assertEquals(302, app.get("/open?login").statusCode());
+
+            List<String> outcomes = List.copyOf(CreatesAtTheEndOfTheLogin.outcomes);
+            assertEquals(List.of("TooManySessionsException"), outcomes);
+            assertEquals("user=alice type=FORM admin=true", app.get("/open").body(), "the login kept its session");
+        }
+    }
 }
