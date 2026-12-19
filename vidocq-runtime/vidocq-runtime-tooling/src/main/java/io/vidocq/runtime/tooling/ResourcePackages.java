@@ -35,6 +35,8 @@ import java.util.List;
  */
 public final class ResourcePackages {
 
+    private static final java.util.regex.Pattern SAFE_SEGMENT = java.util.regex.Pattern.compile("[\\w$]+");
+
     private ResourcePackages() {
     }
 
@@ -54,14 +56,20 @@ public final class ResourcePackages {
         List<String> packages = new ArrayList<>();
         try (var dirs = Files.walk(top)) {
             for (Path dir : dirs.filter(Files::isDirectory).filter(d -> !d.equals(top)).sorted().toList()) {
-                if (holdsResourcesOnly(dir)) {
-                    packages.add(root.relativize(dir).toString().replace(File.separatorChar, '.'));
+                String name = root.relativize(dir).toString().replace(File.separatorChar, '.');
+                // A folder name is written into module-info.java: no character that could end the directive goes there.
+                if (safe(name) && holdsResourcesOnly(dir)) {
+                    packages.add(name);
                 }
             }
         } catch (IOException _) {
             // An unreadable folder adds no requirement: the package itself is still checked.
         }
         return List.copyOf(packages);
+    }
+
+    private static boolean safe(String name) {
+        return java.util.Arrays.stream(name.split("\\.", -1)).allMatch(part -> SAFE_SEGMENT.matcher(part).matches());
     }
 
     /** Whether {@code dir} holds at least one file and no class or source file. */

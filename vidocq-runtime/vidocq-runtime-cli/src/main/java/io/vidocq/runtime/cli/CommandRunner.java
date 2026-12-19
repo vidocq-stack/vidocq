@@ -47,6 +47,7 @@ import io.vidocq.runtime.tooling.DoctorFacts;
 import io.vidocq.runtime.tooling.DoctorReport;
 import io.vidocq.runtime.tooling.ExtensionEditor;
 import io.vidocq.runtime.tooling.KnownExtensions;
+import io.vidocq.runtime.tooling.ProjectFiles;
 import io.vidocq.runtime.tooling.PropertiesText;
 import io.vidocq.runtime.tooling.ProjectDoctor;
 import io.vidocq.runtime.tooling.ProjectScaffolder;
@@ -72,6 +73,7 @@ import java.util.function.Supplier;
 public final class CommandRunner {
 
     private static final String POM_XML = "pom.xml";
+    private static final String CANNOT_WRITE = "Cannot write ";
     /** The Unix launcher of an installed CLI, under its {@code bin} directory. */
     private static final String LAUNCHER = "vidocq";
 
@@ -172,13 +174,13 @@ public final class CommandRunner {
             CliOutput.error("Cannot read the project: " + e.getMessage());
             return 1;
         }
-        infoLine("Main module:", orUnknown(summary.mainModule()));
-        infoLine("Runtime version:", orUnknown(summary.runtimeVersion()));
+        infoLine("Main module:", orUnknown(CliOutput.text(summary.mainModule())));
+        infoLine("Runtime version:", orUnknown(CliOutput.text(summary.runtimeVersion())));
         infoLine("Extensions:", summary.extensions().size() + " declared"
                 + CliOutput.dim("  (vidocq extension list for the details, transitive ones included)"));
         infoLine("Profile:", summary.profile() == null
                 ? "none" + CliOutput.dim("  (vidocq dev runs with dev)")
-                : summary.profile() + CliOutput.dim("  (" + summary.profileSource() + ")"));
+                : CliOutput.text(summary.profile()) + CliOutput.dim("  (" + summary.profileSource() + ")"));
         return 0;
     }
 
@@ -404,7 +406,7 @@ public final class CommandRunner {
         try {
             Files.writeString(pom, result.pom());
         } catch (IOException e) {
-            CliOutput.error("Cannot write " + pom + ": " + e.getMessage());
+            CliOutput.error(CANNOT_WRITE + pom + ": " + e.getMessage());
             return 1;
         }
         CliOutput.success(POM_XML + " converted to the " + style + " style.");
@@ -543,7 +545,7 @@ public final class CommandRunner {
             CliOutput.error("Key '" + get.key() + "' is not set.");
             return 1;
         }
-        System.out.println(value.get());
+        CliOutput.println(CliOutput.text(value.get()));
         return 0;
     }
 
@@ -557,6 +559,12 @@ public final class CommandRunner {
             CliOutput.error("No " + POM_XML + " in " + cwd + ": run 'vidocq config set' in the folder of the application.");
             return 1;
         }
+        try {
+            ProjectFiles.requireInside(cwd, file);
+        } catch (IOException e) {
+            CliOutput.error(CANNOT_WRITE + file + ": " + e.getMessage());
+            return 1;
+        }
         warnUnreadConfig(cwd);
         String text = Files.exists(file) ? readConfig(file) : "";
         if (text == null) {
@@ -564,10 +572,9 @@ public final class CommandRunner {
         }
         String updated = PropertiesText.set(text, set.key(), set.value());
         try {
-            Files.createDirectories(file.getParent());
-            Files.writeString(file, updated);
+            ProjectFiles.write(cwd, file, updated);
         } catch (IOException e) {
-            CliOutput.error("Cannot write " + file + ": " + e.getMessage());
+            CliOutput.error(CANNOT_WRITE + file + ": " + e.getMessage());
             return 1;
         }
         CliOutput.success("Set " + CliOutput.bold(set.key()) + " = " + set.value()
@@ -594,7 +601,7 @@ public final class CommandRunner {
             CliOutput.println(CliOutput.dim("  (no properties set)"));
             return 0;
         }
-        entries.forEach((k, v) -> System.out.println(k + "=" + v));
+        entries.forEach((k, v) -> CliOutput.println(CliOutput.text(k) + "=" + CliOutput.text(v)));
         return 0;
     }
 

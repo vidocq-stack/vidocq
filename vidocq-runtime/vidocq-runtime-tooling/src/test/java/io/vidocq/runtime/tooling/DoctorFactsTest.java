@@ -42,6 +42,7 @@ class DoctorFactsTest {
     @Test
     void aVidocqProjectIsDescribedWithItsExtensions() throws IOException {
         Path project = Files.createDirectories(dir.resolve("app"));
+        Files.writeString(dir.resolve("pom.xml"), "<project/>");
         Files.writeString(dir.resolve("mvnw"), "#!/bin/sh\n");
         Files.writeString(project.resolve("pom.xml"), "<project><parent><groupId>io.vidocq.runtime</groupId></parent></project>");
         Path resources = Files.createDirectories(project.resolve("src/main/resources"));
@@ -52,7 +53,7 @@ class DoctorFactsTest {
         assertEquals(Runtime.version().feature(), context.javaFeatureVersion());
         assertEquals(Diagnostics.MINIMUM_JAVA_VERSION, context.minimumJavaVersion());
         assertTrue(context.javaHomeIsDirectory());
-        assertTrue(context.mavenWrapperPresent(), "mvnw of a parent directory");
+        assertTrue(context.mavenWrapperPresent(), "mvnw at the top of the reactor");
         assertTrue(context.pomPresent());
         assertTrue(context.vidocqProject());
         assertEquals(3, context.extensionCount());

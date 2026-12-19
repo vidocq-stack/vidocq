@@ -160,6 +160,11 @@ public final class ModuleInfoEditor {
     public static Result add(String source, String id, List<String> directives) {
         List<String> declared = declared(source);
         StringBuilder block = new StringBuilder();
+        for (String directive : directives) {
+            if (directive.chars().anyMatch(c -> c == '\n' || c == '\r' || Character.isISOControl(c))) {
+                throw new IllegalArgumentException("A module directive holds a line break or a control character.");
+            }
+        }
         for (String directive : withoutOpensIfOpen(source, directives)) {
             String normalized = normalize(directive);
             if (!declared.contains(normalized)) {

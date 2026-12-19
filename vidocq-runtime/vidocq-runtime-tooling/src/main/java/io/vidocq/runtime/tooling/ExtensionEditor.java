@@ -84,6 +84,7 @@ public final class ExtensionEditor {
         String runtimeVersion;
         PomChain poms;
         try {
+            ProjectFiles.requireInside(projectDir, pomPath);
             pom = Files.readString(pomPath);
             poms = PomChain.read(projectDir, PomChain.localRepository());
             runtimeVersion = ApplicationDoctor.dependencyVersion(poms, defaultRuntimeVersion);
@@ -128,7 +129,7 @@ public final class ExtensionEditor {
         }
         if (pomChanged) {
             try {
-                Files.writeString(pomPath, pom);
+                ProjectFiles.write(projectDir, pomPath, pom);
             } catch (IOException e) {
                 reporter.error("Could not write pom.xml: " + e.getMessage());
                 return new Outcome(false, false, moduleInfoChanged);
@@ -153,8 +154,10 @@ public final class ExtensionEditor {
 
     /** The project's artifactId, which names it in the settings an extension writes; else its directory's name. */
     private static String appName(String pom, Path projectDir) {
-        return PomDependencies.artifactId(pom)
+        String name = PomDependencies.artifactId(pom)
                 .orElseGet(() -> projectDir.toAbsolutePath().normalize().getFileName().toString());
+        // It is written into a settings file: nothing but the characters of an artifactId.
+        return name.replaceAll("[^A-Za-z0-9._-]", "-");
     }
 
     /**
@@ -250,6 +253,7 @@ public final class ExtensionEditor {
             return false;
         }
         try {
+            ProjectFiles.requireInside(projectDir, file);
             String source = Files.readString(file);
             String pkg = applicationPackage(source, file.getParent());
             String updated = source;
@@ -264,7 +268,7 @@ public final class ExtensionEditor {
             if (updated.equals(source)) {
                 return false;
             }
-            Files.writeString(file, updated);
+            ProjectFiles.write(projectDir, file, updated);
             String added = ModuleInfoEditor.isOpenModule(updated) ? "requires for " : "requires/opens for ";
             reporter.success("module-info.java updated",
                     (add ? added : "dropped ") + String.join(", ", KnownExtensions.canonicalIds(ids)));
@@ -312,9 +316,9 @@ public final class ExtensionEditor {
         if (holdsAFile(dir)) {
             return;
         }
-        Files.createDirectories(dir);
+        ProjectFiles.requireInside(projectDir, dir);
         boolean open = openModule(projectDir);
-        Files.writeString(dir.resolve(README), readme(resourcePackage, id, open));
+        ProjectFiles.write(projectDir, dir.resolve(README), readme(resourcePackage, id, open));
         reporter.success("Created " + relative, "where " + id + " reads its files"
                 + (open ? "" : "; opened in module-info.java"));
     }

@@ -78,6 +78,30 @@ class RecompileRunnerTest {
         assertEquals("mvn" + goals, new RecompileRunner(project, "mvn").describe("  "));
     }
 
+    /** A wrapper in a directory above the project is not the project's: another user may have put it there. */
+    @Test
+    void detect_ignores_a_wrapper_above_the_project(@TempDir Path tmp) throws Exception {
+        Path wrapper = tmp.resolve("mvnw");
+        Files.writeString(wrapper, "#!/bin/sh\nexit 0\n");
+        Files.setPosixFilePermissions(wrapper, PosixFilePermissions.fromString("rwxr-xr-x"));
+        Path app = Files.createDirectories(tmp.resolve("work").resolve("app"));
+        Files.writeString(app.resolve("pom.xml"), "<project/>");
+
+        assertNotEquals(wrapper.toAbsolutePath().toString(), RecompileRunner.detectMavenExecutable(app));
+    }
+
+    @Test
+    void detect_finds_the_wrapper_at_the_top_of_the_reactor(@TempDir Path tmp) throws Exception {
+        Files.writeString(tmp.resolve("pom.xml"), "<project/>");
+        Path wrapper = tmp.resolve("mvnw");
+        Files.writeString(wrapper, "#!/bin/sh\nexit 0\n");
+        Files.setPosixFilePermissions(wrapper, PosixFilePermissions.fromString("rwxr-xr-x"));
+        Path app = Files.createDirectories(tmp.resolve("app"));
+        Files.writeString(app.resolve("pom.xml"), "<project/>");
+
+        assertEquals(wrapper.toAbsolutePath().toString(), RecompileRunner.detectMavenExecutable(app));
+    }
+
     @Test
     void detect_falls_back_to_path_when_no_wrapper(@TempDir Path tmp) {
         String resolved = RecompileRunner.detectMavenExecutable(tmp);

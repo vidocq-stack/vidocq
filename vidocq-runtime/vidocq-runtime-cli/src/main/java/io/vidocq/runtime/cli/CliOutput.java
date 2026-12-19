@@ -19,6 +19,8 @@
  */
 package io.vidocq.runtime.cli;
 
+import io.vidocq.runtime.spi.report.LineText;
+
 import java.io.Console;
 
 /**
@@ -55,6 +57,28 @@ public final class CliOutput {
     public static void error(String msg)   { System.err.println(styled(RED,    "✘ ") + msg); }
     public static void println(String msg) { System.out.println(msg); }
     public static void println()           { System.out.println(); }
+
+    /**
+     * {@code text} from the project, safe to show on a terminal: each control or formatting character
+     * ({@link LineText#unsafe(int)}) but the tab is written as {@code \\uXXXX}.
+     */
+    public static String text(String text) {
+        if (text == null) {
+            return null;
+        }
+        if (text.codePoints().noneMatch(cp -> cp != '\t' && LineText.unsafe(cp))) {
+            return text;
+        }
+        StringBuilder out = new StringBuilder(text.length() + 8);
+        text.codePoints().forEach(cp -> {
+            if (cp != '\t' && LineText.unsafe(cp)) {
+                out.append(cp > 0xFFFF ? String.format("\\u{%X}", cp) : String.format("\\u%04X", cp));
+            } else {
+                out.appendCodePoint(cp);
+            }
+        });
+        return out.toString();
+    }
 
     public static String bold(String s)   { return ANSI ? BOLD   + s + RESET : s; }
     public static String dim(String s)    { return ANSI ? DIM    + s + RESET : s; }

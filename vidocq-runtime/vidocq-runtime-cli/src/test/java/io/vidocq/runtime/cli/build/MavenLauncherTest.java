@@ -45,11 +45,22 @@ class MavenLauncherTest {
     }
 
     @Test
-    void resolvesWrapperInAncestor(@TempDir Path dir) throws IOException {
+    void resolvesWrapperAtTheTopOfTheReactor(@TempDir Path dir) throws IOException {
+        Files.writeString(dir.resolve("pom.xml"), "<project/>");
         Path wrapper = Files.createFile(dir.resolve("mvnw"));
-        Path nested = Files.createDirectories(dir.resolve("a").resolve("b"));
+        Path nested = Files.createDirectories(dir.resolve("a"));
+        Files.writeString(nested.resolve("pom.xml"), "<project/>");
         String resolved = MavenLauncher.resolveExecutable(nested, false);
         assertEquals(wrapper.toAbsolutePath().toString(), resolved);
+    }
+
+    /** A wrapper in a directory above the project is not the project's: another user may have put it there. */
+    @Test
+    void ignoresAWrapperAboveTheProject(@TempDir Path dir) throws IOException {
+        Files.createFile(dir.resolve("mvnw"));
+        Path nested = Files.createDirectories(dir.resolve("a").resolve("b"));
+        Files.writeString(nested.resolve("pom.xml"), "<project/>");
+        assertEquals("mvn", MavenLauncher.resolveExecutable(nested, false));
     }
 
     @Test

@@ -85,6 +85,21 @@ class CommandRunnerSaysLessTest {
      * earlier {@code config set} wrote at the root is named and left alone (BUG-20261205-21).
      */
     @Test
+    void configSetDoesNotWriteThroughALink(@TempDir Path dir) throws IOException {
+        Path project = Files.createDirectories(dir.resolve("project"));
+        pom(project);
+        Path outside = Files.writeString(dir.resolve("outside.txt"), "keep\n");
+        Files.createDirectories(config(project).getParent());
+        Files.createSymbolicLink(config(project), outside);
+
+        captured(() -> assertEquals(1,
+                CommandRunner.runConfigSet(new Command.Config.Set("vidocq.http.port", "8081"), project)));
+
+        assertEquals("keep\n", Files.readString(outside));
+        assertTrue(err.contains("symbolic link"), err);
+    }
+
+    @Test
     void configSetWritesTheFileTheApplicationReads(@TempDir Path dir) throws IOException {
         pom(dir);
         Files.writeString(dir.resolve("vidocq.properties"), "vidocq.http.port=8081\n");

@@ -19,8 +19,9 @@
  */
 package io.vidocq.runtime.cli.build;
 
+import io.vidocq.runtime.tooling.MavenWrapper;
+
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
@@ -49,16 +50,14 @@ public final class MavenLauncher {
     /**
      * Resolve the Maven executable to use from {@code start}.
      *
-     * <p>Walks {@code start} and its ancestors looking for the platform wrapper;
-     * returns its absolute path when found, otherwise falls back to {@code mvn}.
+     * <p>Looks for the platform wrapper in the project directory and, above it, in the directories that are projects
+     * themselves (the top of the reactor); never in a directory above those. Returns its absolute path when found,
+     * otherwise falls back to {@code mvn}.
      */
     public static String resolveExecutable(Path start, boolean windows) {
-        String wrapper = wrapperName(windows);
-        for (Path dir = start; dir != null; dir = dir.getParent()) {
-            Path candidate = dir.resolve(wrapper);
-            if (Files.isRegularFile(candidate)) {
-                return candidate.toAbsolutePath().toString();
-            }
+        Path wrapper = MavenWrapper.find(start, wrapperName(windows));
+        if (wrapper != null) {
+            return wrapper.toString();
         }
         return windows ? "mvn.cmd" : "mvn";
     }

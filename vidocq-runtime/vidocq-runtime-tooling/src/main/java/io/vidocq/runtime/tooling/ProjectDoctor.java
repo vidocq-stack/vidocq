@@ -622,7 +622,7 @@ public final class ProjectDoctor {
 
     /** The {@code maven-wrapper.properties} of {@code start} or of a parent holding {@code mvnw}, else null. */
     private static Path wrapperProperties(Path start) {
-        for (Path dir = start.toAbsolutePath(); dir != null; dir = dir.getParent()) {
+        for (Path dir : MavenWrapper.roots(start)) {
             Path properties = dir.resolve(WRAPPER_PROPERTIES);
             if (Files.isRegularFile(properties)) {
                 return properties;

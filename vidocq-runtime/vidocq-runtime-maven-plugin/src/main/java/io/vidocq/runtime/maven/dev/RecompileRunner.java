@@ -19,6 +19,8 @@
  */
 package io.vidocq.runtime.maven.dev;
 
+import io.vidocq.runtime.tooling.MavenWrapper;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -105,23 +107,20 @@ public final class RecompileRunner {
      * a developer would naturally type at the prompt:
      * <ol>
      *   <li>{@code ./mvnw} (or {@code mvnw.cmd} on Windows) in the project dir
-     *       <i>or any parent directory</i> — Vidocq sub-projects sit under a
-     *       workspace whose {@code mvnw} lives at the workspace root, not in
-     *       each module. Walking the parents guarantees we pick the Maven 4
-     *       wrapper pinned in {@code .sdkmanrc}, not whatever {@code mvn} is
-     *       on the user's {@code PATH} (often Maven 3, which cannot parse
-     *       Model 4.1.0 POMs);</li>
+     *       <i>or the top of its reactor</i> — a module sits under a parent
+     *       project whose {@code mvnw} lives at the root, not in each module.
+     *       The search goes up only through directories that hold a
+     *       {@code pom.xml}, never to a directory above the project that
+     *       another user may own;</li>
      *   <li>fallback to {@code mvn} on the {@code PATH}.</li>
      * </ol>
      */
     static String detectMavenExecutable(Path projectDir) {
         boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
         String wrapperName = windows ? "mvnw.cmd" : "mvnw";
-        for (Path dir = projectDir; dir != null; dir = dir.getParent()) {
-            Path wrapper = dir.resolve(wrapperName);
-            if (Files.isExecutable(wrapper)) {
-                return wrapper.toAbsolutePath().toString();
-            }
+        Path wrapper = MavenWrapper.find(projectDir, wrapperName);
+        if (wrapper != null && Files.isExecutable(wrapper)) {
+            return wrapper.toString();
         }
         return windows ? "mvn.cmd" : "mvn";
     }

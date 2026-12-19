@@ -23,5 +23,13 @@ rem Vidocq CLI launcher - expects the sibling ..\modules directory from the cli.
 rem ASCII only: cmd.exe runs in an OEM codepage and multi-byte characters can corrupt parsing.
 setlocal
 set "DIR=%~dp0.."
-java --module-path "%DIR%\modules" -m io.vidocq.runtime.cli/io.vidocq.runtime.cli.VidocqCli %*
+rem Resolve java by its full path: a bare "java" runs a java.bat, java.cmd or java.exe of the current directory first.
+set "JAVACMD="
+if defined JAVA_HOME if exist "%JAVA_HOME%\bin\java.exe" set "JAVACMD=%JAVA_HOME%\bin\java.exe"
+if not defined JAVACMD for %%i in (java.exe) do set "JAVACMD=%%~$PATH:i"
+if not defined JAVACMD (
+  echo vidocq: java not found: set JAVA_HOME or put java on the PATH 1>&2
+  exit /b 1
+)
+"%JAVACMD%" --module-path "%DIR%\modules" -m io.vidocq.runtime.cli/io.vidocq.runtime.cli.VidocqCli %*
 endlocal

@@ -89,13 +89,13 @@ public final class ExtensionConfig {
         Path file = ConfigFile.target(projectDir);
         try {
             // Read as the runtime reads it, written back whole in UTF-8 (BUG-20261209-140).
+            ProjectFiles.requireInside(projectDir, file);
             String text = Files.isRegularFile(file) ? ConfigFileText.read(file) : "";
             String updated = append(text, ids, app);
             if (updated.equals(text)) {
                 return false;
             }
-            Files.createDirectories(file.getParent());
-            Files.writeString(file, updated);
+            ProjectFiles.write(projectDir, file, updated);
             reporter.success("vidocq.properties completed", "the settings of " + String.join(", ", ids)
                     + ", to review: " + projectDir.toAbsolutePath().relativize(file.toAbsolutePath()));
             return true;

@@ -60,6 +60,66 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 - **Not done**: a password of digits only with a blank (`//u:12 34@h`), a password holding a `=` before a break, and
   an unquoted password with blanks and no separator after it in a message (`;password=a b` ends at the blank).
 
+## BUG-20261219-05 — `vidocq extension add|remove` and `vidocq config set` wrote project files through symbolic links, with unescaped values from the project
+
+- **Date**: 2026-12-19
+- **Status**: FIXED (`fix/runtime-cli-project-files`)
+- **Module**: `vidocq-runtime-tooling` (`ProjectFiles`, `ExtensionEditor`, `ExtensionConfig`, `ResourcePackages`,
+  `ModuleInfoEditor`), `vidocq-runtime-cli` (`CommandRunner`)
+- **Symptom**: `pom.xml`, `src/main/java/module-info.java` and `src/main/resources/vidocq.properties` were read and
+  written through a symbolic link, so a file outside the project (a dangling link was created) was edited. The
+  artifactId of the pom, with line breaks from character references, and the names of the folders below
+  `db/migration` or `db/changelog` were written into those files as they are, adding lines of their own.
+- **Minimal repro**: `ProjectFilesTest`: `pom.xml` linked to another pom, then `vidocq extension add rest-cassini`
+  changed the other file; `<artifactId>x&#10;[core]&#10;evil=1</artifactId>` with `pool-mansart` wrote a `[core]` line
+  into `vidocq.properties`; a folder `x\nopens evil;` became an `opens` directive.
+- **Cause**: `Files.readString`/`writeString` follow links; the values were substituted with no check.
+- **Fix**: `ProjectFiles` refuses a link, or a path whose real location leaves the project, and writes without
+  following links; the editors and `config set` use it. The artifactId is reduced to `[A-Za-z0-9._-]`, only valid
+  package names of resource folders become `opens`, and `ModuleInfoEditor.add` refuses a directive with a control
+  character.
+
+## BUG-20261219-03 — The Windows launcher `vidocq.cmd` ran a `java` found in the current directory
+
+- **Date**: 2026-12-19
+- **Status**: FIXED (`fix/runtime-cli-project-files`)
+- **Module**: `vidocq-runtime-cli` (`src/assembly/bin/vidocq.cmd`)
+- **Symptom**: every `vidocq` command typed in a directory holding a `java.bat`, `java.cmd` or `java.exe` ran that
+  file instead of the JDK, since cmd.exe looks in the current directory before the `PATH` for a bare command name.
+- **Minimal repro**: `WindowsLauncherTest` reads the script: its last line called `java --module-path ...`.
+- **Cause**: the launcher called `java` by its bare name.
+- **Fix**: the launcher calls `%JAVA_HOME%\bin\java.exe` when it exists, else the `java.exe` found on the `PATH`
+  alone (`%%~$PATH:i`), and stops with a message when there is none.
+
+## BUG-20261219-04 — `vidocq config list|get` and `vidocq info` printed the text of the project with its control characters
+
+- **Date**: 2026-12-19
+- **Status**: FIXED (`fix/runtime-cli-project-files`)
+- **Module**: `vidocq-runtime-cli` (`CliOutput`, `CommandRunner`)
+- **Symptom**: the keys and values of `vidocq.properties`, the profile, and the runtime version and main module read
+  from the pom reached the terminal as they are: an escape sequence in a value redrew or hid lines, set the window
+  title, or wrote to the clipboard on terminals that honour it.
+- **Minimal repro**: `CommandRunnerTerminalTextTest`: a value holding `ESC ] 52 ; c ; ... BEL` printed with the raw
+  bytes by `config list`, `config get` and `info`.
+- **Cause**: nothing filtered the text before `System.out.println`.
+- **Fix**: `CliOutput.text` writes each character that `LineText.unsafe` lists (control and formatting characters, the
+  tab apart) as `\uXXXX`; the three commands use it for every value read from the project.
+
+## BUG-20261219-02 — The CLI and the dev recompile ran the first `mvnw` found in any parent directory, up to `/`
+
+- **Date**: 2026-12-19
+- **Status**: FIXED (`fix/runtime-cli-project-files`)
+- **Module**: `vidocq-runtime-cli` (`MavenLauncher`), `vidocq-runtime-maven-plugin` (`RecompileRunner`),
+  `vidocq-runtime-tooling` (`MavenWrapper`, `DoctorFacts`, `ProjectDoctor`)
+- **Symptom**: a project without its own wrapper ran an executable `mvnw` that sat in a directory above it, such as
+  `/tmp`, which every user of the host can write: `vidocq dev`, `build`, `test`, `doctor`, `extension list`, and each
+  recompile of `vidocq:dev`. `doctor` also reported "mvnw found" for that file.
+- **Minimal repro**: an executable `mvnw` in a directory, a project with a `pom.xml` two levels below it, no wrapper
+  in the project: `MavenLauncher.resolveExecutable(project)` returned the file above.
+- **Cause**: the search walked `getParent()` until the filesystem root.
+- **Fix**: `MavenWrapper` looks in the project directory and, above it, in the parents that hold a `pom.xml` (the top
+  of the reactor), and nowhere else. The CLI, the dev recompile and the doctor use it.
+
 ## BUG-20261218-03 — On Chappe, the REST stack ignored what the `Application` lists
 
 - **Date**: 2026-12-18

@@ -166,13 +166,8 @@ public final class DoctorFacts {
         }
     }
 
-    /** Whether {@code start} or one of its parents holds a Maven wrapper. */
+    /** Whether the project of {@code start} (its directory or the top of its reactor) holds a Maven wrapper. */
     private static boolean hasMavenWrapper(Path start) {
-        for (Path dir = start.toAbsolutePath(); dir != null; dir = dir.getParent()) {
-            if (Files.isRegularFile(dir.resolve("mvnw")) || Files.isRegularFile(dir.resolve("mvnw.cmd"))) {
-                return true;
-            }
-        }
-        return false;
+        return MavenWrapper.find(start, "mvnw") != null || MavenWrapper.find(start, "mvnw.cmd") != null;
     }
 }
