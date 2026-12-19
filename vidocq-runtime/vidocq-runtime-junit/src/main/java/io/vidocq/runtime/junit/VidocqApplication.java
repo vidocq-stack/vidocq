@@ -137,7 +137,10 @@ public final class VidocqApplication implements AutoCloseable {
             // The launcher reads the file in the platform's encoding, as it reads its command line.
             Files.writeString(argFile, argFileText(options), Charset.forName(System.getProperty("native.encoding"),
                     StandardCharsets.UTF_8));
-            process = new ProcessBuilder(command.apply(portFile, argFile)).redirectErrorStream(true).start();
+            // The test extension builds the command (the java launcher, the application's module path, these two
+            // files), no shell reads it and no outside input reaches it.
+            List<String> line = command.apply(portFile, argFile);
+            process = new ProcessBuilder(line).redirectErrorStream(true).start(); // nosemgrep: java.lang.security.audit.command-injection-process-builder
         } catch (IOException | RuntimeException e) {
             delete(files);
             throw e;
