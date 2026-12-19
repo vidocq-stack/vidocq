@@ -59,6 +59,32 @@ class CompletionExtensionIdsTest {
         assertEquals("telemetry-humboldt", complete("extension", "add", "telemetry"));
     }
 
+    /** The keys of {@code vidocq.properties} are words to offer, never shell code: nothing expands them. */
+    @Test
+    void aKeyOfThePropertiesFileIsNeverExpandedByTheShell() throws Exception {
+        Files.writeString(project.resolve("vidocq.properties"),
+                "$(touch${IFS}expanded-key)=1\n`touch${IFS}expanded-tick`=1\nacme.port=8080\nacme.name:x\n");
+
+        assertEquals("acme.port acme.name", complete("config", "get", "acme"));
+        assertEquals("acme.port", complete("config", "set", "acme.p"));
+        assertTrue(Files.notExists(project.resolve("expanded-key")), "a key was expanded by the shell");
+        assertTrue(Files.notExists(project.resolve("expanded-tick")), "a key was expanded by the shell");
+    }
+
+    /** The artifactIds of {@code pom.xml}, comments included, are words to offer, never shell code. */
+    @Test
+    void anArtifactIdOfThePomIsNeverExpandedByTheShell() throws Exception {
+        Files.writeString(project.resolve("pom.xml"), """
+                <project>
+                  <!-- <artifactId>vidocq-runtime-$(touch${IFS}expanded-pom)-extension</artifactId> -->
+                  <dependency><artifactId>vidocq-runtime-knock-health-extension</artifactId></dependency>
+                </project>
+                """);
+
+        assertEquals("health-knock", complete("extension", "remove", ""));
+        assertTrue(Files.notExists(project.resolve("expanded-pom")), "an artifactId was expanded by the shell");
+    }
+
     private void writePom(String... artifactIds) throws IOException {
         StringBuilder pom = new StringBuilder("<project>\n  <dependencies>\n");
         for (String artifactId : artifactIds) {

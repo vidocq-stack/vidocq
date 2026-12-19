@@ -65,15 +65,22 @@ public final class CompletionScripts {
                 #      or: source <(vidocq completion bash)
                 %s
                 _vidocq() {
-                    local cur="${COMP_WORDS[COMP_CWORD]}" w words=""
+                    local cur="${COMP_WORDS[COMP_CWORD]}" w k words="" dynamic=""
                     for w in $(_VIDOCQ_CUR="$cur" _vidocq_spec "${COMP_WORDS[@]:1:COMP_CWORD-1}"); do
                         case "$w" in
                             @files) COMPREPLY=( $(compgen -f -- "$cur") ); return 0 ;;
-                            @*)     words="$words $(_vidocq_dynamic "$w")" ;;
+                            @*)     dynamic="$dynamic $w" ;;
                             *)      words="$words $w" ;;
                         esac
                     done
                     COMPREPLY=( $(compgen -W "$words" -- "$cur") )
+                    # Words read from the project's files are compared with the typed prefix here:
+                    # compgen -W would expand them as shell words.
+                    for w in $dynamic; do
+                        while IFS= read -r k; do
+                            [[ $k == "$cur"* ]] && COMPREPLY+=("$k")
+                        done < <(_vidocq_dynamic "$w")
+                    done
                     return 0
                 }
                 complete -F _vidocq vidocq
@@ -162,10 +169,10 @@ public final class CompletionScripts {
                     case "$1" in
                         @config-keys)
                             for f in vidocq.properties src/main/resources/vidocq.properties; do
-                                [ -f "$f" ] && sed -n 's/^[[:space:]]*\\([^#![:space:]=:][^[:space:]=:]*\\)[[:space:]]*[=:].*/\\1/p' "$f"
+                                [ -f "$f" ] && sed -n 's/^[[:space:]]*\\([A-Za-z0-9._-][A-Za-z0-9._-]*\\)[[:space:]]*[=:].*/\\1/p' "$f"
                             done ;;
                         @pom-extensions)
-                            [ -f pom.xml ] && sed -n 's/.*<artifactId>vidocq-runtime-\\(.*\\)-extension<\\/artifactId>.*/\\1/p' pom.xml \\
+                            [ -f pom.xml ] && sed -n 's/.*<artifactId>vidocq-runtime-\\([A-Za-z0-9._-]*\\)-extension<\\/artifactId>.*/\\1/p' pom.xml \\
                                 | while read -r a; do _vidocq_extension_id "$a"; done ;;
                     esac
                     return 0

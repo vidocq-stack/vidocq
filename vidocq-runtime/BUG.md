@@ -5,6 +5,25 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261219-01 — Bash completion expanded the words it read from the project's `vidocq.properties` and `pom.xml`
+
+- **Date**: 2026-12-19
+- **Status**: FIXED (`fix/runtime-completion-no-expansion`)
+- **Module**: `vidocq-runtime-cli` (`CompletionScripts`, the bash script)
+- **Symptom**: pressing TAB after `vidocq config get`, `vidocq config set` or `vidocq extension remove` in a
+  project whose `vidocq.properties` held a key such as `$(touch${IFS}marker)`, or whose `pom.xml` held such a
+  string in an artifactId (a comment included), ran it as a shell command instead of offering it as a word.
+  The zsh script was not affected.
+- **Minimal repro**: `CompletionExtensionIdsTest`: a project directory with the key above in `vidocq.properties`
+  (or the artifactId in `pom.xml`), `config get <TAB>` through the generated function; the marker file existed
+  afterwards.
+- **Cause**: the bash function gave every word, those read from the project's files included, to
+  `compgen -W "$words"`, which expands each word of its list (command substitution, parameter expansion). The `sed`
+  captures let through any character but whitespace, `=` and `:` (keys), or anything at all (artifactIds).
+- **Fix**: the words read from the project's files are compared with the typed prefix in a `while read` loop and never
+  reach `compgen -W`; only the words of the script itself do. The `sed` captures keep `[A-Za-z0-9._-]`, so a key or
+  an artifactId with another character is no longer offered. Both shells share the captures.
+
 ## BUG-20261218-03 — On Chappe, the REST stack ignored what the `Application` lists
 
 - **Date**: 2026-12-18
