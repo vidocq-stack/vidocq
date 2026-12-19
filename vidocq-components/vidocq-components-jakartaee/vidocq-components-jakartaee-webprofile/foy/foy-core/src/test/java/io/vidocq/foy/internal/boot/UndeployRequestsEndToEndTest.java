@@ -36,6 +36,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -189,7 +190,10 @@ class UndeployRequestsEndToEndTest {
     /**
      * The grace of the upgraded connections (3 s) and that of the requests in service (2 s) both count from
      * the start of the undeploy: a stuck connection and a stuck request together hold it about 3 s before
-     * {@code destroy()}, not 3 s and then 2 s more.
+     * {@code destroy()}, not 3 s and then 2 s more. The test does not time the whole undeploy, which a loaded
+     * machine stretches: it reads when each wait gave up, from the log records of the context. The requests'
+     * wait, counted from the undeploy's start, has already run out when the connections' wait ends, so it gives
+     * up at once; counted from the end of the connections' wait, it would give up 2 s after it.
      */
     @Test
     void aStuckConnectionAndAStuckRequestShareTheUndeploysStart() throws Exception {
@@ -201,19 +205,30 @@ class UndeployRequestsEndToEndTest {
             if (!stuckConnection.await(20, TimeUnit.SECONDS)) throw new IllegalStateException("never released");
         }));
         try (var log = LogCapture.of(VidocqServletContext.class.getName())) {
-            long start = System.nanoTime();
             Thread undeploy = Thread.ofVirtual().start(deployment::close);
-            assertTrue(undeploy.join(Duration.ofSeconds(10)), "the undeploy did not return");
-            Duration took = Duration.ofNanos(System.nanoTime() - start);
-            assertTrue(took.compareTo(Duration.ofMillis(4_500)) < 0, "the undeploy took " + took);
+            assertTrue(undeploy.join(Duration.ofSeconds(15)), "the undeploy did not return");
             assertEquals(List.of(SERVICE, DESTROY), probe.events);
-            assertTrue(log.warnings().stream().anyMatch(w -> w.contains("requests still in service (1)")),
-                    log.warnings().toString());
+
+            List<String> warnings = log.warnings();
+            List<Instant> instants = log.warningInstants();
+            int connections = indexOfWarning(warnings, "upgraded connections were still closing");
+            int requests = indexOfWarning(warnings, "requests still in service (1)");
+            Duration gap = Duration.between(instants.get(connections), instants.get(requests));
+            // Shared start: the second wait gives up right after the first. Consecutive graces: 2 s after it.
+            assertTrue(gap.compareTo(Duration.ofSeconds(1)) < 0,
+                    "the requests' wait gave up " + gap + " after the connections' wait: " + warnings);
         } finally {
             stuckConnection.countDown();
             probe.serviceGate.countDown();
         }
         assertEquals(200, response.get(5, TimeUnit.SECONDS).statusCode());
+    }
+
+    private static int indexOfWarning(List<String> warnings, String text) {
+        for (int i = 0; i < warnings.size(); i++) {
+            if (warnings.get(i).contains(text)) return i;
+        }
+        return fail("no warning with \"" + text + "\": " + warnings);
     }
 
     private void deploy() {

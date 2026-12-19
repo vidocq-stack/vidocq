@@ -19,6 +19,7 @@
  */
 package io.vidocq.foy.internal;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -69,6 +70,11 @@ public final class LogCapture implements AutoCloseable {
 
         List<String> warnings() {
             return at(Level.WARNING);
+        }
+
+        List<Instant> warningInstants() {
+            return records.stream().filter(r -> Level.WARNING.equals(r.getLevel())).map(LogRecord::getInstant)
+                    .toList();
         }
 
         List<String> infos() {
@@ -133,6 +139,11 @@ public final class LogCapture implements AutoCloseable {
     /** Returns the formatted messages logged at WARNING. */
     public List<String> warnings() {
         return jul.warnings();
+    }
+
+    /** Returns the instants at which the messages of {@link #warnings()} were logged, in the same order. */
+    public List<Instant> warningInstants() {
+        return jul.warningInstants();
     }
 
     /** Returns the formatted messages logged at INFO. */
