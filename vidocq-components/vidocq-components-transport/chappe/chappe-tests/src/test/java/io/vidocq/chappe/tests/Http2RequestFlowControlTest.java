@@ -45,12 +45,18 @@ import org.junit.jupiter.api.Test;
  * wait for the next DATA frame, except on a call routed to a gRPC handler ({@code Router.grpc}),
  * whatever the content-type a client sends to a plain handler. The padded upload is guarded by {@link
  * Http2PaddedDataFlowControlTest} (CHAPPE-023).
+ *
+ * <p>The scenarios were written for windows of 65,535 bytes for a stream and 262,140 for a connection, the values
+ * before the windows were configurable: the server here is set to them, and {@link Http2ReceiveWindowsTest} covers
+ * the defaults and other values.
  */
 class Http2RequestFlowControlTest {
 
     private static final String GRPC_PATH = "/svc.Upload/Collect";
     private static final String GRPC_WEB_PATH = "/svc.Upload/CollectWeb";
     private static final int INTERNAL_ERROR = 0x2;
+    private static final int STREAM_WINDOW = 65_535;
+    private static final int CONNECTION_WINDOW = 4 * STREAM_WINDOW;
 
     private final CountDownLatch release = new CountDownLatch(1);
     private final CountDownLatch readSome = new CountDownLatch(1);
@@ -72,6 +78,8 @@ class Http2RequestFlowControlTest {
         server = Server.builder()
                 .port(0)
                 .readTimeout(readTimeout)
+                .http2StreamWindow(STREAM_WINDOW)
+                .http2ConnectionWindow(CONNECTION_WINDOW)
                 .handler(request -> GRPC_PATH.equals(request.path()) || GRPC_WEB_PATH.equals(request.path())
                         ? grpcRouter.handle(request)
                         : handle(request))
@@ -208,7 +216,8 @@ class Http2RequestFlowControlTest {
         start(Duration.ofSeconds(30));
         try (var h2 = H2TestConnection.open(server.port())) {
             // The server opens the connection window to four stream windows once it acknowledged our SETTINGS.
-            assertEquals(4 * 65_535, h2.connectionWindow());
+            assertEquals(CONNECTION_WINDOW, h2.connectionWindow());
+            assertEquals(STREAM_WINDOW, h2.streamWindow());
             sendUnreadBodies(h2, 4);
             h2.headers(9, false, requestHeaders("POST", "/block"));
             h2.data(9, false, new byte[1]); // the connection window is spent
@@ -262,7 +271,8 @@ class Http2RequestFlowControlTest {
                 else if (f.type() == TYPE_DATA) replies[(f.streamId() - 1) / 2].writeBytes(f.payload());
                 if (f.type() == TYPE_DATA && f.endStream()) ended++;
             }
-            for (int i = 0; i < streams; i++) assertEquals("read:" + size, replies[i].toString("US-ASCII"));
+            for (int i = 0; i < streams; i++)
+                assertEquals("read:" + size, replies[i].toString(StandardCharsets.US_ASCII));
         }
     }
 

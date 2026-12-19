@@ -55,6 +55,8 @@ final class ChappeServerBuilder implements Server.Builder {
     private int maxConnections = ServerConfig.DEFAULT.maxConnections();
     private int maxConnectionsPerAddress = ServerConfig.DEFAULT.maxConnectionsPerAddress();
     private Predicate<InetAddress> exemptFromAddressLimit = ConnectionSlots.NO_EXEMPTION;
+    private int http2ConnectionWindow = ServerConfig.DEFAULT.http2ConnectionWindow();
+    private int http2StreamWindow = ServerConfig.DEFAULT.http2StreamWindow();
     private Duration streamIdleTimeout = ServerConfig.DEFAULT.streamIdleTimeout();
     private Handler handler;
 
@@ -157,6 +159,27 @@ final class ChappeServerBuilder implements Server.Builder {
     }
 
     @Override
+    public Server.Builder http2ConnectionWindow(int bytes) {
+        this.http2ConnectionWindow = http2Window("http2ConnectionWindow", bytes);
+        return this;
+    }
+
+    @Override
+    public Server.Builder http2StreamWindow(int bytes) {
+        this.http2StreamWindow = http2Window("http2StreamWindow", bytes);
+        return this;
+    }
+
+    /** An HTTP/2 receive window: from the HTTP/2 default to 2^31-1 (RFC 9113 section 6.9.1). */
+    private static int http2Window(String name, int bytes) {
+        if (bytes < ServerConfig.MIN_HTTP2_WINDOW) {
+            throw new IllegalArgumentException(name + " must be between " + ServerConfig.MIN_HTTP2_WINDOW + " and "
+                    + ServerConfig.MAX_HTTP2_WINDOW + " bytes (RFC 9113 section 6.9.1), got " + bytes);
+        }
+        return bytes;
+    }
+
+    @Override
     public Server.Builder exemptFromAddressLimit(Predicate<InetAddress> addresses) {
         this.exemptFromAddressLimit = Objects.requireNonNull(addresses, "addresses");
         return this;
@@ -199,7 +222,9 @@ final class ChappeServerBuilder implements Server.Builder {
                 exposeBuildInfo,
                 maxConnections,
                 streamIdleTimeout,
-                maxConnectionsPerAddress);
+                maxConnectionsPerAddress,
+                http2ConnectionWindow,
+                http2StreamWindow);
         return new ChappeServer(config, handler, exemptFromAddressLimit);
     }
 }

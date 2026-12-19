@@ -39,28 +39,39 @@ import java.util.Optional;
  *       from it, the address of a proxy carrying every client it forwards, and every other client keeps it;</li>
  *   <li>{@value #STREAM_IDLE_TIMEOUT_KEY} — how long a gRPC call over HTTP/2 may wait for its client's next message
  *       while no data moves on its stream either way, ISO-8601 ({@code PT5M}, Chappe's default); {@code PT0S} for no
- *       bound.</li>
+ *       bound;</li>
+ *   <li>{@value #HTTP2_CONNECTION_WINDOW_KEY} — the HTTP/2 receive window of a connection in bytes: how much request
+ *       body a client may send on all its streams before the application reads it (Chappe's default, 1 MiB);</li>
+ *   <li>{@value #HTTP2_STREAM_WINDOW_KEY} — the HTTP/2 receive window of each stream in bytes, announced as {@code
+ *       SETTINGS_INITIAL_WINDOW_SIZE} (Chappe's default, 512 KiB). Each window is from 65,535 to 2,147,483,647, and
+ *       the stream window is at most the connection window.</li>
  * </ul>
  * Read before any server starts, so that a mistake fails the boot with nothing listening.
  */
-record ServerLimits(int maxConnections, Duration streamIdleTimeout, int maxConnectionsPerAddress) {
+record ServerLimits(int maxConnections, Duration streamIdleTimeout, int maxConnectionsPerAddress,
+                    int http2ConnectionWindow, int http2StreamWindow) {
 
     static final String MAX_CONNECTIONS_KEY = "vidocq.http.max-connections";
     static final String MAX_CONNECTIONS_PER_ADDRESS_KEY = "vidocq.http.max-connections-per-address";
     static final String STREAM_IDLE_TIMEOUT_KEY = "vidocq.http.stream-idle-timeout";
+    static final String HTTP2_CONNECTION_WINDOW_KEY = "vidocq.http.http2-connection-window";
+    static final String HTTP2_STREAM_WINDOW_KEY = "vidocq.http.http2-stream-window";
 
     /** Chappe's defaults. */
     static final ServerLimits DEFAULTS = new ServerLimits(
             ServerConfig.DEFAULT.maxConnections(),
             ServerConfig.DEFAULT.streamIdleTimeout(),
-            ServerConfig.DEFAULT.maxConnectionsPerAddress());
+            ServerConfig.DEFAULT.maxConnectionsPerAddress(),
+            ServerConfig.DEFAULT.http2ConnectionWindow(),
+            ServerConfig.DEFAULT.http2StreamWindow());
 
     /**
-     * Reads {@value #MAX_CONNECTIONS_KEY}, {@value #MAX_CONNECTIONS_PER_ADDRESS_KEY} and {@value
-     * #STREAM_IDLE_TIMEOUT_KEY}; an unset key keeps Chappe's default.
+     * Reads {@value #MAX_CONNECTIONS_KEY}, {@value #MAX_CONNECTIONS_PER_ADDRESS_KEY}, {@value
+     * #STREAM_IDLE_TIMEOUT_KEY}, {@value #HTTP2_CONNECTION_WINDOW_KEY} and {@value #HTTP2_STREAM_WINDOW_KEY}; an unset
+     * key keeps Chappe's default.
      *
-     * @throws IllegalArgumentException when a value does not parse, or a connection limit is {@code 0} or below
-     *         {@code -1}
+     * @throws IllegalArgumentException when a value does not parse, a connection limit is {@code 0} or below
+     *         {@code -1}, a window is out of its range, or the stream window exceeds the connection window
      */
     static ServerLimits from(VidocqConfig config) {
         int max = value(config, MAX_CONNECTIONS_KEY).map(raw -> connectionLimit(MAX_CONNECTIONS_KEY, raw))
@@ -70,14 +81,26 @@ record ServerLimits(int maxConnections, Duration streamIdleTimeout, int maxConne
                 .orElse(DEFAULTS.maxConnectionsPerAddress());
         Duration idle = value(config, STREAM_IDLE_TIMEOUT_KEY).map(ServerLimits::streamIdleTimeout)
                 .orElse(DEFAULTS.streamIdleTimeout());
-        return new ServerLimits(max, idle, perAddress);
+        int connectionWindow = value(config, HTTP2_CONNECTION_WINDOW_KEY)
+                .map(raw -> http2Window(HTTP2_CONNECTION_WINDOW_KEY, raw))
+                .orElse(DEFAULTS.http2ConnectionWindow());
+        int streamWindow = value(config, HTTP2_STREAM_WINDOW_KEY)
+                .map(raw -> http2Window(HTTP2_STREAM_WINDOW_KEY, raw))
+                .orElse(DEFAULTS.http2StreamWindow());
+        if (streamWindow > connectionWindow) {
+            throw new IllegalArgumentException(HTTP2_STREAM_WINDOW_KEY + " (" + streamWindow + ") must not exceed "
+                    + HTTP2_CONNECTION_WINDOW_KEY + " (" + connectionWindow + "): set both");
+        }
+        return new ServerLimits(max, idle, perAddress, connectionWindow, streamWindow);
     }
 
     /** Sets these limits on {@code builder}. */
     Server.Builder applyTo(Server.Builder builder) {
         return builder.maxConnections(maxConnections)
                 .maxConnectionsPerAddress(maxConnectionsPerAddress)
-                .streamIdleTimeout(streamIdleTimeout);
+                .streamIdleTimeout(streamIdleTimeout)
+                .http2ConnectionWindow(http2ConnectionWindow)
+                .http2StreamWindow(http2StreamWindow);
     }
 
     private static Optional<String> value(VidocqConfig config, String key) {
@@ -93,6 +116,22 @@ record ServerLimits(int maxConnections, Duration streamIdleTimeout, int maxConne
         }
         if (max == 0 || max < ServerConfig.UNLIMITED_CONNECTIONS) throw notAMaximum(key, raw, null);
         return max;
+    }
+
+    private static int http2Window(String key, String raw) {
+        int window;
+        try {
+            window = Integer.parseInt(raw);
+        } catch (NumberFormatException e) {
+            throw notAWindow(key, raw, e);
+        }
+        if (window < ServerConfig.MIN_HTTP2_WINDOW) throw notAWindow(key, raw, null);
+        return window;
+    }
+
+    private static IllegalArgumentException notAWindow(String key, String raw, NumberFormatException cause) {
+        return new IllegalArgumentException(key + " is a number of bytes from " + ServerConfig.MIN_HTTP2_WINDOW
+                + " to " + ServerConfig.MAX_HTTP2_WINDOW + ", got '" + raw + "'", cause);
     }
 
     private static IllegalArgumentException notAMaximum(String key, String raw, NumberFormatException cause) {

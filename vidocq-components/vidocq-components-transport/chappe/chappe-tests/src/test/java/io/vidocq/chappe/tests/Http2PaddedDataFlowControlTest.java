@@ -69,8 +69,8 @@ class Http2PaddedDataFlowControlTest {
             int frames = 2_000;
             int padLength = 255;
             int flow = 1 + data.length + padLength; // 356 flow-controlled bytes for 100 data bytes
-            int streamWindow = 65_535;
-            int connectionWindow = 65_535;
+            int streamWindow = h2.streamWindow(); // what the server announced: its SETTINGS and its WINDOW_UPDATE
+            int connectionWindow = h2.connectionWindow();
             for (int i = 0; i < frames; i++) {
                 while (streamWindow < flow || connectionWindow < flow) {
                     h2.flush();

@@ -47,11 +47,20 @@ public record Http2Settings(
      * SETTINGS_MAX_HEADER_LIST_SIZE.
      */
     public static Http2Settings serverDefaults(int maxHeaderListSize) {
+        return serverDefaults(maxHeaderListSize, DEFAULT.initialWindowSize);
+    }
+
+    /**
+     * The settings a server advertises: {@link #DEFAULT}, with {@code maxHeaderListSize} as its
+     * SETTINGS_MAX_HEADER_LIST_SIZE and {@code initialWindowSize} as its SETTINGS_INITIAL_WINDOW_SIZE, the receive
+     * window of each stream (2^16-1 to 2^31-1, RFC 9113 §6.9.2: the caller checks the range).
+     */
+    public static Http2Settings serverDefaults(int maxHeaderListSize, int initialWindowSize) {
         return new Http2Settings(
                 DEFAULT.headerTableSize,
                 DEFAULT.enablePush,
                 DEFAULT.maxConcurrentStreams,
-                DEFAULT.initialWindowSize,
+                initialWindowSize,
                 DEFAULT.maxFrameSize,
                 maxHeaderListSize);
     }

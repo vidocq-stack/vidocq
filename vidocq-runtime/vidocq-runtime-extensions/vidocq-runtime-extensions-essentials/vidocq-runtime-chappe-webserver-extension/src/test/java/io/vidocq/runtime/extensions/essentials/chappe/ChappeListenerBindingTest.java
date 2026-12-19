@@ -309,6 +309,43 @@ class ChappeListenerBindingTest {
         assertEquals(10_000, server.config().maxConnections());
         assertEquals(Duration.ofMinutes(5), server.config().streamIdleTimeout());
         assertEquals(1_000, server.config().maxConnectionsPerAddress());
+        assertEquals(1_048_576, server.config().http2ConnectionWindow());
+        assertEquals(524_288, server.config().http2StreamWindow());
+    }
+
+    @Test
+    void theHttp2WindowsAreReadAndReachEveryListener() {
+        ChappeMountPoint.instance().declareListener(ChappeListener.http("dev", "127.0.0.1", 0),
+                new ListenerOptions(false, true, null, null));
+
+        bootstrap.onStart(context("vidocq.http.http2-connection-window", "4194304",
+                "vidocq.http.http2-stream-window", "1048576"));
+
+        assertEquals(2, bootstrap.servers().size());
+        for (Server server : bootstrap.servers()) {
+            assertEquals(4_194_304, server.config().http2ConnectionWindow());
+            assertEquals(1_048_576, server.config().http2StreamWindow());
+        }
+    }
+
+    @Test
+    void aWindowOutOfRangeFailsTheStartWithNothingListening() {
+        FakeExtensionContext tooSmall = context("vidocq.http.http2-stream-window", "65534");
+
+        assertEquals("vidocq.http.http2-stream-window is a number of bytes from 65535 to 2147483647, got '65534'",
+                assertThrows(IllegalArgumentException.class, () -> bootstrap.onStart(tooSmall)).getMessage());
+        assertTrue(bootstrap.servers().isEmpty(), "nothing started");
+    }
+
+    @Test
+    void aStreamWindowWiderThanTheConnectionWindowFailsTheStart() {
+        FakeExtensionContext wider = context("vidocq.http.http2-connection-window", "100000");
+
+        // the stream window keeps its default, 524288, which the connection window of 100000 cannot hold
+        assertEquals("vidocq.http.http2-stream-window (524288) must not exceed vidocq.http.http2-connection-window"
+                + " (100000): set both",
+                assertThrows(IllegalArgumentException.class, () -> bootstrap.onStart(wider)).getMessage());
+        assertTrue(bootstrap.servers().isEmpty(), "nothing started");
     }
 
     @Test
@@ -412,9 +449,27 @@ class ChappeListenerBindingTest {
         assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(perAddressNotANumber));
         assertTrue(assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(notADuration)).getMessage()
                 .startsWith("vidocq.http.stream-idle-timeout is an ISO-8601 duration"));
-        assertEquals(new ServerLimits(20, Duration.ZERO, -1), ServerLimits.from(TestConfig.of(Map.of(
+        assertEquals(new ServerLimits(20, Duration.ZERO, -1, 1_048_576, 524_288), ServerLimits.from(TestConfig.of(Map.of(
                 "vidocq.http.max-connections", " 20 ", "vidocq.http.stream-idle-timeout", "PT0S",
                 "vidocq.http.max-connections-per-address", "-1"))));
+    }
+
+    @Test
+    void theWindowsRefuseWhatDoesNotParse() {
+        var notANumber = TestConfig.of(Map.of("vidocq.http.http2-connection-window", "1MiB"));
+        var negative = TestConfig.of(Map.of("vidocq.http.http2-stream-window", "-1"));
+        var tooLarge = TestConfig.of(Map.of("vidocq.http.http2-connection-window", "2147483648"));
+
+        assertEquals("vidocq.http.http2-connection-window is a number of bytes from 65535 to 2147483647, got '1MiB'",
+                assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(notANumber)).getMessage());
+        assertEquals("vidocq.http.http2-stream-window is a number of bytes from 65535 to 2147483647, got '-1'",
+                assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(negative)).getMessage());
+        assertEquals("vidocq.http.http2-connection-window is a number of bytes from 65535 to 2147483647, got"
+                + " '2147483648'",
+                assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(tooLarge)).getMessage());
+        assertEquals(new ServerLimits(10_000, Duration.ofMinutes(5), 1_000, 65_535, 65_535),
+                ServerLimits.from(TestConfig.of(Map.of(
+                        "vidocq.http.http2-connection-window", "65535", "vidocq.http.http2-stream-window", "65535"))));
     }
 
     private static HttpResponse<String> get(String url) throws Exception {

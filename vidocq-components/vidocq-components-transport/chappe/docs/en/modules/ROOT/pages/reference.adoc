@@ -169,9 +169,139 @@ Keep the limit below the number of file descriptors the process may open, with r
 * Over HTTP/2, a request whose `content-length` is past `maxRequestSize` is answered `413 Content Too Large` on its stream at once, before the handler runs and before a byte of its body is read, as over HTTP/1.1; the body still on its way is refused with `RST_STREAM(NO_ERROR)` (BUG-20261210-46). It used to reach the handler, and was refused only once its DATA went past the cap. A request whose `content-type` starts with `application/grpc` is not answered early, since only its route can exempt it from the cap: a plain route still caps it as its DATA arrive, below.
 * Over HTTP/2, a request body read that fails for the client, when that very failure escapes the handler, as is or as the cause of another exception, is the client's failure, not the application's: its stream reset (by the client, or by Chappe for the client's error, such as a body that does not add up to its `content-length`) or a wait past `readTimeout` gets `400`, a body past `maxRequestSize` `413`, and one line at `DEBUG` naming the stream and the class of the failure, with no stack trace and no value of the request (BUG-20261210-47). It used to be a `500` with a `WARNING` and its stack trace, once per request, which a client could trigger at will. A reset stream gets no response at all. Every later read of that body throws the same first failure again, so a handler that catches it, reads again and lets that failure escape is answered the same way. Over HTTP/1.1, the `DEBUG` line of a malformed or failed body read names the method and the class of the failure, no longer the path nor the message of the exception (BUG-20261210-48).
 * Over HTTP/2, a request's `content-length` is one decimal number, and its DATA frames add up to it (RFC 9113 §8.1.1, BUG-20261210-34). A value that is not 1 to 18 digits (`5, 5`, `+5`, `abc`), two fields of different values, a request that ends with `END_STREAM` on its `HEADERS` while declaring a length above 0, a DATA frame that takes the body past the length, or an end of the request (its last DATA frame or its trailers) short of it, resets the stream with `RST_STREAM(PROTOCOL_ERROR)`, before the handler reads a body of another length: its body read fails. A request without `content-length` is not checked. The value reaches the handler as received, so a container on Chappe can parse it as a number. Chappe never compared them before: a body shorter or longer than declared was delivered as is, which matters behind a proxy that translates HTTP/2 to HTTP/1.1 using the declared length.
-* Over HTTP/2, the stream flow-control window reopens as the handler reads the body, not as DATA arrives: a stream buffers at most its window (64 KiB) of unread body, and a client that sends past the window gets `RST_STREAM(FLOW_CONTROL_ERROR)` for that stream. The connection window (256 KiB, opened by a `WINDOW_UPDATE` once the client's `SETTINGS` are acknowledged) is credited the same way [.tag-new]#NEW#: as the handler reads, or when the stream ends with its body unread, not as DATA arrives, so a connection buffers at most that much unread body whatever its number of streams (BUG-20261219-13); a request body nobody reads holds up to 64 KiB of it until its response ends, so four such streams hold the whole window and stop the uploads of the other streams of that connection until one of them ends. A client that sends past the connection window gets `GOAWAY(FLOW_CONTROL_ERROR)`. A response write waits for the connection window to hold 1 KiB, as for a stream window, and a connection `WINDOW_UPDATE` that opens it for none of the senders waiting for it, like a DATA frame with no data (padded or not) that does not end its stream, counts against the budget of frames that serve no request: past it the connection ends with `GOAWAY(ENHANCE_YOUR_CALM)` (BUG-20261219-14). DATA padding counts against the window and is credited back at once.
+* Over HTTP/2, the stream flow-control window reopens as the handler reads the body, not as DATA arrives: a stream buffers at most its window (512 KiB by default, `http2StreamWindow`) of unread body, and a client that sends past the window gets `RST_STREAM(FLOW_CONTROL_ERROR)` for that stream. The connection window (1 MiB by default, `http2ConnectionWindow`, opened by a `WINDOW_UPDATE` once the client's `SETTINGS` are acknowledged) is credited the same way [.tag-new]#NEW#: as the handler reads, or when the stream ends with its body unread, not as DATA arrives, so a connection buffers at most that much unread body whatever its number of streams (BUG-20261219-13); a request body nobody reads holds up to its stream window of it until its response ends, so two such streams hold the whole default window and stop the uploads of the other streams of that connection until one of them ends: <<http2-receive-windows>> says what to size them for. A client that sends past the connection window gets `GOAWAY(FLOW_CONTROL_ERROR)`. A response write waits for the connection window to hold 1 KiB, as for a stream window, and a connection `WINDOW_UPDATE` that opens it for none of the senders waiting for it, like a DATA frame with no data (padded or not) that does not end its stream, counts against the budget of frames that serve no request: past it the connection ends with `GOAWAY(ENHANCE_YOUR_CALM)` (BUG-20261219-14). DATA padding counts against the window and is credited back at once.
 * Over HTTP/2, `maxRequestSize` caps the DATA of each stream: the payload counts, the padding does not (flow control bounds it). While the response has not started, the body read fails with `RequestBodyTooLargeException` (the frame that passed the cap is never handed out), Chappe answers `413` instead of the handler's response and, if the client is still sending, resets the rest of the upload with `RST_STREAM(NO_ERROR)`; a handler that does not read the body gets its response replaced by the `413` all the same. Once the response is on its way, the stream is reset with `RST_STREAM(CANCEL)`. A call the router sends to a gRPC handler (`Router.grpc`), or to a gRPC-Web handler (`Router.grpcWeb`) in binary mode, is not capped: it carries a sequence of messages, not one body. Nothing bounds the total such a call receives; each message is bounded only as it is read by the handler, at the receive message size of the gRPC layer (4 MiB, not configurable). Over HTTP/2, that limit holds for a message on the wire and once a `grpc-encoding: gzip` message is inflated, which stops at the limit: a message past it ends the call with `grpc-status` `RESOURCE_EXHAUSTED`, and the handler's read throws an `IOException`, as does every later read of that call. Over HTTP/1.1, `Router.grpcWeb` reads the whole request body first, capped by `maxRequestSize`, and refuses a message whose declared length is past 4 MiB in the same way (BUG-20261210-95); it accepts no compressed message. The gzip messages of one HTTP/2 connection also share an inflate budget, 32 MiB by default: set the JVM system property `io.vidocq.chappe.grpc.inflateBudget` to a number of bytes (zero or more) to change it, for instance `-Dio.vidocq.chappe.grpc.inflateBudget=134217728`; it is read as each connection starts, and a value that is not such a number keeps 32 MiB with a warning. Each call counts the inflated size of the last message it received, until its handler reads the next one, completes the call, or ends, whether it returns, throws, or its stream is reset or past its deadline (a call completed after its stream was reset or past its deadline counts until its handler ends). A gzip message that does not fit in what the connection has left ends its call with `grpc-status` `RESOURCE_EXHAUSTED` in the same way, unless it inflates to 64 KiB or less: such a message always passes, and counts too. What the calls of a connection count therefore never exceeds the budget plus 64 KiB per call, 38.25 MiB with the default budget and the 100 streams a connection may have open. No call waits for room, so the calls of a connection never block one another. The messages of one connection are inflated one at a time, each no further than the room left (or 64 KiB). The budget does not bound: a message the application keeps once it has read the next one, completed the call or returned; messages sent uncompressed, which are not counted; nor the number of connections, as each has its own budget and Chappe does not limit how many a client opens. A gzip message may hold several members, but a long run of empty ones (about 64) is refused with `INTERNAL`. A gRPC-Web call in text mode is capped like a plain body, since Chappe reads it whole before decoding it: a body over the cap ends the call with `grpc-status` `RESOURCE_EXHAUSTED` before the handler runs. Raise `maxRequestSize` for large text-mode uploads. The exemption follows the route, never the request's `content-type`: a plain handler receiving `application/grpc` is capped like any other. Flow control still bounds what a gRPC stream buffers: a stream holds at most its window of unread bytes, in buffers of at least 4 KiB once its reader falls behind, so a client that sends DATA frames of a byte each costs about as much memory as one that sends full frames (BUG-20261210-92).
 * The two protocols differ in one respect. Over HTTP/2, once the body has gone past the cap before the response started, the `413` replaces whatever the handler answers, even a response it built after catching the exception. Over HTTP/1.1, a handler that catches the exception keeps its own response; only an exception that escapes the handler becomes the `413`. On both protocols, a cap failure after the response has started cannot change it: HTTP/1.1 closes the connection, HTTP/2 resets the stream with `RST_STREAM(CANCEL)`.
+
+[#http2-receive-windows]
+==== HTTP/2 receive windows
+
+Over HTTP/2 a client may send only as much request body as the server has opened a window for (RFC 9113 §6.9). Chappe has two receive windows, both configurable [.tag-new]#NEW#, with the defaults of Jetty:
+
+[cols="2,1,1,4"]
+|===
+| Setting | Default | Range | What it bounds
+
+| `http2ConnectionWindow(int)`, `vidocq.http.http2-connection-window`
+| 1,048,576 (1 MiB)
+| 65,535 to 2,147,483,647
+| The request body a client may have sent on *all* the streams of one connection together, that the application has not read yet. Opened by a `WINDOW_UPDATE` on stream 0 of `http2ConnectionWindow - 65,535` right after the server acknowledged the client's `SETTINGS` (a value of 65,535 opens nothing). A client that sends past it gets `GOAWAY(FLOW_CONTROL_ERROR)`.
+
+| `http2StreamWindow(int)`, `vidocq.http.http2-stream-window`
+| 524,288 (512 KiB)
+| 65,535 to 2,147,483,647
+| The request body a client may have sent on *one* stream that the application has not read yet. Announced to the client as `SETTINGS_INITIAL_WINDOW_SIZE`. A client that sends past it gets `RST_STREAM(FLOW_CONTROL_ERROR)` for that stream, and the connection goes on.
+|===
+
+Each value is a number of bytes. A value below 65,535, the window HTTP/2 starts with, or above 2^31-1 (RFC 9113 §6.9.1) is refused with an `IllegalArgumentException` when it is set on the builder, and a stream window above the connection window when the server is built: a stream cannot hold more than its connection, so the wider window would never be used. Set both when you raise or lower one past the other's default. In a Vidocq application the two keys apply to every listener, and a value that is out of range, does not parse, or sets a stream window above the connection window fails the start, with nothing listening.
+
+[source,java]
+----
+Server.builder()
+        .http2ConnectionWindow(8 * 1024 * 1024)   // 8 MiB for the whole connection
+        .http2StreamWindow(4 * 1024 * 1024)       // 4 MiB for each stream
+        .handler(router)
+        .build();
+----
+
+[source,properties]
+----
+vidocq.http.http2-connection-window=8388608
+vidocq.http.http2-stream-window=4194304
+----
+
+===== How a window is credited
+
+Chappe gives a window back as the application *reads* the body, not as the DATA arrives: a stream window once half of it has been read, the connection window once an eighth of it is owed (never less than 1 KiB), or as soon as the client holds less than one 16 KiB frame of window and 1 KiB is owed. Bytes that are dropped unread, when a stream ends or its body is rejected, and the padding of a DATA frame, are given back at once. So the windows are what bounds the memory, not only the speed: a connection never holds more unread body bytes than its connection window, whatever its number of streams, and a stream never more than its stream window.
+
+===== Throughput
+
+A client that has used its window waits for the next `WINDOW_UPDATE`, which comes a round-trip time after it sent the last byte the window allowed: so an upload cannot go faster than about
+
+----
+throughput  <=  window / round-trip time
+----
+
+where the window is the stream window for one stream, and the connection window shared by all the streams of the connection. The table gives that bound in Mbit/s (the window times 8, over the round-trip time); it is a ceiling the link itself may keep you under.
+
+[cols="3,1,1,1"]
+|===
+| Window | 20 ms | 100 ms | 200 ms
+
+| 64 KiB (65,535, the previous stream window)
+| 26
+| 5.2
+| 2.6
+
+| 256 KiB (262,140, the previous connection window)
+| 105
+| 21
+| 10
+
+| 512 KiB (the default stream window)
+| 210
+| 42
+| 21
+
+| 1 MiB (the default connection window)
+| 419
+| 84
+| 42
+
+| 4 MiB
+| 1,678
+| 336
+| 168
+
+| 16 MiB
+| 6,711
+| 1,342
+| 671
+|===
+
+A single upload is therefore held to its stream window, 512 KiB, by default: 42 Mbit/s at 100 ms, however fast the link. Several streams uploading together share the connection window, 1 MiB: 84 Mbit/s at 100 ms. To fill a link, the window must be at least its bandwidth-delay product: bandwidth in bytes per second times the round-trip time, 2.5 MB for 100 Mbit/s at 200 ms.
+
+===== Memory
+
+The windows are what an attacker, or a client that does not read, can make the server hold. The worst case for one connection is its connection window of unread body bytes, buffered in memory, and for a server it is that window times `maxConnections` (10,000 by default): 10 GiB with the defaults, where the previous 256 KiB made it 2.5 GiB. A stream window does not add to it: the connection window bounds all of a connection's streams together, and a stream window above it is refused. `maxConnectionsPerAddress` (1,000 by default) bounds what one host reaches of that. A client that reads as the body arrives holds almost nothing: the figure is for connections whose handlers do not read.
+
+===== Streams that do not read
+
+A stream whose handler does not read its request body holds the window of what the client sent on it, until its response ends, the stream is reset, or the connection closes: only then does that window go back. With a stream window of 512 KiB, *two* such streams fill the 1 MiB connection window. A client then has no connection window left for any other stream of that connection: its upload waits, as does the read of any handler that waits for it, until the first of those streams ends. The read of that handler fails with `SocketTimeoutException` once `readTimeout` has passed with fewer than 1 KiB received, and the request gets `400` when that failure escapes the handler. To keep room for the other streams of a connection, give the connection window several stream windows: the default holds two, and a connection window four or eight times the stream window leaves room for as many streams uploading at once.
+
+===== Choosing values
+
+[cols="2,2,3"]
+|===
+| Situation | Connection / stream window | Why
+
+| Most servers
+| 1,048,576 / 524,288 (the defaults)
+| 42 Mbit/s of upload per stream at 100 ms, a worst case of 1 MiB for each connection that does not read.
+
+| Slow wide-area network: uploads from far clients, mobile networks, 100 ms or more
+| 8,388,608 / 4,194,304 (8 MiB / 4 MiB), or 16,777,216 / 8,388,608 for gigabit uploads at 200 ms
+| The window must cover the bandwidth-delay product. Count the memory: connections that may not read times the connection window.
+
+| Very many connections, for the most part small requests
+| 262,140 / 65,535 (the previous defaults), or less with a lower `maxConnections`
+| The worst case of memory is the connection window times `maxConnections`: 262,140 times 10,000 is 2.5 GiB. A 64 KiB stream window is 26 Mbit/s at 20 ms, 5 Mbit/s at 100 ms.
+
+| Trusted LAN or data-centre clients, a few connections
+| 4,194,304 / 2,097,152, or more for 10 Gbit/s and beyond
+| The defaults already carry over 4 Gbit/s per stream at 1 ms. Raise them only for a path with a large bandwidth-delay product, and only for clients you trust to read: nothing else then bounds what they hold.
+|===
+
+===== The previous defaults
+
+In the releases before the windows became configurable, the stream window was 65,535, the HTTP/2 default, and the connection window 262,140 (four stream windows), opened by a `WINDOW_UPDATE` of 196,605. To get them back:
+
+[source,java]
+----
+Server.builder().http2ConnectionWindow(262_140).http2StreamWindow(65_535)
+----
+
+or `vidocq.http.http2-connection-window=262140` and `vidocq.http.http2-stream-window=65535`. For a client that reads its responses and sends its bodies as the windows allow, nothing else changes: it sends more before it waits.
 
 === `Router`
 

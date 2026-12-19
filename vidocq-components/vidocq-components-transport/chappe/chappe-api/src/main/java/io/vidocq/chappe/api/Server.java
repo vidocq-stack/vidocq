@@ -211,6 +211,40 @@ public interface Server extends AutoCloseable {
         }
 
         /**
+         * Over HTTP/2, the receive window of a connection in bytes (default: {@value
+         * ServerConfig#DEFAULT_HTTP2_CONNECTION_WINDOW}, 1 MiB): the request body a client may send on all its streams
+         * together before the application reads it. From {@value ServerConfig#MIN_HTTP2_WINDOW} to {@value
+         * ServerConfig#MAX_HTTP2_WINDOW}, and at least the stream window, which {@link #build()} checks. See {@link
+         * ServerConfig#http2ConnectionWindow()}.
+         *
+         * <p>The default implementation throws {@link UnsupportedOperationException}: a builder of another provider
+         * that predates the setting does not support it.
+         *
+         * @throws IllegalArgumentException if {@code bytes} is below {@value ServerConfig#MIN_HTTP2_WINDOW}
+         */
+        default Builder http2ConnectionWindow(int bytes) {
+            throw new UnsupportedOperationException(
+                    "http2ConnectionWindow is not supported by " + getClass().getName());
+        }
+
+        /**
+         * Over HTTP/2, the receive window of each stream in bytes (default: {@value
+         * ServerConfig#DEFAULT_HTTP2_STREAM_WINDOW}, 512 KiB), announced to the client as {@code
+         * SETTINGS_INITIAL_WINDOW_SIZE}. From {@value ServerConfig#MIN_HTTP2_WINDOW} to {@value
+         * ServerConfig#MAX_HTTP2_WINDOW}, and at most the connection window, which {@link #build()} checks. See {@link
+         * ServerConfig#http2StreamWindow()}.
+         *
+         * <p>The default implementation throws {@link UnsupportedOperationException}: a builder of another provider
+         * that predates the setting does not support it.
+         *
+         * @throws IllegalArgumentException if {@code bytes} is below {@value ServerConfig#MIN_HTTP2_WINDOW}
+         */
+        default Builder http2StreamWindow(int bytes) {
+            throw new UnsupportedOperationException(
+                    "http2StreamWindow is not supported by " + getClass().getName());
+        }
+
+        /**
          * Over HTTP/2, how long a gRPC call waits for the next DATA of its request while nothing moved on its stream
          * in either direction (default: 5 minutes). {@link Duration#ZERO} or a negative value: no bound. See {@link
          * ServerConfig#streamIdleTimeout()}.

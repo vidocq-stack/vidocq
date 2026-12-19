@@ -46,6 +46,16 @@ class ServerBuilderDefaultsTest {
     }
 
     @Test
+    void anOlderBuilderRefusesTheHttp2Windows() {
+        var connection = assertThrows(UnsupportedOperationException.class, () -> older.http2ConnectionWindow(1 << 20));
+        var stream = assertThrows(UnsupportedOperationException.class, () -> older.http2StreamWindow(1 << 19));
+
+        assertEquals(
+                "http2ConnectionWindow is not supported by " + OlderBuilder.class.getName(), connection.getMessage());
+        assertEquals("http2StreamWindow is not supported by " + OlderBuilder.class.getName(), stream.getMessage());
+    }
+
+    @Test
     void anOlderBuilderRefusesExemptions() {
         Predicate<InetAddress> proxies = InetAddress::isLoopbackAddress;
 

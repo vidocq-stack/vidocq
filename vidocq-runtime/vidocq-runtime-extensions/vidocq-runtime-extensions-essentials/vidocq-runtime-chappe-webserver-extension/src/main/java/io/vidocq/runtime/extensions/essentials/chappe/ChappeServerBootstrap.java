@@ -82,6 +82,8 @@ import java.util.Optional;
  *       vidocq.http.stream-idle-timeout} — the connection limit, the limit per client address (the trusted
  *       proxies of a listener exempt) and the gRPC stream idle bound of every listener, each on its own ({@link
  *       ServerLimits}); Chappe's defaults</li>
+ *   <li>{@code vidocq.http.http2-connection-window} and {@code vidocq.http.http2-stream-window} — the HTTP/2 receive
+ *       windows of every listener in bytes, 1 MiB and 512 KiB by default ({@link ServerLimits})</li>
  *   <li>{@value #WEBSOCKET_ORIGINS_KEY} and {@value #WEBSOCKET_SAME_SCHEME_KEY} — the origins the native WebSocket
  *       routes accept besides the server's own, and whether that one must have the scheme of the connection</li>
  *   <li>{@value #PORT_FILE} — internal to the test launchers of {@code @VidocqTest} and
@@ -203,6 +205,8 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
                 ServerLimits.MAX_CONNECTIONS_KEY,
                 ServerLimits.MAX_CONNECTIONS_PER_ADDRESS_KEY,
                 ServerLimits.STREAM_IDLE_TIMEOUT_KEY,
+                ServerLimits.HTTP2_CONNECTION_WINDOW_KEY,
+                ServerLimits.HTTP2_STREAM_WINDOW_KEY,
                 ProxySettings.HTTP_PREFIX + "*");
     }
 
