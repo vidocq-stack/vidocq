@@ -242,7 +242,9 @@ Surefire passes `@{argLine}` as is and the test JVM does not start):
   `org.opentest4j.`, `org.apiguardian.` or `io.vidocq.runtime.junit.` is never loaded from the application layer.
 * [[composed]]An annotation of your own that carries `@VidocqTest` (`@AcmeTest` on every test class, for instance)
   works one level deep, and is a `@Stereotype` too: CDI makes a class a bean through a stereotype, and an annotation
-  that is not one does not pass `@VidocqTest`'s on.
+  that is not one does not pass `@VidocqTest`'s on. Without it, every class that carries the annotation fails with
+  `<class> is not a bean of the application`. It needs no `@Dependent` of its own: it takes the scope of
+  `@VidocqTest`, a stereotype that carries `@Dependent`.
 +
 [source,java]
 ----
