@@ -560,7 +560,7 @@ final class RuntimeReadRegistry {
             // M4.4f @JsonbTypeAdapter > @JsonbTypeDeserializer (BUG-20261212-37) > M4.4d @JsonbDateFormat,
             // @JsonbNumberFormat > M4.7 JSONB_DATE_FORMAT > runtime.
             readers[i] = customAdapterReader(comp)
-                    .or(() -> customDeserializerReader(comp.getAccessor(), findFieldByName(type, comp.getName()),
+                    .or(() -> customDeserializerReader(comp.getAccessor(), RuntimeBindingRegistry.findFieldByName(type, comp.getName()),
                             GenericTypes.resolve(comp.getGenericType(), type)))
                     .or(() -> componentFormatReader(type, comp))
                     .or(() -> globalDateReader(comp.getType()))
@@ -758,7 +758,7 @@ final class RuntimeReadRegistry {
         if (RuntimeBindingRegistry.isTransientAccessor(type, m) || !Modifier.isPublic(m.getModifiers())) {
             return true;
         }
-        Field underlying = findFieldByName(type, prop);
+        Field underlying = RuntimeBindingRegistry.findFieldByName(type, prop);
         return underlying != null && !isPropertyField(underlying);
     }
 
@@ -804,7 +804,7 @@ final class RuntimeReadRegistry {
      */
     private BindingReader setterReader(Class<?> type, String prop, Method m, Method getter) {
         Type valueType = GenericTypes.resolve(m.getGenericParameterTypes()[0], type);
-        Field underlyingF = findFieldByName(type, prop);
+        Field underlyingF = RuntimeBindingRegistry.findFieldByName(type, prop);
         var adapterR = customAdapterReader(m, underlyingF);
         if (adapterR.isEmpty() && getter != null) adapterR = customAdapterReader(getter, underlyingF);
         if (adapterR.isPresent()) return adapterR.get();
@@ -909,7 +909,7 @@ final class RuntimeReadRegistry {
         if (method != null) {
             boolean methodVisible = visibility.isVisible(method);
             String prop = RuntimeBindingRegistry.beanSetterOf(method);
-            Field underlying = prop == null ? null : findFieldByName(type, prop);
+            Field underlying = prop == null ? null : RuntimeBindingRegistry.findFieldByName(type, prop);
             return methodVisible || (underlying != null && visibility.isVisible(underlying));
         }
         if (bw instanceof FieldSetter(Field f, _)) return visibility.isVisible(f);
@@ -992,7 +992,7 @@ final class RuntimeReadRegistry {
         if (setter.isAnnotationPresent(annotation)) return setter;
         if (getter != null && getter.isAnnotationPresent(annotation)) return getter;
         String prop = RuntimeBindingRegistry.beanSetterOf(setter);
-        Field f = prop == null ? null : findFieldByName(declaringType, prop);
+        Field f = prop == null ? null : RuntimeBindingRegistry.findFieldByName(declaringType, prop);
         return f != null && f.isAnnotationPresent(annotation) ? f : null;
     }
 
@@ -1070,7 +1070,7 @@ final class RuntimeReadRegistry {
     /** Custom numeric reader via @JsonbNumberFormat. */
     private BindingReader numberReaderFor(Class<?> paramType, Method setter, Method getter, Class<?> declaringType) {
         String prop = RuntimeBindingRegistry.beanSetterOf(setter);
-        Field f = prop == null ? null : findFieldByName(declaringType, prop);
+        Field f = prop == null ? null : RuntimeBindingRegistry.findFieldByName(declaringType, prop);
         return numberReader(paramType, numberFormatOf(declaringType, setter, getter, f));
     }
 
@@ -1183,15 +1183,6 @@ final class RuntimeReadRegistry {
         member.trySetAccessible();
     }
 
-    /** Finds a field (any visibility) on the class or its parents. */
-    private static Field findFieldByName(Class<?> type, String name) {
-        for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
-            try { return c.getDeclaredField(name); }
-            catch (NoSuchFieldException _) { /* not declared here: look in the superclass */ }
-        }
-        return null;
-    }
-
     /** Finds a conventional getter for property {@code prop}. */
     private static Method findGetter(Class<?> type, String prop) {
         String cap = Character.toUpperCase(prop.charAt(0)) + prop.substring(1);
@@ -1212,7 +1203,7 @@ final class RuntimeReadRegistry {
             if (p2 != null && !p2.value().isEmpty()) return applyNaming(p2.value(), true);
         }
         // Field underlying (spec §4.1.2)
-        Field f = findFieldByName(setter.getDeclaringClass(), defaultName);
+        Field f = RuntimeBindingRegistry.findFieldByName(setter.getDeclaringClass(), defaultName);
         if (f != null) {
             var fp = f.getAnnotation(jakarta.json.bind.annotation.JsonbProperty.class);
             if (fp != null && !fp.value().isEmpty()) return applyNaming(fp.value(), true);
@@ -2103,7 +2094,7 @@ final class RuntimeReadRegistry {
      * property; empty when no format applies.
      */
     private java.util.Optional<BindingReader> componentFormatReader(Class<?> type, RecordComponent c) {
-        Field field = findFieldByName(type, c.getName());
+        Field field = RuntimeBindingRegistry.findFieldByName(type, c.getName());
         Method accessor = c.getAccessor();
         var annotation = jakarta.json.bind.annotation.JsonbDateFormat.class;
         java.lang.reflect.AnnotatedElement dateMember = null;

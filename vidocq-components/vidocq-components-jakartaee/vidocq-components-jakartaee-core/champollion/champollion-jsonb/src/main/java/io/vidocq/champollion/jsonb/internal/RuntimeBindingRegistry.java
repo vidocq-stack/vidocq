@@ -1836,8 +1836,21 @@ final class RuntimeBindingRegistry {
         return java.util.Optional.empty();
     }
 
-    /** Looks up a field (public, protected, package, private) on the class or its parents. */
-    private static Field findFieldByName(Class<?> type, String name) {
+    /**
+     * Looks up a field (public, protected, package, private) on the class or its parents. A name that comes from an
+     * accessor ({@code getSSN} gives {@code sSN}, decapitalised without the java.beans exception) also finds the
+     * field the java.beans rule pairs with that accessor: {@code SSN}, when the first two letters are capitals.
+     */
+    static Field findFieldByName(Class<?> type, String name) {
+        Field direct = declaredFieldByName(type, name);
+        if (direct != null || name.length() < 2
+                || !Character.isLowerCase(name.charAt(0)) || !Character.isUpperCase(name.charAt(1))) {
+            return direct;
+        }
+        return declaredFieldByName(type, Character.toUpperCase(name.charAt(0)) + name.substring(1));
+    }
+
+    private static Field declaredFieldByName(Class<?> type, String name) {
         for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
             try { return c.getDeclaredField(name); }
             catch (NoSuchFieldException _) { /* not declared here: look in the superclass */ }

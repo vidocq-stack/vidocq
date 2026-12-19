@@ -6,6 +6,28 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261219-32 — JSON-B: `@JsonbTransient` or `transient` on a field named `SSN`, `PIN`, `URL` does not hide its accessors
+
+- **Date**: 2026-12-19
+- **Status**: FIXED (branch `fix/champollion-protobuf-jsonb-accessors`).
+- **Module**: `champollion-jsonb` (`RuntimeBindingRegistry`, `RuntimeReadRegistry`).
+- **Symptom**: with `@JsonbTransient private String SSN;` (or `transient`) and public `getSSN`/`setSSN`, the property
+  stays visible under the JSON name `sSN`: `fromJson("{\"sSN\":\"x\"}")` calls `setSSN`, and `toJson` writes the
+  value. Same for any field whose name starts with two capitals (`PIN`, `URL`, `ADMIN`).
+- **Minimal reproduction**: `TransientCapitalsFieldTest` (`champollion-jsonb`): a bean with a `@JsonbTransient` field
+  `SSN` and `transient` fields `PIN` and `URL`, each with a public getter and setter; it reads `sSN`, `pIN` and
+  `uRL` and writes the bean.
+- **Cause**: the property name of an accessor is its name with the first letter lower-cased (`getSSN` gives `sSN`),
+  and the field was looked up by that name: `getDeclaredField("sSN")` finds nothing, so the field was never taken for
+  the one of the property. The java.beans rule keeps `SSN` when the first two letters are capitals.
+- **Fix**: `findFieldByName`, now one method shared by the two registries, also looks for the field the java.beans rule
+  pairs with the name when the name has a lower-case first letter and an upper-case second one. The JSON name of a
+  property that stays visible is unchanged.
+- **Verification**: the test above, red before the fix and green after it; the 573 tests of `champollion-jsonb` green.
+  The bindings generated for `@JsonbStatic` types were not examined here.
+
+---
+
 ## BUG-20261219-31 — Protobuf: each unknown group that is kept allocates a 4 KiB encoder buffer
 
 - **Date**: 2026-12-19
