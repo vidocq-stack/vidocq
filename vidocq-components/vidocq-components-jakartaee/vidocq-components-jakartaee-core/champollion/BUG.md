@@ -6,6 +6,27 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261219-33 — Protobuf: serialising a nested message measures every subtree again at each level
+
+- **Date**: 2026-12-19
+- **Status**: FIXED (branch `fix/champollion-protobuf-jsonb-accessors`).
+- **Module**: `champollion-protobuf` (`RuntimeBinding`, `Protobuf.toByteArray`).
+- **Symptom**: the cost of writing a message grows with its depth times its size: a message at depth `d` is measured
+  for the buffer, then again by each of the `d` messages above it for their length prefix, and a text at the bottom
+  of the chain is encoded to UTF-8 `d` times to learn its length. A deeply nested message, or a `google.protobuf.Any`
+  that holds one, is written far slower than its size says.
+- **Minimal reproduction**: `NestedSizeMemoTest` (`champollion-protobuf`): a chain of 40 messages with a text at the
+  bottom; the accessor of the text is read once to measure and once to write (it was read once per level).
+- **Cause**: `computeMessageSize` kept nothing, and `writeScalarNoTag` and `writeScalarTyped` call it on the nested
+  message before they write it, which calls it again for its own nested messages.
+- **Fix**: each call that measures or writes (`toByteArray`, `writeTo`, `getSerializedSize`) keeps an identity map of
+  the sizes of the messages it has measured, as protobuf-java memoises the size of a message. `toByteArray` shares it
+  between the measure for its buffer and the write. The bytes written are unchanged.
+- **Verification**: the test above, red before the fix and green after it; the 537 tests of `champollion-protobuf`
+  green.
+
+---
+
 ## BUG-20261219-32 — JSON-B: `@JsonbTransient` or `transient` on a field named `SSN`, `PIN`, `URL` does not hide its accessors
 
 - **Date**: 2026-12-19

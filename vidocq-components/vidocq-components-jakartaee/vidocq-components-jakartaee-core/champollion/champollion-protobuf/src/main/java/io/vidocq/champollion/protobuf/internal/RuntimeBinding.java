@@ -39,6 +39,7 @@ import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -75,12 +76,40 @@ public final class RuntimeBinding {
 
     public static void writeTo(Object message, CodedOutputStream out) throws IOException {
         BindingPlan plan = planFor(message.getClass());
-        writeMessage(plan, message, out);
+        writeMessage(plan, message, out, new Sizes());
     }
 
     public static int getSerializedSize(Object message) {
         BindingPlan plan = planFor(message.getClass());
-        return computeMessageSize(plan, message);
+        return computeMessageSize(plan, message, new Sizes());
+    }
+
+    /** The serialised form of {@code message}: each message is measured once, for the buffer and for its prefix. */
+    public static byte[] toByteArray(Object message) throws IOException {
+        BindingPlan plan = planFor(message.getClass());
+        Sizes sizes = new Sizes();
+        byte[] buffer = new byte[computeMessageSize(plan, message, sizes)];
+        CodedOutputStream out = CodedOutputStream.newInstance(buffer);
+        writeMessage(plan, message, out, sizes);
+        out.flush();
+        return buffer;
+    }
+
+    /**
+     * The serialised size of the messages met while one message is measured and written, so that a message nested
+     * at depth {@code d} is measured once, not once for each of the {@code d} messages above it. One per call: a
+     * message that changes between two calls is measured again.
+     */
+    private static final class Sizes {
+        private final IdentityHashMap<Object, Integer> bySource = new IdentityHashMap<>();
+
+        Integer get(Object message) {
+            return bySource.get(message);
+        }
+
+        void put(Object message, int size) {
+            bySource.put(message, size);
+        }
     }
 
     // ================================================================== Plan resolution
@@ -218,7 +247,7 @@ public final class RuntimeBinding {
 
     // ================================================================== Write
 
-    private static void writeMessage(BindingPlan plan, Object message, CodedOutputStream out) throws IOException {
+    private static void writeMessage(BindingPlan plan, Object message, CodedOutputStream out, Sizes sizes) throws IOException {
         for (FieldBinding fb : plan.fields) {
             Object value;
             try {
@@ -227,7 +256,7 @@ public final class RuntimeBinding {
                 throw new IOException("Failed to read " + plan.recordType.getSimpleName()
                         + "#" + fb.number, t);
             }
-            if (value != null) writeField(fb, value, out);
+            if (value != null) writeField(fb, value, out, sizes);
         }
         // Re-emits unknown fields at the end of the message (forward compat).
         if (plan.unknownFieldsIndex >= 0) {
@@ -236,16 +265,16 @@ public final class RuntimeBinding {
         }
     }
 
-    private static void writeField(FieldBinding fb, Object value, CodedOutputStream out) throws IOException {
+    private static void writeField(FieldBinding fb, Object value, CodedOutputStream out, Sizes sizes) throws IOException {
         if (fb.type == FieldType.MAP) {
-            writeMap(fb, (Map<?, ?>) value, out);
+            writeMap(fb, (Map<?, ?>) value, out, sizes);
         } else if (fb.repeated) {
-            writeRepeated(fb, (List<?>) value, out);
+            writeRepeated(fb, (List<?>) value, out, sizes);
         } else if (fb.explicitPresence || !isDefault(fb, value)) {
             // Proto3 implicit presence omits default values on the wire, while explicit
             // presence, as in proto2 or an Edition 2023 override, always writes them.
             out.writeRawBytes(fb.tagBytes, 0, fb.tagBytes.length);
-            writeScalar(fb, value, out);
+            writeScalar(fb, value, out, sizes);
         }
     }
 
@@ -257,45 +286,45 @@ public final class RuntimeBinding {
         }
     }
 
-    private static void writeRepeated(FieldBinding fb, List<?> list, CodedOutputStream out) throws IOException {
+    private static void writeRepeated(FieldBinding fb, List<?> list, CodedOutputStream out, Sizes sizes) throws IOException {
         if (list.isEmpty()) return;
         // Filters nulls (unknown enum values stored as null by the lenient parser).
         // Proto3 forward compat: omit these values when re-serializing.
         if (fb.packed) {
-            writePacked(fb, list, out);
+            writePacked(fb, list, out, sizes);
         } else {
             for (Object item : list) {
                 if (item != null) {
                     out.writeRawBytes(fb.tagBytes, 0, fb.tagBytes.length);
-                    writeScalar(fb, item, out);
+                    writeScalar(fb, item, out, sizes);
                 }
             }
         }
     }
 
-    private static void writePacked(FieldBinding fb, List<?> list, CodedOutputStream out) throws IOException {
-        int payloadSize = packedPayloadSize(fb, list);
+    private static void writePacked(FieldBinding fb, List<?> list, CodedOutputStream out, Sizes sizes) throws IOException {
+        int payloadSize = packedPayloadSize(fb, list, sizes);
         if (payloadSize == 0) return;
         out.writeRawBytes(fb.packedTagBytes, 0, fb.packedTagBytes.length);
         out.writeRawVarint32(payloadSize);
         for (Object item : list) {
-            if (item != null) writeScalarNoTag(fb, item, out);
+            if (item != null) writeScalarNoTag(fb, item, out, sizes);
         }
     }
 
-    private static int packedPayloadSize(FieldBinding fb, List<?> list) {
+    private static int packedPayloadSize(FieldBinding fb, List<?> list, Sizes sizes) {
         int payload = 0;
         for (Object item : list) {
-            if (item != null) payload += scalarSize(fb, item);
+            if (item != null) payload += scalarSize(fb, item, sizes);
         }
         return payload;
     }
 
-    private static void writeScalar(FieldBinding fb, Object value, CodedOutputStream out) throws IOException {
-        writeScalarNoTag(fb, value, out);
+    private static void writeScalar(FieldBinding fb, Object value, CodedOutputStream out, Sizes sizes) throws IOException {
+        writeScalarNoTag(fb, value, out, sizes);
     }
 
-    private static void writeScalarNoTag(FieldBinding fb, Object value, CodedOutputStream out) throws IOException {
+    private static void writeScalarNoTag(FieldBinding fb, Object value, CodedOutputStream out, Sizes sizes) throws IOException {
         switch (fb.type) {
             case INT32 -> out.writeInt32NoTag((int) value);
             case INT64 -> out.writeInt64NoTag((long) value);
@@ -315,16 +344,16 @@ public final class RuntimeBinding {
             case BYTES -> out.writeBytesNoTag((byte[]) value);
             case MESSAGE -> {
                 BindingPlan nested = planFor(value.getClass());
-                int size = computeMessageSize(nested, value);
+                int size = computeMessageSize(nested, value, sizes);
                 out.writeRawVarint32(size);
-                writeMessage(nested, value, out);
+                writeMessage(nested, value, out, sizes);
             }
             case MAP -> throw new IllegalStateException(
                     "MAP type should be handled via writeMap, not writeScalarNoTag");
         }
     }
 
-    private static void writeMap(FieldBinding fb, Map<?, ?> map, CodedOutputStream out) throws IOException {
+    private static void writeMap(FieldBinding fb, Map<?, ?> map, CodedOutputStream out, Sizes sizes) throws IOException {
         if (map.isEmpty()) return;
         for (Map.Entry<?, ?> e : map.entrySet()) {
             Object k = e.getKey();
@@ -334,23 +363,23 @@ public final class RuntimeBinding {
                 Object dflt = defaultForMapType(fb.mapValueType, fb.mapValueClass);
                 if (dflt == null) {
                     // ENUM unknown / MESSAGE null → encode entry avec key + value absente
-                    int entrySize = fb.mapKeyTag.length + scalarSizeTyped(fb.mapKeyType, k);
+                    int entrySize = fb.mapKeyTag.length + scalarSizeTyped(fb.mapKeyType, k, sizes);
                     out.writeRawBytes(fb.tagBytes, 0, fb.tagBytes.length);
                     out.writeRawVarint32(entrySize);
                     out.writeRawBytes(fb.mapKeyTag, 0, fb.mapKeyTag.length);
-                    writeScalarTyped(fb.mapKeyType, k, out);
+                    writeScalarTyped(fb.mapKeyType, k, out, sizes);
                     continue;
                 }
                 v = dflt;
             }
-            int entrySize = fb.mapKeyTag.length + scalarSizeTyped(fb.mapKeyType, k)
-                          + fb.mapValueTag.length + scalarSizeTyped(fb.mapValueType, v);
+            int entrySize = fb.mapKeyTag.length + scalarSizeTyped(fb.mapKeyType, k, sizes)
+                          + fb.mapValueTag.length + scalarSizeTyped(fb.mapValueType, v, sizes);
             out.writeRawBytes(fb.tagBytes, 0, fb.tagBytes.length);
             out.writeRawVarint32(entrySize);
             out.writeRawBytes(fb.mapKeyTag, 0, fb.mapKeyTag.length);
-            writeScalarTyped(fb.mapKeyType, k, out);
+            writeScalarTyped(fb.mapKeyType, k, out, sizes);
             out.writeRawBytes(fb.mapValueTag, 0, fb.mapValueTag.length);
-            writeScalarTyped(fb.mapValueType, v, out);
+            writeScalarTyped(fb.mapValueType, v, out, sizes);
         }
     }
 
@@ -385,7 +414,7 @@ public final class RuntimeBinding {
         };
     }
 
-    private static void writeScalarTyped(FieldType type, Object value, CodedOutputStream out) throws IOException {
+    private static void writeScalarTyped(FieldType type, Object value, CodedOutputStream out, Sizes sizes) throws IOException {
         switch (type) {
             case INT32 -> out.writeInt32NoTag((int) value);
             case INT64 -> out.writeInt64NoTag((long) value);
@@ -405,15 +434,15 @@ public final class RuntimeBinding {
             case BYTES -> out.writeBytesNoTag((byte[]) value);
             case MESSAGE -> {
                 BindingPlan nested = planFor(value.getClass());
-                int size = computeMessageSize(nested, value);
+                int size = computeMessageSize(nested, value, sizes);
                 out.writeRawVarint32(size);
-                writeMessage(nested, value, out);
+                writeMessage(nested, value, out, sizes);
             }
             case MAP -> throw new IllegalStateException("Nested MAP is forbidden by proto3 §maps");
         }
     }
 
-    private static int scalarSizeTyped(FieldType type, Object value) {
+    private static int scalarSizeTyped(FieldType type, Object value, Sizes sizes) {
         return switch (type) {
             case INT32, INT64 -> {
                 long v = (type == FieldType.INT32) ? (int) value : (long) value;
@@ -442,7 +471,7 @@ public final class RuntimeBinding {
             }
             case MESSAGE -> {
                 BindingPlan nested = planFor(value.getClass());
-                int s = computeMessageSize(nested, value);
+                int s = computeMessageSize(nested, value, sizes);
                 yield CodedOutputStream.computeRawVarint32Size(s) + s;
             }
             case MAP -> throw new IllegalStateException("Nested MAP is forbidden");
@@ -451,7 +480,15 @@ public final class RuntimeBinding {
 
     // ================================================================== Size
 
-    private static int computeMessageSize(BindingPlan plan, Object message) {
+    private static int computeMessageSize(BindingPlan plan, Object message, Sizes sizes) {
+        Integer known = sizes.get(message);
+        if (known != null) return known;
+        int size = measureMessage(plan, message, sizes);
+        sizes.put(message, size);
+        return size;
+    }
+
+    private static int measureMessage(BindingPlan plan, Object message, Sizes sizes) {
         int total = 0;
         for (FieldBinding fb : plan.fields) {
             Object value;
@@ -461,7 +498,7 @@ public final class RuntimeBinding {
                 throw new IllegalStateException("Failed to read " + plan.recordType.getSimpleName()
                         + "#" + fb.number, t);
             }
-            if (value != null) total += fieldSize(fb, value);
+            if (value != null) total += fieldSize(fb, value, sizes);
         }
         // UnknownFieldSet: its size counts in the output buffer.
         if (plan.unknownFieldsIndex >= 0) {
@@ -476,40 +513,40 @@ public final class RuntimeBinding {
         return total;
     }
 
-    private static int fieldSize(FieldBinding fb, Object value) {
-        if (fb.type == FieldType.MAP) return mapSize(fb, (Map<?, ?>) value);
-        if (fb.repeated) return repeatedSize(fb, (List<?>) value);
-        if (fb.explicitPresence || !isDefault(fb, value)) return fb.tagBytes.length + scalarSize(fb, value);
+    private static int fieldSize(FieldBinding fb, Object value, Sizes sizes) {
+        if (fb.type == FieldType.MAP) return mapSize(fb, (Map<?, ?>) value, sizes);
+        if (fb.repeated) return repeatedSize(fb, (List<?>) value, sizes);
+        if (fb.explicitPresence || !isDefault(fb, value)) return fb.tagBytes.length + scalarSize(fb, value, sizes);
         return 0;
     }
 
-    private static int mapSize(FieldBinding fb, Map<?, ?> map) {
+    private static int mapSize(FieldBinding fb, Map<?, ?> map, Sizes sizes) {
         int total = 0;
         for (Map.Entry<?, ?> e : map.entrySet()) {
             Object k = e.getKey() != null ? e.getKey() : defaultForMapType(fb.mapKeyType, null);
             Object v = e.getValue() != null ? e.getValue() : defaultForMapType(fb.mapValueType, fb.mapValueClass);
             // A null value without default (ENUM unknown / MESSAGE null) is encoded with the key alone.
-            int entrySize = fb.mapKeyTag.length + scalarSizeTyped(fb.mapKeyType, k);
-            if (v != null) entrySize += fb.mapValueTag.length + scalarSizeTyped(fb.mapValueType, v);
+            int entrySize = fb.mapKeyTag.length + scalarSizeTyped(fb.mapKeyType, k, sizes);
+            if (v != null) entrySize += fb.mapValueTag.length + scalarSizeTyped(fb.mapValueType, v, sizes);
             total += fb.tagBytes.length + CodedOutputStream.computeRawVarint32Size(entrySize) + entrySize;
         }
         return total;
     }
 
-    private static int repeatedSize(FieldBinding fb, List<?> list) {
+    private static int repeatedSize(FieldBinding fb, List<?> list, Sizes sizes) {
         if (fb.packed) {
-            int payload = packedPayloadSize(fb, list);
+            int payload = packedPayloadSize(fb, list, sizes);
             return payload == 0 ? 0
                     : fb.packedTagBytes.length + CodedOutputStream.computeRawVarint32Size(payload) + payload;
         }
         int total = 0;
         for (Object item : list) {
-            if (item != null) total += fb.tagBytes.length + scalarSize(fb, item);
+            if (item != null) total += fb.tagBytes.length + scalarSize(fb, item, sizes);
         }
         return total;
     }
 
-    private static int scalarSize(FieldBinding fb, Object value) {
+    private static int scalarSize(FieldBinding fb, Object value, Sizes sizes) {
         return switch (fb.type) {
             case INT32, INT64 -> {
                 long v = (fb.type == FieldType.INT32) ? (int) value : (long) value;
@@ -538,7 +575,7 @@ public final class RuntimeBinding {
             }
             case MESSAGE -> {
                 BindingPlan nested = planFor(value.getClass());
-                int n = computeMessageSize(nested, value);
+                int n = computeMessageSize(nested, value, sizes);
                 yield CodedOutputStream.computeRawVarint32Size(n) + n;
             }
             case MAP -> throw new IllegalStateException(

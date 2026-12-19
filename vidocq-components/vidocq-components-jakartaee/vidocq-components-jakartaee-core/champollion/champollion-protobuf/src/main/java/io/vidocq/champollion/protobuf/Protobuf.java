@@ -115,12 +115,7 @@ public final class Protobuf {
     public static byte[] toByteArray(Object message) {
         Objects.requireNonNull(message, MESSAGE_ARG);
         try {
-            int size = getSerializedSize(message);
-            byte[] buffer = new byte[size];
-            CodedOutputStream out = CodedOutputStream.newInstance(buffer);
-            RuntimeBinding.writeTo(message, out);
-            out.flush();
-            return buffer;
+            return RuntimeBinding.toByteArray(message);
         } catch (IOException e) {
             throw new UncheckedIOException("failed to serialize " + message.getClass(), e);
         }
