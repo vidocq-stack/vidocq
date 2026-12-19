@@ -242,7 +242,11 @@ public final class WebSecurity {
         }
         boolean mandatory = decision.access() == Decision.Access.ROLES;
         switch (hook.validateRequest(req, res, mandatory)) {
-            case RequestAuthentication.Outcome.ResponseSent _ -> { return false; }
+            case RequestAuthentication.Outcome.ResponseSent _ -> {
+                // A login that answers itself (a redirect) leaves its session anonymous until the request ends.
+                req.protectSessionHoldingALogin();
+                return false;
+            }
             case RequestAuthentication.Outcome.Authenticated(var who, var type) -> req.bindIdentity(who, type);
             case RequestAuthentication.Outcome.Anonymous _ -> {
                 // Nobody was identified: a protected resource refuses the request below.

@@ -145,6 +145,68 @@
   (`anHttpPageOfTheProxiedHttpsSiteIsRefusedByDefault`, `theSameSchemeKeyFalseLetsAnHttpPageOfTheProxiedHttpsSiteOpen`).
 - Status: Fixed.
 
+## BUG-20261219-53 — Anonymous sessions held in use by slow request bodies fill the live session limit, and new sessions answer `503`
+
+- Date: 2026-12-19.
+- Module: `foy-core` (`SessionManager`, `HttpSessionImpl`, `HttpServletRequestImpl`).
+- Symptom: a request uses the session it names from the moment the container handles it, before anything reads
+  its body, until its pipeline ends, and a session in use never made room at the live session limit
+  (`maxActiveSessions`, 10,000 by default). BUG-20261214-27 read the form of the FORM login action first, but any
+  other request still held its session: a client without an account opens as many anonymous sessions as the limit
+  (plain GETs of a FORM-protected URL), then on each sends a `POST` to any servlet that reads its form (or an
+  upload, or reads a large response slowly), trickling the body a byte every few seconds over a few HTTP/2
+  connections. Every session stays in use, so every new visitor's challenge, every `getSession(true)` and every
+  FORM login answer `503` for as long as the client keeps sending.
+- Repro: `FormAuthenticationEndToEndTest.anonymousSessionsHeldInUseBySlowBodiesStillLetNewVisitorsInAndLogIn`
+  (`foy-core`): a FORM application with `maxActiveSessions(3)`, three anonymous sessions, each held in use by a
+  `POST /slow` whose body blocks once read; a new visitor got `503`. `AnonymousSessionsInUseTest` (three sessions
+  created for requests still running, then `createNew()`: `TooManySessionsException`).
+- Cause: `HttpSessionImpl.claimEviction` answers `IN_USE` and `claimLeastRecentlyUsed` `KEPT` for a session in use,
+  and `SessionManager.reservePlace` had no other choice before refusing.
+- Fix: a last choice, after the first (idle, never joined or empty) and the second (idle, least recently used): the
+  least recently used *anonymous* session in use. Anonymous means that it holds no login (neither note), is counted
+  for no caller (`loginCaller`), and that no request with an authenticated caller uses it: `bindIdentity` marks the
+  session of the request (`HttpSessionImpl.useByCaller`), a request with a caller creates its session marked
+  (`createForAuthenticatedRequest`), and a `RequestAuthentication` that answers the request itself (a FORM login
+  that redirects, `ResponseSent`) marks it as soon as its `holdsLogin` says the session holds the login; the mark
+  lasts until no request uses the session any more. The scan that collects the 64 least
+  recently used idle sessions also collects the 64 least recently used anonymous ones in use, queued after the idle
+  ones; a candidate used since the scan (begin or end of an access) is skipped. `claimAnonymousInUse` claims it under
+  the session's monitor, where every other claim and `useByCaller` are made: the end is completed once through the
+  regular path (`sessionDestroyed`, unbinding, store, count of live sessions), on the creating thread. A session
+  anonymous in use wakes the scan of a creation refused before (created for a request, or logged out while in use);
+  logged-in requests still never do. A WARNING line, at most once a minute, says when sessions in use end.
+  The request that used the session runs on: from the claim, `getSession(false)` answers `null`,
+  `isRequestedSessionIdValid()` `false`, `getSession(true)` creates a new session, no cookie names the ended one,
+  and its end marks no login on it (`HttpSessionImpl.isGone`). Through a reference the application holds,
+  `setAttribute` and `removeAttribute` throw `IllegalStateException` from the claim on (checked under the monitor the
+  claim takes, so a value is either set before the unbinding starts, and unbound with it, or refused), from every
+  thread but the one that ends the session, whose `sessionDestroyed` listeners may still change the attributes;
+  `invalidate()` throws too (never twice), and every other call once the end completed, as after any invalidation.
+  A FORM login of the container on such a request binds its identity first, so it either protects the session or
+  finds none and creates a new one; it never rotates or writes into a session being ended.
+- Decision: no bound per client address (defeated by many addresses, and wrong behind a NAT or a proxy, where
+  many users share one). Without any anonymous session to end, the creation is still refused (`503`).
+- Behaviour change: at the limit with every session that holds no login in use, an anonymous request loses its
+  session while it runs (cart, CSRF token, saved FORM target), where new sessions were refused. Sessions that hold a
+  login, or that an authenticated request uses, are never ended under a request, as before. The order is the least
+  recently used first, a choice made on purpose: a client that keeps its own sessions recent (a new request on each
+  as soon as one ends) gets the anonymous sessions in use of real visitors ended before its own; it still cannot
+  reach a logged-in session. The `sessionDestroyed` and `valueUnbound` listeners, and the `@PreDestroy` of its
+  `@SessionScoped` beans, may run on the creating thread while the request that used the session still runs.
+- Tests: `AnonymousSessionsInUseTest` (order, idle first, login, caller, authenticated request, id change, what the
+  request sees, writes refused while the end runs, scan memo, concurrent evictions on virtual threads with four
+  places for sixteen requests that hold their sessions in use at once (a phaser, no sleep), sessions ending under their requests, each ended once, each value set unbound once
+  if and only if its session ended, an exact count; an eviction during a request running on another thread),
+  `SessionLimitTest` (the in-use cases now use an authenticated request), `FormAuthenticationEndToEndTest`
+  (`anonymousSessionsHeldInUseBySlowBodiesStillLetNewVisitorsInAndLogIn`,
+  `sessionsInUseByLoggedInUsersStillRefuseNewSessions`, `aSessionAnAuthenticatedRequestCreatedIsNotEndedWhileItRuns`),
+  `RequestAuthenticationEndToEndTest.theSessionOfALoginTheRuntimeAnswersIsNotEndedWhileTheLoginRuns`.
+- Not covered: inside `validateRequest`, before it returns its outcome, a Jakarta Security mechanism works on a
+  session that is still anonymous; as the newest session in use, it is the last one chosen, but a flood can still
+  reach it in that span. Rate limiting stays with the operator.
+- Status: Fixed.
+
 ## BUG-20261216-02 — A session listener that throws keeps the WebSocket container from closing a logged-out WebSocket
 
 - Date: 2026-12-16.

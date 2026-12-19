@@ -132,13 +132,14 @@ class SessionLimitTest {
         assertEquals(2, store.size());
     }
 
+    /** BUG-20261219-53: an anonymous session in use makes room; one an authenticated request uses does not. */
     @Test
-    void whenEverySessionHoldsALoginOrIsInUseTheCreationIsRefused() {
+    void whenEverySessionHoldsALoginOrIsInUseByAnAuthenticatedRequestTheCreationIsRefused() {
         var manager = manager(2);
         var loggedIn = manager.createNew();
         join(manager, loggedIn);
         loggedIn.setNote(HttpSessionImpl.LOGIN_NOTE, "alice");
-        var inUse = manager.createForRequest();
+        var inUse = manager.createForAuthenticatedRequest();
         inUse.setAttribute("cart", "1");
 
         var refused = assertThrows(TooManySessionsException.class, manager::createNew);
@@ -289,10 +290,10 @@ class SessionLimitTest {
         var scans = new java.util.concurrent.atomic.AtomicInteger();
         var manager = scanCounting(2, scans);
         var alice = loggedIn(manager);
-        var cart = manager.createForRequest();
+        var cart = manager.createForAuthenticatedRequest();
         cart.setAttribute("cart", "1");
 
-        assertThrows(TooManySessionsException.class, manager::createNew, "the cart is in use");
+        assertThrows(TooManySessionsException.class, manager::createNew, "the cart is in use by a caller");
         assertThrows(TooManySessionsException.class, manager::createNew);
         assertEquals(1, scans.get());
 
@@ -332,11 +333,12 @@ class SessionLimitTest {
         assertEquals(5, manager.evictionCandidates(), "the tenth creation dropped the invalidated ones");
     }
 
+    /** BUG-20261219-53: an anonymous session in use does make room ({@link AnonymousSessionsInUseTest}). */
     @Test
-    void aSessionInUseByARequestIsNeverEvicted() {
+    void aSessionInUseByAnAuthenticatedRequestIsNeverEvicted() {
         var manager = manager(2);
-        var first = manager.createForRequest();
-        var second = manager.createForRequest();
+        var first = manager.createForAuthenticatedRequest();
+        var second = manager.createForAuthenticatedRequest();
 
         assertThrows(TooManySessionsException.class, manager::createNew);
         assertFalse(first.isInvalidated());

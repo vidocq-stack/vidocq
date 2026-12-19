@@ -72,18 +72,34 @@ class FormAuthenticationEndToEndTest {
                 case "/error" -> w.write("LOGIN ERROR");
                 case "/put" -> { req.getSession().setAttribute("cart", "1"); w.write("put"); }
                 case "/param" -> w.write("a=" + req.getParameter("a"));
+                case "/slow" -> {
+                    String outcome = "a=" + req.getParameter("a")
+                            + " valid=" + req.isRequestedSessionIdValid()
+                            + " session=" + (req.getSession(false) == null ? "none" : "kept");
+                    slowOutcomes.add(outcome);
+                    w.write(outcome);
+                }
+                case "/held-session" -> {
+                    req.getSession(true).setAttribute("cart", "1");
+                    hold();
+                    w.write("user=" + req.getRemoteUser() + " session=" + (req.getSession(false) != null));
+                }
                 case "/held" -> {
-                    held.countDown();
-                    try {
-                        if (!release.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("never released");
-                    } catch (InterruptedException _) {
-                        Thread.currentThread().interrupt();
-                    }
+                    hold();
                     var s = req.getSession(false);
                     w.write("user=" + req.getRemoteUser() + " session=" + (s == null ? null : s.getId()));
                 }
                 default -> w.write("user=" + req.getRemoteUser() + " type=" + req.getAuthType()
                         + " cart=" + (req.getSession(false) == null ? null : req.getSession(false).getAttribute("cart")));
+            }
+        }
+
+        private static void hold() {
+            held.countDown();
+            try {
+                if (!release.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("never released");
+            } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
             }
         }
     }
@@ -95,7 +111,8 @@ class FormAuthenticationEndToEndTest {
     private static WebAppModel formModel(List<SecurityConstraintDef> constraints) {
         return WebAppModel.builder("/")
                 .servlet(new ServletDecl("page", Page.class, Page::new,
-                        List.of("/login", "/error", "/put", "/open", "/held", "/param", "/secure/*"), Map.of(), -1, false))
+                        List.of("/login", "/error", "/put", "/open", "/held", "/param", "/slow", "/secure/*"), Map.of(),
+                        -1, false))
                 .securityConstraints(constraints)
                 .loginConfig(new LoginConfigDef("FORM", null, "/login", "/error"))
                 .build();
@@ -497,7 +514,8 @@ class FormAuthenticationEndToEndTest {
              var body = new TrickledBody("j_username=alice&j_password=a-secret")) {
             app.get("/secure/page");
             String session = app.sessionId();
-            var login = executor.submit(() -> app.deployment.handler().handle(new LoginRequest(session, body)));
+            var login = executor.submit(() -> app.deployment.handler()
+                    .handle(new SlowPost("/j_security_check", session, body)));
             assertTrue(body.reading.await(10, TimeUnit.SECONDS), "the container reads the login form");
 
             var visitor = app.getWithoutCookies("/secure/page");
@@ -626,11 +644,137 @@ class FormAuthenticationEndToEndTest {
         }
     }
 
-    /** {@code POST /j_security_check} with the session cookie {@code session} and the body {@code form}. */
-    private record LoginRequest(String session, TrickledBody form) implements Request {
+    /** What each {@code /slow} request said once its form arrived. */
+    static final java.util.Queue<String> slowOutcomes = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+    /** The session id a response's {@code Set-Cookie} names. */
+    private static String sessionSetBy(HttpResponse<String> response) {
+        String cookie = response.headers().firstValue("Set-Cookie").orElseThrow();
+        String prefix = SessionManager.COOKIE_NAME + "=";
+        assertTrue(cookie.startsWith(prefix), cookie);
+        int end = cookie.indexOf(';');
+        return cookie.substring(prefix.length(), end < 0 ? cookie.length() : end);
+    }
+
+    /** A login posted by {@code client}, a client of {@link SecureApp#newClient()}. */
+    private static HttpResponse<String> login(SecureApp app, HttpClient client) throws Exception {
+        return client.send(app.request("/j_security_check")
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString("j_username=alice&j_password=a-secret")).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    /**
+     * BUG-20261219-53: anonymous clients that keep their sessions in use by trickling request bodies to a form servlet
+     * fill the live session limit. A session in use no longer stays out of reach: an anonymous one makes room, the
+     * least recently used first, so a new visitor gets a session and a FORM login succeeds. The request that used an
+     * ended session runs to its end and finds no session any more ({@code getSession(false)} is {@code null}).
+     */
+    @Test
+    void anonymousSessionsHeldInUseBySlowBodiesStillLetNewVisitorsInAndLogIn() throws Exception {
+        int limit = 3;
+        slowOutcomes.clear();
+        // The bodies close first: they release the reads still waiting before the executor waits for its tasks.
+        try (var app = formAppWithSessionLimit(limit); var executor = Executors.newVirtualThreadPerTaskExecutor();
+             var bodies = new TrickledBodies()) {
+            List<java.util.concurrent.Future<io.vidocq.chappe.api.Response>> slow = new ArrayList<>();
+            for (int i = 0; i < limit; i++) {
+                String session = sessionSetBy(app.getWithoutCookies("/secure/page?i=" + i));
+                var body = new TrickledBody("a=" + i);
+                bodies.add(body);
+                var post = new SlowPost("/slow", session, body);
+                slow.add(executor.submit(() -> app.deployment.handler().handle(post)));
+                assertTrue(body.reading.await(10, TimeUnit.SECONDS), "the servlet reads the form");
+            }
+            assertEquals(limit, app.deployment.sessionManager().store().size(), "every session is in use");
+
+            try (var visitor = app.newClient()) {
+                var challenge = app.get(visitor, "/secure/page");
+                assertEquals(200, challenge.statusCode(), "a new visitor gets a session");
+                assertEquals("LOGIN PAGE", challenge.body());
+                assertEquals(302, login(app, visitor).statusCode(), "and logs in");
+                assertEquals("user=alice type=FORM cart=null", app.get(visitor, "/secure/page").body());
+            }
+            assertEquals(302, app.postForm("/j_security_check", "j_username=alice&j_password=a-secret")
+                    .statusCode(), "a login that creates its session succeeds too");
+
+            bodies.close();
+            for (var request : slow) assertEquals(200, request.get(10, TimeUnit.SECONDS).status().code());
+            List<String> outcomes = List.copyOf(slowOutcomes);
+            assertEquals(2, outcomes.stream().filter(o -> o.endsWith("valid=false session=none")).count(),
+                    "the two oldest made room while in use: " + outcomes);
+            assertEquals(1, outcomes.stream().filter(o -> o.endsWith("valid=true session=kept")).count(),
+                    String.valueOf(outcomes));
+            assertEquals(limit, app.deployment.sessionManager().store().size());
+        }
+    }
+
+    /** The slow bodies of a test, each released when the test ends. */
+    private static final class TrickledBodies implements AutoCloseable {
+        private final List<TrickledBody> bodies = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        void add(TrickledBody body) { bodies.add(body); }
+
+        @Override public void close() { bodies.forEach(TrickledBody::close); }
+    }
+
+    /** BUG-20261219-53: sessions in use by logged-in users still never make room: the new visitor gets {@code 503}. */
+    @Test
+    void sessionsInUseByLoggedInUsersStillRefuseNewSessions() throws Exception {
+        try (var app = formAppWithSessionLimit(1); var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            app.get("/secure/page");
+            assertEquals(302, app.postForm("/j_security_check", "j_username=alice&j_password=a-secret").statusCode());
+            held = new CountDownLatch(1);
+            release = new CountDownLatch(1);
+            java.util.concurrent.Future<HttpResponse<String>> request;
+            try {
+                request = executor.submit(() -> app.get("/held"));
+                assertTrue(held.await(10, TimeUnit.SECONDS));
+
+                assertEquals(503, app.getWithoutCookies("/secure/page").statusCode());
+            } finally {
+                release.countDown();
+            }
+            assertTrue(request.get(10, TimeUnit.SECONDS).body().startsWith("user=alice session="));
+        }
+    }
+
+    /**
+     * BUG-20261219-53: a session an authenticated request uses is never ended under it, even before the end of the
+     * request marks it as holding a login (a BASIC caller whose request created it).
+     */
+    @Test
+    void aSessionAnAuthenticatedRequestCreatedIsNotEndedWhileItRuns() throws Exception {
+        var model = WebAppModel.builder("/")
+                .servlet(new ServletDecl("page", Page.class, Page::new, List.of("/put", "/held-session"), Map.of(), -1,
+                        false))
+                .securityConstraints(List.of(constraint(List.of("/held-session"), List.of(), List.of(),
+                        List.of("admin"), null)))
+                .loginConfig(new LoginConfigDef("BASIC", "Corp", null, null))
+                .build();
+        try (var app = new SecureApp(model, DeployOptions.defaults(SecureApp.class.getClassLoader())
+                .withSecurity(SecuritySettings.DEFAULTS.withIdentityStore(SecureApp.USERS))
+                .withRequestLimits(RequestLimits.DEFAULTS.withMaxActiveSessions(1)));
+             var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            held = new CountDownLatch(1);
+            release = new CountDownLatch(1);
+            java.util.concurrent.Future<HttpResponse<String>> request;
+            try {
+                request = executor.submit(() -> app.send("GET", "/held-session", "alice:a-secret"));
+                assertTrue(held.await(10, TimeUnit.SECONDS));
+
+                assertEquals(503, app.getWithoutCookies("/put").statusCode());
+            } finally {
+                release.countDown();
+            }
+            assertEquals("user=alice session=true", request.get(10, TimeUnit.SECONDS).body());
+        }
+    }
+
+    /** {@code POST path} with the session cookie {@code session} and the body {@code form}, sent slowly. */
+    private record SlowPost(String path, String session, TrickledBody form) implements Request {
         @Override public HttpMethod method() { return HttpMethod.POST; }
-        @Override public URI uri() { return URI.create("/j_security_check"); }
-        @Override public String path() { return "/j_security_check"; }
+        @Override public URI uri() { return URI.create(path); }
         @Override public String query() { return null; }
         @Override public HttpVersion version() { return HttpVersion.HTTP_1_1; }
         @Override public Headers headers() {

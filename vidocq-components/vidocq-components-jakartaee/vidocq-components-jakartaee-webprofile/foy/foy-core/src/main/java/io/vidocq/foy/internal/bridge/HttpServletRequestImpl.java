@@ -271,10 +271,16 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         return rest.isEmpty() ? "/" : rest;
     }
 
-    /** Binds (or, with {@code null}, clears) the caller identity of this request and its auth type. */
+    /**
+     * Binds (or, with {@code null}, clears) the caller identity of this request and its auth type. The session this
+     * request uses is then used by an authenticated caller: it never makes room for another while this request runs
+     * (BUG-20261219-53).
+     */
     public void bindIdentity(Identity identity, String authType) {
         this.identity = identity;
         this.authType = identity == null ? null : authType;
+        HttpSessionImpl session = currentSession;
+        if (identity != null && session != null) session.useByCaller();
     }
 
     public Identity identity() { return identity; }
@@ -1243,10 +1249,12 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
      * {@link #getSession}, without handing the session out. A session bound at the start of the
      * request whose id another request changed since (a login) before this one asked for it is not
      * reached any more: the id this request named is no longer valid, as after an invalidation
-     * (BUG-20261206-106). A request that already held the session keeps it (as Tomcat).
+     * (BUG-20261206-106). A request that already held the session keeps it (as Tomcat). A session that ended to make
+     * room while this request used it is not reached any more either, from the moment its end was claimed
+     * (BUG-20261219-53).
      */
     private HttpSessionImpl resolveSession(boolean create) {
-        if (currentSession != null && !currentSession.isInvalidated()
+        if (currentSession != null && !currentSession.isGone()
                 && (sessionHandedOut || currentSession.getId().equals(clientSessionId()))) {
             return currentSession;
         }
@@ -1261,13 +1269,15 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         if (existing != null) {
             accessedSessions.add(existing);
             currentSession = existing;
-            // Another request may have changed the id between the look-up and now.
-            if (existing.getId().equals(id)) return existing;
+            // Another request may have changed the id between the look-up and now, or a creation ended it.
+            if (!existing.isGone() && existing.getId().equals(id)) return existing;
         }
         if (!create) return null;
-        // In use by this request from the start: no other creation at the session limit can end it meanwhile.
-        // At the limit with no session to end, it throws TooManySessionsException (503 when uncaught).
-        HttpSessionImpl created = sessionManager.createForRequest();
+        // In use by this request from the start; by an authenticated caller, no other creation at the session limit
+        // can end it meanwhile. At the limit with no session to end, it throws TooManySessionsException (503 when
+        // uncaught).
+        HttpSessionImpl created = identity != null ? sessionManager.createForAuthenticatedRequest()
+                : sessionManager.createForRequest();
         accessedSessions.add(created);
         currentSession = created;
         issuedSessionId = created.getId();
@@ -1306,7 +1316,7 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
     public String sessionIdToSend() {
         HttpSessionImpl s = currentSession;
         String issued = issuedSessionId;
-        if (s == null || issued == null || s.isInvalidated() || !issued.equals(s.getId())) return null;
+        if (s == null || issued == null || s.isGone() || !issued.equals(s.getId())) return null;
         return issued.equals(getRequestedSessionId()) ? null : issued;
     }
 
@@ -1320,7 +1330,7 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
     @Override public boolean isRequestedSessionIdValid() {
         String id = getRequestedSessionId();
         if (id == null || sessionManager == null) return false;
-        if (currentSession != null) return !currentSession.isInvalidated() && id.equals(currentSession.getId());
+        if (currentSession != null) return !currentSession.isGone() && id.equals(currentSession.getId());
         return sessionManager.peek(id) != null;
     }
     @Override public boolean isRequestedSessionIdFromCookie() {
@@ -1372,7 +1382,7 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
     public void endSessionAccess() {
         try {
             HttpSessionImpl own = currentSession;
-            if (own != null && !own.isInvalidated()) {
+            if (own != null && !own.isGone()) {
                 if (identity != null) own.markAuthenticated(identity.name());
                 else if (runtimeHoldsLogin(own)) own.markAuthenticated(runtimeLoginCaller(own));
             }
@@ -1397,6 +1407,16 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
             LOG.log(System.Logger.Level.DEBUG, "the request authentication runtime failed to name a login", e);
             return null;
         }
+    }
+
+    /**
+     * The installed {@code RequestAuthentication} answered this request itself (a FORM login that redirects): when it
+     * says the session of the request holds its login, that session is used by a caller from now on, and never makes
+     * room while this request still runs, before its end marks the login (BUG-20261219-53).
+     */
+    public void protectSessionHoldingALogin() {
+        HttpSessionImpl session = sessionForContainer();
+        if (session != null && runtimeHoldsLogin(session)) session.useByCaller();
     }
 
     /** Asks the installed {@code RequestAuthentication}; one that fails counts as no login, and ends nothing. */

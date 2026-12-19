@@ -75,9 +75,12 @@ import java.util.function.Supplier;
  * was never joined by its client (no request sent its id back): a client that never sends the
  * cookie back, as a flood of anonymous requests, only makes room among its own sessions. Without
  * one, it ends the least recently used idle session that holds no login, attributes included.
- * Ended either way, a session fires the listeners of an expiry. Only when every session is in use
- * or holds a login (a container login, or the mark of a request that ended authenticated) is the
- * creation refused with {@link TooManySessionsException}. Imported sessions count, even above the
+ * Without one either, it ends the least recently used anonymous session in use by a request
+ * (BUG-20261219-53): one that holds no login, is counted for no caller and is used by no
+ * authenticated request. Its request keeps running and finds no session any more. Ended any way,
+ * a session fires the listeners of an expiry, once. Only when every session holds a login (a
+ * container login, or the mark of a request that ended authenticated) or is in use by an
+ * authenticated request is the creation refused with {@link TooManySessionsException}. Imported sessions count, even above the
  * limit, and are no longer new. A session id change keeps the count.</p>
  * <p>The sessions that hold the login of one caller are bounded by {@code maxSessionsPerPrincipal}
  * (BUG-20261214-16): a request that ends authenticated counts its session for the caller's name, and when that caller
@@ -189,11 +192,19 @@ public final class SessionManager implements AutoCloseable {
     private long emptyScanAt = -1;
     private final AtomicLong lastEvictionWarning = new AtomicLong(Long.MIN_VALUE);
     private final AtomicLong lastLruWarning = new AtomicLong(Long.MIN_VALUE);
+    private final AtomicLong lastInUseWarning = new AtomicLong(Long.MIN_VALUE);
     private final AtomicLong lastRefusalWarning = new AtomicLong(Long.MIN_VALUE);
     private final AtomicLong lastPerCallerWarning = new AtomicLong(Long.MIN_VALUE);
 
-    /** A session the last scan of the store found idle, and the position of its latest use then. */
-    private record LruCandidate(HttpSessionImpl session, long lastUse) {}
+    /**
+     * A session the last scan of the store found idle, or in use while anonymous ({@code inUse}), and the position of
+     * its latest use then.
+     */
+    private record LruCandidate(HttpSessionImpl session, long lastUse, boolean inUse) {
+        HttpSessionImpl.Eviction claim() {
+            return inUse ? session.claimAnonymousInUse(lastUse) : session.claimLeastRecentlyUsed(lastUse);
+        }
+    }
 
     /** The login sessions counted per caller. */
     private final LoginsPerCaller logins;
@@ -269,14 +280,14 @@ public final class SessionManager implements AutoCloseable {
     public HttpSessionImpl peek(String id) {
         HttpSessionImpl impl = lookup(id);
         if (impl == null) return null;
-        if (expireIfIdle(impl, System.currentTimeMillis()) || impl.isInvalidated()) return null;
+        if (expireIfIdle(impl, System.currentTimeMillis()) || impl.isGone()) return null;
         return impl;
     }
 
     private HttpSessionImpl lookup(String id) {
         if (id == null) return null;
         HttpSession s = store.get(id).orElse(null);
-        if (!(s instanceof HttpSessionImpl impl) || impl.isInvalidated()) return null;
+        if (!(s instanceof HttpSessionImpl impl) || impl.isGone()) return null;
         return impl;
     }
 
@@ -288,7 +299,7 @@ public final class SessionManager implements AutoCloseable {
      *         application is being undeployed): {@code getSession(true)} then throws it too
      */
     public HttpSessionImpl createNew() {
-        return create(false);
+        return create(false, false);
     }
 
     /**
@@ -300,17 +311,25 @@ public final class SessionManager implements AutoCloseable {
      * @throws IllegalStateException once the manager is {@linkplain #close() closed}
      */
     public HttpSessionImpl createForRequest() {
-        return create(true);
+        return create(true, false);
     }
 
-    private HttpSessionImpl create(boolean forRequest) {
+    /**
+     * {@link #createForRequest()} for a request with an authenticated caller: the session never makes room while that
+     * request uses it, even before the end of the request marks its login (BUG-20261219-53).
+     */
+    public HttpSessionImpl createForAuthenticatedRequest() {
+        return create(true, true);
+    }
+
+    private HttpSessionImpl create(boolean forRequest, boolean byCaller) {
         beginCreation();
         try {
             reservePlace();
             HttpSessionImpl s;
             try {
                 s = new HttpSessionImpl(generateId(), servletContext, this, defaultMaxInactiveSeconds);
-                if (forRequest) s.beginAccess();
+                if (forRequest) s.beginAccess(byCaller);
                 store.put(s);
             } catch (RuntimeException e) {
                 live.decrementAndGet();
@@ -377,7 +396,8 @@ public final class SessionManager implements AutoCloseable {
             } else if (!evictFirstChoice() && !evictLeastRecentlyUsed()) {
                 warnAtMostEveryMinute(lastRefusalWarning, () -> WEB_APPLICATION + contextName()
                         + " has " + maxActiveSessions + " live HTTP sessions, its maxActiveSessions, and none of"
-                        + " them can make room: each is in use by a request or holds a login. New sessions are"
+                        + " them can make room: each holds a login, or is in use by an authenticated request. New"
+                        + " sessions are"
                         + " refused (503) until some end; raise the limit (vidocq.servlet.max-active-sessions,"
                         + " FoyChappeBoot.Builder.maxActiveSessions) if the application really serves that many"
                         + " clients.");
@@ -400,8 +420,7 @@ public final class SessionManager implements AutoCloseable {
             switch (candidate.claimEviction()) {
                 case CLAIMED -> {
                     candidate.completeInvalidation();
-                    warnAtMostEveryMinute(lastEvictionWarning, () -> WEB_APPLICATION + contextName()
-                            + " reached its limit of " + maxActiveSessions + " live HTTP sessions: the oldest"
+                    warnAtMostEveryMinute(lastEvictionWarning, () -> limitReached() + ": the oldest"
                             + " sessions that hold nothing, or that no client came back to, end to make room for"
                             + " new ones. A client that never sends its session cookie back (a crawler, a flood of"
                             + " anonymous requests) creates one at each request.");
@@ -421,23 +440,18 @@ public final class SessionManager implements AutoCloseable {
 
     /**
      * Ends the least recently used idle session that holds no login, attributes included, with the listeners of an
-     * expiry: the second choice, when no first choice is left. The candidates come from a scan of the store, which
-     * collects the {@value #LRU_BATCH} least recently used at once; a candidate used since the scan is skipped.
-     * Returns {@code false} when no session can make room this way.
+     * expiry: the second choice, when no first choice is left. Without one, it ends the least recently used anonymous
+     * session that a request uses, the last choice (BUG-20261219-53). The candidates come from a scan of the store,
+     * which collects the {@value #LRU_BATCH} least recently used of each kind at once, the idle ones first; a
+     * candidate used since the scan is skipped. Returns {@code false} when no session can make room this way.
      */
     private boolean evictLeastRecentlyUsed() {
         for (int scans = 0; scans < 2; scans++) {
             LruCandidate candidate;
             while ((candidate = leastRecentlyUsed.poll()) != null) {
-                HttpSessionImpl session = candidate.session();
-                if (session.claimLeastRecentlyUsed(candidate.lastUse()) == HttpSessionImpl.Eviction.CLAIMED) {
-                    session.completeInvalidation();
-                    warnAtMostEveryMinute(lastLruWarning, () -> WEB_APPLICATION + contextName()
-                            + " reached its limit of " + maxActiveSessions + " live HTTP sessions, and every session"
-                            + " that holds nothing was joined by its client: the least recently used sessions that"
-                            + " hold no login end to make room, with their attributes. Raise the limit"
-                            + " (vidocq.servlet.max-active-sessions) if the application really serves that many"
-                            + " clients.");
+                if (candidate.claim() == HttpSessionImpl.Eviction.CLAIMED) {
+                    candidate.session().completeInvalidation();
+                    warnMadeRoom(candidate.inUse());
                     return true;
                 }
             }
@@ -446,10 +460,32 @@ public final class SessionManager implements AutoCloseable {
         return false;
     }
 
+    /** The WARNING line, at most once a minute, of a session that made room as the second or the last choice. */
+    private void warnMadeRoom(boolean inUse) {
+        if (inUse) {
+            warnAtMostEveryMinute(lastInUseWarning, () -> limitReached() + ", and every session that"
+                    + " holds no login is in use by a request: the least recently used anonymous sessions end to make"
+                    + " room, while their requests still run (slow request bodies or responses can keep many sessions"
+                    + " in use). Sessions that hold a login, or that an authenticated request uses, are kept. Raise"
+                    + " the limit (vidocq.servlet.max-active-sessions) if that many clients are really expected.");
+        } else {
+            warnAtMostEveryMinute(lastLruWarning, () -> limitReached() + ", and every session"
+                    + " that holds nothing was joined by its client: the least recently used sessions that"
+                    + " hold no login end to make room, with their attributes. Raise the limit"
+                    + " (vidocq.servlet.max-active-sessions) if the application really serves that many"
+                    + " clients.");
+        }
+    }
+
+    /** How the WARNING lines about sessions that make room begin: the application and its limit. */
+    private String limitReached() {
+        return WEB_APPLICATION + contextName() + " reached its limit of " + maxActiveSessions + " live HTTP sessions";
+    }
+
     /**
-     * Scans the store for the {@value #LRU_BATCH} least recently used idle sessions that hold no login, unless
-     * another creation just did, or the last scan found none and no session may have become one since. Returns
-     * {@code false} when there is none.
+     * Scans the store for the {@value #LRU_BATCH} least recently used idle sessions that hold no login, then the
+     * {@value #LRU_BATCH} least recently used anonymous sessions in use, unless another creation just did, or the last
+     * scan found none and no session may have become one since. Returns {@code false} when there is none.
      */
     private boolean refillLeastRecentlyUsed() {
         lruScan.lock();
@@ -457,23 +493,21 @@ public final class SessionManager implements AutoCloseable {
             if (!leastRecentlyUsed.isEmpty()) return true;
             long events = secondChoiceEvents.get();
             if (events == emptyScanAt) return false;
-            // The newest on top, so that a full heap drops it: what stays are the least recently used.
-            var oldest = new java.util.PriorityQueue<LruCandidate>(
-                    java.util.Comparator.comparingLong(LruCandidate::lastUse).reversed());
+            var idle = new OldestCandidates();
+            var inUse = new OldestCandidates();
             for (HttpSession s : store.sessions()) {
-                LruCandidate candidate = secondChoice(s);
-                if (candidate != null) {
-                    oldest.offer(candidate);
-                    if (oldest.size() > LRU_BATCH) oldest.poll();
-                }
+                if (!(s instanceof HttpSessionImpl impl)) continue;
+                long idleSince = impl.idleSince();
+                if (idleSince >= 0) idle.offer(new LruCandidate(impl, idleSince, false));
+                else inUse.offer(impl, impl.inUseSince());
             }
-            if (oldest.isEmpty()) {
+            List<LruCandidate> batch = idle.oldestFirst();
+            batch.addAll(inUse.oldestFirst());
+            if (batch.isEmpty()) {
                 emptyScanAt = events;
                 return false;
             }
             emptyScanAt = -1;
-            List<LruCandidate> batch = new ArrayList<>(oldest);
-            batch.sort(java.util.Comparator.comparingLong(LruCandidate::lastUse));
             leastRecentlyUsed.addAll(batch);
             return true;
         } finally {
@@ -481,11 +515,27 @@ public final class SessionManager implements AutoCloseable {
         }
     }
 
-    /** {@code session} as a second choice with the position of its latest use, or {@code null} when it is none. */
-    private static LruCandidate secondChoice(HttpSession session) {
-        if (!(session instanceof HttpSessionImpl impl)) return null;
-        long lastUse = impl.idleSince();
-        return lastUse < 0 ? null : new LruCandidate(impl, lastUse);
+    /** The {@value #LRU_BATCH} least recently used candidates of one kind that a scan of the store met. */
+    private static final class OldestCandidates {
+        /** The newest on top, so that a full heap drops it: what stays are the least recently used. */
+        private final java.util.PriorityQueue<LruCandidate> heap = new java.util.PriorityQueue<>(
+                java.util.Comparator.comparingLong(LruCandidate::lastUse).reversed());
+
+        /** Keeps {@code session}, in use since {@code lastUse}, unless that is {@code -1}: not a candidate. */
+        void offer(HttpSessionImpl session, long lastUse) {
+            if (lastUse >= 0) offer(new LruCandidate(session, lastUse, true));
+        }
+
+        void offer(LruCandidate candidate) {
+            heap.offer(candidate);
+            if (heap.size() > LRU_BATCH) heap.poll();
+        }
+
+        List<LruCandidate> oldestFirst() {
+            List<LruCandidate> batch = new ArrayList<>(heap);
+            batch.sort(java.util.Comparator.comparingLong(LruCandidate::lastUse));
+            return batch;
+        }
     }
 
     private static void warnAtMostEveryMinute(AtomicLong last, Supplier<String> message) {
