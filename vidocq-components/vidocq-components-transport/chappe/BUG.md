@@ -100,6 +100,40 @@ cause hypothesis, and status.
 - **Not changed**: no bound across connections (256 KiB times `maxConnections` in the worst case); the HTTP/2 `HEAD`,
   reset-stream and TLS bounds.
 
+## BUG-20261219-14 — HTTP/2: connection `WINDOW_UPDATE`s of a few bytes and padded DATA frames with no data were not counted
+
+- **Date**: 2026-12-19
+- **Status**: FIXED on `fix/chappe-http2-flow-control`
+- **Module**: `chappe-http` (`Http2Connection.handleData`, `handleWindowUpdate`, `tryReserveSendWindow`, `awaitConnectionWindow`)
+- **Symptom**: (a) a client that left the connection send window closed and then opened it one byte at a time
+  (`WINDOW_UPDATE` of 13 bytes on the wire) woke every sender parked on it, up to 200 per connection, and one of them
+  wrote and flushed a DATA frame of one byte, again and again; the connection was never cut. (b) The guard on DATA
+  frames that carry nothing (CVE-2019-9518) counted a frame only when it had no flow-controlled byte; a PADDED frame with
+  a pad length of 0 and no data has one (the pad length byte), which is given back at once, so a run of them was
+  never counted or bounded.
+- **Minimal repro**: `Http2ControlFrameFloodTest.aConnectionWindowOpenedAByteAtATimeMakesNoOneByteFrames` (500
+  one-byte credits made hundreds of small DATA frames), `aFloodOfOneByteConnectionCreditsEndsTheConnection`,
+  `aFloodOfPaddedDataFramesWithNoDataEndsTheConnection` and `...OnAResetStreamEndsTheConnection`.
+- **Cause**: the floor a frame waits for (`sendFloor`: its remaining bytes, 1 KiB, or half the peer's initial window)
+  applied to the stream window only, and a connection credit always woke every waiter; the empty-DATA check used the
+  flow-controlled length, padding included, instead of the data length.
+- **Fix**: a frame waits for the connection window to hold the same floor as for the stream window, so a window opened a
+  byte at a time makes no small frame (a write's tail, smaller than the floor, is still sent). A connection
+  `WINDOW_UPDATE` wakes the waiters only when the window it made holds what one of them waits for (decided on the
+  value the credit produced, not on a later read, which a sender that was not waiting may have emptied; the floor a
+  waiter waits for follows a change of `SETTINGS_INITIAL_WINDOW_SIZE`); one that serves none of
+  the senders waiting for it counts against the same budget as the other frames that serve no request (1,000 at once,
+  then 100 a second), and a peer past it gets `GOAWAY(ENHANCE_YOUR_CALM)`. A DATA frame with no data byte that does not end
+  its stream counts, padded or not, on an open stream and on a stream the server reset. Credits that are not
+  waited for are not counted, nor are the credits of a stream: a reader that gives a byte back at a time is served as
+  before (`aWindowOfOneByteOpenedAByteAtATimeIsServed`).
+- **Visible to clients**: a response write waits until the connection window holds 1 KiB (or what is left of the write,
+  or half the client's initial window) instead of sending the last bytes of a window: a client has to credit the
+  connection window once it consumed half of it, as every common client does.
+- **Not changed**: a 1-byte DATA frame on a stream the server reset is still ignored without being counted (it
+  consumes and gives back window at once); the credits of a client whose `SETTINGS_INITIAL_WINDOW_SIZE` is 1 wake the
+  senders each time, as the floor is then one byte.
+
 ## BUG-20261216-20 — HTTP/2: a window opened just enough for every other write gave each write a new wait
 
 - **Date**: 2026-12-16

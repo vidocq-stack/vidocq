@@ -140,6 +140,49 @@ class Http2ControlFrameFloodTest {
     }
 
     /**
+     * The same flood with PADDED frames: each carries a pad length of 0 and no data, a flow-controlled byte that is
+     * given back at once, so no window bounds the run either. Before, only frames of no flow-controlled byte counted.
+     */
+    @Test
+    void aFloodOfPaddedDataFramesWithNoDataEndsTheConnection() throws Exception {
+        int port = start(this::holdOrCount);
+        try (var h2 = H2TestConnection.open(port)) {
+            h2.headers(1, false, requestHeaders("POST", "/hold"));
+            h2.flush();
+            assertFloodEndsTheConnection(h2, () -> h2.paddedData(1, false, new byte[0], 0));
+        }
+    }
+
+    /** The same on a stream the server reset: it ignores the frames, and counts them. */
+    @Test
+    void aFloodOfPaddedDataFramesWithNoDataOnAResetStreamEndsTheConnection() throws Exception {
+        int port = start(
+                _ -> Response.ok("answered")); // never reads its body: the server resets the stream once it answers
+        try (var h2 = H2TestConnection.open(port)) {
+            h2.headers(1, false, requestHeaders("POST", "/early"));
+            h2.flush();
+            h2.await(TYPE_RST_STREAM, 1); // RST_STREAM(NO_ERROR): the server remembers the stream as reset
+            assertFloodEndsTheConnection(h2, () -> h2.paddedData(1, false, new byte[0], 0));
+        }
+    }
+
+    /**
+     * A padded frame that carries data, or ends its stream, is no flood: a body of 3,000 frames of one byte of data and
+     * one of padding is served.
+     */
+    @Test
+    void aBodyInPaddedFramesWithDataIsServed() throws Exception {
+        int port = start(this::holdOrCount);
+        try (var h2 = H2TestConnection.open(port)) {
+            h2.headers(1, false, requestHeaders("POST", "/count"));
+            for (int i = 0; i < 3_000; i++) h2.paddedData(1, false, new byte[] {7}, 1);
+            h2.paddedData(1, true, new byte[0], 0);
+            h2.flush();
+            assertEquals("3000", h2.reply(1).body());
+        }
+    }
+
+    /**
      * DATA on a closed stream the server no longer remembers (it remembers the last 256 it reset) is
      * answered with RST_STREAM(STREAM_CLOSED): cycling over 300 closed streams makes every DATA frame
      * cost the server a frame.
@@ -206,6 +249,100 @@ class Http2ControlFrameFloodTest {
             reader.join();
             assertNull(failure.get());
             assertTrue(dataFrames.get() <= 20 * streams, dataFrames.get() + " DATA frames for " + raises + " SETTINGS");
+        }
+    }
+
+    /**
+     * The connection window opened a byte at a time (Data Dribble, CVE-2019-9511) used to wake every sender parked on
+     * it and make one write a DATA frame of one byte per WINDOW_UPDATE of 13 bytes. A frame now waits for the
+     * connection window to hold 1 KiB, as for the stream window: of 500 such credits, at most the tails of the
+     * responses' writes go out in small frames, where there were hundreds.
+     */
+    @Test
+    void aConnectionWindowOpenedAByteAtATimeMakesNoOneByteFrames() throws Exception {
+        int streams = 3;
+        int port = start(_ -> Response.ok(Body.of(new byte[256 * 1024])));
+        try (var h2 = H2TestConnection.open(port, setting(SETTINGS_INITIAL_WINDOW_SIZE, 1 << 20))) {
+            for (int i = 0; i < streams; i++) h2.headers(streamId(i), true, requestHeaders("GET", "/"));
+            h2.flush();
+            int smallFrames = 0;
+            long dataBytes = 0;
+            while (dataBytes < 64 * 1024 - 1_024) { // the senders have spent the connection window
+                Frame f = h2.read();
+                if (f.type() == TYPE_GOAWAY) fail("GOAWAY (error " + f.goawayErrorCode() + ")");
+                if (f.type() != TYPE_DATA) continue;
+                dataBytes += f.payload().length;
+                if (f.payload().length < 1_024) smallFrames++;
+            }
+            for (int i = 0; i < 500; i++) h2.frame(TYPE_WINDOW_UPDATE, 0, 0, increment(1));
+            h2.frame(TYPE_PING, 0, 0, new byte[8]);
+            h2.flush();
+            for (Frame f = h2.read(); !isPingAck(f, 0); f = h2.read()) {
+                if (f.type() == TYPE_GOAWAY) fail("GOAWAY (error " + f.goawayErrorCode() + ")");
+                if (f.type() == TYPE_DATA && f.payload().length < 1_024) smallFrames++;
+            }
+            assertTrue(smallFrames <= 2 * streams, smallFrames + " DATA frames under 1 KiB for 500 one-byte credits");
+        }
+    }
+
+    /**
+     * A run of credits that open the connection window for none of the senders waiting for it serves no request, and
+     * ends the connection like any other flood. A stream's own credits are not counted: each wakes one sender, and
+     * a reader that credits a byte at a time is served ({@link #aWindowOfOneByteOpenedAByteAtATimeIsServed()}).
+     */
+    @Test
+    void aFloodOfOneByteConnectionCreditsEndsTheConnection() throws Exception {
+        int streams = 3;
+        int port = start(_ -> Response.ok(Body.of(new byte[256 * 1024])));
+        try (var h2 = H2TestConnection.open(port, setting(SETTINGS_INITIAL_WINDOW_SIZE, 1 << 20))) {
+            for (int i = 0; i < streams; i++) h2.headers(streamId(i), true, requestHeaders("GET", "/"));
+            h2.flush();
+            long dataBytes = 0;
+            while (dataBytes < 64 * 1024 - 1_024) {
+                Frame f = h2.read();
+                if (f.type() == TYPE_GOAWAY) fail("GOAWAY (error " + f.goawayErrorCode() + ")");
+                if (f.type() == TYPE_DATA) dataBytes += f.payload().length;
+            }
+            assertFloodEndsTheConnection(h2, () -> h2.frame(TYPE_WINDOW_UPDATE, 0, 0, increment(1)));
+        }
+    }
+
+    /**
+     * A sender parked on the connection window waits for the floor it computed when it parked. A peer that lowers
+     * SETTINGS_INITIAL_WINDOW_SIZE lowers that floor (half of it, when under 1 KiB), and the sender goes on with a
+     * credit that holds the new floor: the stream window it waits for did not move, and neither did the sender.
+     */
+    @Test
+    void aSenderParkedOnTheConnectionWindowFollowsALowerInitialWindow() throws Exception {
+        startGrpc(call -> call.send(new byte[200_000]));
+        try (var h2 = H2TestConnection.open(server.port(), setting(SETTINGS_INITIAL_WINDOW_SIZE, 1 << 20))) {
+            h2.headers(1, true, grpcRequest());
+            h2.flush();
+            long received = 0;
+            while (received < 65_535) { // the connection window, spent: the sender waits for 1 KiB of it
+                Frame f = h2.read();
+                if (f.type() == TYPE_GOAWAY) fail("GOAWAY (error " + f.goawayErrorCode() + ")");
+                if (f.type() == TYPE_DATA) received += f.payload().length;
+            }
+            for (int i = 0;
+                    i < 50;
+                    i++) { // round trips that give the sender, which parks within microseconds, its time
+                h2.frame(TYPE_PING, 0, 0, new byte[8]);
+                h2.flush();
+                for (Frame f = h2.read(); !isPingAck(f, 0); f = h2.read()) {
+                    if (f.type() == TYPE_GOAWAY) fail("GOAWAY (error " + f.goawayErrorCode() + ")");
+                }
+            }
+            h2.frame(TYPE_SETTINGS, 0, 0, setting(SETTINGS_INITIAL_WINDOW_SIZE, 1_000)); // a floor of 500
+            h2.frame(TYPE_WINDOW_UPDATE, 0, 1, increment(1 << 20)); // the stream window, taken under by the new size
+            h2.frame(TYPE_WINDOW_UPDATE, 0, 0, increment(500));
+            h2.flush();
+            long expected = received + 500;
+            while (received < expected) { // a SocketTimeoutException here: the sender still waits for 1 KiB
+                Frame f = h2.read();
+                if (f.type() == TYPE_GOAWAY) fail("GOAWAY (error " + f.goawayErrorCode() + ")");
+                if (f.type() == TYPE_DATA) received += f.payload().length;
+            }
         }
     }
 

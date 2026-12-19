@@ -188,7 +188,8 @@ class Http2SendWindowReservationTest {
 
     /**
      * A hundred streams sending at once spend the connection window, never more, and the senders
-     * that found it closed wait for it.
+     * that found it closed wait for it. Each writes 771 bytes, which divide the window: a write waits for
+     * the connection window to hold what it writes, up to 1 KiB, so no frame is smaller.
      */
     @Test
     void concurrentStreamsSpendTheConnectionWindowExactly() throws Exception {
@@ -199,7 +200,7 @@ class Http2SendWindowReservationTest {
         for (int i = 0; i < senders; i++) {
             var stream = openStream(2 * i + 1, 1 << 20);
             streams.add(stream);
-            threads.add(send(stream, 1_000, failure));
+            threads.add(send(stream, 771, failure));
         }
         for (Thread thread : threads) awaitParkedOrEnded(thread);
 
@@ -229,12 +230,13 @@ class Http2SendWindowReservationTest {
 
     /**
      * A stream that reserved more of its own window than the connection window had left gives the
-     * rest back to its stream window: the stream window then holds what it held less what was sent.
+     * rest back to its stream window: the stream window then holds what it held less what was sent. The
+     * connection window holds 1 KiB, the floor of the frame the stream sends.
      */
     @Test
     void whatTheConnectionWindowCouldNotTakeGoesBackToTheStreamWindow() throws Exception {
         var drainer = openStream(1, 1 << 20);
-        connection.sendDataChunked(drainer, new byte[CONNECTION_WINDOW - 1_000], 0, CONNECTION_WINDOW - 1_000, false);
+        connection.sendDataChunked(drainer, new byte[CONNECTION_WINDOW - 1_024], 0, CONNECTION_WINDOW - 1_024, false);
 
         var stream = openStream(3, 100_000);
         var failure = new AtomicReference<Throwable>();
@@ -242,11 +244,43 @@ class Http2SendWindowReservationTest {
         awaitParkedOrEnded(sender);
 
         assertTrue(sender.isAlive(), "the stream should wait for the connection window");
-        assertEquals(1_000, dataBytes(3), "DATA bytes of the stream");
-        assertEquals(99_000, stream.sendWindow(), "the stream window");
+        assertEquals(1_024, dataBytes(3), "DATA bytes of the stream");
+        assertEquals(98_976, stream.sendWindow(), "the stream window");
 
         stream.cancel();
         assertTrue(sender.join(Duration.ofSeconds(5)), "the stream still waits after its cancel");
+    }
+
+    /**
+     * A credit the peer sends while a sender is parked on a floor of 1 KiB serves a request when it opens the window to
+     * 8 KiB, even when a sender that was not parked takes all of it before the connection decides: the decision is made on
+     * the window the credit produced. Before, it read the window again, found 0, and counted the credit as one that
+     * serves no request: a connection whose window is its bottleneck would end with GOAWAY(ENHANCE_YOUR_CALM) once
+     * more than 100 a second of them were counted.
+     */
+    @Test
+    void aCreditAnotherSenderTakesBeforeTheDecisionStillServedARequest() throws Exception {
+        var drainer = openStream(1, 1 << 20);
+        connection.sendDataChunked(drainer, new byte[CONNECTION_WINDOW], 0, CONNECTION_WINDOW, false);
+        var parked = openStream(3, 1 << 20);
+        var failure = new AtomicReference<Throwable>();
+        Thread waiting = send(parked, 1_024, failure);
+        awaitParkedOrEnded(waiting);
+        assertTrue(waiting.isAlive(), "the sender should wait for the connection window");
+
+        var taker = openStream(5, 1 << 20);
+        boolean served = connection.creditConnectionSendWindow(8_192, () -> {
+            try {
+                connection.sendDataChunked(taker, new byte[8_192], 0, 8_192, false); // the window, taken
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        });
+        assertEquals(8_192, dataBytes(5), "the other sender took the 8 KiB the credit opened");
+        assertTrue(served, "a credit that opened the window to 8 KiB served the sender that waits for 1 KiB");
+
+        parked.cancel();
+        assertTrue(waiting.join(Duration.ofSeconds(5)), "the parked sender still waits after its cancel");
     }
 
     /** Waits up to 5 s for {@code thread} to block, on a lock or a condition. */
