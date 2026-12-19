@@ -6,6 +6,31 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261219-36 — JSON-P: the diff of two documents copies the whole pointer of a value into each of its children
+
+- **Date**: 2026-12-19
+- **Status**: FIXED (branch `fix/champollion-json-patch-cost`).
+- **Module**: `champollion-jsonp` (`ChampollionJsonPatchDiff`, `PointerPath`, `ChampollionJsonString`).
+- **Symptom**: `Json.createDiff` took memory and time of the length of a pointer times the number of values under
+  it: a key of a million characters over an array of a hundred thousand values made a hundred thousand copies of the
+  key, one per operation emitted, and one more built then dropped for each value that was equal.
+- **Minimal reproduction**: `PatchDiffCostTest.aLongKeyIsNotCopiedIntoThePointerOfEachChild` and
+  `equalValuesUnderALongKeyCostNothingMoreThanTheKey`: a key of 100,000 characters over arrays of 5,000 and 20,000
+  values; about 500,000,000 and 2,000,000,000 characters copied with a pointer that is a text.
+- **Cause**: `diffObject` and `diffArray` built the pointer of each child as `pointer + "/" + token`, a new `String`
+  holding the whole pointer of the parent, and each emitted operation kept its own as its `path`.
+- **Fix**: a pointer is a `PointerPath`, the link of the pointer of its parent and one escaped token, which is the
+  `path` of the operation and a `JsonString`: its text is written when it is read, and not kept. The children of a
+  value share its link, and an operation costs one link. `ChampollionJsonString` now equals any `JsonString` of the
+  same text, as `JsonString.equals` says, so that the paths compare with the strings of a patch read from a text, in
+  both directions. The operations, their order and the text of their paths are unchanged.
+- **Verification**: the tests above, red with a pointer that writes its text when it is made, green with the link;
+  `PatchDiffCostTest.theOperationsAreThoseOfRfc6902` and `theDiffOfRandomDocumentsIsTheEagerOnes` (the diff of 5,000
+  random documents, with keys that hold `/` and `~`, equals what the eager algorithm gives, the text of the patch and
+  its hash code included, and applies to the target); `aPathIsAStringLikeAnyOther`.
+
+---
+
 ## BUG-20261219-35 — JSON-P: a JSON Patch that adds to or removes from the front of a wide array moves the whole array each time
 
 - **Date**: 2026-12-19

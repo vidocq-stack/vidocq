@@ -38,5 +38,13 @@ public record ChampollionJsonString(String value) implements JsonString {
 
     @Override public CharSequence getChars() { return value; }
 
+    /** {@link JsonString#equals}: any string of the same text, whoever implements it (a pointer the diff builds). */
+    @Override public boolean equals(Object o) {
+        return o == this || o instanceof JsonString other && value.equals(other.getString());
+    }
+
+    /** {@link JsonString#hashCode}: the hash code of the text. */
+    @Override public int hashCode() { return value.hashCode(); }
+
     @Override public String toString() { return JsonStringEscaper.quote(value); }
 }
