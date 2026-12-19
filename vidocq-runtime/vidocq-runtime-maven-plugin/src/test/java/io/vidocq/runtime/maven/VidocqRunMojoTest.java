@@ -143,7 +143,8 @@ class VidocqRunMojoTest {
         assertTrue(warning.startsWith(
                 "WARN Vidocq run: vidocq.run.debug.host=0.0.0.0 makes the debugger reachable from the network"),
                 warning);
-        assertTrue(warning.contains("whoever connects to it can run any code in the application JVM"), warning);
+        assertTrue(warning.contains("with no authentication: whoever connects to it, from this machine or any"
+                + " other, can run any code in the application JVM"), warning);
     }
 
     /** {@code vidocq:run -Dvidocq.run.debug=true} beside a {@code vidocq:dev} that holds the default port. */

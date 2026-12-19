@@ -83,6 +83,20 @@ class PluginDescriptorDevDebugTest {
     }
 
     /**
+     * BUG-20261219-50: the agent is on unless {@code -Dvidocq.dev.debug=false}, the key its announcement names,
+     * turns it off.
+     */
+    @Test
+    void debugIsABooleanReadingItsPropertyAndDefaultsToTrue() throws Exception {
+        assertEquals("boolean", text(parameter("debug"), "type"));
+        assertEquals(boolean.class, VidocqDevMojo.class.getDeclaredField("debug").getType());
+        Element entry = child(child(dev, "configuration"), "debug");
+        assertNotNull(entry, "<configuration> has no debug entry");
+        assertEquals("${vidocq.dev.debug}", entry.getTextContent().strip());
+        assertEquals("true", entry.getAttribute("default-value"));
+    }
+
+    /**
      * {@code devServices} has no default, so that {@code vidocq.dev.devServices} in the application's files is read
      * when neither {@code -D} nor the goal's configuration sets it ({@link VidocqDevMojo#devServicesEnabled}).
      */

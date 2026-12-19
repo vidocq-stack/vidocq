@@ -436,7 +436,7 @@ xref:continuous-testing.adoc#paused[Paused, the default]).
 | `--tls-cert <file>` | PEM certificate chain of the HTTPS listener, passed as `vidocq.tls.cert`.
 | `--tls-key <file>` | Its PKCS#8 private key, PEM, passed as `vidocq.tls.key`.
 | `--https-self-signed` | Serve HTTPS with a self-signed certificate for `localhost` (`-Dvidocq.dev.httpsSelfSigned=true`). See <<dev-https>>.
-| `--debug` | Force the debug agent on (`-Dvidocq.dev.debug=true`); dev mode opens it by default, on this machine only.
+| `--debug` | Force the debug agent on (`-Dvidocq.dev.debug=true`); dev mode opens it by default, on this machine only. JDWP has no authentication, so any local user can attach: on a shared machine, turn it off with `<vidocq.dev.debug>false</vidocq.dev.debug>` in the pom's `<properties>` (xref:modules/vidocq-runtime-maven-plugin.adoc#debugger-local-users[who can attach]).
 | `--maven-profile <ids>` | Maven profiles to activate, given to Maven as `-P<ids>`. See <<maven-profile>>.
 |===
 

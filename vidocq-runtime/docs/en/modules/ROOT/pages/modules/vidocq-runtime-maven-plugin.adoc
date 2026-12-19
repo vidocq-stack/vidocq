@@ -1619,7 +1619,8 @@ the same machine attaches to `localhost:5005` as before, and no other machine ca
 | `vidocq.dev.debug`
 | `vidocq.run.debug`
 | `true` / `false`
-| Add the agent (`-agentlib:jdwp=transport=dt_socket,server=y,…`).
+| Add the agent (`-agentlib:jdwp=transport=dt_socket,server=y,…`); `false` turns it off. See
+<<debugger-local-users,who can attach>>.
 
 | `vidocq.dev.debugPort`
 | `vidocq.run.debug.port`
@@ -1643,19 +1644,31 @@ The host is handed to the agent as it is written, so every spelling the JVM unde
 * `*`, `0.0.0.0` or `::` open it on every interface;
 * any other address or host name opens it on that interface only.
 
-The goal says where the agent listens, and warns as soon as other machines can reach it:
+[[debugger-local-users]]The loopback interface keeps other machines out, not other users of this one: JDWP has no
+authentication, and every account of the machine can open `127.0.0.1:5005`. On a machine you share — a
+development server, a CI runner, a workstation with several accounts — another user who attaches runs code as you,
+with your files and your credentials. `vidocq:dev` opens the agent by default, so turn it off there:
+`mvn vidocq:dev -Dvidocq.dev.debug=false`, or `<vidocq.dev.debug>false</vidocq.dev.debug>` in the pom's
+`<properties>`. It is a Maven property: written in `vidocq.properties`, it changes nothing. `vidocq:run` opens no
+agent unless `-Dvidocq.run.debug=true` asks for one.
+
+The goal says where the agent listens, who can attach and how to turn it off, and warns as soon as other machines
+can reach it:
 
 [source]
 ----
-[INFO] Debug agent (JDWP) on port 5005, host 127.0.0.1 — attach any time
+[INFO] Debug agent (JDWP) on port 5005, host 127.0.0.1 — attach any time. JDWP has no authentication: any local
+user can attach and run code as you. Turn it off with -Dvidocq.dev.debug=false.
 ----
 
 [source]
 ----
-[INFO] Debug agent (JDWP) on port 5005, host * (every interface) — attach any time
+[INFO] Debug agent (JDWP) on port 5005, host * (every interface) — attach any time. JDWP has no authentication:
+any local user can attach and run code as you. Turn it off with -Dvidocq.dev.debug=false.
 [WARNING] vidocq.dev.debugHost=* makes the debugger reachable from the network: the JDWP agent listens on every
-interface, port 5005, and whoever connects to it can run any code in the application JVM. Leave
-vidocq.dev.debugHost at its default, 127.0.0.1, unless every machine that can reach this port is trusted.
+interface, port 5005, with no authentication: whoever connects to it, from this machine or any other, can run any
+code in the application JVM. Leave vidocq.dev.debugHost at its default, 127.0.0.1, unless every machine that can
+reach this port is trusted.
 ----
 
 Open it only when the debugger really runs elsewhere — a container, a VM, another machine — and only on a network

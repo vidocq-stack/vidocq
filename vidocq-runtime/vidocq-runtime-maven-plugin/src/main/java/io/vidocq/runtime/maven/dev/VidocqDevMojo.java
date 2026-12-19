@@ -228,11 +228,15 @@ public class VidocqDevMojo extends AbstractMojo {
 
     /**
      * Open a JDWP debug agent on the child JVM. On by default in dev mode — attach a remote
-     * debugger (e.g. IntelliJ "Remote JVM Debug") to {@link #debugHost}:{@link #debugPort}. Disable
-     * with {@code -Dvidocq.dev.debug=false}.
+     * debugger (e.g. IntelliJ "Remote JVM Debug") to {@link #debugHost}:{@link #debugPort}. JDWP has no
+     * authentication: on the loopback interface, every account of the machine can attach and run code as the
+     * developer, which the announcement of the agent says. Disable with {@code -Dvidocq.dev.debug=false}.
      */
-    @Parameter(property = "vidocq.dev.debug", defaultValue = "true")
+    @Parameter(property = DEBUG_KEY, defaultValue = "true")
     private boolean debug;
+
+    /** The property that turns the debug agent off, named by its announcement. */
+    static final String DEBUG_KEY = "vidocq.dev.debug";
 
     /** The debug port property, named by the warning of a busy default port and by the failure of a busy set one. */
     static final String DEBUG_PORT_KEY = "vidocq.dev.debugPort";
@@ -1515,8 +1519,10 @@ public class VidocqDevMojo extends AbstractMojo {
     }
 
     /**
-     * Announces the debug agent, when {@link #debug} is on, and warns when its host lets other machines reach
-     * it.
+     * Announces the debug agent, when {@link #debug} is on, with the risk and the key that turns it off, and warns
+     * when its host lets other machines reach it. JDWP asks nobody who they are, and every account of the machine
+     * reaches the loopback interface, so even the default host lets another local user run code as the developer
+     * (BUG-20261219-50).
      */
     // package-private for the tests of the warning.
     void logDebugAgent() {
@@ -1525,7 +1531,9 @@ public class VidocqDevMojo extends AbstractMojo {
         }
         JdwpAgent agent = debugAgent();
         getLog().info("Debug agent (JDWP) on " + agent.where()
-                + (debugSuspend ? " — child suspends until a debugger attaches" : " — attach any time"));
+                + (debugSuspend ? " — child suspends until a debugger attaches" : " — attach any time")
+                + ". JDWP has no authentication: any local user can attach and run code as you. Turn it off with -D"
+                + DEBUG_KEY + "=false.");
         agent.exposure("vidocq.dev.debugHost").ifPresent(getLog()::warn);
     }
 

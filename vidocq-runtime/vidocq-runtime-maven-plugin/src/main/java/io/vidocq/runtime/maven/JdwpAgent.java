@@ -155,7 +155,8 @@ public record JdwpAgent(String host, int port, boolean suspend) {
         }
         return Optional.of(property + "=" + host + " makes the debugger reachable from the network: the JDWP agent"
                 + " listens on " + (everyInterface() ? "every interface" : "that interface") + ", port " + port
-                + ", and whoever connects to it can run any code in the application JVM. Leave " + property
+                + ", with no authentication: whoever connects to it, from this machine or any other, can run any code"
+                + " in the application JVM. Leave " + property
                 + " at its default, " + DEFAULT_HOST + ", unless every machine that can reach this port is trusted.");
     }
 

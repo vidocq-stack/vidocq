@@ -99,8 +99,8 @@ class JdwpAgentTest {
         String warning = new JdwpAgent("*", 5005, false).exposure("vidocq.dev.debugHost").orElseThrow();
 
         assertEquals("vidocq.dev.debugHost=* makes the debugger reachable from the network: the JDWP agent listens"
-                + " on every interface, port 5005, and whoever connects to it can run any code in the application"
-                + " JVM. Leave vidocq.dev.debugHost at its default, 127.0.0.1, unless every machine that can reach"
+                + " on every interface, port 5005, with no authentication: whoever connects to it, from this machine"
+                + " or any other, can run any code in the application JVM. Leave vidocq.dev.debugHost at its default, 127.0.0.1, unless every machine that can reach"
                 + " this port is trusted.", warning);
     }
 

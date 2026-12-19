@@ -370,8 +370,17 @@ class VidocqDevMojoTest {
                 mojo.debugJvmArgs(), "a blank host is the default one, never every interface");
     }
 
+    /** What the announcement of a dev session's agent ends with: the risk, and the key that turns the agent off. */
+    private static final String NOTICE = ". JDWP has no authentication: any local user can attach and run code as you."
+            + " Turn it off with -Dvidocq.dev.debug=false.";
+
+    /**
+     * BUG-20261219-50: the agent is on by default, on the loopback interface. Every account of the machine reaches
+     * that interface, and JDWP asks nobody who they are, so the announcement says so and names the key that turns
+     * the agent off.
+     */
     @Test
-    void theAgentIsAnnouncedWithItsHostAndNoWarningOnLoopback() {
+    void theAgentIsAnnouncedWithItsHostTheRiskAndTheKeyThatTurnsItOff() {
         VidocqDevMojo mojo = new VidocqDevMojo();
         CapturingLog log = new CapturingLog();
         mojo.setLog(log);
@@ -379,7 +388,8 @@ class VidocqDevMojoTest {
 
         mojo.logDebugAgent();
 
-        assertEquals(List.of("INFO Debug agent (JDWP) on port 5005, host 127.0.0.1 — attach any time"), log.lines);
+        assertEquals(List.of("INFO Debug agent (JDWP) on port 5005, host 127.0.0.1 — attach any time" + NOTICE),
+                log.lines);
     }
 
     @Test
@@ -393,12 +403,13 @@ class VidocqDevMojoTest {
         mojo.logDebugAgent();
 
         assertEquals("INFO Debug agent (JDWP) on port 18095, host * (every interface)"
-                + " — child suspends until a debugger attaches", log.lines.get(0));
+                + " — child suspends until a debugger attaches" + NOTICE, log.lines.get(0));
         assertEquals(2, log.lines.size(), log.lines.toString());
         String warning = log.lines.get(1);
         assertTrue(warning.startsWith("WARN vidocq.dev.debugHost=* makes the debugger reachable from the network"),
                 warning);
-        assertTrue(warning.contains("whoever connects to it can run any code in the application JVM"), warning);
+        assertTrue(warning.contains("with no authentication: whoever connects to it, from this machine or any"
+                + " other, can run any code in the application JVM"), warning);
     }
 
     @Test
@@ -442,7 +453,8 @@ class VidocqDevMojoTest {
             assertEquals(List.of("WARN The debug port " + busy + " is already in use on 127.0.0.1: the debug agent"
                             + " listens on 127.0.0.1:" + moved + " instead, attach the debugger there. Choose its"
                             + " port with -Dvidocq.dev.debugPort=<port>.",
-                    "INFO Debug agent (JDWP) on port " + moved + ", host 127.0.0.1 — attach any time"), log.lines);
+                    "INFO Debug agent (JDWP) on port " + moved + ", host 127.0.0.1 — attach any time" + NOTICE),
+                    log.lines);
         }
     }
 

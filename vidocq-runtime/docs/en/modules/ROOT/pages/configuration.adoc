@@ -541,7 +541,8 @@ JAVA_OPTS="-Djava.util.logging.config.file=logging.properties" sh target/todo-1.
 
 | `vidocq.dev.debug`
 | `true`
-| `false` starts without the debug agent.
+| `false` starts without the debug agent. It listens on `127.0.0.1` with no authentication, so any local user can
+attach: xref:modules/vidocq-runtime-maven-plugin.adoc#debugger-local-users[who can attach].
 
 | `vidocq.dev.debugSuspend`
 | `false`

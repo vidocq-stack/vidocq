@@ -119,6 +119,29 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 - **Cause**: the search walked `getParent()` until the filesystem root.
 - **Fix**: `MavenWrapper` looks in the project directory and, above it, in the parents that hold a `pom.xml` (the top
   of the reactor), and nowhere else. The CLI, the dev recompile and the doctor use it.
+## BUG-20261219-50 — `vidocq:dev` opens a debug agent any local user can attach to, and never says so
+
+- **Date**: 2026-12-19
+- **Status**: FIXED (`fix/runtime-dev-debug-notice`)
+- **Module**: `vidocq-runtime-maven-plugin` (`VidocqDevMojo.logDebugAgent`, `JdwpAgent.exposure`)
+- **Symptom**: every `vidocq:dev` session, and every `vidocq dev` of the CLI, starts its child JVM with a JDWP agent
+  on `127.0.0.1:5005`. JDWP has no authentication, and the loopback interface keeps other machines out but not the
+  other accounts of the same machine: on a shared development server, CI runner or workstation, another user who
+  attaches runs code as the developer, with their files and credentials. The goal announced the agent as
+  `Debug agent (JDWP) on port 5005, host 127.0.0.1 — attach any time`, which said nothing of who can attach nor how
+  to turn it off, and the documentation presented the loopback host as "this machine only".
+- **Minimal repro**: `VidocqDevMojoTest.theAgentIsAnnouncedWithItsHostTheRiskAndTheKeyThatTurnsItOff`: the
+  announcement of an agent on the default host had no word of the risk nor of `vidocq.dev.debug`.
+- **Cause**: the loopback default, chosen to keep the network out, was taken for enough; nothing told the developer
+  that it is not per user.
+- **Fix**: the agent stays on by default, on `127.0.0.1`. Its announcement now ends with `JDWP has no
+  authentication: any local user can attach and run code as you. Turn it off with -Dvidocq.dev.debug=false.`; the
+  warning of a host open to the network (`JdwpAgent.exposure`, shared with `vidocq:run`) says the agent has no
+  authentication and that whoever connects, from this machine or any other, can run any code. `vidocq.dev.debug=false`
+  already left the agent out of the child's command line and the announcement out of the log; the tests now hold
+  both, and the plugin descriptor test holds the property and its `true` default. The Maven plugin, CLI and
+  configuration pages say who can attach and how to turn the agent off, and `config-user-keys.properties` describes
+  `vidocq.dev.debug`, a Maven property that `vidocq.properties` does not set.
 
 ## BUG-20261218-03 — On Chappe, the REST stack ignored what the `Application` lists
 
