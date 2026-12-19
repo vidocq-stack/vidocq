@@ -80,24 +80,24 @@ public final class FilterRegistry {
     public void addDynamicFeature(jakarta.ws.rs.container.DynamicFeature df) { dynamicFeatures.add(df); }
     public List<jakarta.ws.rs.container.DynamicFeature> dynamicFeatures() { return dynamicFeatures; }
 
-    /** §6.5.5: registers an instance as a filter/interceptor bound to
-     *  a specific resource method (dynamic binding). */
-    public void registerDynamic(Object instance, java.lang.reflect.Method target) {
+    /** §6.5.3: registers an instance as a filter/interceptor bound to one resource method, its resource class and its
+     *  Java method (dynamic binding). */
+    public void registerDynamic(Object instance, Class<?> resourceClass, java.lang.reflect.Method target) {
         if (instance instanceof ContainerRequestFilter r) {
-            requestFilters.add(FilterEntry.dynamicFor(r, target));
+            requestFilters.add(FilterEntry.dynamicFor(r, resourceClass, target));
             requestFilters.sort(Comparator.comparingInt(FilterEntry::priority));
             splitRequestFilters();
         }
         if (instance instanceof ContainerResponseFilter r) {
-            responseFilters.add(FilterEntry.dynamicFor(r, target));
+            responseFilters.add(FilterEntry.dynamicFor(r, resourceClass, target));
             responseFilters.sort(Comparator.comparingInt(FilterEntry<ContainerResponseFilter>::priority).reversed());
         }
         if (instance instanceof ReaderInterceptor r) {
-            readerInterceptors.add(FilterEntry.dynamicFor(r, target));
+            readerInterceptors.add(FilterEntry.dynamicFor(r, resourceClass, target));
             readerInterceptors.sort(Comparator.comparingInt(FilterEntry::priority));
         }
         if (instance instanceof WriterInterceptor r) {
-            writerInterceptors.add(FilterEntry.dynamicFor(r, target));
+            writerInterceptors.add(FilterEntry.dynamicFor(r, resourceClass, target));
             writerInterceptors.sort(Comparator.comparingInt(FilterEntry::priority));
         }
     }
@@ -219,7 +219,7 @@ public final class FilterRegistry {
             }
             registered.addAll(context.registered());
         }
-        registered.forEach(component -> registerDynamic(component, m));
+        registered.forEach(component -> registerDynamic(component, c, m));
     }
 
     public void addContextResolver(ContextResolver<?> r) { contextResolvers.add(r); }

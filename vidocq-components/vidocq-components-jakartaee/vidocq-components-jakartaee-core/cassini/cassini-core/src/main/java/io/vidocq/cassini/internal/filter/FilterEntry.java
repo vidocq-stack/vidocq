@@ -43,7 +43,8 @@ public record FilterEntry<T>(
         int priority,
         boolean preMatching,
         Set<Class<? extends Annotation>> nameBindings,
-        java.lang.reflect.Method dynamicTarget) {
+        java.lang.reflect.Method dynamicTarget,
+        Class<?> dynamicClass) {
 
     public static final int DEFAULT_PRIORITY = 5000;
 
@@ -61,7 +62,7 @@ public record FilterEntry<T>(
         ProviderDescriptor described = described(registeredClass);
         if (described != null) {
             return new FilterEntry<>(instance, described.providerClass(), priorityOf(described),
-                    described.preMatching(), Set.copyOf(described.nameBindings()), null);
+                    described.preMatching(), Set.copyOf(described.nameBindings()), null, null);
         }
         // §6: a filter provided by a CDI BeanProvider is a client proxy (e.g.
         // JwtAuthenticationFilter_ClientProxy extends JwtAuthenticationFilter). @Provider /
@@ -75,21 +76,25 @@ public record FilterEntry<T>(
         if (p != null) prio = p.value();
         boolean pre = cls.getAnnotation(jakarta.ws.rs.container.PreMatching.class) != null;
         Set<Class<? extends Annotation>> bindings = collectNameBindings(cls);
-        return new FilterEntry<>(instance, cls, prio, pre, bindings, null);
+        return new FilterEntry<>(instance, cls, prio, pre, bindings, null, null);
     }
 
-    /** §6.5.5: creates an entry bound to a specific target method (DynamicFeature). */
-    public static <T> FilterEntry<T> dynamicFor(T instance, java.lang.reflect.Method target) {
+    /**
+     * §6.5.3: creates an entry bound to one resource method, its resource class and its Java method (DynamicFeature).
+     * Bound by the Java method alone, two resource classes that inherit it each ran the filters registered for the
+     * other (vidocq-security-scans#181).
+     */
+    public static <T> FilterEntry<T> dynamicFor(T instance, Class<?> resourceClass, java.lang.reflect.Method target) {
         ProviderDescriptor described = described(instance.getClass());
         if (described != null) {
             return new FilterEntry<>(instance, described.providerClass(), priorityOf(described), false, Set.of(),
-                    target);
+                    target, resourceClass);
         }
         Class<?> cls = providerClass(instance.getClass());
         int prio = DEFAULT_PRIORITY;
         Priority p = cls.getAnnotation(Priority.class);
         if (p != null) prio = p.value();
-        return new FilterEntry<>(instance, cls, prio, false, Set.of(), target);
+        return new FilterEntry<>(instance, cls, prio, false, Set.of(), target, resourceClass);
     }
 
     /**
@@ -136,7 +141,7 @@ public record FilterEntry<T>(
     public boolean appliesTo(AnnotatedElement method, AnnotatedElement implementation, AnnotatedElement declaringClass) {
         // §6.5.5: dynamic binding — applies strictly to the target method.
         if (dynamicTarget != null) {
-            return dynamicTarget.equals(method) || dynamicTarget.equals(implementation);
+            return boundTo(declaringClass) && (dynamicTarget.equals(method) || dynamicTarget.equals(implementation));
         }
         if (nameBindings.isEmpty()) return true; // no binding → global
         Set<Class<? extends Annotation>> owned = new HashSet<>();
@@ -156,11 +161,12 @@ public record FilterEntry<T>(
         List<ResourceMethod.BindingSite> sites = route.boundAlsoBy();
         if (sites.isEmpty()) return appliesTo(route.javaMethod(), route.implementationMethod(), route.beanClass());
         if (dynamicTarget != null) {
-            if (dynamicTarget.equals(route.javaMethod()) || dynamicTarget.equals(route.implementationMethod())) {
+            if (boundTo(route.beanClass())
+                    && (dynamicTarget.equals(route.javaMethod()) || dynamicTarget.equals(route.implementationMethod()))) {
                 return true;
             }
             for (var site : sites) {
-                if (dynamicTarget.equals(site.method())) return true;
+                if (boundTo(site.resourceClass()) && dynamicTarget.equals(site.method())) return true;
             }
             return false;
         }
@@ -174,6 +180,11 @@ public record FilterEntry<T>(
             collectAnnotationsOfType(site.method(), owned);
         }
         return ownsAll(owned);
+    }
+
+    /** Whether a dynamic entry was registered for the resource class {@code resourceClass}; any, for an entry without one. */
+    private boolean boundTo(Object resourceClass) {
+        return dynamicClass == null || dynamicClass.equals(resourceClass);
     }
 
     /** Whether {@code owned}, with the name bindings of the Application subclass, holds every name binding of this filter. */

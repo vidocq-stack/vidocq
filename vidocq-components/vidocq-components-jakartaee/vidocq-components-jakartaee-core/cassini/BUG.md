@@ -2082,3 +2082,34 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   parameters of a `Content-Disposition` are split as tokens and quoted-strings, quoted pairs unescaped, the first of a
   name winning. The writer escapes `"` and `\` as quoted pairs, refuses a header line with a CR or a LF and a
   boundary RFC 2046 does not allow, with an `IllegalArgumentException`.
+
+## BUG-20261218-09 — A filter a DynamicFeature registered ran for every resource class inheriting the method
+
+- **Date**: 2026-12-18
+- **Status**: FIXED (fix/cassini-dynamic-binding-and-type-variables)
+- **Severity**: low (filters run where they were not registered; vidocq-security-scans#181)
+- **Symptom**: the features run once per resource class and method, but `FilterRegistry.registerDynamic` bound what
+  they registered to the Java method alone. Two resource classes inheriting the same method each ran the filters and
+  interceptors registered for the other: a role check a feature read on one class also applied to the other (stricter
+  for Cervantes's class roles, but any filter that changes the request applied where it was not meant to).
+- **Minimal repro**: `DynamicBindingPerClassTest`: `First` and `Second` inherit `Base.get()`; each got the response
+  filter and the writer interceptor registered for both (`[Second, First]`).
+- **Cause**: `FilterEntry.dynamicTarget` held the `Method`, not the resource class.
+- **Fix**: a dynamic entry holds its resource class too (`FilterEntry.dynamicFor(instance, resourceClass, method)`),
+  and binds a route only for that class, the classes a sub-resource locator declares included.
+
+## BUG-20261218-10 — A parameter typed by a type variable made its routes answer 404 or 415
+
+- **Date**: 2026-12-18
+- **Status**: FIXED (fix/cassini-dynamic-binding-and-type-variables)
+- **Severity**: low (a valid resource is not served; vidocq-security-scans#181)
+- **Symptom**: a resource method inherited from a generic class (`GenBase<T>`, `StringResource extends
+  GenBase<String>`) whose parameter is typed `T` was read with the erased type `Object`: a `@PathParam` or
+  `@QueryParam` could not be converted, so every route answered `404`, and no reader took the entity, a `415`.
+- **Minimal repro**: `TypeVariableParameterTest` (path, query and entity parameters, for `String` and `Integer`).
+- **Cause**: `MethodParameters` read the types of a method once, by its declaring class, whatever resource class
+  inherited it.
+- **Fix**: `MethodParameters.of(method, resourceClass)` resolves the type variables of the parameters and of the
+  return type against the resource class (its generic superclasses and interfaces, through variables bound to other
+  variables), and caches them by resource class; a method without a type variable stays shared. The argument
+  resolution, the entity read and the response pipeline ask it with the route's resource class.

@@ -34,6 +34,9 @@ public class UserResource {
 }
 ----
 
+[#type-variables]
+A resource method inherited from a generic class or interface, `class GenBase<T> { @POST String post(T body) }`, takes in each resource class the types that class binds [.tag-new]#NEW#: in `@Path("strings") class StringResource extends GenBase<String>` the entity is a `String`, in `@Path("numbers") class NumberResource extends GenBase<Integer>` an `Integer`, and so are a `@PathParam` or a `@QueryParam` of type `T`, and a `List<T>`. Up to 0.5.0 such a parameter was read as an `Object`: every route of the method answered `404`, or `415` for its entity (BUG-20261218-10).
+
 [#locator-classes]
 === The class a locator returns
 
@@ -260,6 +263,9 @@ A resource method that a sub-resource locator leads to is filtered as any resour
 A `DynamicFeature` (§6.5.3) runs once for each resource method: at startup for the methods the scan finds, and at the first request that reaches a method of a class a locator returns as `Object`, which no scan can know. A method that several locators lead to is configured once, so the filters a feature binds to it run once. A locator is not a resource method: no feature runs for it.
 
 Behaviour change:: Up to 0.4.0-RC2, a resource method reached through a locator that returns `Object` ran neither the request filters nor the response filters, global or bound (CASSINI-050). With a locator that returns a typed sub-resource, the post-matching request filters ran before the locators, and the response to a locator's failure went through the filters bound to the method the locator would have led to (CASSINI-051). A `DynamicFeature` never ran for a class a locator returns as `Object`, ran once per locator for a method several typed locators lead to, binding its filters as many times, and ran for each locator that returns `Object`, with `Object` as the resource class (CASSINI-052).
+
+[#dynamic-binding]
+What a `DynamicFeature` registers for a resource method is bound to that resource method: its resource class and its Java method [.tag-new]#NEW#. Two resource classes that inherit the same method each run the filters and interceptors registered for them alone; up to 0.5.0 each ran the ones registered for the other too, a check a feature read on one class applied to both (BUG-20261218-09).
 
 [#dynamic-feature-failure]
 A `DynamicFeature` that throws, or registers a class Cassini cannot make with a public constructor without arguments, leaves no method open [.tag-new]#NEW#: the filters the features registered for the method are bound only once every feature ran without failing. At startup the stack does not build, with an `IllegalStateException` that names the feature and the method; for a method first met at a request, through a locator that returns `Object`, the request fails with a `500` and the next one runs the features again. Up to 0.5.0, the failure was swallowed and the method marked configured: a method whose security feature threw, a role check say, was served with no check for the life of the application, and a filter class that could not be made was left out (BUG-20261215-03).

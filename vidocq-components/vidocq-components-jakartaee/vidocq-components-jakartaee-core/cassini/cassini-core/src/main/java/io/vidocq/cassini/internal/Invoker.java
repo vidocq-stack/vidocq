@@ -420,7 +420,7 @@ public final class Invoker {
             this.match = match;
             this.request = request;
             this.route = route;
-            this.declared = MethodParameters.of(route.javaMethod());
+            this.declared = MethodParameters.of(route.javaMethod(), route.beanClass());
         }
 
         /** Records a failure no mapper handled: thrown as it is when it is an {@link Exception},

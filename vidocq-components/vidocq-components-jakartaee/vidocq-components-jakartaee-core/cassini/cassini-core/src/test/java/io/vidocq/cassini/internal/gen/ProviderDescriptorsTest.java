@@ -255,7 +255,7 @@ class ProviderDescriptorsTest {
     void aDynamicallyBoundFilterTakesItsPriorityFromItsDescriptor() throws NoSuchMethodException {
         ProviderDescriptors.register(descriptor(Described.class, 42, null, true, Map.of()));
 
-        FilterEntry<?> entry = FilterEntry.dynamicFor(new DescribedProxy(), Object.class.getMethod("toString"));
+        FilterEntry<?> entry = FilterEntry.dynamicFor(new DescribedProxy(), Object.class, Object.class.getMethod("toString"));
 
         assertEquals(42, entry.priority());
         assertSame(Described.class, entry.implClass());

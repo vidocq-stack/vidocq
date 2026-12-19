@@ -39,6 +39,8 @@ import java.lang.reflect.Executable;
 import java.lang.reflect.Parameter;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
+import java.lang.reflect.TypeVariable;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -66,23 +68,36 @@ final class MethodParameters {
         }
     };
 
+    /** The parameters of a method whose types use type variables, by resource class: the class binds them. */
+    private static final ClassValue<Map<Executable, MethodParameters>> BY_RESOURCE_CLASS = new ClassValue<>() {
+        @Override
+        protected Map<Executable, MethodParameters> computeValue(Class<?> type) {
+            return new ConcurrentHashMap<>();
+        }
+    };
+
     private final Param[] params;
     private final int suspended;
     private final int sseSink;
     private final boolean encoded;
     private final java.lang.annotation.Annotation[] annotations;
     private final java.lang.reflect.Type genericReturnType;
+    /** Whether a parameter or the return type uses a type variable, which a resource class may bind. */
+    private final boolean typeVariables;
 
-    private MethodParameters(Executable executable) {
+    private MethodParameters(Executable executable, Map<TypeVariable<?>, Type> bindings) {
         encoded = executable.isAnnotationPresent(jakarta.ws.rs.Encoded.class);
         annotations = executable.getAnnotations();
-        genericReturnType = executable instanceof java.lang.reflect.Method m ? m.getGenericReturnType() : null;
+        Type returned = executable instanceof java.lang.reflect.Method m ? m.getGenericReturnType() : null;
+        genericReturnType = returned == null ? null : resolve(returned, bindings);
+        boolean variables = returned != null && hasTypeVariable(returned);
         Parameter[] declared = executable.getParameters();
         params = new Param[declared.length];
         int suspendedAt = -1;
         int sseSinkAt = -1;
         for (int i = 0; i < declared.length; i++) {
-            Param p = new Param(declared[i]);
+            variables |= hasTypeVariable(declared[i].getParameterizedType());
+            Param p = new Param(declared[i], bindings);
             params[i] = p;
             if (suspendedAt < 0 && p.source == Source.SUSPENDED && AsyncResponse.class.isAssignableFrom(p.type)) {
                 suspendedAt = i;
@@ -91,11 +106,104 @@ final class MethodParameters {
         }
         suspended = suspendedAt;
         sseSink = sseSinkAt;
+        typeVariables = variables;
     }
 
     /** The parameters of {@code executable}, read on the first call and shared afterwards. */
     static MethodParameters of(Executable executable) {
-        return BY_CLASS.get(executable.getDeclaringClass()).computeIfAbsent(executable, MethodParameters::new);
+        return BY_CLASS.get(executable.getDeclaringClass())
+                .computeIfAbsent(executable, e -> new MethodParameters(e, Map.of()));
+    }
+
+    /**
+     * The parameters of {@code executable} as a resource method of {@code resourceClass}: a type variable of a generic
+     * class or interface it inherits the method from ({@code GenBase<T>}) takes the type {@code resourceClass} binds
+     * it to ({@code extends GenBase<String>}), for the parameters and the return type. Read as {@code Object}, such a
+     * parameter made every route of the method a 404, its entity a 415 (vidocq-security-scans#181). A method without
+     * a type variable is shared by every resource class, as {@link #of(Executable)} gives it.
+     */
+    static MethodParameters of(Executable executable, Class<?> resourceClass) {
+        MethodParameters declared = of(executable);
+        if (!declared.typeVariables || resourceClass == null || resourceClass == executable.getDeclaringClass()) {
+            return declared;
+        }
+        return BY_RESOURCE_CLASS.get(resourceClass)
+                .computeIfAbsent(executable, e -> new MethodParameters(e, bindings(resourceClass)));
+    }
+
+    /** The type each type variable of the classes and interfaces above {@code type} is bound to, through it. */
+    private static Map<TypeVariable<?>, Type> bindings(Class<?> type) {
+        Map<TypeVariable<?>, Type> out = new HashMap<>();
+        for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
+            bind(c.getGenericSuperclass(), out);
+            for (Type implemented : c.getGenericInterfaces()) bindInterface(implemented, out);
+        }
+        return out;
+    }
+
+    private static void bindInterface(Type implemented, Map<TypeVariable<?>, Type> out) {
+        bind(implemented, out);
+        Class<?> raw = Param.rawOf(implemented, null);
+        if (raw == null) return;
+        for (Type above : raw.getGenericInterfaces()) bindInterface(above, out);
+    }
+
+    /** Binds the type variables of the class {@code supertype} parameterizes to its type arguments. */
+    private static void bind(Type supertype, Map<TypeVariable<?>, Type> out) {
+        if (!(supertype instanceof ParameterizedType p) || !(p.getRawType() instanceof Class<?> raw)) return;
+        TypeVariable<?>[] variables = raw.getTypeParameters();
+        Type[] arguments = p.getActualTypeArguments();
+        for (int i = 0; i < variables.length && i < arguments.length; i++) out.putIfAbsent(variables[i], arguments[i]);
+    }
+
+    /** {@code type} with the type variables {@code bindings} binds replaced, through the variables they bind to. */
+    static Type resolve(Type type, Map<TypeVariable<?>, Type> bindings) {
+        if (bindings.isEmpty()) return type;
+        if (type instanceof TypeVariable<?> variable) {
+            Type bound = variable;
+            for (int hops = 0; bound instanceof TypeVariable<?> v && bindings.containsKey(v) && hops < 32; hops++) {
+                bound = bindings.get(v);
+            }
+            return bound;
+        }
+        if (type instanceof ParameterizedType p && hasTypeVariable(p)) {
+            Type[] arguments = p.getActualTypeArguments().clone();
+            for (int i = 0; i < arguments.length; i++) arguments[i] = resolve(arguments[i], bindings);
+            return new ResolvedType((Class<?>) p.getRawType(), arguments, p.getOwnerType());
+        }
+        return type;
+    }
+
+    private static boolean hasTypeVariable(Type type) {
+        if (type instanceof TypeVariable<?>) return true;
+        if (type instanceof ParameterizedType p) {
+            for (Type argument : p.getActualTypeArguments()) {
+                if (hasTypeVariable(argument)) return true;
+            }
+        }
+        return false;
+    }
+
+    /** A parameterized type whose type arguments a resource class bound; equal to the JDK's for the same type. */
+    private record ResolvedType(Class<?> raw, Type[] arguments, Type owner) implements ParameterizedType {
+        @Override public Type[] getActualTypeArguments() { return arguments.clone(); }
+        @Override public Type getRawType() { return raw; }
+        @Override public Type getOwnerType() { return owner; }
+
+        @Override public boolean equals(Object other) {
+            return other instanceof ParameterizedType p && raw.equals(p.getRawType())
+                    && java.util.Objects.equals(owner, p.getOwnerType())
+                    && java.util.Arrays.equals(arguments, p.getActualTypeArguments());
+        }
+
+        @Override public int hashCode() {
+            return java.util.Arrays.hashCode(arguments) ^ java.util.Objects.hashCode(owner) ^ raw.hashCode();
+        }
+
+        @Override public String toString() {
+            return raw.getName() + java.util.Arrays.stream(arguments).map(Type::getTypeName)
+                    .collect(java.util.stream.Collectors.joining(", ", "<", ">"));
+        }
     }
 
     int size() {
@@ -146,10 +254,10 @@ final class MethodParameters {
         private final String defaultValue;
         private final boolean encoded;
 
-        private Param(Parameter parameter) {
+        private Param(Parameter parameter, Map<TypeVariable<?>, Type> bindings) {
             this.parameter = parameter;
-            this.type = parameter.getType();
-            this.genericType = parameter.getParameterizedType();
+            this.genericType = resolve(parameter.getParameterizedType(), bindings);
+            this.type = rawOf(genericType, parameter.getType());
             this.element = ParamValueConverter.isListLike(type) ? elementOf(genericType) : type;
             this.annotations = parameter.getAnnotations();
             Annotation from = null;
@@ -253,6 +361,13 @@ final class MethodParameters {
                 case MatrixParam m -> m.value();
                 case null, default -> null;
             };
+        }
+
+        /** The class of {@code type}: itself, the raw class of a parameterized type, or {@code fallback}. */
+        static Class<?> rawOf(Type type, Class<?> fallback) {
+            if (type instanceof Class<?> c) return c;
+            if (type instanceof ParameterizedType p && p.getRawType() instanceof Class<?> c) return c;
+            return fallback;
         }
 
         private static Class<?> elementOf(Type t) {

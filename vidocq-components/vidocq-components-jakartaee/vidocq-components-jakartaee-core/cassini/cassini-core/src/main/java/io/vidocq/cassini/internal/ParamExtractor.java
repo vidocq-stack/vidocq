@@ -163,7 +163,7 @@ public final class ParamExtractor {
     }
 
     public static ResolvedArgs resolve(ResourceMethod route, MatchResult match, CassiniHttpExchange request) {
-        MethodParameters declared = MethodParameters.of(route.javaMethod());
+        MethodParameters declared = MethodParameters.of(route.javaMethod(), route.beanClass());
         Object[] args = new Object[declared.size()];
         int bodyIndex = -1;
         boolean methodEncoded = declared.encoded() || classEncoded(route.beanClass());

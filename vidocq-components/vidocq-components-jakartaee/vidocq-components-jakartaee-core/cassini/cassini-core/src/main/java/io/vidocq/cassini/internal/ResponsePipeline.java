@@ -113,7 +113,7 @@ final class ResponsePipeline {
         Annotation[] explicit = result instanceof io.vidocq.cassini.internal.runtime.CassiniResponse cr
                 ? cr.entityAnnotations() : null;
         if (route.javaMethod() == null) return explicit;
-        Annotation[] methodAnns = MethodParameters.of(route.javaMethod()).annotations();
+        Annotation[] methodAnns = MethodParameters.of(route.javaMethod(), route.beanClass()).annotations();
         // a filter receives this array (getEntityAnnotations): never the shared one
         if (explicit == null || explicit.length == 0) return methodAnns.clone();
         Annotation[] merged = java.util.Arrays.copyOf(methodAnns, methodAnns.length + explicit.length);
@@ -292,7 +292,7 @@ final class ResponsePipeline {
         if (result instanceof jakarta.ws.rs.core.Response jr) {
             return fromJaxRs(jr, route, chosen);
         }
-        MethodParameters method = MethodParameters.of(route.javaMethod());
+        MethodParameters method = MethodParameters.of(route.javaMethod(), route.beanClass());
         return writeEntity(result, method.genericReturnType(), method.annotations().clone(), chosen,
                 new Head(200, Map.of()), route, Invoker.currentRequest());
     }
@@ -387,7 +387,7 @@ final class ResponsePipeline {
      *  to MBW / WriterInterceptorContext is that of the real entity, not Response.class. */
     private static Type entityGenericType(Object entity, ResourceMethod route) {
         if (route == null) return entity.getClass();
-        Type ret = MethodParameters.of(route.javaMethod()).genericReturnType();
+        Type ret = MethodParameters.of(route.javaMethod(), route.beanClass()).genericReturnType();
         return ret == jakarta.ws.rs.core.Response.class ? entity.getClass() : ret;
     }
 
@@ -398,7 +398,7 @@ final class ResponsePipeline {
             Annotation[] entAnns = cr.entityAnnotations();
             if (entAnns != null && entAnns.length > 0) return entAnns;
         }
-        return route == null ? new Annotation[0] : MethodParameters.of(route.javaMethod()).annotations().clone();
+        return route == null ? new Annotation[0] : MethodParameters.of(route.javaMethod(), route.beanClass()).annotations().clone();
     }
 
     /**
