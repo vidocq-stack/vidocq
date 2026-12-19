@@ -26,7 +26,6 @@ import jakarta.json.JsonString;
 import jakarta.json.JsonValue;
 
 import java.util.AbstractList;
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -49,15 +48,16 @@ public final class ChampollionJsonArray extends AbstractList<JsonValue> implemen
     /**
      * A copy of {@code source} that a JSON Patch changes in place during one {@code apply}, through
      * {@link #draftItems()} (BUG-20261210-65). A draft never leaves the {@code apply} that made it: the patch hands
-     * back an array made with {@link #of} instead.
+     * back an array made with {@link #of} instead. Its items are held in chunks, so that an insertion or a removal
+     * at a low index moves a chunk, not the whole array (BUG-20261219-35); {@code steps} counts the work.
      */
-    static ChampollionJsonArray draftOf(List<? extends JsonValue> source) {
-        return new ChampollionJsonArray(new ArrayList<>(source));
+    static ChampollionJsonArray draftOf(List<? extends JsonValue> source, ChunkedItems.Steps steps) {
+        return new ChampollionJsonArray(new ChunkedItems(source, steps));
     }
 
     /** Whether this array is a draft of {@link #draftOf}: its items are a list only the patch holds. */
     boolean isDraft() {
-        return values instanceof ArrayList;
+        return values instanceof ChunkedItems;
     }
 
     /** The items of a draft, which its patch changes in place; those of any other array refuse a change. */

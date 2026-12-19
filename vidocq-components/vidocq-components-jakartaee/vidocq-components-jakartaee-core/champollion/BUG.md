@@ -6,6 +6,30 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261219-35 — JSON-P: a JSON Patch that adds to or removes from the front of a wide array moves the whole array each time
+
+- **Date**: 2026-12-19
+- **Status**: FIXED (branch `fix/champollion-json-patch-cost`).
+- **Module**: `champollion-jsonp` (`ChampollionJsonArray.draftOf`, `ChunkedItems`).
+- **Symptom**: a patch of `N` `add` or `remove` operations at a low index of an array of `W` items cost `N` times `W`
+  reference moves, whatever the number of copies of the array: a patch of a few hundred kilobytes that inserts at
+  `/x/0` over and over, or removes `/x/0` from a wide array of the document, held a CPU for tens of seconds.
+- **Minimal reproduction**: `PatchArrayShiftTest.insertsAtTheFrontOfAWideArrayDoNotMoveItAll` and
+  `removesAtTheFrontOfAWideArrayDoNotMoveItAll`: 5,000 operations at index 0 of an array of 100,000 values; about
+  500,000,000 references moved before the fix (the count of a draft made of one chunk, as the `ArrayList` was).
+- **Cause**: the copy of an array that a patch changes in place (BUG-20261210-65) was an `ArrayList`, whose `add(index)`
+  and `remove(index)` move every item after the index.
+- **Fix**: the copy holds its items in a `ChunkedItems`, a list of chunks of 1,024 items at most: an insertion or a
+  removal moves the items of one chunk, and steps over the chunks before it, which the chunk last read or changed
+  shortens for a walk of the list. A chunk that grows past the limit splits in two, one that empties is dropped.
+  The arrays the patch returns are the immutable ones as before.
+- **Verification**: the tests above, red with the chunk size raised to the width of the array and green with the
+  chunks; `ChunkedItemsTest` (a random sequence of insertions, removals, replacements and reads gives what an
+  `ArrayList` gives, at several chunk sizes); `PatchArrayShiftTest.aPatchOverWideArraysAppliesAsItsOperationsOneByOne`
+  (random patches over arrays wider than a chunk give what their operations give one by one through the public pointer).
+
+---
+
 ## BUG-20261219-34 — JSON-P: a JSON Patch walks a wide container again each time its only deepest child leaves
 
 - **Date**: 2026-12-19

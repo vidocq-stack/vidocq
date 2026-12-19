@@ -52,9 +52,17 @@ final class PatchDrafts {
     /** The references copied into drafts and out of them, for a test. */
     private long copied;
 
+    /** The work done moving the items of the array drafts, for a test (BUG-20261219-35). */
+    private final ChunkedItems.Steps steps = new ChunkedItems.Steps();
+
     /** The references copied so far into drafts, and from drafts into immutable containers. */
     long copied() {
         return copied;
+    }
+
+    /** The references moved and the chunks stepped over by insertions and removals in the array drafts so far. */
+    long steps() {
+        return steps.count();
     }
 
     static boolean isDraft(JsonValue value) {
@@ -71,7 +79,7 @@ final class PatchDrafts {
         }
         if (value instanceof JsonArray array) {
             copied += array.size();
-            return ChampollionJsonArray.draftOf(array);
+            return ChampollionJsonArray.draftOf(array, steps);
         }
         return value;
     }
