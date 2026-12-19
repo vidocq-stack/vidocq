@@ -49,6 +49,7 @@ final class H2TestConnection implements AutoCloseable {
     static final int TYPE_GOAWAY = 0x7;
     static final int TYPE_WINDOW_UPDATE = 0x8;
     static final int TYPE_CONTINUATION = 0x9;
+    private static final int SETTINGS_INITIAL_WINDOW_SIZE = 0x4;
     static final int FLAG_END_STREAM = 0x1;
     static final int FLAG_ACK = 0x1;
     static final int FLAG_END_HEADERS = 0x4;
@@ -127,6 +128,9 @@ final class H2TestConnection implements AutoCloseable {
     /** The connection window the server opened to the client: what it may send before it reads another WINDOW_UPDATE. */
     private int connectionWindow = 65_535;
 
+    /** The SETTINGS_INITIAL_WINDOW_SIZE the server announced: the window it gives each stream to send on. */
+    private int streamWindow = 65_535;
+
     private final DataInputStream in;
     private DataOutputStream out;
     private final HpackDecoder decoder = new HpackDecoder(4096, 64 * 1024);
@@ -154,7 +158,10 @@ final class H2TestConnection implements AutoCloseable {
         h2.preface();
         h2.frame(TYPE_SETTINGS, 0, 0, settings);
         h2.flush();
-        for (int i = 0; i < 2; i++) h2.read(); // the server's SETTINGS and its ACK of ours
+        for (int i = 0; i < 2; i++) { // the server's SETTINGS and its ACK of ours
+            Frame f = h2.read();
+            if (f.type() == TYPE_SETTINGS && (f.flags() & FLAG_ACK) == 0) h2.readServerSettings(f.payload());
+        }
         h2.frame(TYPE_SETTINGS, FLAG_ACK, 0, new byte[0]);
         // The server opens its connection window once it acknowledged our SETTINGS, before it reads anything more: its
         // answer to a PING comes after that WINDOW_UPDATE.
@@ -178,6 +185,20 @@ final class H2TestConnection implements AutoCloseable {
     /** The connection window the server opened to the client, once the connection was open. */
     int connectionWindow() {
         return connectionWindow;
+    }
+
+    /** The stream window the server announced to the client, its SETTINGS_INITIAL_WINDOW_SIZE. */
+    int streamWindow() {
+        return streamWindow;
+    }
+
+    private void readServerSettings(byte[] payload) {
+        var settings = ByteBuffer.wrap(payload);
+        while (settings.remaining() >= 6) {
+            int id = settings.getShort() & 0xFFFF;
+            int value = settings.getInt();
+            if (id == SETTINGS_INITIAL_WINDOW_SIZE) streamWindow = value;
+        }
     }
 
     /** The bytes the server sent that wait to be read, none of them consumed. */

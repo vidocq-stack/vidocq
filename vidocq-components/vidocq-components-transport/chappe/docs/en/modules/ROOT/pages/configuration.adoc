@@ -573,7 +573,7 @@ These values of the server are fixed in a Vidocq application:
 | The requests in progress have that long to end.
 |===
 
-Three limits have a key [.tag-new]#NEW#, which applies to every listener, each on its own:
+Five limits have a key [.tag-new]#NEW#, which applies to every listener, each on its own:
 
 [cols="3,2,5"]
 |===
@@ -587,6 +587,14 @@ Three limits have a key [.tag-new]#NEW#, which applies to every listener, each o
 | `1000`
 | The most connections one client address (an IPv4 address, an IPv6 /64) holds on a listener at once; past it its new connections are closed at once, so one host cannot take every connection of `vidocq.http.max-connections`. `-1` for no limit; `0` and below `-1` fail the start. The proxies a listener trusts (`vidocq.http.proxy.trusted`) are exempt: a proxy's address carries every client it forwards. xref:reference.adoc#connection-limit[Details]
 
+| `vidocq.http.http2-connection-window`
+| `1048576`
+| The HTTP/2 receive window of each connection, in bytes: the request body a client may send on all its streams together before the application reads it. An upload on one connection is limited to about this window per round trip, and the worst case of memory is this window times `vidocq.http.max-connections`. From `65535` to `2147483647`, and at least `vidocq.http.http2-stream-window`. `262140` is the default of the releases before it was configurable. xref:reference.adoc#http2-receive-windows[Details]
+
+| `vidocq.http.http2-stream-window`
+| `524288`
+| The HTTP/2 receive window of each stream, in bytes, announced to the client as `SETTINGS_INITIAL_WINDOW_SIZE`: the request body one stream may hold unread, and what one upload sends per round trip. A client that overruns it gets `RST_STREAM(FLOW_CONTROL_ERROR)` on that stream. From `65535` to `2147483647`, and at most `vidocq.http.http2-connection-window`: set both when you set one past the other's default. `65535` is the default of the releases before it was configurable. xref:reference.adoc#http2-receive-windows[Details]
+
 | `vidocq.http.stream-idle-timeout`
 | `PT5M`
 | How long a gRPC call over HTTP/2 may wait for its client's next message while no data moves on its stream either way, as an ISO-8601 duration. `PT0S` for no bound. Raise it for streaming calls that stay silent longer. xref:reference.adoc#timeouts[Details]
@@ -594,7 +602,7 @@ Three limits have a key [.tag-new]#NEW#, which applies to every listener, each o
 
 What each of them covers exactly: xref:reference.adoc#timeouts[Timeouts] and xref:reference.adoc#request-body-limits[Request body limits]. To accept larger uploads, send them in parts, or run <<standalone,Chappe from a `main`>>, where each value is a method.
 
-HTTP/2 has no key either: the server speaks it to a client that asks for it, over HTTPS (negotiated during the handshake) and over plain HTTP (when the client starts with it).
+Nothing turns HTTP/2 on or off, apart from the windows above: the server speaks it to a client that asks for it, over HTTPS (negotiated during the handshake) and over plain HTTP (when the client starts with it).
 
 [#http-filters]
 === Compression and access log
@@ -810,6 +818,14 @@ server.start();
 | `maxConnectionsPerAddress(int)` [.tag-new]#NEW#
 | 1,000
 | The most connections one client address (an IPv4 address, an IPv6 /64) holds at once; past it its new connections are closed once accepted. `-1`: no limit. xref:reference.adoc#connection-limit[Details]
+
+| `http2ConnectionWindow(int)` [.tag-new]#NEW#
+| 1 MiB
+| Over HTTP/2, the request body a client may send on all the streams of a connection together before your handlers read it, in bytes, 65,535 to 2^31-1, at least `http2StreamWindow`. An upload is limited to about this window per round trip, and the worst case of memory is this window times `maxConnections`. xref:reference.adoc#http2-receive-windows[Details]
+
+| `http2StreamWindow(int)` [.tag-new]#NEW#
+| 512 KiB
+| Over HTTP/2, the request body a client may send on one stream before your handler reads it, in bytes, 65,535 to 2^31-1, at most `http2ConnectionWindow`: announced as `SETTINGS_INITIAL_WINDOW_SIZE`. The previous defaults were 256 KiB and 64 KiB: xref:reference.adoc#http2-receive-windows[how to restore them]. xref:reference.adoc#http2-receive-windows[Details]
 
 | `exemptFromAddressLimit(Predicate<InetAddress>)` [.tag-new]#NEW#
 | none

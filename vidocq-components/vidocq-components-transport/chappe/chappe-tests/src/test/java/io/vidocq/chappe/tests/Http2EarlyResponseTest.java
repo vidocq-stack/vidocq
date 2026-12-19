@@ -92,12 +92,13 @@ class Http2EarlyResponseTest {
     void lateDataOnTheResetStreamIsIgnoredButCountsAgainstTheConnectionWindow() throws Exception {
         try (var h2 = H2TestConnection.open(server.port())) {
             earlyResponse(h2);
-            h2.data(1, false, new byte[16_384]); // already in flight when the reset arrived
-            h2.data(1, false, new byte[16_384]);
-            h2.data(1, true, new byte[7_232]);
+            for (int frame = 0; frame < 8; frame++)
+                h2.data(1, false, new byte[16_384]); // in flight when the reset arrived
+            h2.data(1, true, new byte[16_384]);
             h2.flush();
-            // 3 + 32,768 discarded bytes take the connection window under its threshold: credited back.
-            assertTrue(h2.await(TYPE_WINDOW_UPDATE, 0).windowIncrement() >= 32_768);
+            // 147,456 discarded bytes take the owed credit past its threshold, an eighth of the 1 MiB connection
+            // window: credited back.
+            assertTrue(h2.await(TYPE_WINDOW_UPDATE, 0).windowIncrement() >= 131_072);
             h2.headers(3, true, requestHeaders("GET", "/"));
             h2.flush();
             assertEquals(new Reply("200", "early"), h2.reply(3));

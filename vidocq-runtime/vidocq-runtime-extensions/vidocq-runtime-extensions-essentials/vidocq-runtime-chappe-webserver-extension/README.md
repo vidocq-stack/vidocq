@@ -122,6 +122,12 @@ vidocq.http.max-connections=10000
 vidocq.http.max-connections-per-address=1000
 # how long a gRPC call over HTTP/2 may wait for its client while no data moves on its stream; PT0S for no bound
 vidocq.http.stream-idle-timeout=PT5M
+# the HTTP/2 receive window of a connection, in bytes: the request body a client may send on all its streams before
+# the application reads it (1 MiB, Jetty's default); 65535 to 2147483647, at least the stream window
+vidocq.http.http2-connection-window=1048576
+# the HTTP/2 receive window of a stream, in bytes, announced as SETTINGS_INITIAL_WINDOW_SIZE (512 KiB, Jetty's
+# default); 65535 to 2147483647, at most the connection window (262140 and 65535 are the previous defaults)
+vidocq.http.http2-stream-window=524288
 ```
 
 A listener of `vidocq.chappe.listeners` speaks TLS with key material of its own (Vidocq/vidocq#877): the same keys

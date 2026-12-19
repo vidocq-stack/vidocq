@@ -51,7 +51,7 @@ class ServerLimitsTest {
                 .getMessage()
                 .startsWith("vidocq.http.stream-idle-timeout is an ISO-8601 duration"));
         assertEquals(
-                new ServerLimits(20, Duration.ZERO, -1),
+                new ServerLimits(20, Duration.ZERO, -1, 1_048_576, 524_288),
                 ServerLimits.from(TestConfig.of(Map.of(
                         "vidocq.http.max-connections",
                         " 20 ",
@@ -59,5 +59,54 @@ class ServerLimitsTest {
                         "PT0S",
                         "vidocq.http.max-connections-per-address",
                         "-1"))));
+    }
+
+    @Test
+    void theWindowsAreReadAndKeepTheDefaultsWhenUnset() {
+        assertEquals(
+                new ServerLimits(10_000, Duration.ofMinutes(5), 1_000, 4_194_304, 1_048_576),
+                ServerLimits.from(TestConfig.of(Map.of(
+                        "vidocq.http.http2-connection-window", "4194304",
+                        "vidocq.http.http2-stream-window", "1048576"))));
+        assertEquals(1_048_576, ServerLimits.from(TestConfig.of(Map.of())).http2ConnectionWindow());
+        assertEquals(524_288, ServerLimits.from(TestConfig.of(Map.of())).http2StreamWindow());
+    }
+
+    @Test
+    void theWindowsRefuseWhatDoesNotParseOrIsOutOfRange() {
+        var notANumber = TestConfig.of(Map.of("vidocq.http.http2-connection-window", "1MiB"));
+        var negative = TestConfig.of(Map.of("vidocq.http.http2-stream-window", "-1"));
+        var tooSmall = TestConfig.of(Map.of("vidocq.http.http2-stream-window", "65534"));
+        var tooLarge = TestConfig.of(Map.of("vidocq.http.http2-connection-window", "2147483648"));
+
+        assertEquals(
+                "vidocq.http.http2-connection-window is a number of bytes from 65535 to 2147483647, got '1MiB'",
+                assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(notANumber))
+                        .getMessage());
+        assertEquals(
+                "vidocq.http.http2-stream-window is a number of bytes from 65535 to 2147483647, got '-1'",
+                assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(negative))
+                        .getMessage());
+        assertEquals(
+                "vidocq.http.http2-stream-window is a number of bytes from 65535 to 2147483647, got '65534'",
+                assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(tooSmall))
+                        .getMessage());
+        assertEquals(
+                "vidocq.http.http2-connection-window is a number of bytes from 65535 to 2147483647, got"
+                        + " '2147483648'",
+                assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(tooLarge))
+                        .getMessage());
+    }
+
+    @Test
+    void aStreamWindowWiderThanTheConnectionWindowIsRefused() {
+        // the stream window keeps its default, 524288, which a connection window of 100000 cannot hold
+        var wider = TestConfig.of(Map.of("vidocq.http.http2-connection-window", "100000"));
+
+        assertEquals(
+                "vidocq.http.http2-stream-window (524288) must not exceed vidocq.http.http2-connection-window"
+                        + " (100000): set both",
+                assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(wider))
+                        .getMessage());
     }
 }

@@ -55,7 +55,8 @@ import io.vidocq.chappe.api.WebSocketOrigins;
  *   <tr><td>{@code http.proxy.trusted}, {@code http.proxy.headers}</td><td>the reverse proxies {@code default} and
  *       {@code https} trust; {@code listener.<name>.proxy.*} for another listener</td></tr>
  *   <tr><td>{@code http.max-connections}, {@code http.max-connections-per-address},
- *       {@code http.stream-idle-timeout}</td><td>the limits of every listener</td></tr>
+ *       {@code http.stream-idle-timeout}, {@code http.http2-connection-window},
+ *       {@code http.http2-stream-window}</td><td>the limits of every listener</td></tr>
  *   <tr><td>{@code websocket.allowed-origins}, {@code websocket.require-same-scheme}</td><td>the origins a
  *       WebSocket handshake may come from</td></tr>
  *   <tr><td>{@code http.mount.<name>.*}</td><td>the mounts ({@link MountSettings})</td></tr>
@@ -168,8 +169,8 @@ public final class ServerSettings {
 
     /**
      * Sets on {@code builder} the limits every listener applies: {@code http.max-connections},
-     * {@code http.max-connections-per-address} and {@code http.stream-idle-timeout}, Chappe's defaults for those that
-     * are not set.
+     * {@code http.max-connections-per-address}, {@code http.stream-idle-timeout}, {@code http.http2-connection-window}
+     * and {@code http.http2-stream-window}, Chappe's defaults for those that are not set.
      */
     public Server.Builder applyLimits(Server.Builder builder) {
         return limits.applyTo(builder);

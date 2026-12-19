@@ -148,6 +148,24 @@ import javax.net.ssl.SSLContext;
  *     address: exempt the reverse proxies in front with {@code Server.Builder.exemptFromAddressLimit}, or raise the
  *     limit. {@value #UNLIMITED_CONNECTIONS} for no
  *     limit; {@code 0} and anything below {@value #UNLIMITED_CONNECTIONS} are refused
+ * @param http2ConnectionWindow over HTTP/2, the receive window of a connection in bytes: how much request body the
+ *     server lets a client send on all its streams together before the application reads it (default: {@value
+ *     #DEFAULT_HTTP2_CONNECTION_WINDOW}, 1 MiB). The server opens it with a {@code WINDOW_UPDATE} on stream 0 right
+ *     after the client's {@code SETTINGS} is acknowledged, and gives it back as the application reads the bodies (or
+ *     drops them), not as the {@code DATA} arrives: a connection never holds more unread body bytes than this, however
+ *     many streams it opens, and a client that sends past it ends the connection with {@code FLOW_CONTROL_ERROR}. An
+ *     upload on one connection cannot exceed about this window per round trip: raise it for a slow wide-area network,
+ *     lower it for a server with very many connections (the worst case of memory is this window times {@code
+ *     maxConnections}). From {@value #MIN_HTTP2_WINDOW} (the HTTP/2 default, which opens no more) to {@value
+ *     #MAX_HTTP2_WINDOW} (RFC 9113 section 6.9.1), and at least {@code http2StreamWindow}
+ * @param http2StreamWindow over HTTP/2, the receive window of each stream in bytes, announced to the client as {@code
+ *     SETTINGS_INITIAL_WINDOW_SIZE} (default: {@value #DEFAULT_HTTP2_STREAM_WINDOW}, 512 KiB). It bounds what one
+ *     stream holds unread, and what a single upload sends per round trip; it is given back as the application reads
+ *     the body. A client that sends past it gets {@code RST_STREAM(FLOW_CONTROL_ERROR)} on that stream, and the
+ *     connection lives on. A stream whose handler does not read holds its window until the response ends or the stream
+ *     is reset, against the connection window. From {@value #MIN_HTTP2_WINDOW} (the HTTP/2 default) to {@value
+ *     #MAX_HTTP2_WINDOW} (RFC 9113 section 6.9.1), and at most {@code http2ConnectionWindow}: a stream cannot hold more
+ *     than its connection, so a wider stream window is refused
  */
 public record ServerConfig(
         String host,
@@ -166,13 +184,27 @@ public record ServerConfig(
         boolean exposeBuildInfo,
         int maxConnections,
         Duration streamIdleTimeout,
-        int maxConnectionsPerAddress) {
+        int maxConnectionsPerAddress,
+        int http2ConnectionWindow,
+        int http2StreamWindow) {
 
     /** The default {@code maxConnections}. */
     public static final int DEFAULT_MAX_CONNECTIONS = 10_000;
 
     /** The default {@code maxConnectionsPerAddress}: a tenth of the default {@code maxConnections}. */
     public static final int DEFAULT_MAX_CONNECTIONS_PER_ADDRESS = 1_000;
+
+    /** The default {@code http2ConnectionWindow}: 1 MiB, the connection window of Jetty. */
+    public static final int DEFAULT_HTTP2_CONNECTION_WINDOW = 1024 * 1024;
+
+    /** The default {@code http2StreamWindow}: 512 KiB, the stream window of Jetty. */
+    public static final int DEFAULT_HTTP2_STREAM_WINDOW = 512 * 1024;
+
+    /** The least {@code http2ConnectionWindow} or {@code http2StreamWindow}: the HTTP/2 default window, 2^16-1. */
+    public static final int MIN_HTTP2_WINDOW = 65_535;
+
+    /** The most {@code http2ConnectionWindow} or {@code http2StreamWindow}: the largest HTTP/2 window, 2^31-1. */
+    public static final int MAX_HTTP2_WINDOW = Integer.MAX_VALUE;
 
     /** The {@code maxConnections} or {@code maxConnectionsPerAddress} that sets no limit. */
     public static final int UNLIMITED_CONNECTIONS = -1;
@@ -186,7 +218,9 @@ public record ServerConfig(
      * @throws NullPointerException when {@code clientAuth} is {@code null}
      * @throws IllegalArgumentException when {@code clientAuth} is not {@link ClientAuth#NONE} and
      *     {@code sslContext} is {@code null}, when {@code maxDrainSize} is negative, or when {@code maxConnections}
-     *     or {@code maxConnectionsPerAddress} is {@code 0} or below {@value #UNLIMITED_CONNECTIONS}
+     *     or {@code maxConnectionsPerAddress} is {@code 0} or below {@value #UNLIMITED_CONNECTIONS}, when
+     *     {@code http2ConnectionWindow} or {@code http2StreamWindow} is outside {@value #MIN_HTTP2_WINDOW} to
+     *     {@value #MAX_HTTP2_WINDOW}, or when {@code http2StreamWindow} exceeds {@code http2ConnectionWindow}
      */
     public ServerConfig {
         Objects.requireNonNull(clientAuth, "clientAuth");
@@ -196,6 +230,21 @@ public record ServerConfig(
         if (maxDrainSize < 0) throw new IllegalArgumentException("maxDrainSize must be >= 0, got " + maxDrainSize);
         checkConnectionLimit("maxConnections", maxConnections);
         checkConnectionLimit("maxConnectionsPerAddress", maxConnectionsPerAddress);
+        checkHttp2Window("http2ConnectionWindow", http2ConnectionWindow);
+        checkHttp2Window("http2StreamWindow", http2StreamWindow);
+        if (http2StreamWindow > http2ConnectionWindow) {
+            throw new IllegalArgumentException("http2StreamWindow (" + http2StreamWindow
+                    + ") must not exceed http2ConnectionWindow (" + http2ConnectionWindow
+                    + "): a stream cannot hold more than its connection, so the wider window would never be used");
+        }
+    }
+
+    /** Checks an HTTP/2 receive window: at least the HTTP/2 default, at most 2^31-1 (RFC 9113 section 6.9.1). */
+    private static void checkHttp2Window(String name, int window) {
+        if (window < MIN_HTTP2_WINDOW) {
+            throw new IllegalArgumentException(name + " must be between " + MIN_HTTP2_WINDOW + " and "
+                    + MAX_HTTP2_WINDOW + " bytes (RFC 9113 section 6.9.1), got " + window);
+        }
     }
 
     /** Checks a connection limit: positive, or {@value #UNLIMITED_CONNECTIONS} for no limit. */
@@ -204,6 +253,52 @@ public record ServerConfig(
             throw new IllegalArgumentException(
                     name + " must be positive, or " + UNLIMITED_CONNECTIONS + " for no limit, got " + limit);
         }
+    }
+
+    /**
+     * The configuration without {@code http2ConnectionWindow} and {@code http2StreamWindow}, which get their defaults
+     * ({@value #DEFAULT_HTTP2_CONNECTION_WINDOW} and {@value #DEFAULT_HTTP2_STREAM_WINDOW}): the canonical constructor
+     * of the releases before those components.
+     */
+    @SuppressWarnings("java:S107") // the canonical constructor of the previous release, kept for its callers
+    public ServerConfig(
+            String host,
+            int port,
+            int backlog,
+            Duration readTimeout,
+            Duration writeTimeout,
+            Duration idleTimeout,
+            long maxRequestSize,
+            int maxHeaderSize,
+            long maxDrainSize,
+            SSLContext sslContext,
+            ClientAuth clientAuth,
+            List<String> alpnProtocols,
+            Duration shutdownGracePeriod,
+            boolean exposeBuildInfo,
+            int maxConnections,
+            Duration streamIdleTimeout,
+            int maxConnectionsPerAddress) {
+        this(
+                host,
+                port,
+                backlog,
+                readTimeout,
+                writeTimeout,
+                idleTimeout,
+                maxRequestSize,
+                maxHeaderSize,
+                maxDrainSize,
+                sslContext,
+                clientAuth,
+                alpnProtocols,
+                shutdownGracePeriod,
+                exposeBuildInfo,
+                maxConnections,
+                streamIdleTimeout,
+                maxConnectionsPerAddress,
+                DEFAULT_HTTP2_CONNECTION_WINDOW,
+                DEFAULT_HTTP2_STREAM_WINDOW);
     }
 
     /**
@@ -342,7 +437,9 @@ public record ServerConfig(
             false,
             DEFAULT_MAX_CONNECTIONS,
             DEFAULT_STREAM_IDLE_TIMEOUT,
-            DEFAULT_MAX_CONNECTIONS_PER_ADDRESS);
+            DEFAULT_MAX_CONNECTIONS_PER_ADDRESS,
+            DEFAULT_HTTP2_CONNECTION_WINDOW,
+            DEFAULT_HTTP2_STREAM_WINDOW);
 
     /** {@code true} if TLS is enabled. */
     public boolean tlsEnabled() {

@@ -84,15 +84,12 @@ public final class Http2Connection {
     private static final int DEFAULT_WINDOW = 65_535;
 
     /**
-     * The connection receive window, four stream windows, opened at the start of the connection. It bounds what a
-     * connection buffers of request bodies nobody reads: the connection window is given back as the application reads
-     * those bodies, not as DATA arrives, so a client cannot pin more than this, whatever its number of streams. Four
-     * stream windows let a few streams upload at full speed together.
+     * What the connection window is divided by to give the bytes owed to the peer's connection window that make a
+     * WINDOW_UPDATE: an eighth of it, 32,767 bytes of the 262,140 of the window of the releases before it was
+     * configurable ({@code ServerConfig.http2ConnectionWindow}), 128 KiB of the 1 MiB of the default. Never less than
+     * {@link #CONNECTION_WINDOW_MIN_CREDIT}.
      */
-    static final int CONNECTION_WINDOW = 4 * DEFAULT_WINDOW;
-
-    /** The bytes owed to the peer's connection window that make a WINDOW_UPDATE: half a stream window. */
-    private static final int CONNECTION_WINDOW_UPDATE_THRESHOLD = DEFAULT_WINDOW / 2;
+    private static final int CONNECTION_WINDOW_UPDATE_DIVISOR = 8;
 
     /** Below this much window left, the peer cannot send a frame: what is owed to it is given back at once. */
     private static final int CONNECTION_WINDOW_LOW = 16_384;
@@ -292,7 +289,13 @@ public final class Http2Connection {
     private final CountDownLatch drained = new CountDownLatch(1);
 
     // --- Flow control (connection) ---
-    private final AtomicInteger connectionRecvWindow = new AtomicInteger(CONNECTION_WINDOW);
+    // The connection receive window, ServerConfig.http2ConnectionWindow: opened at the start of the connection, it
+    // bounds what a connection buffers of request bodies nobody reads. It is given back as the application reads those
+    // bodies, not as DATA arrives, so a client cannot pin more than this, whatever its number of streams.
+    private final int connectionWindow;
+    // The bytes owed to the peer that make a WINDOW_UPDATE of the connection window: an eighth of it.
+    private final int connectionWindowUpdateThreshold;
+    private final AtomicInteger connectionRecvWindow;
     // The bytes of the connection receive window consumed or dropped, not yet given back to the peer.
     private final AtomicInteger connectionWindowOwed = new AtomicInteger();
     // Set when the connection closes: no WINDOW_UPDATE is written after it, for the bodies its streams drop.
@@ -412,7 +415,12 @@ public final class Http2Connection {
                 config.writeTimeout(),
                 writeChannel);
         int headerListLimit = headerListLimit(config.maxHeaderSize());
-        this.localSettings = Http2Settings.serverDefaults(headerListLimit);
+        // config.http2StreamWindow() is the receive window of each stream: it goes out as SETTINGS_INITIAL_WINDOW_SIZE
+        this.localSettings = Http2Settings.serverDefaults(headerListLimit, config.http2StreamWindow());
+        this.connectionWindow = config.http2ConnectionWindow();
+        this.connectionWindowUpdateThreshold =
+                Math.max(CONNECTION_WINDOW_MIN_CREDIT, connectionWindow / CONNECTION_WINDOW_UPDATE_DIVISOR);
+        this.connectionRecvWindow = new AtomicInteger(connectionWindow);
         this.headerBlockCap = Math.max(saturatedTimes(headerListLimit, 4), MIN_HEADER_BLOCK_CAP);
         this.hpackDecoder = new HpackDecoder(
                 localSettings.headerTableSize(),
@@ -463,8 +471,9 @@ public final class Http2Connection {
             if (shutdownAsked.get()) drain();
             readPrefaceSettings();
             // Opens the connection window to its size, once the client's SETTINGS were acknowledged: the peer sends no
-            // more than the default until it reads this.
-            frameWriter.writeWindowUpdate(0, CONNECTION_WINDOW - DEFAULT_WINDOW);
+            // more than the default until it reads this. A window of the default size opens nothing: a WINDOW_UPDATE
+            // of 0 is a protocol error (RFC 9113 §6.9).
+            if (connectionWindow > DEFAULT_WINDOW) frameWriter.writeWindowUpdate(0, connectionWindow - DEFAULT_WINDOW);
             frameLoop();
         } catch (Http2ConnectionException e) {
             sendGoaway(e.errorCode());
@@ -1293,7 +1302,7 @@ public final class Http2Connection {
 
     /**
      * Gives {@code n} bytes back to the connection receive window: request body bytes the application consumed or that
-     * were dropped unread, padding, DATA of a stream that is gone. The peer is told once half a stream window is owed, or
+     * were dropped unread, padding, DATA of a stream that is gone. The peer is told once an eighth of the connection window is owed, or
      * as soon as it holds less than a frame of window and 1 KiB is owed (whatever is owed, once it holds none), so a
      * stream whose body nobody reads never leaves the others without the credit they earned. Any thread: a handler
      * reading its body, the connection thread, which calls it with 0 after each DATA frame it counted against the
@@ -1305,7 +1314,7 @@ public final class Http2Connection {
         int owed = connectionWindowOwed.get();
         if (owed <= 0) return;
         int window = connectionRecvWindow.get();
-        boolean due = owed >= CONNECTION_WINDOW_UPDATE_THRESHOLD
+        boolean due = owed >= connectionWindowUpdateThreshold
                 || (window < CONNECTION_WINDOW_LOW && (owed >= CONNECTION_WINDOW_MIN_CREDIT || window <= 0));
         if (!due) return;
         int increment = connectionWindowOwed.getAndSet(0);
