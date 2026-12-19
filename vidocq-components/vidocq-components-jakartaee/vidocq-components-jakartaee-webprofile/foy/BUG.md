@@ -25,6 +25,31 @@
 - Status: Fixed. Still open: a logout that runs while the handshake request is between its authentication and the
   build of its WebSocket session (the filters, the configurator, the endpoint instance) is not seen, as the request
   keeps the identity it bound at its start.
+## BUG-20261219-48 — WebSocket: the asynchronous send queues are bounded per session only, not for the container
+
+- Date: 2026-12-19.
+- Module: `foy-websocket` (`AsyncRemote`, `SendBudget`, `SessionLimits`, `FoyServerContainer`).
+- Symptom: the bound of BUG-20261210-12 (10,000 sends and 16 MiB waiting behind the one being written) applied to
+  each session alone. An endpoint that pushes payloads distinct per session through `getAsyncRemote()` (an echo, a
+  per-user feed) let a client open many sessions and read none of them: each queue filled up to just under 16 MiB,
+  and with Chappe's default of 1,000 connections per address one host could hold about 16 GiB of queued payloads,
+  enough to exhaust the heap of every application in the JVM.
+- Repro: `AsyncSendBudgetTest`: with a container bound of 20 bytes, a session holding 15 bytes and another holding
+  3, a send of 4 more bytes on the second one was accepted and nothing closed.
+- Cause: `AsyncRemote.fits` checked only the counters of its own session; nothing counted the bytes that wait across
+  the sessions of the container.
+- Fix: a `SendBudget`, one per `FoyServerContainer`, counts the bytes every waiting send holds. When a send takes
+  them beyond `SessionLimits.maxTotalQueuedBytes` (default 256 MiB, context parameter
+  `io.vidocq.foy.websocket.max-total-queued-bytes`, `0` or less for no limit), the open session that holds the most
+  is shed, the heaviest first, while they stay beyond: its waiting sends fail with an `IOException` and it closes
+  with 1001 `send queue full` (`onClose`: 1006), as at its own bound. When no other session holds more than the
+  sender, the sender's session is the one that closes, its send failing with it. A send is still accepted when
+  nothing waits in its session, whatever its size.
+- Behaviour change: an application whose sessions together keep more than 256 MiB waiting now sees the heaviest of
+  them closed; it raises or lifts the bound with the context parameter.
+- Not covered: the weight of a text is still one byte per character (a non-Latin-1 `String` takes two on the heap),
+  and neither the send being written nor its encoded copy is counted.
+- Status: Fixed.
 
 ## BUG-20261219-24 — `@ServletSecurity` is ignored on a servlet that is an enum or a record
 

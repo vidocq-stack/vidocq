@@ -53,7 +53,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * <p>The sends waiting behind the one being written are bounded ({@link SessionLimits}): a send beyond the most
  * sends or the most bytes fails with an {@link IOException}, the sends that wait fail with it, and the session closes
  * with 1001, {@code "send queue full"} (BUG-20261210-12): its peer does not read what it is sent. A send is always
- * accepted when nothing waits, whatever its size.
+ * accepted when nothing waits, whatever its size. The bytes that wait in all the sessions of the container are bounded
+ * too ({@link SendBudget}, BUG-20261219-48): a send beyond that bound closes the same way the session that holds the
+ * most, another one when it holds more than this one.
  */
 final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Async {
 
@@ -69,18 +71,26 @@ final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Asyn
     private final AtomicLong queuedBytes = new AtomicLong();
     private final int maxQueuedSends;
     private final long maxQueuedBytes;
+    private final SendBudget budget;
     private volatile long sendTimeout;
     private volatile boolean closed;
 
     /**
      * @param sendTimeout the container's default send timeout, in milliseconds; {@code 0} or less for none
      * @param limits      the most sends, and bytes, that wait behind the one being written
+     * @param budget      the bytes that wait in all the sessions of the container
      */
-    AsyncRemote(FoySession session, long sendTimeout, SessionLimits limits) {
+    AsyncRemote(FoySession session, long sendTimeout, SessionLimits limits, SendBudget budget) {
         super(session);
         this.sendTimeout = sendTimeout;
         this.maxQueuedSends = limits.maxQueuedSends();
         this.maxQueuedBytes = limits.maxQueuedBytes();
+        this.budget = budget;
+    }
+
+    /** The bytes the sends that wait hold. */
+    long queuedBytes() {
+        return queuedBytes.get();
     }
 
     @Override
@@ -179,14 +189,15 @@ final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Asyn
     }
 
     /**
-     * Counts {@code send} among those that wait, unless it would take them beyond a bound while another send waits
-     * already; then it is not counted.
+     * Counts {@code send} among those that wait, unless it would take them beyond a bound, of this session or of the
+     * container, while another send waits already; then it is not counted.
      */
     private boolean fits(Send send) {
         int sends = queuedSends.incrementAndGet();
         long bytes = queuedBytes.addAndGet(send.weight);
+        budget.take(send.weight);
         boolean beyond = (maxQueuedSends > 0 && sends > maxQueuedSends) || (maxQueuedBytes > 0 && bytes > maxQueuedBytes);
-        if (sends > 1 && beyond) {
+        if (sends > 1 && (beyond || !budget.holds(this))) {
             left(send);
             return false;
         }
@@ -197,6 +208,7 @@ final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Asyn
     private void left(Send send) {
         queuedSends.decrementAndGet();
         queuedBytes.addAndGet(-send.weight);
+        budget.giveBack(send.weight);
     }
 
     /** The next send that waits, no longer counted, or {@code null}. */
@@ -216,6 +228,15 @@ final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Asyn
         closed = true;
         send.complete(new IOException("The asynchronous send queue of the WebSocket session " + session.getId()
                 + " is full: its peer does not read what it is sent"));
+        shed();
+    }
+
+    /**
+     * The sends of this session hold too much: they fail, and so does every later one, which gives their bytes back
+     * at once; the session closes with 1001, {@code "send queue full"}, on a thread of its own.
+     */
+    void shed() {
+        closed = true;
         failQueued();
         session.applicationThread("foy-websocket-close-",
                 () -> session.closeByContainer(new CloseReason(CloseCodes.GOING_AWAY, "send queue full"))).start();

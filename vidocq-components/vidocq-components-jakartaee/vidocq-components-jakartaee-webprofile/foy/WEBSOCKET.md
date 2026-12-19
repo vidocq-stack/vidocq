@@ -278,7 +278,11 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
   `io.vidocq.foy.websocket.max-queued-bytes`, `0` or less for no limit). A send beyond them
   fails with an `IOException`, the sends that wait fail with it, and the session closes with
   1001 `send queue full` (`onClose`: 1006): its peer does not read what it is sent. A send is
-  always accepted when nothing waits, whatever its size.
+  always accepted when nothing waits, whatever its size. The bytes that wait in all the sessions
+  of the container are bounded together (BUG-20261219-48, `SendBudget`): 256 MiB by default
+  (context parameter `io.vidocq.foy.websocket.max-total-queued-bytes`). A send beyond closes the
+  same way the session that holds the most: another one when it holds more than the sender, the
+  sender's own otherwise.
 - **Idle timeout.** `setMaxIdleTimeout(ms)`: no incoming nor outgoing frame for that long
   closes with a 1001 Close frame (`onClose`: 1006). No platform thread for the timer. Default
   two minutes, the container's own (BUG-20261210-11; it was `0`, none, so a client that

@@ -843,6 +843,10 @@ vidocq.servlet.max-sessions-per-principal=20
 | `16777216` (16 MiB)
 | The most bytes those sends hold, a character of text counting as one. A send is always accepted when nothing waits, whatever its size. `0` or less: no limit.
 
+| Context parameter `io.vidocq.foy.websocket.max-total-queued-bytes` [.tag-new]#NEW#
+| `268435456` (256 MiB)
+| The most bytes the waiting asynchronous sends of all the sessions of the application hold together, counted as above. A send beyond closes the session that holds the most, with 1001 (`send queue full`), its waiting sends failing: another session when it holds more than the sender's, the sender's own otherwise. `0` or less: no limit. A value that is not a number stops the deployment.
+
 | `Session.setMaxTextMessageBufferSize(int)`, `setMaxBinaryMessageBufferSize(int)`
 | 64 KiB
 | The largest message. A larger one closes the session with the code `1009`.

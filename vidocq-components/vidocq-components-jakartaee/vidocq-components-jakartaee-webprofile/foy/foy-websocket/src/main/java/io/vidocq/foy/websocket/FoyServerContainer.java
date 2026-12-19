@@ -95,6 +95,8 @@ final class FoyServerContainer implements ServerContainer {
     /** Whether the application set {@link #maxSessionIdleTimeout}: the transport then takes it as its own bound. */
     private volatile boolean idleTimeoutSetByApplication;
     private final SessionLimits limits;
+    /** The bytes that wait in the asynchronous send queues of all the sessions (BUG-20261219-48). */
+    private final SendBudget sendBudget;
     private volatile int maxTextMessageBufferSize = DEFAULT_MAX_MESSAGE_SIZE;
     private volatile int maxBinaryMessageBufferSize = DEFAULT_MAX_MESSAGE_SIZE;
 
@@ -116,6 +118,10 @@ final class FoyServerContainer implements ServerContainer {
         this.origins = origins;
         this.instantiator = instantiator;
         this.limits = limits;
+        this.sendBudget = new SendBudget(limits.maxTotalQueuedBytes(), () -> openSessions.values().stream()
+                .flatMap(Set::stream)
+                .map(FoySession::getAsyncRemote)
+                .map(AsyncRemote.class::cast));
         this.maxSessionIdleTimeout = Math.max(0, limits.idleTimeout());
         this.keepAlive = limits.idleTimeout() > 0;
     }
@@ -519,6 +525,11 @@ final class FoyServerContainer implements ServerContainer {
     /** The bounds of the sessions. */
     SessionLimits limits() {
         return limits;
+    }
+
+    /** The bytes that wait in the asynchronous send queues of all the sessions. */
+    SendBudget sendBudget() {
+        return sendBudget;
     }
 
     @Override

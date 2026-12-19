@@ -30,8 +30,10 @@ import java.util.function.UnaryOperator;
  *                       (BUG-20261210-12); {@code 0} or less for no limit
  * @param maxQueuedBytes the most bytes (a character of text counting as one) those sends hold; {@code 0} or less for
  *                       no limit
+ * @param maxTotalQueuedBytes the most bytes the waiting sends of all the sessions of the container hold together
+ *                       (BUG-20261219-48); {@code 0} or less for no limit
  */
-record SessionLimits(long idleTimeout, int maxQueuedSends, long maxQueuedBytes) {
+record SessionLimits(long idleTimeout, int maxQueuedSends, long maxQueuedBytes, long maxTotalQueuedBytes) {
 
     /** The context parameter of {@link #idleTimeout()}. */
     static final String IDLE_TIMEOUT_PARAMETER = "io.vidocq.foy.websocket.idle-timeout";
@@ -39,9 +41,18 @@ record SessionLimits(long idleTimeout, int maxQueuedSends, long maxQueuedBytes) 
     static final String MAX_QUEUED_SENDS_PARAMETER = "io.vidocq.foy.websocket.max-queued-sends";
     /** The context parameter of {@link #maxQueuedBytes()}. */
     static final String MAX_QUEUED_BYTES_PARAMETER = "io.vidocq.foy.websocket.max-queued-bytes";
+    /** The context parameter of {@link #maxTotalQueuedBytes()}. */
+    static final String MAX_TOTAL_QUEUED_BYTES_PARAMETER = "io.vidocq.foy.websocket.max-total-queued-bytes";
+    /** The default of {@link #maxTotalQueuedBytes()}: 256 MiB, the queues of sixteen sessions full to their bound. */
+    private static final long DEFAULT_MAX_TOTAL_QUEUED_BYTES = 256L << 20;
 
-    /** Two minutes, ten thousand sends and 16 MiB. */
+    /** Two minutes, ten thousand sends and 16 MiB per session, 256 MiB for the container. */
     static final SessionLimits DEFAULTS = new SessionLimits(120_000, 10_000, 16L << 20);
+
+    /** The limits of a session, with the default bound of the container. */
+    SessionLimits(long idleTimeout, int maxQueuedSends, long maxQueuedBytes) {
+        this(idleTimeout, maxQueuedSends, maxQueuedBytes, DEFAULT_MAX_TOTAL_QUEUED_BYTES);
+    }
 
     /**
      * The limits {@code parameters} give by name, the default of each one absent.
@@ -53,7 +64,8 @@ record SessionLimits(long idleTimeout, int maxQueuedSends, long maxQueuedBytes) 
                 number(parameters, IDLE_TIMEOUT_PARAMETER, DEFAULTS.idleTimeout),
                 Math.clamp(number(parameters, MAX_QUEUED_SENDS_PARAMETER, DEFAULTS.maxQueuedSends),
                         Integer.MIN_VALUE, Integer.MAX_VALUE),
-                number(parameters, MAX_QUEUED_BYTES_PARAMETER, DEFAULTS.maxQueuedBytes));
+                number(parameters, MAX_QUEUED_BYTES_PARAMETER, DEFAULTS.maxQueuedBytes),
+                number(parameters, MAX_TOTAL_QUEUED_BYTES_PARAMETER, DEFAULTS.maxTotalQueuedBytes));
     }
 
     private static long number(UnaryOperator<String> parameters, String name, long absent) {

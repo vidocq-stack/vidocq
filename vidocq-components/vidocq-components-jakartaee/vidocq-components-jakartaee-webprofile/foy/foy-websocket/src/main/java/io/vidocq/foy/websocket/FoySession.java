@@ -252,7 +252,8 @@ final class FoySession implements Session, WebSocketListener {
         this.maxBinaryMessageBufferSize = container.getDefaultMaxBinaryMessageBufferSize();
         this.timer = new SessionTimer(this::idleTimedOut, task -> applicationThread("foy-websocket-timer-", task));
         this.basicRemote = new BasicRemote(this);
-        this.asyncRemote = new AsyncRemote(this, container.getDefaultAsyncSendTimeout(), container.limits());
+        this.asyncRemote = new AsyncRemote(this, container.getDefaultAsyncSendTimeout(), container.limits(),
+                container.sendBudget());
     }
 
     /** Sets how long a close of this side waits for its Close frame before it cuts the connection: for the tests. */
