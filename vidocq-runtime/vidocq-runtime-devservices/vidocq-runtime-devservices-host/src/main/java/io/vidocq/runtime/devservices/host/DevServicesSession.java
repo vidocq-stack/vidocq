@@ -25,11 +25,14 @@ import io.vidocq.runtime.devservices.spi.DevServiceState;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -47,6 +50,9 @@ public final class DevServicesSession implements AutoCloseable {
      * {@code vidocq.dev.provided.<key>=<provider id>}.
      */
     public static final String PROVIDED_PREFIX = "vidocq.dev.provided.";
+
+    /** The permissions of the connection-information file, which holds the services' credentials: {@code 600}. */
+    private static final Set<PosixFilePermission> OWNER_ONLY = PosixFilePermissions.fromString("rw-------");
 
     /**
      * The host of the tests of a {@code vidocq:dev} session (BUG-20261114-08): the plugin opens it at their first run,
@@ -256,10 +262,26 @@ public final class DevServicesSession implements AutoCloseable {
         lines.forEach(line -> log.log(System.Logger.Level.INFO, line));
         try {
             Files.createDirectories(file.getParent());
+            ownerOnly(file);
             Files.writeString(file, DevServicesReport.fileContent(collected));
             log.log(System.Logger.Level.INFO, "Connection information written to " + file);
         } catch (IOException e) {
             log.log(System.Logger.Level.WARNING, "Could not write " + file + ": " + e.getMessage());
+        }
+    }
+
+    /**
+     * Makes {@code file} readable and writable by its owner only before the credentials go in, on a file system with
+     * POSIX permissions: created so when it is missing, its permissions changed when an earlier session left it.
+     */
+    private static void ownerOnly(Path file) throws IOException {
+        if (!file.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            return;
+        }
+        if (Files.exists(file)) {
+            Files.setPosixFilePermissions(file, OWNER_ONLY);
+        } else {
+            Files.createFile(file, PosixFilePermissions.asFileAttribute(OWNER_ONLY));
         }
     }
 }

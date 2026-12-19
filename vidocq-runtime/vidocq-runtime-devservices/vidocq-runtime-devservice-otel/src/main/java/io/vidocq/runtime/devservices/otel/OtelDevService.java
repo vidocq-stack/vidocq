@@ -31,6 +31,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 /**
  * Starts a Grafana LGTM container ({@code grafana/otel-lgtm}: an OpenTelemetry collector in front of Grafana, Tempo,
@@ -44,8 +45,8 @@ import java.util.Map;
  * goal sets {@code otel.sdk.disabled} itself, the service publishes {@code otel.sdk.disabled=false}, so that what the
  * application records reaches Grafana.</p>
  *
- * <p>Tunables (all optional): {@code vidocq.dev.otel.image}, and the shared {@code vidocq.dev.reuse} and
- * {@code vidocq.dev.container-prefix} ({@link DevContainers}).</p>
+ * <p>Tunables (all optional): {@code vidocq.dev.otel.image}, and the shared {@code vidocq.dev.reuse},
+ * {@code vidocq.dev.container-prefix} and {@code vidocq.dev.devServicesHost} ({@link DevContainers}).</p>
  */
 public final class OtelDevService implements DevService {
 
@@ -132,6 +133,10 @@ public final class OtelDevService implements DevService {
         container.withExposedPorts(GRAFANA_PORT, OTLP_GRPC_PORT, OTLP_HTTP_PORT)
                 .withLabels(DevContainers.labels(ctx, ID))
                 .withCreateContainerCmdModifier(cmd -> cmd.withName(name));
+        // Grafana lets anybody in as its administrator: every port on the loopback unless the developer opens them.
+        String host = DevContainers.host(ctx, ID);
+        container.setPortBindings(Stream.of(GRAFANA_PORT, OTLP_GRPC_PORT, OTLP_HTTP_PORT)
+                .map(port -> DevContainers.portBinding(host, null, port)).toList());
         container.waitingFor(Wait.forHttp("/api/health").forPort(GRAFANA_PORT).forStatusCode(200)
                 .withStartupTimeout(STARTUP_TIMEOUT));
         if (reuse) {

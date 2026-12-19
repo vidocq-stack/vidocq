@@ -22,9 +22,12 @@ package io.vidocq.runtime.devservices.spi;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.ResourceBundle;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -34,13 +37,35 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DevContainersTest {
 
     private static DevServiceContext context(Path basedir, Map<String, String> properties) {
+        return context(basedir, properties, System.getLogger("test"));
+    }
+
+    private static DevServiceContext context(Path basedir, Map<String, String> properties, System.Logger log) {
         return new DevServiceContext() {
             @Override public Optional<String> property(String key) { return Optional.ofNullable(properties.get(key)); }
             @Override public Map<String, String> properties() { return properties; }
             @Override public Path basedir() { return basedir; }
             @Override public Path resolve(String relative) { return basedir.resolve(relative); }
-            @Override public System.Logger log() { return System.getLogger("test"); }
+            @Override public System.Logger log() { return log; }
         };
+    }
+
+    /** A logger that keeps what it is given, {@code LEVEL message}. */
+    private static final class Recorder implements System.Logger {
+        final List<String> lines = new ArrayList<>();
+
+        @Override public String getName() { return "recorder"; }
+        @Override public boolean isLoggable(Level level) { return true; }
+        @Override public void log(Level level, ResourceBundle bundle, String msg, Throwable thrown) {
+            lines.add(level + " " + msg);
+        }
+        @Override public void log(Level level, ResourceBundle bundle, String format, Object... params) {
+            lines.add(level + " " + format);
+        }
+    }
+
+    private static DevServiceContext host(String value, Recorder log) {
+        return context(Path.of("/work/shop"), Map.of(DevContainers.HOST_PROPERTY, value), log);
     }
 
     private static final DevServiceContext APP = context(Path.of("/work/mcp-tasks-server"), Map.of());
@@ -115,5 +140,79 @@ class DevContainersTest {
     void theLabelsNameVidocqTheApplicationAndTheService() {
         assertEquals(Map.of("io.vidocq.dev", "true", "io.vidocq.dev.app", "mcp-tasks-server",
                 "io.vidocq.dev.service", "postgres"), DevContainers.labels(APP, "postgres"));
+    }
+
+    // ---- the interface the ports are published on (BUG-20261219-41) ----
+
+    @Test
+    void thePortsArePublishedOnThisMachineOnlyByDefault() {
+        Recorder log = new Recorder();
+        String host = DevContainers.host(context(Path.of("/work/shop"), Map.of(), log), "postgres");
+
+        assertEquals("127.0.0.1", host);
+        assertEquals("127.0.0.1::5432", DevContainers.portBinding(host, null, 5432), "a free port of the loopback");
+        assertEquals("127.0.0.1::5432", DevContainers.portBinding(host, " ", 5432));
+        assertEquals("127.0.0.1:55432:5432", DevContainers.portBinding(host, " 55432 ", 5432), "a fixed one");
+        assertEquals(List.of(), log.lines);
+    }
+
+    @Test
+    void anotherLoopbackAddressSaysNothing() {
+        Recorder log = new Recorder();
+
+        assertEquals("127.0.0.2", DevContainers.host(host(" 127.0.0.2 ", log), "postgres"));
+        assertEquals(List.of(), log.lines);
+    }
+
+    @Test
+    void theAddressIsGivenInItsCanonicalForm() {
+        Recorder log = new Recorder();
+        String host = DevContainers.host(host("127.0.0.01", log), "postgres");
+
+        assertEquals("127.0.0.1", host);
+        assertEquals("127.0.0.1::5432", DevContainers.portBinding(host, null, 5432));
+        assertEquals(List.of(), log.lines);
+    }
+
+    @Test
+    void everyInterfaceIsAnOptInThatWarns() {
+        Recorder log = new Recorder();
+
+        assertEquals("0.0.0.0", DevContainers.host(host("0.0.0.0", log), "keycloak"));
+        assertEquals(1, log.lines.size(), log.lines.toString());
+        String warning = log.lines.getFirst();
+        assertTrue(warning.startsWith("WARNING vidocq.dev.devServicesHost=0.0.0.0 "), warning);
+        assertTrue(warning.contains("keycloak"), warning);
+        assertTrue(warning.contains("every interface"), warning);
+        assertTrue(warning.contains("127.0.0.1"), "names the default: " + warning);
+    }
+
+    @Test
+    void oneInterfaceIsAnOptInThatWarnsToo() {
+        Recorder log = new Recorder();
+
+        assertEquals("192.168.1.20", DevContainers.host(host("192.168.1.20", log), "otel"));
+        assertEquals(1, log.lines.size(), log.lines.toString());
+        assertTrue(log.lines.getFirst().contains("that interface"), log.lines.getFirst());
+    }
+
+    @Test
+    void aHostThatIsNoIpv4AddressIsNamed() {
+        for (String value : List.of("localhost", "::1", "300.1.1.1", "10.0.0", "1.2.3.4:80")) {
+            DevServiceContext ctx = host(value, new Recorder());
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                    () -> DevContainers.host(ctx, "postgres"), value);
+            assertTrue(e.getMessage().contains("vidocq.dev.devServicesHost"), e.getMessage());
+            assertTrue(e.getMessage().contains(value), e.getMessage());
+        }
+    }
+
+    @Test
+    void aReusedContainerChangesNameWithTheInterface() {
+        DevServiceContext everyInterface = context(Path.of("/work/mcp-tasks-server"),
+                Map.of(DevContainers.HOST_PROPERTY, "0.0.0.0"));
+
+        assertNotEquals(DevContainers.name(APP, "postgres", null, "postgres:16|vidocq"),
+                DevContainers.name(everyInterface, "postgres", null, "postgres:16|vidocq"));
     }
 }

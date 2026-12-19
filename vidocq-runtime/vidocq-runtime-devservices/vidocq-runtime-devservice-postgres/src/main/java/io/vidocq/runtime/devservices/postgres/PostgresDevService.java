@@ -52,8 +52,8 @@ import java.util.Set;
  * <p><b>Tunables</b> (all optional), per datasource via {@code vidocq.dev.postgres.<name>.} and globally via
  * {@code vidocq.dev.postgres.}: {@code image} (global default applies to every datasource), {@code db},
  * {@code username}, {@code password}, {@code port} (fixed host port — random when unset, for a stable
- * external connection across restarts), plus the shared {@code vidocq.dev.reuse} and
- * {@code vidocq.dev.container-prefix} ({@link DevContainers}).</p>
+ * external connection across restarts), plus the shared {@code vidocq.dev.reuse},
+ * {@code vidocq.dev.container-prefix} and {@code vidocq.dev.devServicesHost} ({@link DevContainers}).</p>
  */
 public final class PostgresDevService implements DevService {
 
@@ -167,10 +167,10 @@ public final class PostgresDevService implements DevService {
                         .withStartupTimeout(Duration.ofSeconds(60)))
                 .withLabels(DevContainers.labels(ctx, ID))
                 .withCreateContainerCmdModifier(cmd -> cmd.withName(name));
-        if (ds.fixedPort() != null) {
-            // Pin the host port so an external tool keeps the same coordinates across restarts.
-            c.setPortBindings(List.of(ds.fixedPort() + ":" + PORT));
-        }
+        // On the loopback unless the developer opens it; a fixed host port keeps an external tool's coordinates
+        // across restarts.
+        String port = ds.fixedPort() == null ? null : String.valueOf(ds.fixedPort());
+        c.setPortBindings(List.of(DevContainers.portBinding(DevContainers.host(ctx, ID), port, PORT)));
         if (reuse) {
             c.withReuse(true);
         }

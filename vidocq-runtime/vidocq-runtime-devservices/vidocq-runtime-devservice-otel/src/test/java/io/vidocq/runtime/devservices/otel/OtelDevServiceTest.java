@@ -88,6 +88,21 @@ class OtelDevServiceTest {
         assertEquals("grafana/otel-lgtm:0.37.0", OtelDevService.DEFAULT_IMAGE);
     }
 
+    /** Grafana and the receivers answer this machine only, unless the developer opens them (BUG-20261219-41). */
+    @Test
+    void grafanaAndTheReceiversArePublishedOnTheLoopbackUnlessAnotherInterfaceIsChosen() {
+        OtelDevService.LgtmContainer local = OtelDevService.container(ctx(Map.of(), Map.of(), Set.of(HUMBOLDT)),
+                OtelDevService.DEFAULT_IMAGE, false);
+        OtelDevService.LgtmContainer open = OtelDevService.container(
+                ctx(Map.of("vidocq.dev.devServicesHost", "0.0.0.0"), Map.of(), Set.of(HUMBOLDT)),
+                OtelDevService.DEFAULT_IMAGE, false);
+
+        assertEquals(Set.of("127.0.0.1:3000/tcp", "127.0.0.1:4317/tcp", "127.0.0.1:4318/tcp"),
+                Set.copyOf(local.getPortBindings()));
+        assertEquals(Set.of("0.0.0.0:3000/tcp", "0.0.0.0:4317/tcp", "0.0.0.0:4318/tcp"),
+                Set.copyOf(open.getPortBindings()));
+    }
+
     @Test
     void theSdkIsSwitchedOnUnlessTheApplicationDecides() {
         assertEquals(Map.of("otel.exporter.otlp.endpoint", "http://h:1", "otel.exporter.otlp.protocol",

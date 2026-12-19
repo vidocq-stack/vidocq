@@ -47,6 +47,9 @@ public final class DevServicesReport {
     /** First line of the console block — deliberately tool-neutral (not "DataGrip", not "psql"). */
     public static final String CONSOLE_HEADER = "Connection information:";
 
+    /** What the console block shows for a service's secret, whose value only the file holds. */
+    static final String SECRET_IN_FILE = "configured, in the file written below";
+
     private DevServicesReport() {
     }
 
@@ -110,7 +113,10 @@ public final class DevServicesReport {
         }
         List<String> lines = new ArrayList<>();
         lines.add(CONSOLE_HEADER);
-        services.forEach((key, value) -> lines.add("  " + key + " : " + value));
+        // A service's secret, such as the Keycloak administrator's password, stays in the file alone: a log is kept,
+        // and shared, far more often than target/ is.
+        services.forEach((key, value) -> lines.add("  " + key + " : "
+                + (SecretMasking.isSecret(key) ? SECRET_IN_FILE : value)));
         for (Coordinates c : ds) {
             lines.add("  Datasource: " + c.name());
             lines.add("    JDBC URL : " + c.url());

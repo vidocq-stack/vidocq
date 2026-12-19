@@ -312,6 +312,7 @@ Keycloak dev service publishes its issuer, the realm's token endpoint and the ad
 
 ```properties
 keycloak.admin-console=http://localhost:8180/admin
+keycloak.admin-password=<random>
 keycloak.admin-user=admin
 keycloak.issuer=http://localhost:8180/realms/library
 keycloak.token-url=http://localhost:8180/realms/library/protocol/openid-connect/token
