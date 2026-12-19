@@ -27,4 +27,8 @@ module com.acme.inprocess {
     requires io.vidocq.runtime.extensions.microprofile.ravel;
     requires io.vidocq.cassini.api;
     requires io.vidocq.vauban.core;
+
+    // ServiceProvidersTest: a provider found once through the context class loader (BUG-20261219-60)
+    uses java.util.spi.ToolProvider;
+    provides java.util.spi.ToolProvider with com.acme.inprocess.DemoTool;
 }

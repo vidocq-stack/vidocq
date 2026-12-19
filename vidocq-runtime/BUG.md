@@ -5,6 +5,59 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261219-60 — Under the in-process `@VidocqTest` each provider of the application module is found twice, and Vaadin does not start
+
+- **Date**: 2026-12-19
+- **Status**: OPEN, reproduced on `fix/vidocq-test-in-process-twin-providers`; the fix waits for a design decision
+  (see Options). A regression of BUG-20261114-07, brought back when `@VidocqTest` moved into the test JVM.
+- **Affected module**: vidocq-runtime-junit (`TestLayerFacade`, `InProcessApplications`), vidocq-runtime-core
+  (`TestApplicationLayer`, `VidocqAppLayer.parentLoaderForTest`)
+- **Symptom**: under `@VidocqTest`, a Vaadin application whose module declares
+  `provides com.vaadin.flow.di.InstantiatorFactory with …VaubanInstantiatorFactory` (no `META-INF/services` file)
+  answers 500 to its first Vaadin request: _ServiceException: Cannot init VaadinService because there are multiple
+  eligible instantiator implementations: [VaubanInstantiator@1a632663, VaubanInstantiator@1147ab09]_. The packaged
+  distribution of the same application works. Reported by the forge-dashboard session on 0.6.0-SNAPSHOT (`main`
+  fe2e605663).
+- **Minimal repro** (no Vaadin): `ServiceProvidersTest` (vidocq-runtime-it-inprocess-test), whose module `uses` and
+  `provides java.util.spi.ToolProvider with com.acme.inprocess.DemoTool`, lists the `DemoTool` providers of
+  `ServiceLoader.load(ToolProvider.class, <context class loader>)`, as Vaadin's `Lookup` does: two, of two `Class`
+  objects, one defined by the `VaubanClassLoader` of the test layer, one by the JDK's `AppClassLoader`; one expected,
+  from the layer.
+- **Cause**: Surefire runs the tests of a module that has a descriptor on the module path: `target/classes` on
+  `--module-path`, `target/test-classes` patched in, the module a root. The JVM resolves the application module into
+  the boot layer, defined to the `AppClassLoader`. The test layer then defines the same module again from the merged
+  outputs (`TestApplicationLayer.create`: parent layer the boot layer, parent loader
+  `VidocqAppLayer.parentLoaderForTest()`, that is the `AppClassLoader`), and leaves the boot copy in place: the design
+  assumed only the libraries stay where Surefire put them ("The libraries stay where Surefire put them, on the module
+  path of the test JVM", testing page). `ServiceLoader.load(service, loader)` reads the providers of the modules
+  defined to the loader and to each of its parents: the layer's copy, then the boot copy through the
+  `AppClassLoader`. The boot copy cannot be dropped from that walk inside the test JVM: the runtime, the bricks and
+  their libraries are defined to the same `AppClassLoader`, and their providers (the Vidocq extensions among them) must
+  stay visible through the context class loader. BUG-20261114-07 was fixed by keeping the application off the module
+  path of the child JVM (`-Dvidocq.app.path`), which the in-process launch no longer has. Under
+  `VidocqAppLayer.installTest` the `twice` list of the installation stays empty, so `VIDOCQ-LAY-001` does not even
+  warn.
+- **Options** (for the maintainer):
+  1. Keep the application's outputs off the module path of the test JVM: Surefire on the class path
+     (`useModulePath=false`), the libraries on `--module-path` through an argument line that `vidocq:test-path`
+     computes, set by `vidocq-runtime-parent` and the parentless `ApplicationBuild`. The rule of `vidocq:run`: a module
+     is not on both paths. A spike on the repro (the module path given by hand) made `ServiceProvidersTest` green, and
+     24 of the 38 tests of the module passed (15 classes besides it); what failed came from the test libraries the hand-made path made named
+     (`InjectMockTest`, `InjectMockLifecycleTest`, `NotABeanTest`), and `@VidocqIntegrationTest` no longer finds the
+     module of a test class in the unnamed module (`IntegrationSideBySideTest`). Plain unit tests run in the unnamed
+     module. IntelliJ IDEA, which puts the module on the module path itself, keeps the duplicate.
+  2. Boot on the boot layer's copy when Surefire resolved the application there, without a test layer (the
+     `vidocq.app.layer.off` shape). One copy, but no `VaubanClassLoader`, and the test round's
+     `_VaubanComponentsTests` is no `provides` of the module, so the test classes are no beans.
+  3. Hide the boot copy's `provides`: Surefire's `classesDirectory` on a copy of `target/classes` whose descriptor
+     moves them into `META-INF/services`, which the Vauban layer promotes back. Plain unit tests lose the providers of
+     their own module, and the other effects of the copy stay (resources found twice).
+  4. Warn only: fill `twice` for the test layer, so that the start logs `VIDOCQ-LAY-001` with the module, as for a
+     trampoline run from the IDE; document `@VidocqIntegrationTest` for an application that needs one provider.
+- **Workaround**: `@VidocqIntegrationTest` (its own JVM, the application off its module path), or the boot copy of the
+  provider declines, as in BUG-20261114-07: `createInstantitor` returns `null` when
+  `getClass().getModule().getLayer() == ModuleLayer.boot()` and `ApplicationLayer.current().isPresent()`.
+
 ## BUG-20261219-01 — Bash completion expanded the words it read from the project's `vidocq.properties` and `pom.xml`
 
 - **Date**: 2026-12-19
