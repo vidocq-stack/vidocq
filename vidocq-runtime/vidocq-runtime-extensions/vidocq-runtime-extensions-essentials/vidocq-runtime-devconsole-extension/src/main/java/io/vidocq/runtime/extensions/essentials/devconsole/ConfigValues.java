@@ -152,12 +152,20 @@ final class ConfigValues {
         if (NEUTRAL_ENDS.contains(last)) {
             return false;
         }
-        for (String part : lower.split("[._-]")) {
-            if (SEGMENT_WORDS.contains(withoutTrailingDigits(part))) {
-                return true;
+        int start = 0;
+        for (int i = 0; i <= lower.length(); i++) {
+            if (i == lower.length() || isSegmentSeparator(lower.charAt(i))) {
+                if (i > start && SEGMENT_WORDS.contains(withoutTrailingDigits(lower.substring(start, i)))) {
+                    return true;
+                }
+                start = i + 1;
             }
         }
         return false;
+    }
+
+    private static boolean isSegmentSeparator(char c) {
+        return c == '.' || c == '-' || c == '_';
     }
 
     private static String withoutTrailingDigits(String text) {
