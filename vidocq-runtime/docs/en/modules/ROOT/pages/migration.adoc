@@ -455,11 +455,16 @@ needs].
 
 Up to 0.5.0 the runtime had two configuration engines: its own, and Ravel ({spec-mp-config}), which replaced the
 sources of the first when an application declared `config-ravel`. Each rule was written twice, and the two drifted
-apart. From 0.6.0 there is one, Ravel, which `vidocq-runtime-core` brings (Vidocq/vidocq#925):
+apart. From 0.6.0 there is one, {spec-mp-config} (Vidocq/vidocq#925). `vidocq-runtime-core` reads it through the
+specification's API alone and brings no implementation: the application declares one.
 
-* `@Inject @ConfigProperty` and `ConfigProvider.getConfig()` work in every application. `config-ravel` is still
-  accepted in a pom, a `module-info.java` and `vidocq extension add`, and no longer needs to be declared. A module that
-  injects a property `requires org.eclipse.microprofile.config`.
+* *Declare `config-ravel`* in every application, unless it already does: `vidocq extension add config-ravel`.
+  `vidocq create` adds it, and `vidocq doctor --fix` adds it to an application without an implementation. Without
+  one, the start stops with `No MicroProfile Config implementation`. The extension brings Ravel, its build compatible
+  extension and its processor; another implementation comes with its own Vidocq extension, which takes the place of
+  `config-ravel`.
+* `@Inject @ConfigProperty` and `ConfigProvider.getConfig()` work in every application. A module that injects a
+  property `requires org.eclipse.microprofile.config`.
 * The sources are in xref:configuration.adoc#sources[one table]. The external `vidocq.properties`,
   `vidocq.properties`, `application.properties` and `vidocq.profile` are read as before.
 * The extensions read `VidocqConfig`, a facade over the same configuration.
@@ -535,7 +540,7 @@ stops the start on a value that is neither true nor false. Two messages change: 
   the facade
 
 | the classes of `io.vidocq.runtime.extensions.microprofile.ravel`
-| removed: the module of `config-ravel` holds no class any more
+| removed. The module of `config-ravel` brings Ravel, and releases its configuration at each reload
 |===
 
 `VidocqConfig.getValue(key, type)` now converts every type {spec-mp-config} converts, and `java.nio.file.Path`.

@@ -146,8 +146,9 @@ JAVA_OPTS="-Dvidocq.http.port=8082" sh target/todo-1.0.0-SNAPSHOT/bin/todo.sh  #
 [#priority]
 === Which one wins
 
-The runtime has one configuration engine, {spec-mp-config} by Ravel, in every application: the extensions, the
-runtime itself and `@Inject @ConfigProperty` read the same sources. The first source of this table that has the key
+The runtime has one configuration engine, {spec-mp-config}, whose implementation the application declares:
+`config-ravel` (Ravel), which `vidocq create` adds (xref:migration.adoc#one-configuration-engine[One configuration
+engine]). The extensions, the runtime itself and `@Inject @ConfigProperty` read the same sources. The first source of this table that has the key
 gives the value:
 
 [#sources,cols="1,3,4"]

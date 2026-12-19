@@ -39,7 +39,7 @@ The seventh method, `configKeys()`, lets an extension declare the `vidocq.*` key
 
 * `container()` — the initialized Vauban `VaubanContainer`;
 * `beanManager()` — shortcut to the CDI `BeanManager`;
-* `config()` — `VidocqConfig`, the configuration of the application (`Optional`-returning `getValue(key, type)`): the MicroProfile `Config` Ravel builds, read without depending on MicroProfile;
+* `config()` — `VidocqConfig`, the configuration of the application (`Optional`-returning `getValue(key, type)`): the MicroProfile `Config` the application's implementation builds (`config-ravel`: Ravel), read without depending on MicroProfile;
 * `launchMode()`— how this JVM was launched, `DEV`, `TEST` or `PROD` (xref:modules/vidocq-runtime-core.adoc#launch-mode[Launch mode]);
 * `startupReport()`— the startup report of this boot, read-only, once it is written (xref:modules/vidocq-runtime-spi.adoc#startup-report-view[Reading the startup report]).
 

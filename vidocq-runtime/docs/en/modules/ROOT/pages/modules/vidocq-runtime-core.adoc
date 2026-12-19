@@ -16,7 +16,7 @@
 == Responsibilities
 
 * Discover every `VidocqExtension` on the module path via `java.util.ServiceLoader` (`ExtensionLoader`), sorted by ascending `priority()`.
-* Build the configuration: `VidocqConfigImpl`, a facade over the MicroProfile `Config` Ravel builds for the application, to which the core adds its sources (the external `vidocq.properties`, `vidocq.properties`, `application.properties`, the properties of the boot).
+* Build the configuration: `VidocqConfigImpl`, a facade over the MicroProfile `Config` that the implementation the application declares builds (`config-ravel`: Ravel; the core brings none), to which the core adds its sources (the external `vidocq.properties`, `vidocq.properties`, `application.properties`, the properties of the boot).
 * Run the lifecycle in order (`VidocqBootstrap`):
 
 . **configure** — each extension reads its keys: `ext.configure(configuration)`.
