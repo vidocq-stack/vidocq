@@ -770,7 +770,14 @@ Without an engine, a container stand-in answers 500 on `*.jsp`, `*.jspx` and the
 `NoJspServlet` does, so the default servlet never sends a page as its source; like
 the container default servlet it is no registration, so the name `jsp` and those
 patterns stay free for an application that brings its own JSP servlet, and the
-constraints on those URLs apply as usual. The listeners an engine declares (TLD listeners) must implement
+constraints on those URLs apply as usual. With or without an engine, the container
+default servlet answers 404 for a page source (`*.jsp`, `*.jspx`, `*.jspf`, whatever
+the case, and the `jsp-property-group` patterns) on the client's path, whatever servlet
+holds those patterns: a client request, as for `WEB-INF/`, a named forward or include,
+and an async dispatch back to the client's path. A forward or an include by path the
+application makes still reaches the file. A servlet of the application named `jsp`
+beside an engine keeps the engine's servlet out: one `WARNING` at deployment says so.
+The listeners an engine declares (TLD listeners) must implement
 a Servlet listener interface, as a `web.xml` listener must, or the deployment fails.
 Engine-owned servlet instances retain application-layer isolation; Foy owns
 their initialization and destruction. Close the deployment before you stop the
