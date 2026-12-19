@@ -513,6 +513,38 @@ class HandshakeEndToEndTest {
     }
 
     @Test
+    void aRefusalLogsAtMostAFixedPrefixOfTheOriginAndOfThePath() throws Exception {
+        server = WebSocketTestServer.start(endpoints(config(EchoEndpoint.class, "/ws")));
+        String longOrigin = "http://" + "\u00e9".repeat(4000) + ".example";
+
+        try (var warnings = new LogLines(LogLines.FOY_WEBSOCKET, Level.WARNING)) {
+            String head = RawHandshake.send(server.port(), "/ws", "Origin: " + longOrigin);
+
+            assertTrue(head.startsWith("HTTP/1.1 403 "), head);
+            assertEquals(1, warnings.messages().size(), warnings.messages()::toString);
+            assertTrue(warnings.messages().get(0).length() < 1024, () -> "" + warnings.messages().get(0).length());
+        }
+    }
+
+    @Test
+    void repeatedRefusalsLogOneWarningAndTheRestAtDebug() throws Exception {
+        server = WebSocketTestServer.start(endpoints(config(EchoEndpoint.class, "/ws")));
+
+        try (var warnings = new LogLines(LogLines.FOY_WEBSOCKET, Level.WARNING);
+             var debug = new LogLines(LogLines.FOY_WEBSOCKET, Level.FINE)) {
+            for (int i = 0; i < 3; i++) {
+                String head = RawHandshake.send(server.port(), "/ws", "Origin: http://evil" + i + ".example");
+                assertTrue(head.startsWith("HTTP/1.1 403 "), head);
+            }
+
+            assertEquals(1, warnings.messages().size(), warnings.messages()::toString);
+            assertTrue(warnings.messages().get(0).contains("http://evil0.example"), warnings.messages()::toString);
+            assertEquals(2, debug.messages().stream().filter(m -> m.contains("refused (403)")).count(),
+                    debug.messages()::toString);
+        }
+    }
+
+    @Test
     void theRefusalNamesTheSettingTheRuntimeReports() throws Exception {
         server = WebSocketTestServer.builder(endpoints(config(EchoEndpoint.class, "/ws")))
                 .initParameter(ALLOWED_ORIGINS, "https://admin.example.com")

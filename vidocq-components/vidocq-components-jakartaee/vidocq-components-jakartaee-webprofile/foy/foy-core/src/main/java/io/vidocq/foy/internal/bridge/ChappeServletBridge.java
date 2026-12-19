@@ -45,7 +45,7 @@ import io.vidocq.foy.internal.async.AsyncContextImpl.CycleEnd;
 import io.vidocq.foy.internal.dispatcher.VidocqFilterChain;
 import io.vidocq.foy.internal.error.ControlCharacters;
 import io.vidocq.foy.internal.error.ErrorPageRegistry;
-import io.vidocq.foy.internal.error.WarningLimiter;
+import io.vidocq.foy.spi.log.WarningLimiter;
 import io.vidocq.foy.internal.http.CookieCodec;
 import io.vidocq.foy.internal.http.MultipartLimitException;
 import io.vidocq.foy.internal.http.RequestBodyTooLargeException;

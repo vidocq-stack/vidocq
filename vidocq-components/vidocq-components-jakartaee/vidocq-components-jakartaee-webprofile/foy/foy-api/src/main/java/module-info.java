@@ -29,4 +29,6 @@ module io.vidocq.foy.api {
     exports io.vidocq.foy.spi.cdi;
     exports io.vidocq.foy.spi.jsp;
     exports io.vidocq.foy.spi.websocket;
+    // The container's modules share it; foy-core may also run on the class path, where a qualified export fails.
+    exports io.vidocq.foy.spi.log;
 }

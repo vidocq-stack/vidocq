@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.foy.internal.error;
+package io.vidocq.foy.spi.log;
 
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
@@ -25,7 +25,7 @@ import java.util.function.LongSupplier;
 /**
  * Lets one WARNING line per key through every {@link #PERIOD_MILLIS}: a failure a client can repeat at will (one per
  * request) must not flood the server log. The caller logs the others at {@code DEBUG}. The keys are a bounded set
- * the application declares, such as servlet names, never a request value.
+ * the application or the container declares, such as servlet names, never a request value.
  */
 public final class WarningLimiter {
 

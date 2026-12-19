@@ -20,6 +20,7 @@
 package io.vidocq.foy.websocket;
 
 import io.vidocq.foy.spi.gen.ComponentInstantiator;
+import io.vidocq.foy.spi.log.WarningLimiter;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -34,6 +35,7 @@ import jakarta.websocket.server.ServerEndpointConfig;
 
 import java.io.IOException;
 import java.net.URI;
+import java.text.MessageFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -57,6 +59,9 @@ final class FoyServerContainer implements ServerContainer {
     private static final int DEFAULT_MAX_MESSAGE_SIZE = 65_536;
 
 
+    /** The most characters of a request path or an Origin a log line holds. */
+    private static final int LOGGED_LENGTH = 128;
+
     private static final int SWITCHING_PROTOCOLS = 101;
     private static final int BAD_REQUEST = 400;
     private static final int FORBIDDEN = 403;
@@ -65,6 +70,8 @@ final class FoyServerContainer implements ServerContainer {
     private final EndpointRegistry endpoints = new EndpointRegistry();
     private final ServerEndpointConfig.Configurator defaultConfigurator = new DefaultConfigurator();
     private final OriginPolicy origins;
+    /** Holds back the WARNING lines of refused origins, which a client can repeat at will. */
+    private final WarningLimiter refusalWarnings = new WarningLimiter();
     private final ComponentInstantiator instantiator;
     private final AtomicLong sessionIds = new AtomicLong();
     private final Map<ServerEndpointConfig, Set<FoySession>> openSessions = new ConcurrentHashMap<>();
@@ -223,18 +230,33 @@ final class FoyServerContainer implements ServerContainer {
                 handshakeRequest, match.pathParameters(), negotiated.subprotocol()));
     }
 
+    /** {@code value} cut to {@link #LOGGED_LENGTH} characters, with an ellipsis when it was longer. */
+    private static String cut(String value) {
+        return value.length() <= LOGGED_LENGTH ? value : value.substring(0, LOGGED_LENGTH) + "...";
+    }
+
     /**
      * A 403 and one WARNING naming the origin and the setting that would allow it, so a page
-     * silently falling back to long polling shows in the log (WEBSOCKET.md section 5.3.1).
+     * silently falling back to long polling shows in the log (WEBSOCKET.md section 5.3.1). A client can repeat
+     * the refusal at will and chooses the request path and the Origin, so the line holds at most
+     * {@link #LOGGED_LENGTH} characters of each, and comes once a minute at most (the others go to
+     * {@code DEBUG}, with the same cap).
      */
-    private static void refuseOrigin(HttpServletRequest request, HttpServletResponse response, String origin,
+    private void refuseOrigin(HttpServletRequest request, HttpServletResponse response, String origin,
             OriginPolicy policy) {
-        LOG.log(System.Logger.Level.WARNING, "WebSocket handshake on {0} refused (403): origin {1} is not "
+        String message = MessageFormat.format("WebSocket handshake on {0} refused (403): origin {1} is not "
                         + "allowed. Foy allows the server origin{2} and the origins listed in {3} "
                         + "(comma-separated, or * for any)",
-                OriginPolicy.printable(request.getRequestURI()),
-                origin == null ? "(none)" : OriginPolicy.printable(origin),
+                OriginPolicy.printable(cut(request.getRequestURI())),
+                origin == null ? "(none)" : OriginPolicy.printable(cut(origin)),
                 policy.requiresSameScheme() ? " on the scheme of the connection" : "", policy.settingName());
+        long heldBack = refusalWarnings.admit("origin-refused");
+        if (heldBack < 0) {
+            LOG.log(System.Logger.Level.DEBUG, message);
+        } else {
+            LOG.log(System.Logger.Level.WARNING, heldBack == 0 ? message
+                    : message + " (" + heldBack + " more since the previous warning, logged at DEBUG)");
+        }
         response.setStatus(FORBIDDEN);
     }
 

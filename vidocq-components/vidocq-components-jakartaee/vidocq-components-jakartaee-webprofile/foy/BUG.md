@@ -1,5 +1,21 @@
 # BUG.md — foy
 
+## BUG-20261219-21 — A refused WebSocket handshake writes the whole request path and Origin to the log, every time
+
+- Date: 2026-12-19.
+- Module: `foy-websocket` (`FoyServerContainer`), `foy-api` (`WarningLimiter`, moved from `foy-core`).
+- Symptom: each handshake refused for its Origin logged one `WARNING` holding the request path and the Origin in
+  full, each non-ASCII character written as six. A client repeating such requests on one connection made the log
+  grow several times faster than its own traffic.
+- Repro: `HandshakeEndToEndTest.aRefusalLogsAtMostAFixedPrefixOfTheOriginAndOfThePath` (an Origin of 4000
+  non-ASCII characters gave a line of 4211 characters) and
+  `repeatedRefusalsLogOneWarningAndTheRestAtDebug` (three refusals gave three warnings).
+- Cause: `refuseOrigin` logged both values with no length limit and no rationing.
+- Fix: the path and the Origin are cut at 128 characters in the line, and the line is a `WARNING` once a minute at
+  most, the others at `DEBUG`, with the count of the ones held back on the next warning: the `WarningLimiter` that
+  already rations the `UnavailableException` line, now in `foy-api` (package `io.vidocq.foy.spi.log`).
+- Status: Fixed.
+
 ## BUG-20261216-02 — A session listener that throws keeps the WebSocket container from closing a logged-out WebSocket
 
 - Date: 2026-12-16.
