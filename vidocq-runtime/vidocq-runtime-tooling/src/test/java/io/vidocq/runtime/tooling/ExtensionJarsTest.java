@@ -45,6 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ExtensionJarsTest {
 
     private static final String SPI = ExtensionJars.SPI;
+    private static final String DESCRIPTOR = "META-INF/vidocq/extension.properties";
 
     @TempDir
     Path dir;
@@ -95,6 +96,26 @@ class ExtensionJarsTest {
         assertFalse(ExtensionJars.providesExtension(withoutSpi));
         assertTrue(ExtensionJars.providesExtension(dir.resolve("services")));
         assertFalse(ExtensionJars.providesExtension(plain.getParent().getParent()));
+    }
+
+    /**
+     * The runtime reads its configuration through MicroProfile Config and brings no implementation (#925): an
+     * extension whose descriptor says {@code implements = microprofile-config} brings one, a jar or classes directory.
+     */
+    @Test
+    void anExtensionImplementsMicroProfileConfigWhenItsDescriptorSaysSo() throws IOException {
+        Path ravel = jar("ravel.jar", Map.of(DESCRIPTOR,
+                "id = config-ravel\nimplements = other, microprofile-config\n".getBytes(StandardCharsets.UTF_8)));
+        Path health = jar("health.jar", Map.of(DESCRIPTOR,
+                "id = health-knock\nrequires-extensions = config-ravel\n".getBytes(StandardCharsets.UTF_8)));
+        Path classes = Files.createDirectories(dir.resolve("classes/META-INF/vidocq"));
+        Files.writeString(classes.resolve("extension.properties"), "implements = microprofile-config\n");
+
+        assertTrue(ExtensionJars.implementsConfig(ravel));
+        assertFalse(ExtensionJars.implementsConfig(health));
+        assertTrue(ExtensionJars.implementsConfig(dir.resolve("classes")));
+        assertFalse(ExtensionJars.implementsConfig(jar("plain-lib.jar", Map.of("a/A.class", new byte[0]))));
+        assertFalse(ExtensionJars.implementsConfig(dir.resolve("missing.jar")));
     }
 
     @Test

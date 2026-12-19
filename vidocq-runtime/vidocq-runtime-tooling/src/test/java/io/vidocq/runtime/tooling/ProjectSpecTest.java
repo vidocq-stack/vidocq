@@ -38,8 +38,8 @@ class ProjectSpecTest {
     void theGroupIdAndThePackageDefault() {
         ProjectSpec spec = ProjectSpec.of("todo-api", null, null, List.of("rest-cassini"), null, false, "--package");
 
-        assertEquals(new ProjectSpec("todo-api", "io.example", "io.example.todo.api", Set.of("rest-cassini"), null,
-                false), spec);
+        assertEquals(new ProjectSpec("todo-api", "io.example", "io.example.todo.api",
+                Set.of("config-ravel", "rest-cassini"), null, false), spec);
     }
 
     @Test
@@ -68,7 +68,7 @@ class ProjectSpecTest {
     void anExplicitCoordinateIsAccepted() {
         ProjectSpec spec = ProjectSpec.of("demo", null, null, List.of("com.acme:acme-thing"), null, false, "--package");
 
-        assertEquals(Set.of("com.acme:acme-thing"), spec.extensions());
+        assertEquals(List.of("config-ravel", "com.acme:acme-thing"), List.copyOf(spec.extensions()));
     }
 
     @Test
@@ -124,6 +124,28 @@ class ProjectSpecTest {
         ProjectSpec spec = ProjectSpec.of("library", null, null, List.of("rest-cassini", "data-mansart"), null,
                 false, "--package");
 
-        assertEquals(List.of("rest-cassini", "pool-mansart", "data-mansart"), List.copyOf(spec.extensions()));
+        assertEquals(List.of("config-ravel", "rest-cassini", "pool-mansart", "data-mansart"),
+                List.copyOf(spec.extensions()));
+    }
+
+    /**
+     * The runtime reads its configuration through MicroProfile Config and brings no implementation (#925): a project
+     * gets {@code config-ravel}, first, when it does not ask for it.
+     */
+    @Test
+    void aProjectGetsTheMicroProfileConfigImplementationFirst() {
+        assertEquals(List.of("config-ravel"),
+                List.copyOf(ProjectSpec.of("demo", null, null, NONE, null, false, "-").extensions()));
+        assertEquals(List.of("config-ravel", "rest-cassini"), List.copyOf(
+                ProjectSpec.of("demo", null, null, List.of("rest-cassini"), null, false, "-").extensions()));
+    }
+
+    /** Asked for, {@code config-ravel} keeps its place, and its former id names it. */
+    @Test
+    void anImplementationAskedForKeepsItsPlace() {
+        assertEquals(List.of("rest-cassini", "config-ravel"), List.copyOf(ProjectSpec.of("demo", null, null,
+                List.of("rest-cassini", "config-ravel"), null, false, "-").extensions()));
+        assertEquals(List.of("rest-cassini", "config-ravel"), List.copyOf(ProjectSpec.of("demo", null, null,
+                List.of("rest-cassini", "ravel-config"), null, false, "-").extensions()));
     }
 }

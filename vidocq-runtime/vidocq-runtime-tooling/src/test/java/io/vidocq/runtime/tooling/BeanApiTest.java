@@ -123,7 +123,10 @@ class BeanApiTest {
         assertTrue(directives(dir).detail().contains("requires " + API), directives(dir).detail());
         assertTrue(ProjectDoctor.fix(dir.resolve("demo"), "0.6.0", new RecordingReporter()));
 
-        assertEquals("module com.acme.demo {\n" + directives + "    requires io.vidocq.vauban.api; // vidocq:beans\n}\n",
+        // The project declares no MicroProfile Config implementation, and the fix adds Ravel's (#925).
+        String ravel = directives.contains("ravel") ? ""
+                : "    requires io.vidocq.runtime.extensions.microprofile.ravel; // vidocq:config-ravel\n";
+        assertEquals("module com.acme.demo {\n" + directives + ravel + "    requires io.vidocq.vauban.api; // vidocq:beans\n}\n",
                 Files.readString(moduleInfo(dir)));
         assertEquals(Diagnostic.Status.OK, directives(dir).status());
     }

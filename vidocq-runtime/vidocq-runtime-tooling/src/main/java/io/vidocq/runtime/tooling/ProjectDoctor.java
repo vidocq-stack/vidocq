@@ -57,6 +57,7 @@ public final class ProjectDoctor {
     /** The port Chappe's default listener takes when the configuration names none. */
     static final int DEFAULT_HTTP_PORT = 8080;
 
+    private static final String CONFIG_CHECK = "Config implementation";
     private static final String CODEGEN_CHECK = "Codegen bundles";
     private static final String INDEXER_CHECK = "Vauban indexer";
     private static final String GENERATE_CHECK = "Dependency codegen";
@@ -153,6 +154,9 @@ public final class ProjectDoctor {
         List<Diagnostic> diagnostics = new ArrayList<>();
         Map<String, ExtensionCoordinate> declared = catalogExtensions(facts.pom());
         diagnostics.addAll(ApplicationDoctor.check(facts.poms(), extensions));
+        if (facts.poms().application()) {
+            diagnostics.add(checkConfigImplementation(facts.poms(), extensions));
+        }
         diagnostics.add(checkCodegen(facts, declared));
         diagnostics.add(checkIndexer(facts, !declared.isEmpty()));
         diagnostics.add(checkGenerate(facts.poms()));
@@ -197,6 +201,49 @@ public final class ProjectDoctor {
     // -------------------------------------------------------------------------
     // Checks
     // -------------------------------------------------------------------------
+
+    /** {@code extensions}, asked once at most: it may run Maven. */
+    private static Supplier<DoctorFacts.Extensions> once(Supplier<DoctorFacts.Extensions> extensions) {
+        List<DoctorFacts.Extensions> found = new ArrayList<>(1);
+        return () -> {
+            if (found.isEmpty()) {
+                found.add(extensions.get());
+            }
+            return found.getFirst();
+        };
+    }
+
+    private static boolean lacksConfigImplementation(Facts facts, Supplier<DoctorFacts.Extensions> resolved) {
+        return facts.poms().application() && declaredConfigImplementation(facts.poms()).isEmpty()
+                && !resolved.get().configImplementation();
+    }
+
+    /** The catalog extension implementing MicroProfile Config the poms declare to run with, a profile's counting. */
+    private static Optional<String> declaredConfigImplementation(PomChain poms) {
+        return KnownExtensions.catalog().stream()
+                .filter(e -> KnownExtensions.isConfigImplementation(e.id()) && poms.declaresAtRunTime(e.coordinate()))
+                .map(RegistryEntry::id)
+                .findFirst();
+    }
+
+    /**
+     * The runtime reads its configuration through MicroProfile Config and brings no implementation (#925): an extension
+     * the project declares, or one the resolution found, brings it.
+     */
+    private static Diagnostic checkConfigImplementation(PomChain poms, DoctorFacts.Extensions resolved) {
+        Optional<String> named = declaredConfigImplementation(poms);
+        if (named.isPresent()) {
+            return Diagnostic.ok(CONFIG_CHECK, named.get() + " declared in the dependencies");
+        }
+        if (resolved.configImplementation()) {
+            return Diagnostic.ok(CONFIG_CHECK, "an extension that implements MicroProfile Config is on the class path");
+        }
+        return Diagnostic.fail(CONFIG_CHECK, "no extension implements MicroProfile Config",
+                "The start fails with \"No MicroProfile Config implementation\": Vidocq reads its configuration"
+                        + " through MicroProfile Config. Add Ravel with vidocq extension add "
+                        + KnownExtensions.DEFAULT_CONFIG_IMPLEMENTATION + ", or the extension of another implementation.")
+                .asFixable();
+    }
 
     private static Diagnostic checkCodegen(Facts facts, Map<String, ExtensionCoordinate> extensions) {
         List<ExtensionCoordinate> paths = facts.poms().processorPaths();
@@ -428,14 +475,23 @@ public final class ProjectDoctor {
      */
     public static boolean fix(Path projectDir, String defaultRuntimeVersion, Supplier<DoctorFacts.Extensions> extensions,
                               Reporter reporter) throws IOException {
+        Supplier<DoctorFacts.Extensions> resolved = once(extensions);
         boolean changed = fixWrapper(projectDir, reporter);
         Facts facts = read(projectDir, port -> true);
         if (facts == null) {
             return changed;
         }
-        if (ApplicationDoctor.fix(projectDir, facts, defaultRuntimeVersion, extensions, reporter)) {
+        if (ApplicationDoctor.fix(projectDir, facts, defaultRuntimeVersion, resolved, reporter)) {
             changed = true;
             facts = read(projectDir, port -> true);
+        }
+        if (facts != null && lacksConfigImplementation(facts, resolved)) {
+            ExtensionEditor.Outcome added = ExtensionEditor.edit(projectDir,
+                    List.of(KnownExtensions.DEFAULT_CONFIG_IMPLEMENTATION), true, defaultRuntimeVersion, reporter);
+            if (added.pomChanged() || added.moduleInfoChanged()) {
+                changed = true;
+                facts = read(projectDir, port -> true);
+            }
         }
         return (facts != null && fixWiring(projectDir, facts, defaultRuntimeVersion, reporter)) || changed;
     }

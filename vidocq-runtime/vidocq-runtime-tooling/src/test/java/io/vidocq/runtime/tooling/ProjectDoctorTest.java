@@ -102,8 +102,10 @@ class ProjectDoctorTest {
     @Test
     void aCreatedProjectReportsNoWarning(@TempDir Path dir) throws IOException {
         for (var extensions : List.of(Set.of("rest-cassini"), Set.<String>of())) {
-            Path project = create(dir.resolve(extensions.isEmpty() ? "plain" : "rest"), extensions,
-                    extensions.isEmpty());
+            Path parent = dir.resolve(extensions.isEmpty() ? "plain" : "rest");
+            ProjectScaffolder.scaffold(ProjectSpec.of("demo", "com.acme", "com.acme.demo", extensions, null,
+                    extensions.isEmpty(), "--package"), parent, RUNTIME, new RecordingReporter());
+            Path project = parent.resolve("demo");
             DoctorContext environment = DoctorFacts.gather(project, System.getProperty("java.home"),
                     () -> DoctorFacts.Extensions.found(extensions.size()));
 
@@ -117,9 +119,29 @@ class ProjectDoctorTest {
 
     @Test
     void theProjectChecksAreNamed(@TempDir Path dir) throws IOException {
-        assertEquals(Set.of("Maven plugin", "Main module", "Runtime core", "Codegen bundles", "Vauban indexer",
-                "Dependency codegen", "Module directives", "Dev services", "Maven version", "HTTP port"),
-                check(create(dir, Set.of("rest-cassini"), false)).keySet());
+        assertEquals(Set.of("Maven plugin", "Main module", "Runtime core", "Config implementation", "Codegen bundles",
+                "Vauban indexer", "Dependency codegen", "Module directives", "Dev services", "Maven version",
+                "HTTP port"), check(create(dir, Set.of("config-ravel", "rest-cassini"), false)).keySet());
+    }
+
+    /**
+     * The runtime reads its configuration through MicroProfile Config and brings no implementation (#925): a project
+     * that declares no extension implementing it cannot start, and the doctor says which one to add.
+     */
+    @Test
+    void aProjectWithoutAConfigImplementationFails(@TempDir Path dir) throws IOException {
+        Diagnostic config = check(create(dir, Set.of("rest-cassini"), false)).get("Config implementation");
+
+        assertEquals(Diagnostic.Status.FAIL, config.status(), config.toString());
+        assertTrue(config.hint().contains("vidocq extension add config-ravel"), config.hint());
+    }
+
+    @Test
+    void aProjectDeclaringConfigRavelHasAConfigImplementation(@TempDir Path dir) throws IOException {
+        Diagnostic config = check(create(dir, Set.of("config-ravel", "rest-cassini"), false))
+                .get("Config implementation");
+
+        assertEquals(Diagnostic.Status.OK, config.status(), config.toString());
     }
 
     // -------------------------------------------------------------------------
@@ -275,7 +297,7 @@ class ProjectDoctorTest {
     /** From 0.4.0 the plugin, a build extension, puts the bundles on the processor path itself (#339). */
     @Test
     void underAParentFrom040TheCodegenBundlesAreThePluginsJob(@TempDir Path dir) throws IOException {
-        Path project = create(dir, Set.of("rest-cassini"), false);
+        Path project = create(dir, Set.of("config-ravel", "rest-cassini"), false);
         Path pom = project.resolve("pom.xml");
         // vidocq create writes no codegen path there; add processor paths that replace the parent's.
         edit(pom, "    </plugins>\n    </build>", """
@@ -563,7 +585,10 @@ class ProjectDoctorTest {
 
         String name = check(project).get("Main module").detail();
         ProjectDoctor.fix(project, RUNTIME, new RecordingReporter());
-        assertEquals("module " + name + " {\n}\n", Files.readString(moduleInfo));
+        // The project declares no MicroProfile Config implementation, and the fix adds Ravel's (#925).
+        assertEquals("module " + name + " {\n"
+                + "    requires io.vidocq.runtime.extensions.microprofile.ravel; // vidocq:config-ravel\n}\n",
+                Files.readString(moduleInfo));
     }
 
     // -------------------------------------------------------------------------
@@ -694,7 +719,7 @@ class ProjectDoctorTest {
 
     @Test
     void aHealthyProjectNeedsNoFix(@TempDir Path dir) throws IOException {
-        Path project = create(dir, Set.of("rest-cassini"), false);
+        Path project = create(dir, Set.of("config-ravel", "rest-cassini"), false);
         String pom = Files.readString(project.resolve("pom.xml"));
 
         assertFalse(ProjectDoctor.fix(project, RUNTIME, new RecordingReporter()));

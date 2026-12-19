@@ -123,6 +123,19 @@ class DoctorReportTest {
         assertTrue(reporter.lines.stream().noneMatch(l -> l.contains("Nothing to fix")), reporter.lines.toString());
     }
 
+    /** An implementation of MicroProfile Config another dependency brings is found by the resolution (#925). */
+    @Test
+    void theConfigImplementationTheResolutionFoundIsNotMissing() throws Exception {
+        Files.writeString(dir.resolve("pom.xml"), "<project><parent><groupId>io.vidocq.runtime</groupId></parent></project>");
+
+        DoctorReport report = DoctorReport.of(dir, null,
+                () -> DoctorFacts.Extensions.found(2, List.of(), true, true));
+
+        Diagnostic config = report.diagnostics().stream().filter(d -> d.name().equals("Config implementation"))
+                .findFirst().orElseThrow();
+        assertEquals(Diagnostic.Status.OK, config.status(), config.toString());
+    }
+
     /** The resolution reaches the checks of the project: another dependency brings the runtime (Vidocq/vidocq#938). */
     @Test
     void theRuntimeTheResolutionFoundIsNotMissing() throws Exception {

@@ -146,11 +146,20 @@ class CreateThenBuildIT {
         @Override public void error(String message) { /* see SILENT */ }
     };
 
+    /**
+     * The extensions {@code vidocq create} writes for {@code extensions}: with those they require, and the
+     * MicroProfile Config implementation the runtime cannot start without (#925).
+     */
+    private static Set<String> asCreated(Set<String> extensions) {
+        return ProjectSpec.of("demo-app", "com.acme", "com.acme.demo.app", extensions, null, false, "--package")
+                .extensions();
+    }
+
     @Test
     void aCreatedRestApplicationBuildsTestsItselfPackagesAndLinksWithoutAWarning(@TempDir Path dir) throws Exception {
         String version = System.getProperty("it.version");
         ProjectScaffolder.scaffold(new ProjectSpec("demo-app", "com.acme", "com.acme.demo.app",
-                Set.of("rest-cassini"), null, false), dir, version, SILENT);
+                asCreated(Set.of("rest-cassini")), null, false), dir, version, SILENT);
         Path project = dir.resolve("demo-app");
         useThisBuildsArtifacts(project);
         addAResourceOnlyDependency(project);
@@ -255,7 +264,7 @@ class CreateThenBuildIT {
     void aCreatedApplicationWithTheParentStillBuildsAndTestsItself(@TempDir Path dir) throws Exception {
         String version = System.getProperty("it.version");
         ProjectScaffolder.scaffold(new ProjectSpec("demo-app", "com.acme", "com.acme.demo.app",
-                Set.of("rest-cassini"), null, false, false, true), dir, version, SILENT);
+                asCreated(Set.of("rest-cassini")), null, false, false, true), dir, version, SILENT);
         Path project = dir.resolve("demo-app");
         useThisBuildsArtifacts(project);
 
@@ -437,7 +446,7 @@ class CreateThenBuildIT {
             String name, Set<String> extensions, @TempDir Path dir) throws Exception {
         String version = System.getProperty("it.version");
         ProjectScaffolder.scaffold(new ProjectSpec("demo-app", "com.acme", "com.acme.demo.app",
-                extensions, null, false), dir, version, SILENT);
+                asCreated(extensions), null, false), dir, version, SILENT);
         Path project = dir.resolve("demo-app");
         useThisBuildsArtifacts(project);
         addTheWhoAmIServlet(project);
@@ -488,7 +497,7 @@ class CreateThenBuildIT {
     void aPackagedSecurityApplicationAuthenticatesOnTheExtensionsFrozenAtBuild(@TempDir Path dir) throws Exception {
         String version = System.getProperty("it.version");
         ProjectScaffolder.scaffold(new ProjectSpec("demo-app", "com.acme", "com.acme.demo.app",
-                Set.of("servlet-foy", "security-kerckhoffs"), null, false), dir, version, SILENT);
+                asCreated(Set.of("servlet-foy", "security-kerckhoffs")), null, false), dir, version, SILENT);
         Path project = dir.resolve("demo-app");
         useThisBuildsArtifacts(project);
         addTheSecuredServlet(project);
@@ -539,7 +548,8 @@ class CreateThenBuildIT {
     void whatTheDeclaredExtensionsBringIsGeneratedForToo(@TempDir Path dir) throws Exception {
         String version = System.getProperty("it.version");
         ProjectScaffolder.scaffold(new ProjectSpec("demo-app", "com.acme", "com.acme.demo.app",
-                Set.of("servlet-foy", "websocket-foy", "pages-ibarra"), null, false), dir, version, SILENT);
+                asCreated(Set.of("servlet-foy", "websocket-foy", "pages-ibarra")), null, false), dir, version,
+                SILENT);
         Path project = dir.resolve("demo-app");
         useThisBuildsArtifacts(project);
         Path pom = project.resolve("pom.xml");
@@ -581,8 +591,8 @@ class CreateThenBuildIT {
     @Test
     void theFirstBeanOfAProjectWithoutExtensionCompilesAndRuns(@TempDir Path dir) throws Exception {
         String version = System.getProperty("it.version");
-        ProjectScaffolder.scaffold(new ProjectSpec("demo-app", "com.acme", "com.acme.demo.app", Set.of(), null, false),
-                dir, version, SILENT);
+        ProjectScaffolder.scaffold(new ProjectSpec("demo-app", "com.acme", "com.acme.demo.app", asCreated(Set.of()),
+                null, false), dir, version, SILENT);
         Path project = dir.resolve("demo-app");
         useThisBuildsArtifacts(project);
         Files.writeString(project.resolve("src/main/java/com/acme/demo/app/Greeter.java"), """
@@ -969,7 +979,8 @@ class CreateThenBuildIT {
     /** A created application (REST, the parent or not) under {@code root}, with this build's artifacts. */
     private static Path application(Path root, boolean withParent) throws IOException {
         ProjectScaffolder.scaffold(new ProjectSpec("demo-app", "com.acme", "com.acme.demo.app",
-                Set.of("rest-cassini"), null, false, false, withParent), root, System.getProperty("it.version"), SILENT);
+                asCreated(Set.of("rest-cassini")), null, false, false, withParent), root, System.getProperty("it.version"),
+                SILENT);
         useThisBuildsArtifacts(root.resolve("demo-app"));
         return root;
     }

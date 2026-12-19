@@ -89,12 +89,14 @@ class CreatePromptsTest {
         ProjectSpec spec = CreatePrompts.ask(NOTHING_GIVEN, new Scripted("todo", "", ""));
 
         assertEquals("io.example", spec.groupId());
-        assertEquals(Set.of("rest-cassini"), spec.extensions());
+        assertEquals(Set.of("config-ravel", "rest-cassini"), spec.extensions());
     }
 
+    /** None means no extension but the MicroProfile Config implementation the runtime cannot start without (#925). */
     @Test
     void noneMeansNoExtension() {
-        assertEquals(Set.of(), CreatePrompts.ask(NOTHING_GIVEN, new Scripted("todo", "", "none")).extensions());
+        assertEquals(Set.of("config-ravel"),
+                CreatePrompts.ask(NOTHING_GIVEN, new Scripted("todo", "", "none")).extensions());
     }
 
     @Test
@@ -145,7 +147,7 @@ class CreatePromptsTest {
         ProjectSpec spec = CreatePrompts.ask(NOTHING_GIVEN, prompter);
 
         assertEquals("todo", spec.name());
-        assertEquals(Set.of("rest-cassini"), spec.extensions());
+        assertEquals(Set.of("config-ravel", "rest-cassini"), spec.extensions());
         assertTrue(prompter.shown.stream().anyMatch(l -> l.contains("'io.example.ft.030' is not a valid Java package")),
                 prompter.shown.toString());
         assertTrue(prompter.shown.stream().anyMatch(l -> l.contains("unknown extension 'cassini-rst'")
