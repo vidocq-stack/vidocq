@@ -2113,3 +2113,18 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   return type against the resource class (its generic superclasses and interfaces, through variables bound to other
   variables), and caches them by resource class; a method without a type variable stays shared. The argument
   resolution, the entity read and the response pipeline ask it with the route's resource class.
+
+## BUG-20261218-11 — Some exception messages quoted whole request values
+
+- **Date**: 2026-12-18
+- **Status**: FIXED (fix/cassini-message-excerpts)
+- **Severity**: low (log forging and oversized log lines where an application logs the message; vidocq-security-scans#47)
+- **Symptom**: most messages quote what the client sent through `RequestText.excerpt` (one line, 200 characters),
+  but `MediaTypes` quoted a whole invalid media type, `FieldInjector` and `ParamExtractor` the whole read error of a
+  form body, the router's `NotFoundException` the whole method and path, and `CassiniRuntimeDelegate` a whole
+  malformed `Link`, line breaks included, into the message an `ExceptionMapper` or a log line gets.
+- **Minimal repro**: `MessageExcerptTest` (10,000 characters with a CR LF in each case).
+- **Cause**: these messages were written before the excerpt rule (BUG-20261204-01) and were not revisited.
+- **Fix**: each goes through `RequestText.excerpt`. The exception a parameter conversion threw stays the cause of the
+  `WebApplicationException`, as Jakarta REST §3.2 requires (an `ExceptionMapper` reads it); Cassini logs a cause only
+  with an unmapped `500`, so no Cassini log line quotes it.

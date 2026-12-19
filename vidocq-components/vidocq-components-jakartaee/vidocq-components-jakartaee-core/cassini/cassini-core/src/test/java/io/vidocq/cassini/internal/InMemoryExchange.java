@@ -103,6 +103,7 @@ public final class InMemoryExchange implements CassiniHttpExchange {
 
     private String contextPath = "";
     private boolean failingBody;
+    private String failure = "connection reset";
 
     /** Serves the request under an application prefix (e.g. {@code /app}). */
     public InMemoryExchange contextPath(String prefix) {
@@ -113,6 +114,13 @@ public final class InMemoryExchange implements CassiniHttpExchange {
     /** A request whose body fails on the first read, as a connection cut mid-body does. */
     InMemoryExchange failingBody() {
         this.failingBody = true;
+        return this;
+    }
+
+    /** A request whose body fails on the first read with {@code message}, as a transport that quotes what it read does. */
+    InMemoryExchange failingBody(String message) {
+        this.failingBody = true;
+        this.failure = message;
         return this;
     }
 
@@ -222,10 +230,10 @@ public final class InMemoryExchange implements CassiniHttpExchange {
         if (failingBody) {
             return new InputStream() {
                 @Override public int read() throws java.io.IOException {
-                    throw new java.io.IOException("connection reset");
+                    throw new java.io.IOException(failure);
                 }
                 @Override public int read(byte[] b, int off, int len) throws java.io.IOException {
-                    throw new java.io.IOException("connection reset");
+                    throw new java.io.IOException(failure);
                 }
             };
         }

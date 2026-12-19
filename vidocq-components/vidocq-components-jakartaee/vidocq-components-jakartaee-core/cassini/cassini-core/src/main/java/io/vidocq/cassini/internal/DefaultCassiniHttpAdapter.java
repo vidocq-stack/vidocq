@@ -231,7 +231,8 @@ public final class DefaultCassiniHttpAdapter implements CassiniHttpAdapter {
         List<String> allowed = router.methodsAllowedFor(path);
         if (allowed.isEmpty()) {
             return invoker.renderThrowable(
-                    new jakarta.ws.rs.NotFoundException("No resource matches " + verb + " " + path), exchange);
+                    new jakarta.ws.rs.NotFoundException("No resource matches " + RequestText.excerpt(verb) + " "
+                            + RequestText.excerpt(path)), exchange);
         }
         if (!OPTIONS.equals(verb)) {
             var r405 = jakarta.ws.rs.core.Response.status(405)

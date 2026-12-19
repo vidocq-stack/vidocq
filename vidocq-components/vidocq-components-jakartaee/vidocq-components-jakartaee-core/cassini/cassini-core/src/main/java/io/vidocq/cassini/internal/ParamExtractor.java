@@ -512,7 +512,7 @@ public final class ParamExtractor {
         } catch (WebApplicationException e) {
             throw e; // a form with too many fields keeps its 413
         } catch (Exception e) {
-            throw new WebApplicationException("Failed to read form body: " + e.getMessage(), 400);
+            throw new WebApplicationException("Failed to read form body: " + RequestText.excerpt(e.getMessage()), 400);
         }
     }
 }

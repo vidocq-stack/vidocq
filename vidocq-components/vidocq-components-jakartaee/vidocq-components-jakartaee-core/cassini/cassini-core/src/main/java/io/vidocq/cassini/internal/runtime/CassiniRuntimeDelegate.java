@@ -20,6 +20,7 @@
 package io.vidocq.cassini.internal.runtime;
 
 import io.vidocq.cassini.internal.MediaTypes;
+import io.vidocq.cassini.internal.RequestText;
 import jakarta.ws.rs.SeBootstrap;
 import jakarta.ws.rs.core.Application;
 import jakarta.ws.rs.core.EntityPart;
@@ -663,9 +664,9 @@ public class CassiniRuntimeDelegate extends RuntimeDelegate {
             if (s.startsWith("<") && gt > 0) {
                 // Format: <uri>; ... — URI must be non-empty; characters
                 // after '>' must not contain other '<' or '>'.
-                if (gt == 1) throw new IllegalArgumentException("empty URI in Link: " + link);
+                if (gt == 1) throw new IllegalArgumentException("empty URI in Link: " + RequestText.excerpt(link));
                 if (s.indexOf('<', 1) >= 0 || s.indexOf('>', gt + 1) >= 0) {
-                    throw new IllegalArgumentException("malformed Link header: " + link);
+                    throw new IllegalArgumentException("malformed Link header: " + RequestText.excerpt(link));
                 }
                 uri(s.substring(1, gt));
                 putParams(gt + 1 < s.length() ? s.substring(gt + 1) : "");

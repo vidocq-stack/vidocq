@@ -617,7 +617,8 @@ They apply however Cassini runs: with Vidocq, standalone, or on another server. 
 
 *What you observe.* A longer text is refused as one that is no number: `404` for a path, query or matrix parameter, `400` for a form, header or cookie parameter and for an entity. The limit is the one xref:{page-component-version}@champollion::reference.adoc#number-limits[Champollion] applies to the numbers of a JSON document, under its own system property. A value that is no positive integer is ignored.
 
-Where the message of an exception Cassini throws quotes a refused value, or the message of what refused it, it keeps the first 200 characters of it.
+[[message-excerpts]]
+Where the message of an exception Cassini throws quotes a refused value, or the message of what refused it, it keeps the first 200 characters of it, on one line: a control character, a CR or a LF among them, becomes a space [.tag-new]#NEW#. That holds for a parameter, a media type, the read error of a form body, the path no resource matches and a malformed `Link`; up to 0.5.0 the last four were quoted whole, line breaks included (BUG-20261218-11). The exception a conversion threw stays the cause of the `WebApplicationException`, as Jakarta REST §3.2 requires, for an `ExceptionMapper` to read; Cassini logs it only with an unmapped `500`.
 
 *When to change it.* Only when your application really exchanges longer numbers.
 

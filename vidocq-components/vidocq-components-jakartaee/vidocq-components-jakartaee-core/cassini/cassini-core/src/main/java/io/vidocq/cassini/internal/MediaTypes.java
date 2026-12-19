@@ -85,14 +85,14 @@ public final class MediaTypes {
         String[] parts = raw.split(";", -1);
         String[] ts = parts[0].trim().split("/", 2);
         if (ts.length < 2) {
-            throw new IllegalArgumentException("Invalid media type: " + raw);
+            throw new IllegalArgumentException("Invalid media type: " + RequestText.excerpt(raw));
         }
         String type = ts[0].trim().isEmpty() ? "*" : ts[0].trim();
         String subtype = ts[1].trim().isEmpty() ? "*" : ts[1].trim();
         // RFC 7231 token : lettres, chiffres, et quelques symboles. On rejette
         // clearly invalid characters (backslash, espace, etc.).
         if (!isValidMediaTypeToken(type) || !isValidMediaTypeToken(subtype)) {
-            throw new IllegalArgumentException("Invalid media type: " + raw);
+            throw new IllegalArgumentException("Invalid media type: " + RequestText.excerpt(raw));
         }
         Map<String, String> params = new HashMap<>();
         for (int i = 1; i < parts.length; i++) {
