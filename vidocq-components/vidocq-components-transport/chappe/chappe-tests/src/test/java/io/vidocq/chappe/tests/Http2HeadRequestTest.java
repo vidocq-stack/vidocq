@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.io.IOException;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -69,7 +70,7 @@ class Http2HeadRequestTest {
                         .body(Body.ofOutputStream(out -> {
                             writers.incrementAndGet();
                             try {
-                                out.write("a,b\n".getBytes());
+                                out.write("a,b\n".getBytes(StandardCharsets.UTF_8));
                             } catch (IOException _) {
                                 // the reader is gone
                             }
@@ -102,7 +103,7 @@ class Http2HeadRequestTest {
                     var out = new PipedOutputStream(in);
                     Thread.startVirtualThread(() -> {
                         try (out) {
-                            byte[] event = "data: tick\n\n".getBytes();
+                            byte[] event = "data: tick\n\n".getBytes(StandardCharsets.UTF_8);
                             while (true) out.write(event);
                         } catch (IOException _) {
                             stopped.countDown(); // its reader was closed
