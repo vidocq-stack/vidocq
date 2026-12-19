@@ -657,6 +657,10 @@ An application on PostgreSQL gets its database in a container, in dev mode and i
 | `vidocq.dev.container-prefix`
 | `vidocq-dev-`
 | The start of the names of the containers. xref:dev-services.adoc#container-names[Container names]
+
+| `vidocq.dev.devServicesHost` [.tag-new]#NEW#
+| `127.0.0.1`
+| The address of your machine where the containers' ports are published: this machine only by default. `0.0.0.0` opens them on every interface, and the start logs a warning. xref:dev-services.adoc#published-ports[Who can reach the containers]
 |===
 
 [#reuse-explained%collapsible]
@@ -758,7 +762,11 @@ vidocq.dev.postgres.audit.port=55433
 
 | `vidocq.dev.keycloak.port`
 | a free port
-| A fixed port of your machine. The administration page is there, with `admin` / `admin`. A test run ignores it.
+| A fixed port of your machine. The administration page is there, with the user `admin` and the password of `target/vidocq-dev-services.properties`. A test run ignores it.
+
+| `vidocq.dev.keycloak.admin-password` [.tag-new]#NEW#
+| a new random one
+| The password of the user `admin` of the administration page. Only `target/vidocq-dev-services.properties`, readable by you alone, holds it, as `keycloak.admin-password`: the log and the startup report say where it is, never what it is. With `vidocq.dev.reuse=true`, the container is reused only when this key is set.
 
 | `vidocq.dev.keycloak.issuer-keys`
 | none

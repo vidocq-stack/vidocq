@@ -402,6 +402,23 @@ class PostgresDevServiceTest {
                 PostgresDevService.jdbcUrl("localhost", 55432, "arago"), "the URL PostgreSQLContainer wrote");
     }
 
+    /** The database answers this machine only, unless the developer opens it (BUG-20261219-41). */
+    @Test
+    void theDatabaseIsPublishedOnTheLoopbackUnlessAnotherInterfaceIsChosen() {
+        DevServiceContext free = ctx(Map.of());
+        DevServiceContext fixed = ctx(Map.of("vidocq.dev.postgres.port", "55432"));
+        DevServiceContext open = ctx(Map.of("vidocq.dev.devServicesHost", "0.0.0.0",
+                "vidocq.dev.postgres.port", "55432"));
+
+        assertEquals(List.of("127.0.0.1:5432/tcp"),
+                PostgresDevService.container(free, PostgresDevService.plan(free).getFirst(), false).getPortBindings());
+        assertEquals(List.of("127.0.0.1:55432:5432/tcp"),
+                PostgresDevService.container(fixed, PostgresDevService.plan(fixed).getFirst(), false)
+                        .getPortBindings());
+        assertEquals(List.of("0.0.0.0:55432:5432/tcp"),
+                PostgresDevService.container(open, PostgresDevService.plan(open).getFirst(), false).getPortBindings());
+    }
+
     // ---- container name and labels (pure, no Docker) ----
 
     @Test

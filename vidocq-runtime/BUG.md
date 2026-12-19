@@ -120,6 +120,48 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 - **Fix**: `MavenWrapper` looks in the project directory and, above it, in the parents that hold a `pom.xml` (the top
   of the reactor), and nowhere else. The CLI, the dev recompile and the doctor use it.
 
+## BUG-20261219-41 — Dev service containers answered every interface of the machine, Keycloak with `admin`/`admin`
+
+- **Date**: 2026-12-19
+- **Status**: FIXED (`fix/runtime-devservices-loopback`)
+- **Module**: `vidocq-runtime-devservices-spi` (`DevContainers`), `vidocq-runtime-devservices-host`
+  (`DevServicesReport`, `DevServicesSession`), `vidocq-runtime-devservice-postgres`,
+  `vidocq-runtime-devservice-keycloak`, `vidocq-runtime-devservice-otel`
+- **Symptom**: the PostgreSQL, Keycloak and Grafana LGTM containers of `vidocq:dev`, `vidocq:run` and the tests
+  published their ports with no host address, on a free port as on the one a `vidocq.dev.<service>.port` key fixes.
+  Docker then publishes them on every interface, and its firewall rules usually go around the host's. Anybody on the
+  same network reached the database as its superuser `vidocq`/`vidocq`, Keycloak's administration page as
+  `admin`/`admin`, a fixed password no key could change (and from there tokens the application accepts, its issuer
+  being that Keycloak), and Grafana, which lets anybody in as its administrator, with every trace and log of the
+  application.
+- **Minimal repro**: `PostgresDevServiceTest.theDatabaseIsPublishedOnTheLoopbackUnlessAnotherInterfaceIsChosen`,
+  `KeycloakDevServiceTest.theConsoleIsPublishedOnTheLoopbackUnlessAnotherInterfaceIsChosen`,
+  `OtelDevServiceTest.grafanaAndTheReceiversArePublishedOnTheLoopbackUnlessAnotherInterfaceIsChosen`: the container's
+  port bindings were `[]` (Testcontainers' default, every interface) or `55432:5432/tcp`, instead of
+  `127.0.0.1:5432/tcp` and `127.0.0.1:55432:5432/tcp`.
+  `KeycloakDevServiceTest.theBootstrapAdministratorHasAPasswordOfItsOwn`: `KC_BOOTSTRAP_ADMIN_PASSWORD` was `admin`.
+- **Cause**: each provider called `withExposedPorts`, and `setPortBindings("<port>:<container port>")` for a fixed
+  port, without a host address; the Keycloak provider used its `BOOTSTRAP_ADMIN` constant as the user name and as the
+  password.
+- **Fix**: `DevContainers.host` gives the interface, `vidocq.dev.devServicesHost`, `127.0.0.1` by default, and
+  `DevContainers.portBinding` the binding, `<host>::<port>` or `<host>:<fixed>:<port>`; every provider binds every
+  port it exposes through them. Another address must be an IPv4 one, given back in its canonical form
+  (`127.0.0.01` is `127.0.0.1`), and one that is not a loopback address logs a warning naming the service, as
+  `vidocq.dev.debugHost` does for the debug agent. The address is part of a reused container's name, which
+  Testcontainers' reuse hash requires: a container reused from before is left, and a new one starts beside it. The
+  Keycloak administrator gets a new random password for each container (128 bits), or
+  `vidocq.dev.keycloak.admin-password`. It is published as `vidocq.dev.keycloak.admin-password`, which
+  `target/vidocq-dev-services.properties` alone holds, as `keycloak.admin-password`: the connection block of the log
+  shows a service's secret as `configured, in the file written below` (`SecretMasking.isSecret`), the `admin login`
+  endpoint of the state says where the password is, and the state file lists the key as `configured`. That file is
+  now created `rw-------`, and made so before an earlier session's is rewritten, on a file system with POSIX
+  permissions (`DevServicesSessionTest.aServicesSecretIsInTheOwnerOnlyPropertiesFileAlone`: it was `rw-r--r--`). A
+  reused Keycloak keeps the password it was created with, so `vidocq.dev.reuse` reuses it only when that key is set;
+  otherwise the session starts a new container and logs why. Unchanged: the PostgreSQL credentials stay
+  `vidocq`/`vidocq` by default, and the connection block still prints them; Grafana keeps its anonymous
+  administrator, now reachable from this machine only; Testcontainers' Ryuk container, which Vidocq does not
+  configure, still publishes its port on every interface (`TESTCONTAINERS_RYUK_DISABLED=true` starts none).
+
 ## BUG-20261218-03 — On Chappe, the REST stack ignored what the `Application` lists
 
 - **Date**: 2026-12-18

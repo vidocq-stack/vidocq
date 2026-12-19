@@ -31,8 +31,10 @@ import org.testcontainers.utility.MountableFile;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,8 +50,9 @@ import java.util.function.Function;
  * channel split to reconcile (unlike a Docker-network compose).</p>
  *
  * <p>Opts out when {@code mp.jwt.verify.issuer} is already configured. Tunables (all optional):
- * {@code vidocq.dev.keycloak.image|realm|realm-import} and the shared {@code vidocq.dev.reuse} and
- * {@code vidocq.dev.container-prefix} ({@link DevContainers}); plus two app-mapping helpers so a generic
+ * {@code vidocq.dev.keycloak.image|realm|realm-import|port|admin-password} and the shared {@code vidocq.dev.reuse},
+ * {@code vidocq.dev.container-prefix} and {@code vidocq.dev.devServicesHost} ({@link DevContainers}); plus two
+ * app-mapping helpers so a generic
  * provider can feed app-specific keys without any app-side code:</p>
  * <ul>
  *   <li>{@code vidocq.dev.keycloak.issuer-keys} — comma-separated extra keys to also receive the
@@ -64,8 +67,17 @@ public final class KeycloakDevService implements DevService {
     private static final int KC_PORT = 8080;
     /** The id of this dev service, also the name and label of its container. */
     private static final String ID = "keycloak";
-    /** User name and password of the throwaway container's bootstrap administrator. */
+    /** User name of the throwaway container's bootstrap administrator. */
     private static final String BOOTSTRAP_ADMIN = "admin";
+    /** The key of the bootstrap administrator's password, a new random one for each container by default. */
+    static final String ADMIN_CREDENTIAL_KEY = "vidocq.dev.keycloak.admin-password";
+    /** Draws the bootstrap administrator's passwords: from a generator other processes cannot predict. */
+    private static final SecureRandom PASSWORDS = new SecureRandom();
+    /** The bytes of a generated password: 128 bits. */
+    private static final int PASSWORD_BYTES = 16;
+    /** The administrator's login as the state shows it: the user, and where its password is. */
+    static final String ADMIN_LOGIN = BOOTSTRAP_ADMIN
+            + ", its password under keycloak.admin-password in target/vidocq-dev-services.properties";
     /** The path, and the endpoint name, of Keycloak's administration console. */
     private static final String ADMIN_CONSOLE = "admin";
     /** The prefix of the coordinates published for the developer, not for the application. */
@@ -103,7 +115,8 @@ public final class KeycloakDevService implements DevService {
                 ? ctx.property("vidocq.dev.keycloak.realm").orElse("vidocq")
                 : "master";
 
-        container = container(ctx, image, realmImport, realm, reuse(ctx));
+        String adminPassword = adminPassword(ctx);
+        container = container(ctx, image, realmImport, realm, adminPassword, reuse(ctx));
         container.start();
 
         issuer = "http://" + container.getHost() + ":" + container.getMappedPort(KC_PORT)
@@ -119,6 +132,7 @@ public final class KeycloakDevService implements DevService {
         props.put(DEV_PREFIX + "token-url", issuer + "/protocol/openid-connect/token");
         props.put(DEV_PREFIX + "admin-console", issuer.substring(0, issuer.indexOf(REALMS)) + "/" + ADMIN_CONSOLE);
         props.put(DEV_PREFIX + "admin-user", BOOTSTRAP_ADMIN);
+        props.put(ADMIN_CREDENTIAL_KEY, adminPassword);
         // App-mapping: duplicate the issuer into extra app-specific keys (e.g. arago.oidc.issuer).
         ctx.property("vidocq.dev.keycloak.issuer-keys").ifPresent(csv -> {
             for (String key : csv.split(",", -1)) {
@@ -145,14 +159,41 @@ public final class KeycloakDevService implements DevService {
         return source.apply("vidocq.chappe.listener.default.port").or(() -> source.apply("vidocq.http.port"));
     }
 
+    /** {@value #ADMIN_CREDENTIAL_KEY}, else a new random password: never one anybody can read in this source file. */
+    static String adminPassword(DevServiceContext ctx) {
+        return ctx.property(ADMIN_CREDENTIAL_KEY).orElseGet(() -> {
+            byte[] bytes = new byte[PASSWORD_BYTES];
+            PASSWORDS.nextBytes(bytes);
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        });
+    }
+
     /**
-     * The Keycloak container, not started: named and labelled by {@link DevContainers}. A reused one is named after
-     * its image, realm and the content of the realm it imports, which Testcontainers' reuse hash also covers.
+     * Whether the container is reused: {@code vidocq.dev.reuse}, and a password the developer gave. A reused container
+     * keeps the password it was created with, which only {@value #ADMIN_CREDENTIAL_KEY} lets the next session know, and
+     * Testcontainers' reuse hash covers it: a random one would make a new container each session.
+     */
+    static boolean reuse(DevServiceContext ctx) {
+        if (!ctx.property("vidocq.dev.reuse").map(Boolean::parseBoolean).orElse(false)) {
+            return false;
+        }
+        if (ctx.property(ADMIN_CREDENTIAL_KEY).isEmpty()) {
+            ctx.log().log(System.Logger.Level.INFO, "Keycloak dev service: a new container, not reused, since its"
+                    + " administrator gets a random password; set " + ADMIN_CREDENTIAL_KEY + " to reuse it.");
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * The Keycloak container, not started: named and labelled by {@link DevContainers}, its port published on
+     * {@link DevContainers#host}. A reused one is named after its image, realm, administrator password and the content
+     * of the realm it imports, which Testcontainers' reuse hash also covers.
      */
     static GenericContainer<?> container(DevServiceContext ctx, String image, Optional<String> realmImport,
-            String realm, boolean reuse) {
+            String realm, String adminPassword, boolean reuse) {
         Path realmFile = realmImport.map(ctx::resolve).orElse(null);
-        String reuseKey = reuse ? image + "\n" + realm + "\n" + realmDigest(realmFile) : null;
+        String reuseKey = reuse ? image + "\n" + realm + "\n" + adminPassword + "\n" + realmDigest(realmFile) : null;
         Optional<String> fixedPort = ctx.property(DEV_PREFIX + "port").map(String::trim).filter(p -> !p.isEmpty());
         if (reuseKey != null && fixedPort.isPresent()) {
             reuseKey += "\n" + fixedPort.get();
@@ -163,7 +204,7 @@ public final class KeycloakDevService implements DevService {
         GenericContainer<?> container = new GenericContainer<>(DockerImageName.parse(image));
         container.withExposedPorts(KC_PORT)
                 .withEnv("KC_BOOTSTRAP_ADMIN_USERNAME", BOOTSTRAP_ADMIN)
-                .withEnv("KC_BOOTSTRAP_ADMIN_PASSWORD", BOOTSTRAP_ADMIN)
+                .withEnv("KC_BOOTSTRAP_ADMIN_PASSWORD", adminPassword)
                 .withLabels(DevContainers.labels(ctx, ID))
                 .withCreateContainerCmdModifier(cmd -> cmd.withName(name));
 
@@ -176,9 +217,10 @@ public final class KeycloakDevService implements DevService {
         }
         container.waitingFor(Wait.forHttp(REALMS + realm).forPort(KC_PORT).forStatusCode(200)
                 .withStartupTimeout(Duration.ofMinutes(3)));
-        // vidocq.dev.keycloak.port pins the host port: the issuer, and every token request of a tutorial or a
-        // script, stays the same across starts (BUG-20261030-16).
-        fixedPort.ifPresent(port -> container.setPortBindings(List.of(port + ":" + KC_PORT)));
+        // On the loopback unless the developer opens it. vidocq.dev.keycloak.port pins the host port: the issuer, and
+        // every token request of a tutorial or a script, stays the same across starts (BUG-20261030-16).
+        container.setPortBindings(List.of(
+                DevContainers.portBinding(DevContainers.host(ctx, ID), fixedPort.orElse(null), KC_PORT)));
         if (reuse) {
             container.withReuse(true);
         }
@@ -213,12 +255,9 @@ public final class KeycloakDevService implements DevService {
             endpoints.put("issuer", issuer);
             endpoints.put("token", issuer + "/protocol/openid-connect/token");
             endpoints.put(ADMIN_CONSOLE, base + "/" + ADMIN_CONSOLE);
-            endpoints.put("admin login", BOOTSTRAP_ADMIN + " / " + BOOTSTRAP_ADMIN);
+            // The state file, the startup report and the dev console show where the password is, never the password.
+            endpoints.put("admin login", ADMIN_LOGIN);
         }
         return new DevServiceState(id(), image, endpoints, List.copyOf(injected.keySet()));
-    }
-
-    private static boolean reuse(DevServiceContext ctx) {
-        return ctx.property("vidocq.dev.reuse").map(Boolean::parseBoolean).orElse(false);
     }
 }

@@ -28,20 +28,25 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.ResourceBundle;
 import java.util.function.IntFunction;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class DevServicesSessionTest {
 
@@ -303,6 +308,64 @@ class DevServicesSessionTest {
             }
             @Override public void stop() { /* nothing started */ }
         };
+    }
+
+    /**
+     * A service's secret, the Keycloak administrator's password, is in the properties file alone, which only its owner
+     * reads: never in the log nor in the state file the startup report and the dev console read (BUG-20261219-41).
+     */
+    @Test
+    void aServicesSecretIsInTheOwnerOnlyPropertiesFileAlone(@TempDir Path basedir) throws Exception {
+        String secret = "Xq3v9TzK1bW0pLr7Yc2nAg";
+        DevService keycloak = new DevService() {
+            @Override public String id() { return "keycloak"; }
+            @Override public boolean appliesWhen(DevServiceContext ctx) { return true; }
+            @Override public Map<String, String> start(DevServiceContext ctx) {
+                return Map.of("vidocq.dev.keycloak.admin-user", "admin",
+                        "vidocq.dev.keycloak.admin-password", secret);
+            }
+            @Override public void stop() { /* nothing started */ }
+        };
+        List<String> logged = new ArrayList<>();
+        System.Logger log = new System.Logger() {
+            @Override public String getName() { return "recorder"; }
+            @Override public boolean isLoggable(Level level) { return true; }
+            @Override public void log(Level level, ResourceBundle bundle, String msg, Throwable thrown) {
+                logged.add(msg);
+            }
+            @Override public void log(Level level, ResourceBundle bundle, String format, Object... params) {
+                logged.add(format);
+            }
+        };
+
+        try (DevServicesSession s = DevServicesSession.open("vidocq:dev", basedir, List.of(keycloak), ctx(basedir),
+                log, CLOCK)) {
+            Path properties = basedir.resolve("target").resolve("vidocq-dev-services.properties");
+
+            assertTrue(Files.readString(properties).contains("keycloak.admin-password=" + secret));
+            assertTrue(logged.contains("  keycloak.admin-password : " + DevServicesReport.SECRET_IN_FILE),
+                    logged.toString());
+            assertTrue(logged.contains("  keycloak.admin-user : admin"), logged.toString());
+            assertTrue(logged.stream().noneMatch(line -> line.contains(secret)), logged.toString());
+            assertFalse(Files.readString(s.stateFile()).contains(secret), Files.readString(s.stateFile()));
+            if (properties.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+                assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(properties)));
+            }
+        }
+    }
+
+    @Test
+    void anExistingPropertiesFileIsMadeOwnerOnlyBeforeItIsRewritten(@TempDir Path basedir) throws Exception {
+        Path properties = Files.createDirectories(basedir.resolve("target")).resolve("vidocq-dev-services.properties");
+        Files.writeString(properties, "an earlier session's");
+        assumeTrue(properties.getFileSystem().supportedFileAttributeViews().contains("posix"), "POSIX only");
+        Files.setPosixFilePermissions(properties, PosixFilePermissions.fromString("rw-r--r--"));
+
+        try (var _ = DevServicesSession.open("vidocq:dev", basedir, List.of(postgres(32790)),
+                ctx(basedir), LOG, CLOCK)) {
+            assertTrue(Files.readString(properties).contains("32790"), "rewritten");
+            assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(properties)));
+        }
     }
 
     /** A minimal {@link DevService} scripted to succeed or fail, recording how many times it was stopped. */

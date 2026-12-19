@@ -197,6 +197,46 @@ and `io.vidocq.dev.service=<service>`. `docker ps --filter label=io.vidocq.dev` 
 whatever their prefix. The `testcontainers-ryuk-…` container that removes them at the end keeps its
 own name.
 
+[#published-ports]
+=== Who can reach the containers [.tag-new]#NEW#
+
+Every port a dev service container publishes, a free one or the one a `vidocq.dev.<service>.port`
+key fixes, is published on `127.0.0.1`: only this machine reaches PostgreSQL, Keycloak's
+administration page, Grafana and the OTLP receivers. Without an address, Docker would publish them
+on every interface of the machine, and anybody on the same network would get the data with the
+documented credentials, or Grafana, which lets anybody in as its administrator.
+
+`vidocq.dev.devServicesHost` publishes them on another IPv4 address of the machine, as
+`vidocq.dev.debugHost` does for the debug agent. `0.0.0.0` opens them on every interface. Any
+address but a loopback one logs a warning, once for each container:
+
+[source,text]
+----
+vidocq.dev.devServicesHost=0.0.0.0 makes the postgres dev service reachable from the network: its
+container publishes its ports on every interface, ...
+----
+
+A value that is not an IPv4 address, such as `localhost`, fails the start with a message that names
+the key. Set it when Docker runs on another machine (`DOCKER_HOST=tcp://…`): a port published on
+that machine's loopback is out of this one's reach.
+
+A container reused from a session before this version was published on every interface. Its
+configuration has changed, so the next session starts a new one beside it: remove the old one with
+`docker rm -f`, `docker ps --filter label=io.vidocq.dev` lists them.
+
+The `testcontainers-ryuk-…` container, which Testcontainers starts to remove the others at the end,
+publishes its own port on every interface: Vidocq does not configure it. Testcontainers does: the
+environment variable `TESTCONTAINERS_RYUK_DISABLED=true` starts none, and then a container a killed
+session leaves behind is yours to remove.
+
+The Keycloak dev service gives its `admin` user a new random password for each container.
+`target/vidocq-dev-services.properties` alone holds it, as `keycloak.admin-password`, and only you
+can read that file (`rw-------`, on a file system with POSIX permissions): the connection
+information block of the log and the startup report say where it is, never what it is.
+`vidocq.dev.keycloak.admin-password` gives your own. A reused container keeps the password it was
+created with, so with `vidocq.dev.reuse=true` Keycloak is reused only when that key is set; without
+it, each session gets a new container, and the log says so.
+
 [#vidocq-run]
 == vidocq:run (opt-in)
 

@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.devservices.spi;
 
+import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -41,6 +42,11 @@ import java.util.regex.Pattern;
  * is not reused, and for a reused one ({@code vidocq.dev.reuse}) a digest of the application's path, the service, the
  * qualifier and its configuration — Testcontainers finds a reused container by a hash that covers its name, so the
  * name must stay the same while the configuration does, and change with it.</p>
+ *
+ * <p>It also says where a container's ports are published on this machine: {@link #host} and {@link #portBinding}.
+ * A dev service container holds data and credentials anybody can read in its documentation, so its ports answer
+ * the loopback interface only, {@link #DEFAULT_HOST}, unless {@link #HOST_PROPERTY} chooses another interface, which
+ * {@link #host} warns about, as {@code vidocq.dev.debugHost} does for the debug agent.</p>
  */
 public final class DevContainers {
 
@@ -50,8 +56,17 @@ public final class DevContainers {
     /** The prefix of every name unless {@link #PREFIX_PROPERTY} says otherwise. */
     public static final String DEFAULT_PREFIX = "vidocq-dev-";
 
+    /** The property that replaces {@link #DEFAULT_HOST}: the IPv4 address the containers' ports are published on. */
+    public static final String HOST_PROPERTY = "vidocq.dev.devServicesHost";
+
+    /** The interface the containers' ports are published on unless {@link #HOST_PROPERTY} says otherwise. */
+    public static final String DEFAULT_HOST = "127.0.0.1";
+
     /** What Docker accepts as a container name. */
     private static final Pattern DOCKER_NAME = Pattern.compile("[a-zA-Z0-9][a-zA-Z0-9_.-]*");
+
+    /** Four decimal numbers separated by dots: the only host Docker's port binding syntax takes here. */
+    private static final Pattern IPV4 = Pattern.compile("\\d{1,3}(\\.\\d{1,3}){3}");
 
     /** Draws the suffix of a container that is not reused: from a generator other processes cannot predict. */
     private static final SecureRandom SUFFIXES = new SecureRandom();
@@ -100,6 +115,63 @@ public final class DevContainers {
         return labels;
     }
 
+    /**
+     * The interface a container's ports are published on: {@link #HOST_PROPERTY}, {@link #DEFAULT_HOST} by default.
+     * Any address that is not a loopback one makes the container reachable from the network, which this logs as a
+     * warning, once for each container: {@code 0.0.0.0} opens it on every interface.
+     *
+     * @param ctx     the context of the provider starting the container
+     * @param service the provider's {@link DevService#id() id}, named by the warning
+     * @return the IPv4 address, in its canonical form: {@code 127.0.0.1} for {@code 127.0.0.01}
+     * @throws IllegalArgumentException when {@link #HOST_PROPERTY} is not an IPv4 address
+     */
+    public static String host(DevServiceContext ctx, String service) {
+        String host = hostSetting(ctx);
+        InetAddress address = IPV4.matcher(host).matches() ? literal(host) : null;
+        if (address == null) {
+            throw new IllegalArgumentException(HOST_PROPERTY + " \"" + host + "\" is not an IPv4 address: it takes"
+                    + " the address of an interface of this machine, " + DEFAULT_HOST + " by default, or 0.0.0.0"
+                    + " for every interface.");
+        }
+        if (!address.isLoopbackAddress()) {
+            ctx.log().log(System.Logger.Level.WARNING, HOST_PROPERTY + "=" + host + " makes the " + service
+                    + " dev service reachable from the network: its container publishes its ports on "
+                    + (address.isAnyLocalAddress() ? "every interface" : "that interface") + ", and whoever reaches"
+                    + " them reaches its data, with credentials its documentation gives. Leave " + HOST_PROPERTY
+                    + " at its default, " + DEFAULT_HOST + ", unless every machine that can reach this one is"
+                    + " trusted.");
+        }
+        return address.getHostAddress();
+    }
+
+    /**
+     * A port binding as Testcontainers' {@code setPortBindings} takes it: {@code host:hostPort:containerPort}, or
+     * {@code host::containerPort} for a free port of the host.
+     *
+     * @param host          the interface, from {@link #host}
+     * @param hostPort      the port of this machine; {@code null} or blank for a free one
+     * @param containerPort the port in the container
+     * @return the binding
+     */
+    public static String portBinding(String host, String hostPort, int containerPort) {
+        String port = hostPort == null ? "" : hostPort.strip();
+        return host + ":" + port + ":" + containerPort;
+    }
+
+    /** {@link #HOST_PROPERTY} as written, without its surrounding blanks, or {@link #DEFAULT_HOST}. */
+    private static String hostSetting(DevServiceContext ctx) {
+        return ctx.property(HOST_PROPERTY).map(String::strip).filter(h -> !h.isEmpty()).orElse(DEFAULT_HOST);
+    }
+
+    /** The address of a dotted quad, or {@code null} when a number is out of range. */
+    private static InetAddress literal(String host) {
+        try {
+            return InetAddress.ofLiteral(host);
+        } catch (IllegalArgumentException _) {
+            return null;
+        }
+    }
+
     private static String application(DevServiceContext ctx) {
         Path directory = absolute(ctx).getFileName();
         return directory == null ? "app" : part(directory.toString());
@@ -132,7 +204,9 @@ public final class DevContainers {
         if (reuseKey == null) {
             return HexFormat.of().toHexDigits(SUFFIXES.nextInt());
         }
-        String identity = absolute(ctx) + "\n" + service + "\n" + (qualifier == null ? "" : qualifier) + "\n" + reuseKey;
+        // The interface is part of the configuration: Testcontainers' hash covers the port bindings.
+        String identity = absolute(ctx) + "\n" + service + "\n" + (qualifier == null ? "" : qualifier) + "\n" + reuseKey
+                + "\n" + hostSetting(ctx);
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(identity.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest, 0, 4);
