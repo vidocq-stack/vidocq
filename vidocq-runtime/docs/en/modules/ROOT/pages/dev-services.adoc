@@ -217,8 +217,23 @@ container publishes its ports on every interface, ...
 ----
 
 A value that is not an IPv4 address, such as `localhost`, fails the start with a message that names
-the key. Set it when Docker runs on another machine (`DOCKER_HOST=tcp://…`): a port published on
-that machine's loopback is out of this one's reach.
+the key.
+
+The loopback default holds when the Docker daemon runs on this machine: Testcontainers reaches it
+through a local socket, or at a loopback address. When it runs elsewhere, on another machine
+(`DOCKER_HOST=tcp://…`) or on the host of the container your build runs in (a CI job that shares
+the host's Docker socket), a port published on the daemon's loopback is out of this machine's reach,
+and out of Testcontainers' too. Without `vidocq.dev.devServicesHost`, the ports then keep Docker's
+default, every interface of the daemon's machine, and the start says so at `INFO`, once for each
+container:
+
+[source,text]
+----
+The Docker daemon of the postgres dev service is reached at 172.17.0.1, not on this machine: its
+container publishes its ports on every interface of the daemon's machine, ...
+----
+
+Set `vidocq.dev.devServicesHost` to one address of the daemon's machine to narrow them.
 
 A container reused from a session before this version was published on every interface. Its
 configuration has changed, so the next session starts a new one beside it: remove the old one with

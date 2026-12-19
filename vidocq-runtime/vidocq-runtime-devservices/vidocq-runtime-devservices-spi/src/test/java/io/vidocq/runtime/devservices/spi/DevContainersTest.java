@@ -70,6 +70,9 @@ class DevContainersTest {
 
     private static final DevServiceContext APP = context(Path.of("/work/mcp-tasks-server"), Map.of());
 
+    /** What Testcontainers gives as the Docker host when the daemon answers a socket of this machine. */
+    private static final String LOCAL_DAEMON = "localhost";
+
     @Test
     void aNameStartsWithVidocqDevThenTheApplicationAndTheService() {
         String name = DevContainers.name(APP, "postgres", null, null);
@@ -147,7 +150,7 @@ class DevContainersTest {
     @Test
     void thePortsArePublishedOnThisMachineOnlyByDefault() {
         Recorder log = new Recorder();
-        String host = DevContainers.host(context(Path.of("/work/shop"), Map.of(), log), "postgres");
+        String host = DevContainers.host(context(Path.of("/work/shop"), Map.of(), log), "postgres", LOCAL_DAEMON);
 
         assertEquals("127.0.0.1", host);
         assertEquals("127.0.0.1::5432", DevContainers.portBinding(host, null, 5432), "a free port of the loopback");
@@ -160,14 +163,14 @@ class DevContainersTest {
     void anotherLoopbackAddressSaysNothing() {
         Recorder log = new Recorder();
 
-        assertEquals("127.0.0.2", DevContainers.host(host(" 127.0.0.2 ", log), "postgres"));
+        assertEquals("127.0.0.2", DevContainers.host(host(" 127.0.0.2 ", log), "postgres", LOCAL_DAEMON));
         assertEquals(List.of(), log.lines);
     }
 
     @Test
     void theAddressIsGivenInItsCanonicalForm() {
         Recorder log = new Recorder();
-        String host = DevContainers.host(host("127.0.0.01", log), "postgres");
+        String host = DevContainers.host(host("127.0.0.01", log), "postgres", LOCAL_DAEMON);
 
         assertEquals("127.0.0.1", host);
         assertEquals("127.0.0.1::5432", DevContainers.portBinding(host, null, 5432));
@@ -178,7 +181,7 @@ class DevContainersTest {
     void everyInterfaceIsAnOptInThatWarns() {
         Recorder log = new Recorder();
 
-        assertEquals("0.0.0.0", DevContainers.host(host("0.0.0.0", log), "keycloak"));
+        assertEquals("0.0.0.0", DevContainers.host(host("0.0.0.0", log), "keycloak", LOCAL_DAEMON));
         assertEquals(1, log.lines.size(), log.lines.toString());
         String warning = log.lines.getFirst();
         assertTrue(warning.startsWith("WARNING vidocq.dev.devServicesHost=0.0.0.0 "), warning);
@@ -191,7 +194,7 @@ class DevContainersTest {
     void oneInterfaceIsAnOptInThatWarnsToo() {
         Recorder log = new Recorder();
 
-        assertEquals("192.168.1.20", DevContainers.host(host("192.168.1.20", log), "otel"));
+        assertEquals("192.168.1.20", DevContainers.host(host("192.168.1.20", log), "otel", LOCAL_DAEMON));
         assertEquals(1, log.lines.size(), log.lines.toString());
         assertTrue(log.lines.getFirst().contains("that interface"), log.lines.getFirst());
     }
@@ -201,10 +204,54 @@ class DevContainersTest {
         for (String value : List.of("localhost", "::1", "300.1.1.1", "10.0.0", "1.2.3.4:80")) {
             DevServiceContext ctx = host(value, new Recorder());
             IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                    () -> DevContainers.host(ctx, "postgres"), value);
+                    () -> DevContainers.host(ctx, "postgres", LOCAL_DAEMON), value);
             assertTrue(e.getMessage().contains("vidocq.dev.devServicesHost"), e.getMessage());
             assertTrue(e.getMessage().contains(value), e.getMessage());
         }
+    }
+
+    @Test
+    void aDaemonOnThisMachineGetsTheLoopback() {
+        for (String daemon : List.of("localhost", "LOCALHOST", "127.0.0.1", "127.0.0.5", "::1", "[::1]", " ")) {
+            Recorder log = new Recorder();
+
+            assertEquals("127.0.0.1", DevContainers.host(context(Path.of("/work/shop"), Map.of(), log), "postgres",
+                    daemon), daemon);
+            assertEquals(List.of(), log.lines, daemon);
+        }
+    }
+
+    /**
+     * A daemon elsewhere, another machine or the host of the container the build runs in (a CI job), publishes a
+     * loopback port on its own loopback, out of this machine's reach: the ports keep Docker's default, every
+     * interface of the daemon's machine, and the log says so.
+     */
+    @Test
+    void aDaemonElsewhereKeepsDockersDefaultAndSaysSo() {
+        for (String daemon : List.of("172.17.0.1", "192.168.1.30", "docker.example.org", "fd00::1")) {
+            Recorder log = new Recorder();
+
+            assertEquals("0.0.0.0", DevContainers.host(context(Path.of("/work/shop"), Map.of(), log), "keycloak",
+                    daemon), daemon);
+            assertEquals(1, log.lines.size(), log.lines.toString());
+            String notice = log.lines.getFirst();
+            assertTrue(notice.startsWith("INFO "), notice);
+            assertTrue(notice.contains("keycloak"), notice);
+            assertTrue(notice.contains(daemon), "names the daemon: " + notice);
+            assertTrue(notice.contains("every interface"), notice);
+            assertTrue(notice.contains(DevContainers.HOST_PROPERTY), "names the key: " + notice);
+        }
+    }
+
+    @Test
+    void theDevelopersInterfaceWinsWhereverTheDaemonRuns() {
+        Recorder log = new Recorder();
+
+        assertEquals("127.0.0.1", DevContainers.host(host("127.0.0.1", log), "postgres", "172.17.0.1"));
+        assertEquals(List.of(), log.lines);
+        assertEquals("10.0.0.7", DevContainers.host(host("10.0.0.7", log), "postgres", "10.0.0.7"));
+        assertEquals(1, log.lines.size(), log.lines.toString());
+        assertTrue(log.lines.getFirst().startsWith("WARNING "), log.lines.getFirst());
     }
 
     @Test

@@ -48,6 +48,9 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  */
 class OtelDevServiceTest {
 
+    /** What Testcontainers gives as the Docker host when the daemon answers a socket of this machine. */
+    private static final String LOCAL_DAEMON = "localhost";
+
     private static final String HUMBOLDT = "io.vidocq.humboldt.runtime.HumboldtAutoConfigure";
 
     @Test
@@ -78,7 +81,7 @@ class OtelDevServiceTest {
     @Test
     void theContainerExposesGrafanaAndBothOtlpPortsWithTheDevLabels() {
         OtelDevService.LgtmContainer container = OtelDevService.container(ctx(Map.of(), Map.of(), Set.of(HUMBOLDT)),
-                OtelDevService.DEFAULT_IMAGE, false);
+                OtelDevService.DEFAULT_IMAGE, false, LOCAL_DAEMON);
 
         assertEquals(java.util.List.of(3000, 4317, 4318), container.getExposedPorts());
         assertEquals("true", container.getLabels().get("io.vidocq.dev"));
@@ -92,10 +95,10 @@ class OtelDevServiceTest {
     @Test
     void grafanaAndTheReceiversArePublishedOnTheLoopbackUnlessAnotherInterfaceIsChosen() {
         OtelDevService.LgtmContainer local = OtelDevService.container(ctx(Map.of(), Map.of(), Set.of(HUMBOLDT)),
-                OtelDevService.DEFAULT_IMAGE, false);
+                OtelDevService.DEFAULT_IMAGE, false, LOCAL_DAEMON);
         OtelDevService.LgtmContainer open = OtelDevService.container(
                 ctx(Map.of("vidocq.dev.devServicesHost", "0.0.0.0"), Map.of(), Set.of(HUMBOLDT)),
-                OtelDevService.DEFAULT_IMAGE, false);
+                OtelDevService.DEFAULT_IMAGE, false, LOCAL_DAEMON);
 
         assertEquals(Set.of("127.0.0.1:3000/tcp", "127.0.0.1:4317/tcp", "127.0.0.1:4318/tcp"),
                 Set.copyOf(local.getPortBindings()));

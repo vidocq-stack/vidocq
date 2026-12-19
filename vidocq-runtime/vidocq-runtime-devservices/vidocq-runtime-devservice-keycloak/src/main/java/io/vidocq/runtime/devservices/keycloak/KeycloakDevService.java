@@ -23,6 +23,7 @@ import io.vidocq.runtime.devservices.spi.DevContainers;
 import io.vidocq.runtime.devservices.spi.DevService;
 import io.vidocq.runtime.devservices.spi.DevServiceContext;
 import io.vidocq.runtime.devservices.spi.DevServiceState;
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
@@ -116,7 +117,8 @@ public final class KeycloakDevService implements DevService {
                 : "master";
 
         String adminPassword = adminPassword(ctx);
-        container = container(ctx, image, realmImport, realm, adminPassword, reuse(ctx));
+        container = container(ctx, image, realmImport, realm, adminPassword, reuse(ctx),
+                DockerClientFactory.instance().dockerHostIpAddress());
         container.start();
 
         issuer = "http://" + container.getHost() + ":" + container.getMappedPort(KC_PORT)
@@ -189,9 +191,11 @@ public final class KeycloakDevService implements DevService {
      * The Keycloak container, not started: named and labelled by {@link DevContainers}, its port published on
      * {@link DevContainers#host}. A reused one is named after its image, realm, administrator password and the content
      * of the realm it imports, which Testcontainers' reuse hash also covers.
+     *
+     * @param dockerHost where this machine reaches the Docker daemon's ports, for {@link DevContainers#host}
      */
     static GenericContainer<?> container(DevServiceContext ctx, String image, Optional<String> realmImport,
-            String realm, String adminPassword, boolean reuse) {
+            String realm, String adminPassword, boolean reuse, String dockerHost) {
         Path realmFile = realmImport.map(ctx::resolve).orElse(null);
         String reuseKey = reuse ? image + "\n" + realm + "\n" + adminPassword + "\n" + realmDigest(realmFile) : null;
         Optional<String> fixedPort = ctx.property(DEV_PREFIX + "port").map(String::trim).filter(p -> !p.isEmpty());
@@ -217,10 +221,11 @@ public final class KeycloakDevService implements DevService {
         }
         container.waitingFor(Wait.forHttp(REALMS + realm).forPort(KC_PORT).forStatusCode(200)
                 .withStartupTimeout(Duration.ofMinutes(3)));
-        // On the loopback unless the developer opens it. vidocq.dev.keycloak.port pins the host port: the issuer, and
-        // every token request of a tutorial or a script, stays the same across starts (BUG-20261030-16).
-        container.setPortBindings(List.of(
-                DevContainers.portBinding(DevContainers.host(ctx, ID), fixedPort.orElse(null), KC_PORT)));
+        // On the loopback unless the developer opens it, or the Docker daemon runs elsewhere. vidocq.dev.keycloak.port
+        // pins the host port: the issuer, and every token request of a tutorial or a script, stays the same across
+        // starts (BUG-20261030-16).
+        String host = DevContainers.host(ctx, ID, dockerHost);
+        container.setPortBindings(List.of(DevContainers.portBinding(host, fixedPort.orElse(null), KC_PORT)));
         if (reuse) {
             container.withReuse(true);
         }

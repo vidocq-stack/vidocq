@@ -23,6 +23,7 @@ import io.vidocq.runtime.devservices.spi.DevContainers;
 import io.vidocq.runtime.devservices.spi.DevService;
 import io.vidocq.runtime.devservices.spi.DevServiceContext;
 import io.vidocq.runtime.devservices.spi.DevServiceState;
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
@@ -106,7 +107,8 @@ public final class OtelDevService implements DevService {
     @Override
     public Map<String, String> start(DevServiceContext ctx) {
         image = ctx.property("vidocq.dev.otel.image").orElse(DEFAULT_IMAGE);
-        container = container(ctx, image, ctx.property("vidocq.dev.reuse").map(Boolean::parseBoolean).orElse(false));
+        container = container(ctx, image, ctx.property("vidocq.dev.reuse").map(Boolean::parseBoolean).orElse(false),
+                DockerClientFactory.instance().dockerHostIpAddress());
         container.start();
         String endpoint = url(OTLP_HTTP_PORT);
         ctx.log().log(System.Logger.Level.INFO, "OpenTelemetry dev service ready: OTLP " + endpoint
@@ -125,16 +127,21 @@ public final class OtelDevService implements DevService {
         return props;
     }
 
-    /** The container, not started: named and labelled by {@link DevContainers}, a reused one after its image. */
-    static LgtmContainer container(DevServiceContext ctx, String image, boolean reuse) {
+    /**
+     * The container, not started: named and labelled by {@link DevContainers}, a reused one after its image.
+     *
+     * @param dockerHost where this machine reaches the Docker daemon's ports, for {@link DevContainers#host}
+     */
+    static LgtmContainer container(DevServiceContext ctx, String image, boolean reuse, String dockerHost) {
         String name = DevContainers.name(ctx, ID, null, reuse ? image : null);
         // Configured on the instance itself: the caller owns (and stops) this very container.
         LgtmContainer container = new LgtmContainer(DockerImageName.parse(image));
         container.withExposedPorts(GRAFANA_PORT, OTLP_GRPC_PORT, OTLP_HTTP_PORT)
                 .withLabels(DevContainers.labels(ctx, ID))
                 .withCreateContainerCmdModifier(cmd -> cmd.withName(name));
-        // Grafana lets anybody in as its administrator: every port on the loopback unless the developer opens them.
-        String host = DevContainers.host(ctx, ID);
+        // Grafana lets anybody in as its administrator: every port on the loopback unless the developer opens them, or
+        // the Docker daemon runs elsewhere.
+        String host = DevContainers.host(ctx, ID, dockerHost);
         container.setPortBindings(Stream.of(GRAFANA_PORT, OTLP_GRPC_PORT, OTLP_HTTP_PORT)
                 .map(port -> DevContainers.portBinding(host, null, port)).toList());
         container.waitingFor(Wait.forHttp("/api/health").forPort(GRAFANA_PORT).forStatusCode(200)

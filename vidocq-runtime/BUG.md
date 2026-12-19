@@ -170,8 +170,15 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   `DevContainers.portBinding` the binding, `<host>::<port>` or `<host>:<fixed>:<port>`; every provider binds every
   port it exposes through them. Another address must be an IPv4 one, given back in its canonical form
   (`127.0.0.01` is `127.0.0.1`), and one that is not a loopback address logs a warning naming the service, as
-  `vidocq.dev.debugHost` does for the debug agent. The address is part of a reused container's name, which
-  Testcontainers' reuse hash requires: a container reused from before is left, and a new one starts beside it. The
+  `vidocq.dev.debugHost` does for the debug agent. The loopback default holds only when the Docker daemon runs on
+  this machine (Testcontainers' `dockerHostIpAddress()` is `localhost` or a loopback address): a daemon elsewhere,
+  another machine or the host of a CI job's container sharing its socket (the CI's runner, where Testcontainers
+  reaches the containers at `172.17.0.1`), publishes a loopback port where neither this machine nor Testcontainers'
+  wait strategies reach it (`Connection refused`). Without `vidocq.dev.devServicesHost`, the ports then keep Docker's
+  default, `0.0.0.0`, and an `INFO` line names the daemon's address and the key
+  (`DevContainersTest.aDaemonElsewhereKeepsDockersDefaultAndSaysSo`,
+  `PostgresDevServiceTest.aDaemonElsewhereKeepsEveryInterfaceUnlessAnotherIsChosen`). The address is part of a
+  reused container's name, which Testcontainers' reuse hash requires: a container reused from before is left, and a new one starts beside it. The
   Keycloak administrator gets a new random password for each container (128 bits), or
   `vidocq.dev.keycloak.admin-password`. It is published as `vidocq.dev.keycloak.admin-password`, which
   `target/vidocq-dev-services.properties` alone holds, as `keycloak.admin-password`: the connection block of the log

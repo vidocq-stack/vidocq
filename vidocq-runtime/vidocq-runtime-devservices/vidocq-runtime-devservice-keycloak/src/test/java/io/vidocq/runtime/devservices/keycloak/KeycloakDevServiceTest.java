@@ -49,6 +49,9 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class KeycloakDevServiceTest {
 
+    /** What Testcontainers gives as the Docker host when the daemon answers a socket of this machine. */
+    private static final String LOCAL_DAEMON = "localhost";
+
     /** A bootstrap administrator password, for the containers these tests build without starting. */
     private static final String CREDENTIAL = "test-password";
 
@@ -120,7 +123,7 @@ class KeycloakDevServiceTest {
     @Test
     void thePortKeyPinsTheHostPort() {
         GenericContainer<?> c = KeycloakDevService.container(ctx(Map.of("vidocq.dev.keycloak.port", "8180")),
-                "quay.io/keycloak/keycloak:26.0", Optional.empty(), "master", CREDENTIAL, false);
+                "quay.io/keycloak/keycloak:26.0", Optional.empty(), "master", CREDENTIAL, false, LOCAL_DAEMON);
 
         assertEquals(List.of("127.0.0.1:8180:8080/tcp"), c.getPortBindings());
     }
@@ -129,10 +132,10 @@ class KeycloakDevServiceTest {
     @Test
     void theConsoleIsPublishedOnTheLoopbackUnlessAnotherInterfaceIsChosen() {
         GenericContainer<?> c = KeycloakDevService.container(ctx(Map.of()), "quay.io/keycloak/keycloak:26.0",
-                Optional.empty(), "master", CREDENTIAL, false);
+                Optional.empty(), "master", CREDENTIAL, false, LOCAL_DAEMON);
         GenericContainer<?> open = KeycloakDevService.container(ctx(Map.of("vidocq.dev.devServicesHost", "0.0.0.0",
                 "vidocq.dev.keycloak.port", "8180")), "quay.io/keycloak/keycloak:26.0", Optional.empty(), "master",
-                CREDENTIAL, false);
+                CREDENTIAL, false, LOCAL_DAEMON);
 
         assertEquals(List.of("127.0.0.1:8080/tcp"), c.getPortBindings());
         assertEquals(List.of(8080), c.getExposedPorts());
@@ -152,7 +155,7 @@ class KeycloakDevServiceTest {
                 "vidocq.dev.keycloak.admin-password", "s3cret"))), "the developer's own");
 
         GenericContainer<?> c = KeycloakDevService.container(ctx(Map.of()), "kc:26", Optional.empty(), "master",
-                one, false);
+                one, false, LOCAL_DAEMON);
         assertEquals("admin", c.getEnvMap().get("KC_BOOTSTRAP_ADMIN_USERNAME"));
         assertEquals(one, c.getEnvMap().get("KC_BOOTSTRAP_ADMIN_PASSWORD"));
     }
@@ -169,11 +172,12 @@ class KeycloakDevServiceTest {
                 "vidocq.dev.keycloak.admin-password", "s3cret"))));
 
         DevServiceContext ctx = ctx(Map.of());
-        String name = createdName(KeycloakDevService.container(ctx, "kc:26", Optional.empty(), "master", "a", true));
-        assertEquals(name,
-                createdName(KeycloakDevService.container(ctx, "kc:26", Optional.empty(), "master", "a", true)));
-        assertNotEquals(name,
-                createdName(KeycloakDevService.container(ctx, "kc:26", Optional.empty(), "master", "b", true)));
+        String name = createdName(KeycloakDevService.container(ctx, "kc:26", Optional.empty(), "master", "a", true,
+                LOCAL_DAEMON));
+        assertEquals(name, createdName(KeycloakDevService.container(ctx, "kc:26", Optional.empty(), "master", "a",
+                true, LOCAL_DAEMON)));
+        assertNotEquals(name, createdName(KeycloakDevService.container(ctx, "kc:26", Optional.empty(), "master", "b",
+                true, LOCAL_DAEMON)));
     }
 
     /** The application listens where either key says, given to the launch or in its files (BUG-20261205-28). */
@@ -200,7 +204,7 @@ class KeycloakDevServiceTest {
     @Test
     void theContainerIsNamedAfterVidocqTheApplicationAndKeycloak() {
         GenericContainer<?> c = KeycloakDevService.container(ctx(Map.of()), "quay.io/keycloak/keycloak:26.0",
-                Optional.empty(), "master", CREDENTIAL, false);
+                Optional.empty(), "master", CREDENTIAL, false, LOCAL_DAEMON);
 
         assertTrue(createdName(c).matches("vidocq-dev-[a-z0-9_.-]+-keycloak-[0-9a-f]{8}"), createdName(c));
         assertEquals("true", c.getLabels().get("io.vidocq.dev"));
@@ -212,13 +216,13 @@ class KeycloakDevServiceTest {
         Path realm = Files.writeString(dir.resolve("realm.json"), "{\"realm\":\"vidocq\"}");
         Optional<String> realmImport = Optional.of(realm.toString());
         String name = createdName(KeycloakDevService.container(ctx(Map.of()), "kc:26", realmImport, "vidocq",
-                CREDENTIAL, true));
+                CREDENTIAL, true, LOCAL_DAEMON));
 
         assertEquals(name, createdName(KeycloakDevService.container(ctx(Map.of()), "kc:26", realmImport, "vidocq",
-                CREDENTIAL, true)));
+                CREDENTIAL, true, LOCAL_DAEMON)));
         Files.writeString(realm, "{\"realm\":\"vidocq\",\"enabled\":true}");
         assertNotEquals(name, createdName(KeycloakDevService.container(ctx(Map.of()), "kc:26", realmImport, "vidocq",
-                CREDENTIAL, true)));
+                CREDENTIAL, true, LOCAL_DAEMON)));
     }
 
     /** The name the container's create-command modifiers give, read through a stand-in for Docker's command. */

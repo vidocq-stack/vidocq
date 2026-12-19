@@ -662,7 +662,7 @@ An application on PostgreSQL gets its database in a container, in dev mode and i
 
 | `vidocq.dev.devServicesHost` [.tag-new]#NEW#
 | `127.0.0.1`
-| The address of your machine where the containers' ports are published: this machine only by default. `0.0.0.0` opens them on every interface, and the start logs a warning. xref:dev-services.adoc#published-ports[Who can reach the containers]
+| The address of your machine where the containers' ports are published: this machine only by default, when the Docker daemon runs on it (every interface of the daemon's machine otherwise, logged at `INFO`). `0.0.0.0` opens them on every interface, and the start logs a warning. xref:dev-services.adoc#published-ports[Who can reach the containers]
 |===
 
 [#reuse-explained%collapsible]

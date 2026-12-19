@@ -29,6 +29,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
@@ -46,7 +47,8 @@ import java.util.regex.Pattern;
  * <p>It also says where a container's ports are published on this machine: {@link #host} and {@link #portBinding}.
  * A dev service container holds data and credentials anybody can read in its documentation, so its ports answer
  * the loopback interface only, {@link #DEFAULT_HOST}, unless {@link #HOST_PROPERTY} chooses another interface, which
- * {@link #host} warns about, as {@code vidocq.dev.debugHost} does for the debug agent.</p>
+ * {@link #host} warns about, as {@code vidocq.dev.debugHost} does for the debug agent, or the Docker daemon runs on
+ * another machine, whose loopback this one cannot reach.</p>
  */
 public final class DevContainers {
 
@@ -61,6 +63,9 @@ public final class DevContainers {
 
     /** The interface the containers' ports are published on unless {@link #HOST_PROPERTY} says otherwise. */
     public static final String DEFAULT_HOST = "127.0.0.1";
+
+    /** Every interface of the daemon's machine: Docker's default, for a daemon that does not run on this machine. */
+    public static final String EVERY_INTERFACE = "0.0.0.0";
 
     /** What Docker accepts as a container name. */
     private static final Pattern DOCKER_NAME = Pattern.compile("[a-zA-Z0-9][a-zA-Z0-9_.-]*");
@@ -116,16 +121,33 @@ public final class DevContainers {
     }
 
     /**
-     * The interface a container's ports are published on: {@link #HOST_PROPERTY}, {@link #DEFAULT_HOST} by default.
-     * Any address that is not a loopback one makes the container reachable from the network, which this logs as a
-     * warning, once for each container: {@code 0.0.0.0} opens it on every interface.
+     * The interface a container's ports are published on: {@link #HOST_PROPERTY}, else {@link #DEFAULT_HOST} when the
+     * Docker daemon runs on this machine. Any address that is not a loopback one makes the container reachable from
+     * the network, which this logs as a warning, once for each container: {@code 0.0.0.0} opens it on every interface.
      *
-     * @param ctx     the context of the provider starting the container
-     * @param service the provider's {@link DevService#id() id}, named by the warning
+     * <p>A daemon elsewhere, on another machine ({@code DOCKER_HOST=tcp://…}) or on the host of the container the
+     * build runs in (a CI job that shares the host's Docker socket), would publish a loopback port on its own
+     * loopback, where neither this machine nor Testcontainers' wait strategies reach it. Without
+     * {@link #HOST_PROPERTY}, the ports then keep Docker's default, {@link #EVERY_INTERFACE} of the daemon's machine,
+     * which this logs at {@code INFO}.</p>
+     *
+     * @param ctx        the context of the provider starting the container
+     * @param service    the provider's {@link DevService#id() id}, named by the warning
+     * @param dockerHost where this machine reaches the containers' ports, as Testcontainers gives it
+     *                   ({@code DockerClientFactory.instance().dockerHostIpAddress()}): {@code localhost} for a daemon
+     *                   on a socket of this machine
      * @return the IPv4 address, in its canonical form: {@code 127.0.0.1} for {@code 127.0.0.01}
      * @throws IllegalArgumentException when {@link #HOST_PROPERTY} is not an IPv4 address
      */
-    public static String host(DevServiceContext ctx, String service) {
+    public static String host(DevServiceContext ctx, String service, String dockerHost) {
+        if (configuredHost(ctx).isEmpty() && !onThisMachine(dockerHost)) {
+            ctx.log().log(System.Logger.Level.INFO, "The Docker daemon of the " + service + " dev service is reached"
+                    + " at " + dockerHost.strip() + ", not on this machine: its container publishes its ports on every"
+                    + " interface of the daemon's machine, as Docker does by default, since a loopback port there is"
+                    + " out of this machine's reach. Set " + HOST_PROPERTY + " to one address of that machine to"
+                    + " narrow them.");
+            return EVERY_INTERFACE;
+        }
         String host = hostSetting(ctx);
         InetAddress address = IPV4.matcher(host).matches() ? literal(host) : null;
         if (address == null) {
@@ -160,7 +182,31 @@ public final class DevContainers {
 
     /** {@link #HOST_PROPERTY} as written, without its surrounding blanks, or {@link #DEFAULT_HOST}. */
     private static String hostSetting(DevServiceContext ctx) {
-        return ctx.property(HOST_PROPERTY).map(String::strip).filter(h -> !h.isEmpty()).orElse(DEFAULT_HOST);
+        return configuredHost(ctx).orElse(DEFAULT_HOST);
+    }
+
+    /** {@link #HOST_PROPERTY} as written, without its surrounding blanks, when it is set. */
+    private static Optional<String> configuredHost(DevServiceContext ctx) {
+        return ctx.property(HOST_PROPERTY).map(String::strip).filter(h -> !h.isEmpty());
+    }
+
+    /**
+     * Whether the daemon publishes its ports on this machine: {@code localhost}, a loopback address, or nothing known.
+     * A host name other than {@code localhost} is not resolved: it names another machine.
+     */
+    private static boolean onThisMachine(String dockerHost) {
+        String host = dockerHost == null ? "" : dockerHost.strip();
+        if (host.startsWith("[") && host.endsWith("]")) {
+            host = host.substring(1, host.length() - 1);
+        }
+        if (host.isEmpty() || "localhost".equalsIgnoreCase(host)) {
+            return true;
+        }
+        if (!IPV4.matcher(host).matches() && host.indexOf(':') < 0) {
+            return false;
+        }
+        InetAddress address = literal(host);
+        return address != null && address.isLoopbackAddress();
     }
 
     /** The address of a dotted quad, or {@code null} when a number is out of range. */

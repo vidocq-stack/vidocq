@@ -48,6 +48,9 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class PostgresDevServiceTest {
 
+    /** What Testcontainers gives as the Docker host when the daemon answers a socket of this machine. */
+    private static final String LOCAL_DAEMON = "localhost";
+
     @Test
     void appliesWhenNoPoolUrlIsConfigured() {
         assertTrue(new PostgresDevService().appliesWhen(ctx(Map.of())));
@@ -393,7 +396,7 @@ class PostgresDevServiceTest {
         DevServiceContext ctx = ctx(Map.of("vidocq.dev.postgres.db", "arago"));
         PostgresDevService.DatasourcePlan ds = PostgresDevService.plan(ctx).getFirst();
 
-        GenericContainer<?> c = PostgresDevService.container(ctx, ds, false);
+        GenericContainer<?> c = PostgresDevService.container(ctx, ds, false, LOCAL_DAEMON);
 
         assertEquals(Map.of("POSTGRES_DB", "arago", "POSTGRES_USER", "vidocq", "POSTGRES_PASSWORD", "vidocq"),
                 c.getEnvMap());
@@ -410,13 +413,25 @@ class PostgresDevServiceTest {
         DevServiceContext open = ctx(Map.of("vidocq.dev.devServicesHost", "0.0.0.0",
                 "vidocq.dev.postgres.port", "55432"));
 
+        assertEquals(List.of("127.0.0.1:5432/tcp"), bindings(free, LOCAL_DAEMON));
+        assertEquals(List.of("127.0.0.1:55432:5432/tcp"), bindings(fixed, LOCAL_DAEMON));
+        assertEquals(List.of("0.0.0.0:55432:5432/tcp"), bindings(open, LOCAL_DAEMON));
+    }
+
+    /**
+     * A Docker daemon this machine reaches at another address, such as the host of a CI job's container, publishes a
+     * loopback port where nobody here reaches it: Docker's default then, every interface of the daemon's machine.
+     */
+    @Test
+    void aDaemonElsewhereKeepsEveryInterfaceUnlessAnotherIsChosen() {
+        assertEquals(List.of("0.0.0.0:5432/tcp"), bindings(ctx(Map.of()), "172.17.0.1"));
         assertEquals(List.of("127.0.0.1:5432/tcp"),
-                PostgresDevService.container(free, PostgresDevService.plan(free).getFirst(), false).getPortBindings());
-        assertEquals(List.of("127.0.0.1:55432:5432/tcp"),
-                PostgresDevService.container(fixed, PostgresDevService.plan(fixed).getFirst(), false)
-                        .getPortBindings());
-        assertEquals(List.of("0.0.0.0:55432:5432/tcp"),
-                PostgresDevService.container(open, PostgresDevService.plan(open).getFirst(), false).getPortBindings());
+                bindings(ctx(Map.of("vidocq.dev.devServicesHost", "127.0.0.1")), "172.17.0.1"), "the developer's");
+    }
+
+    private static List<String> bindings(DevServiceContext ctx, String dockerHost) {
+        return PostgresDevService.container(ctx, PostgresDevService.plan(ctx).getFirst(), false, dockerHost)
+                .getPortBindings();
     }
 
     // ---- container name and labels (pure, no Docker) ----
@@ -425,7 +440,7 @@ class PostgresDevServiceTest {
     void theDefaultDatasourceContainerIsNamedAfterVidocqTheApplicationAndPostgres() {
         PostgresDevService.DatasourcePlan ds = PostgresDevService.plan(ctx(Map.of())).getFirst();
 
-        GenericContainer<?> c = PostgresDevService.container(ctx(Map.of()), ds, false);
+        GenericContainer<?> c = PostgresDevService.container(ctx(Map.of()), ds, false, LOCAL_DAEMON);
 
         assertTrue(createdName(c).matches("vidocq-dev-[a-z0-9_.-]+-postgres-[0-9a-f]{8}"), createdName(c));
         assertEquals("true", c.getLabels().get("io.vidocq.dev"));
@@ -437,7 +452,7 @@ class PostgresDevServiceTest {
         DevServiceContext ctx = ctx(Map.of("vidocq.dev.postgres.datasources", "analytics"));
         PostgresDevService.DatasourcePlan analytics = PostgresDevService.plan(ctx).get(1);
 
-        assertTrue(createdName(PostgresDevService.container(ctx, analytics, false))
+        assertTrue(createdName(PostgresDevService.container(ctx, analytics, false, LOCAL_DAEMON))
                 .matches("vidocq-dev-[a-z0-9_.-]+-postgres-analytics-[0-9a-f]{8}"));
     }
 
@@ -448,10 +463,10 @@ class PostgresDevServiceTest {
         DevServiceContext otherPassword = ctx(Map.of("vidocq.dev.postgres.password", "secret"));
         PostgresDevService.DatasourcePlan changed = PostgresDevService.plan(otherPassword).getFirst();
 
-        String name = createdName(PostgresDevService.container(ctx, ds, true));
+        String name = createdName(PostgresDevService.container(ctx, ds, true, LOCAL_DAEMON));
 
-        assertEquals(name, createdName(PostgresDevService.container(ctx, ds, true)));
-        assertNotEquals(name, createdName(PostgresDevService.container(otherPassword, changed, true)));
+        assertEquals(name, createdName(PostgresDevService.container(ctx, ds, true, LOCAL_DAEMON)));
+        assertNotEquals(name, createdName(PostgresDevService.container(otherPassword, changed, true, LOCAL_DAEMON)));
     }
 
     /** The name the container's create-command modifiers give, read through a stand-in for Docker's command. */

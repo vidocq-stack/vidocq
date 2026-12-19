@@ -23,6 +23,7 @@ import io.vidocq.runtime.devservices.spi.DevContainers;
 import io.vidocq.runtime.devservices.spi.DevService;
 import io.vidocq.runtime.devservices.spi.DevServiceContext;
 import io.vidocq.runtime.devservices.spi.DevServiceState;
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
@@ -128,8 +129,12 @@ public final class PostgresDevService implements DevService {
             ctx.log().log(System.Logger.Level.INFO, line);
         }
         Map<String, String> props = new LinkedHashMap<>();
+        String dockerHost = null;
         for (DatasourcePlan ds : plan(ctx)) {
-            GenericContainer<?> c = container(ctx, ds, reuse);
+            if (dockerHost == null) {
+                dockerHost = DockerClientFactory.instance().dockerHostIpAddress();
+            }
+            GenericContainer<?> c = container(ctx, ds, reuse, dockerHost);
             c.start();
             containers.add(c);
             images.add(ds.image());
@@ -148,8 +153,10 @@ public final class PostgresDevService implements DevService {
      * Testcontainers' {@code PostgreSQLContainer} configures itself (its environment, {@code fsync=off}, its port, the
      * second "ready" line of the log): that class ships in a jar of its own whose package, also Testcontainers'
      * core's, would split between two modules once this one is a named module (Vidocq/vidocq#177).
+     *
+     * @param dockerHost where this machine reaches the Docker daemon's ports, for {@link DevContainers#host}
      */
-    static GenericContainer<?> container(DevServiceContext ctx, DatasourcePlan ds, boolean reuse) {
+    static PostgresContainer container(DevServiceContext ctx, DatasourcePlan ds, boolean reuse, String dockerHost) {
         String qualifier = DEFAULT_NAME.equals(ds.name()) ? null : ds.name();
         String reuseKey = reuse
                 ? String.join("\n", ds.image(), ds.db(), ds.username(), ds.password(), String.valueOf(ds.fixedPort()))
@@ -157,7 +164,7 @@ public final class PostgresDevService implements DevService {
         String name = DevContainers.name(ctx, ID, qualifier, reuseKey);
         // Configured on the instance itself, not through the fluent chain: the caller owns (and stops) this very
         // container, which a chained expression would hide behind the builder's return values.
-        GenericContainer<?> c = new GenericContainer<>(DockerImageName.parse(ds.image()));
+        PostgresContainer c = new PostgresContainer(DockerImageName.parse(ds.image()));
         c.withEnv("POSTGRES_DB", ds.db())
                 .withEnv("POSTGRES_USER", ds.username())
                 .withEnv("POSTGRES_PASSWORD", ds.password())
@@ -170,7 +177,7 @@ public final class PostgresDevService implements DevService {
         // On the loopback unless the developer opens it; a fixed host port keeps an external tool's coordinates
         // across restarts.
         String port = ds.fixedPort() == null ? null : String.valueOf(ds.fixedPort());
-        c.setPortBindings(List.of(DevContainers.portBinding(DevContainers.host(ctx, ID), port, PORT)));
+        c.setPortBindings(List.of(DevContainers.portBinding(DevContainers.host(ctx, ID, dockerHost), port, PORT)));
         if (reuse) {
             c.withReuse(true);
         }
@@ -390,5 +397,12 @@ public final class PostgresDevService implements DevService {
 
     private static boolean reuse(DevServiceContext ctx) {
         return ctx.property("vidocq.dev.reuse").map(Boolean::parseBoolean).orElse(false);
+    }
+
+    /** A {@link GenericContainer} of its own type, as its fluent methods return it. */
+    static final class PostgresContainer extends GenericContainer<PostgresContainer> {
+        PostgresContainer(DockerImageName image) {
+            super(image);
+        }
     }
 }
