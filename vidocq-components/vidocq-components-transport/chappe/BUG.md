@@ -24,6 +24,29 @@ cause hypothesis, and status.
   burst, refilled at one per second. A real peer sends one per 2^24 records, or when its application asks for one,
   which is far below that. Past it, `SslHandler` closes the engine's outbound side and throws an `SSLException`, as
   for a TLS 1.2 renegotiation: the connection ends, with a `close_notify` and no alert saying why.
+## BUG-20261219-16 — A WebSocket message partly received had no deadline: Pongs or empty fragments kept it in memory for ever
+
+- **Date**: 2026-12-19
+- **Status**: FIXED on `fix/chappe-websocket-partial-message`
+- **Module**: `chappe-http` (`WebSocketConnection`, `MessageBuffer`, `HttpConnection`)
+- **Symptom**: a peer that sent the first fragment of a message, then a Pong or an empty continuation frame just under
+  `readTimeout`, again and again, kept that fragment, and everything it had sent of the message, in memory until it
+  stopped: up to `maxMessageSize` bytes per connection, 1,000 connections per client address by default. The buffer
+  also grew by doubling without a bound, so a message of a little more than half the limit held up to twice the limit.
+- **Minimal repro**: `WebSocketPartialMessageTest` (`chappe-http`): a first fragment, then a Pong every 100 ms, with a
+  message timeout of 600 ms: the session was never closed. `MessageBufferTest`: 1 byte, half the limit, 1 byte.
+- **Cause**: while a message was partly received, each read was bounded by `readTimeout`, and each frame, whatever it
+  carried, made the next read start again. The fragments were gathered in a `ByteArrayOutputStream`, which doubles with
+  no regard for the limit of the message.
+- **Fix**: a message has a deadline, `readTimeout` from its first fragment, which nothing the peer sends moves. The
+  thread that keeps the idle bound of the session enforces it: a Close frame with `1008`, then an abort if the peer's
+  session does not end within the timeout (5 s at most). `onClose` reports `1008`. A new `MessageBuffer` doubles up to
+  `maxMessageSize` and no further. A message sent as one frame has no deadline; a frame whose payload trickles is still
+  bounded per read only (see the open point). A bound on the bytes all connections hold in partial messages is not
+  added: the deadline and `maxMessageSize` per connection, with `maxConnectionsPerAddress` and `maxConnections`, bound
+  it for now.
+- **Open**: the payload of one frame, once its header arrived, is still bounded per read: a peer that sends one byte
+  of it just under `readTimeout`, again and again, holds that frame.
 
 ## BUG-20261219-44 — A filter added to a group after the group's routes did not guard them
 

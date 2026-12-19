@@ -564,10 +564,11 @@ public final class HttpConnection {
     /**
      * Step 6a: writes the handshake response and runs the WebSocket session on this thread. Every
      * write of the session, the {@code 101} included, is bounded by {@code writeTimeout} (CHAPPE-055).
-     * Each read inside a frame, once its first byte arrived, and each read while a fragmented message is
-     * partly received, is bounded by {@code readTimeout} (BUG-20261203-20), by a watchdog of its own: the
-     * connection's read side bounds the closing handshake, which another thread may start while a frame is
-     * being read.
+     * Each read inside a frame, once its first byte arrived, is bounded by {@code readTimeout}
+     * (BUG-20261203-20), by a watchdog of its own: the connection's read side bounds the closing handshake, which
+     * another thread may start while a frame is being read. A fragmented message must be complete within {@code
+     * readTimeout} of its first fragment, whatever else the peer sends meanwhile: the session ends with a Close
+     * frame of 1008.
      */
     private void runWebSocket(WebSocketUpgrade upgrade) throws IOException {
         var key = request.headers().firstOrNull("Sec-WebSocket-Key");
@@ -583,6 +584,7 @@ public final class HttpConnection {
             var wsConn = new WebSocketConnection(
                     new WebSocketChannels(readChannel, timedWriteChannel, closeable, readBuffer, abortCloseable),
                     TimedReadChannel.of(readChannel, frameWatchdog, config.readTimeout(), "WebSocket message"),
+                    config.readTimeout(),
                     upgrade.handler(),
                     handshakeReq,
                     upgrade.subprotocol(),

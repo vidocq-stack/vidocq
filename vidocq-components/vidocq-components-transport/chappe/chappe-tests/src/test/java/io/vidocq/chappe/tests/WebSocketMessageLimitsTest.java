@@ -168,7 +168,7 @@ class WebSocketMessageLimitsTest {
         }
     }
 
-    /** A message left half received holds what it assembled: the wait for its next fragment is bounded too. */
+    /** A message left half received holds what it assembled: it has a deadline, and the session ends with 1008. */
     @Test
     void aMessageLeftHalfReceivedEndsTheSessionAfterReadTimeout() throws Exception {
         var receiver = new Receiver(0);
@@ -177,9 +177,48 @@ class WebSocketMessageLimitsTest {
         try (var peer = RawWebSocket.open(port, "/ws", Map.of(), 0)) {
             peer.sendMasked(false, 0x2, pattern(900 * 1024)); // then nothing more
 
-            assertEquals(CloseCodes.ABNORMAL_CLOSURE, receiver.closeCode.get(5, SECONDS));
+            assertEquals(CloseCodes.POLICY_VIOLATION, receiver.closeCode.get(5, SECONDS));
+            var close = peer.readFrame();
+            assertEquals(0x8, close.opcode(), "a Close frame");
+            assertEquals(CloseCodes.POLICY_VIOLATION, ((close.payload()[0] & 0xFF) << 8) | (close.payload()[1] & 0xFF));
             assertTrue(peer.awaitEof(Duration.ofSeconds(5)), "the connection must be closed");
-            assertTimedOutInAMessage(receiver);
+        }
+    }
+
+    /**
+     * A peer that answers with a Pong, again and again, just inside {@code readTimeout}, makes every read return in
+     * time, and used to hold the fragment it sent for ever: the message has a deadline from its first fragment.
+     */
+    @Test
+    void pongsDoNotKeepAMessageHalfReceivedForEver() throws Exception {
+        var receiver = new Receiver(0);
+        int port = start(receiver);
+
+        try (var peer = RawWebSocket.open(port, "/ws", Map.of(), 0)) {
+            peer.sendMasked(false, 0x1, "begin".getBytes(StandardCharsets.UTF_8));
+            long start = System.nanoTime();
+            var pongs = Thread.ofVirtual().start(() -> sendPongsUntilClosed(peer));
+            try {
+                assertEquals(CloseCodes.POLICY_VIOLATION, receiver.closeCode.get(10, SECONDS));
+            } finally {
+                pongs.interrupt();
+            }
+            assertTrue(
+                    Duration.ofNanos(System.nanoTime() - start).compareTo(READ_TIMEOUT.dividedBy(2)) > 0,
+                    "the message had its time");
+            assertFalse(receiver.text.isDone(), "the message never completed");
+        }
+    }
+
+    private static void sendPongsUntilClosed(RawWebSocket peer) {
+        try {
+            while (!Thread.currentThread().isInterrupted()) {
+                peer.sendMasked(0xA, new byte[0]);
+                java.util.concurrent.locks.LockSupport.parkNanos(
+                        READ_TIMEOUT.dividedBy(5).toNanos());
+            }
+        } catch (IOException _) {
+            // the server closed the connection: what the test waits for
         }
     }
 

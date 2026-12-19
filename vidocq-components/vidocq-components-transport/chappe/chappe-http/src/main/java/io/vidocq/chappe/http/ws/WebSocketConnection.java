@@ -19,7 +19,6 @@
  */
 package io.vidocq.chappe.http.ws;
 
-import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.EOFException;
 import java.io.IOException;
@@ -95,6 +94,9 @@ public final class WebSocketConnection implements WebSocket {
 
     private final Runnable onCloseSent;
 
+    /** {@link #messageDeadlineNanos}'s span in nanoseconds, {@code 0} for no bound. */
+    private final long messageTimeoutNanos;
+
     private volatile boolean open = true;
     private volatile boolean closeSent;
     private volatile boolean closeReceived;
@@ -117,6 +119,14 @@ public final class WebSocketConnection implements WebSocket {
      */
     private volatile boolean dispatching;
 
+    /** What {@link #idleWait} returns once the session ended for being idle. */
+    private static final long SESSION_CLOSED = -1L;
+
+    /** Whether the keeper sent its Ping for the silence that started at {@link #pingedFor}: the keeper's thread only. */
+    private boolean pinged;
+
+    private long pingedFor;
+
     /** Set once {@link #run} is over: the idle keeper stops. */
     private volatile boolean ended;
 
@@ -137,10 +147,30 @@ public final class WebSocketConnection implements WebSocket {
      */
     private final PeerBudget peerPings = new PeerBudget(PING_BURST, PINGS_PER_SECOND);
 
+    /**
+     * The longest wait for the peer's Close, after the one this side sent for a message that took too long: the
+     * message timeout, but no more than this.
+     */
+    private static final long MAX_MESSAGE_CLOSE_WAIT_NANOS =
+            Duration.ofSeconds(5).toNanos();
+
+    /** The reason of the Close frame sent for a message that took too long. */
+    static final String MESSAGE_TIMEOUT_REASON = "Message not completed in time";
+
+    /**
+     * When the message being assembled must be complete ({@link System#nanoTime()}, compared by difference), {@code
+     * 0} while none is partly received. Written by the reading thread at the first fragment of a message and when it
+     * is complete; read by the idle keeper, which ends the session once it passes.
+     */
+    private volatile long messageDeadlineNanos;
+
+    /** Set by the idle keeper when it ended the session for a message that took too long. */
+    private volatile boolean messageExpired;
+
     // Data message being assembled, read by the reading thread only.
     private int currentDataOpcode = -1;
     /** Not {@code null} exactly while a message is being assembled. */
-    private ByteArrayOutputStream messageBuf;
+    private MessageBuffer messageBuf;
 
     public WebSocketConnection(
             ReadableByteChannel readChannel,
@@ -177,10 +207,10 @@ public final class WebSocketConnection implements WebSocket {
      * @param channels the I/O the connection runs on; the wait for the first byte of a message reads its {@code
      *     readChannel}, bounded by {@link #idleTimeout()} alone: a session may stay idle between two messages for
      *     that long, its peer pinged half way (BUG-20261210-1)
-     * @param inFrameChannel what the rest of a frame is read from, once its first byte arrived, and every frame
-     *     while a fragmented message is partly received: {@code readChannel} bounded by the server's {@code
-     *     readTimeout}, so a peer that stops in the middle of a message does not hold the connection, nor what the
-     *     message assembled (BUG-20261203-20)
+     * @param inFrameChannel what the rest of a frame is read from, once its first byte arrived: {@code
+     *     readChannel} bounded by the server's {@code readTimeout}, so a peer that stops in the middle of a frame does
+     *     not hold the connection (BUG-20261203-20). It also serves every frame while a message is partly received,
+     *     unless the message has a timeout
      * @param onCloseSent see {@link #WebSocketConnection(WebSocketChannels, WebSocketHandler, Request, String,
      *     Runnable)}
      */
@@ -191,6 +221,23 @@ public final class WebSocketConnection implements WebSocket {
             Request handshake,
             String subprotocol,
             Runnable onCloseSent) {
+        this(channels, inFrameChannel, Duration.ZERO, handler, handshake, subprotocol, onCloseSent);
+    }
+
+    /**
+     * @param messageTimeout how long a message may take, from its first fragment to its last: past it, the session
+     *     ends with a Close frame of 1008, whatever the peer sent meanwhile; zero or negative for no bound
+     * @see #WebSocketConnection(WebSocketChannels, ReadableByteChannel, WebSocketHandler, Request, String, Runnable)
+     */
+    public WebSocketConnection(
+            WebSocketChannels channels,
+            ReadableByteChannel inFrameChannel,
+            Duration messageTimeout,
+            WebSocketHandler handler,
+            Request handshake,
+            String subprotocol,
+            Runnable onCloseSent) {
+        this.messageTimeoutNanos = nanos(messageTimeout);
         this.onCloseSent = onCloseSent;
         this.frameChannels = new WebSocketFrameReader.FrameChannels(
                 new ActivityChannel(channels.readChannel()), new ActivityChannel(inFrameChannel));
@@ -226,8 +273,11 @@ public final class WebSocketConnection implements WebSocket {
             refuse(pe.closeCode(), pe.getMessage());
         } catch (IOException ioe) {
             // The read an abort cut is the abort itself, not an error of the session (CHAPPE-060).
-            if (!aborted) safeError(ioe);
-            receivedCloseCode = CloseCodes.ABNORMAL_CLOSURE;
+            if (messageExpired) reportExpiredMessage();
+            else {
+                if (!aborted) safeError(ioe);
+                receivedCloseCode = CloseCodes.ABNORMAL_CLOSURE;
+            }
         } catch (Throwable t) {
             // Intentional boundary: an Error from the application's handler must still close the
             // WebSocket with 1011 (RFC 6455 §7.4.1) and report onError.
@@ -236,7 +286,7 @@ public final class WebSocketConnection implements WebSocket {
         } finally {
             // An abort ends the session abnormally, unless the peer's Close frame had already arrived; the
             // loop may also have stopped on the abort without a read failing (a handler call that returned).
-            if (aborted && !closeReceived) receivedCloseCode = CloseCodes.ABNORMAL_CLOSURE;
+            if (aborted && !closeReceived && !messageExpired) receivedCloseCode = CloseCodes.ABNORMAL_CLOSURE;
             stopIdleKeeper();
             notifyClose();
             forceClose();
@@ -287,29 +337,81 @@ public final class WebSocketConnection implements WebSocket {
      * parks the keeper until another one is set.
      */
     private void keepIdleBound() {
-        long pingedFor = 0L;
-        boolean pinged = false;
         while (!ended) {
-            long timeout = idleTimeoutNanos;
             long now = System.nanoTime();
-            long activity = dispatching ? now : lastActivityNanos;
-            long idle = now - activity;
-            if (timeout <= 0L) {
-                LockSupport.park(this);
-            } else if (idle >= timeout) {
-                closeIdle(timeout);
+            long messageLeft = messageTimeLeft(now);
+            if (messageLeft <= 0L) {
+                closeSlowMessage();
                 return;
-            } else if (idle < timeout - timeout / 2) {
-                LockSupport.parkNanos(this, timeout - timeout / 2 - idle);
-            } else {
-                if (!pinged || pingedFor != activity) {
-                    pinged = true;
-                    pingedFor = activity;
-                    pingIdlePeer();
-                }
-                LockSupport.parkNanos(this, timeout - idle);
             }
+            long wait = idleWait(now);
+            if (wait == SESSION_CLOSED) return;
+            wait = Math.min(wait, messageLeft);
+            if (wait == Long.MAX_VALUE) LockSupport.park(this);
+            else LockSupport.parkNanos(this, wait);
         }
+    }
+
+    /**
+     * What the idle bound asks of the keeper at {@code now}: the nanoseconds to wait before it looks again, {@link
+     * Long#MAX_VALUE} when the session has no idle timeout, or {@link #SESSION_CLOSED} once it ended the session for
+     * being idle. The Ping goes out once for each stretch of silence, once half the timeout passed.
+     */
+    private long idleWait(long now) {
+        long timeout = idleTimeoutNanos;
+        if (timeout <= 0L) return Long.MAX_VALUE;
+        long activity = dispatching ? now : lastActivityNanos;
+        long idle = now - activity;
+        if (idle >= timeout) {
+            closeIdle(timeout);
+            return SESSION_CLOSED;
+        }
+        long half = timeout - timeout / 2;
+        if (idle < half) return half - idle;
+        if (!pinged || pingedFor != activity) {
+            pinged = true;
+            pingedFor = activity;
+            pingIdlePeer();
+        }
+        return timeout - idle;
+    }
+
+    /** Nanoseconds left to the message partly received, {@link Long#MAX_VALUE} when there is none. */
+    private long messageTimeLeft(long now) {
+        long deadline = messageDeadlineNanos;
+        return deadline == 0L ? Long.MAX_VALUE : deadline - now;
+    }
+
+    /**
+     * Ends the session of a peer whose message did not end in time: a Close frame with 1008, then an abort if the
+     * session has not ended within the message timeout (at most {@link #MAX_MESSAGE_CLOSE_WAIT_NANOS}). The reading
+     * thread drops what the message assembled as soon as it reads another frame, or at the abort.
+     */
+    private void closeSlowMessage() {
+        LOG.log(System.Logger.Level.DEBUG, "WebSocket message not completed within its timeout, closing the session");
+        try {
+            sendCloseFrame(CloseCodes.POLICY_VIOLATION, MESSAGE_TIMEOUT_REASON, false);
+        } catch (IOException _) {
+            // the Close frame could not be written: the abort below ends the session
+        } finally {
+            // Set once the Close frame went out: the reading thread ends the session as soon as it sees it, and
+            // would close the connection before the frame was written.
+            messageExpired = true;
+        }
+        long wait = Math.min(messageTimeoutNanos, MAX_MESSAGE_CLOSE_WAIT_NANOS);
+        long deadline = System.nanoTime() + wait;
+        long left = wait;
+        while (!ended && left > 0L) {
+            LockSupport.parkNanos(this, left);
+            left = deadline - System.nanoTime();
+        }
+        if (!ended) abort();
+    }
+
+    /** What {@code onClose} reports for a session ended because a message took too long: the Close this side sent. */
+    private void reportExpiredMessage() {
+        receivedCloseCode = CloseCodes.POLICY_VIOLATION;
+        receivedCloseReason = MESSAGE_TIMEOUT_REASON;
     }
 
     /**
@@ -392,7 +494,11 @@ public final class WebSocketConnection implements WebSocket {
         boolean connected = true;
         while (connected && open && !closeReceived) {
             WebSocketFrame frame = readFrameOrNull();
-            if (frame == null) {
+            if (messageExpired) {
+                // the keeper sent the Close frame: what the peer sent since does not matter
+                reportExpiredMessage();
+                connected = false;
+            } else if (frame == null) {
                 // Peer closed TCP without Close frame — abnormal closure.
                 receivedCloseCode = CloseCodes.ABNORMAL_CLOSURE;
                 connected = false;
@@ -422,22 +528,36 @@ public final class WebSocketConnection implements WebSocket {
 
     /**
      * The next frame, {@code null} when the peer closed TCP without a Close frame. Between two messages, the wait for
-     * it is bounded by the idle timeout alone, which the idle keeper enforces (BUG-20261210-1): while a message is
-     * partly received, what it assembled is held, so the wait for
-     * its next fragment is bounded like the rest of a frame (BUG-20261203-20). The limit is read once the frame's
-     * header arrived: a limit raised while the session waited applies to that frame.
+     * it is bounded by the idle timeout alone, which the idle keeper enforces (BUG-20261210-1). While a message is
+     * partly received, what it assembled is held: the keeper bounds the message as a whole, from its first fragment
+     * (see {@link #messageDeadlineNanos}), where a bound on each wait lets a peer that sends a Pong, or an empty
+     * fragment, just under it, hold the message for ever. Without a message timeout, the wait for its next fragment is
+     * bounded like the rest of a frame (BUG-20261203-20). The limit is read once the frame's header arrived: a limit
+     * raised while the session waited applies to that frame.
      */
     private WebSocketFrame readFrameOrNull() throws IOException {
         var budget = new WebSocketFrameReader.MessageBudget(
                 this::maxMessageSize, messageBuf == null ? 0 : messageBuf.size());
-        var channels = messageBuf == null
-                ? frameChannels
-                : new WebSocketFrameReader.FrameChannels(frameChannels.inFrame(), frameChannels.inFrame());
         try {
-            return WebSocketFrameReader.readFrame(readBuffer, channels, budget);
+            return WebSocketFrameReader.readFrame(readBuffer, channelsForNextFrame(), budget);
         } catch (EOFException _) {
             return null;
         }
+    }
+
+    /** The channels the next frame is read from: the wait for its first byte is bounded by the message deadline. */
+    private WebSocketFrameReader.FrameChannels channelsForNextFrame() {
+        if (messageBuf == null || messageTimeoutNanos > 0L) return frameChannels;
+        return new WebSocketFrameReader.FrameChannels(frameChannels.inFrame(), frameChannels.inFrame());
+    }
+
+    /** The deadline of the message whose first fragment just arrived: the keeper is woken to wait for it. */
+    private void startMessageClock() {
+        if (messageTimeoutNanos <= 0L) return;
+        long deadline = System.nanoTime() + messageTimeoutNanos;
+        messageDeadlineNanos = deadline == 0L ? 1L : deadline;
+        Thread keeper = idleKeeper.get();
+        if (keeper != null) LockSupport.unpark(keeper);
     }
 
     // -- Data frames (TEXT / BINARY / CONTINUATION) --
@@ -452,16 +572,19 @@ public final class WebSocketConnection implements WebSocket {
                 return;
             }
             currentDataOpcode = frame.opcode();
-            messageBuf = new ByteArrayOutputStream(payload.remaining());
+            messageBuf = new MessageBuffer(payload.remaining());
+            startMessageClock();
         }
-        messageBuf.write(payload.array(), payload.arrayOffset() + payload.position(), payload.remaining());
+        messageBuf.write(
+                payload.array(), payload.arrayOffset() + payload.position(), payload.remaining(), maxMessageSize);
 
         if (frame.fin()) {
-            var full = messageBuf.toByteArray();
+            var full = messageBuf.toByteBuffer();
             int op = currentDataOpcode;
             currentDataOpcode = -1;
             messageBuf = null;
-            dispatchMessage(op, ByteBuffer.wrap(full));
+            messageDeadlineNanos = 0L;
+            dispatchMessage(op, full);
         }
     }
 
