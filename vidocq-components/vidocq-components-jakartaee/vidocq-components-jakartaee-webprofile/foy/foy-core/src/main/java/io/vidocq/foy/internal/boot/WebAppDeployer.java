@@ -38,6 +38,7 @@ import io.vidocq.foy.internal.dispatcher.UrlPatternMatcher;
 import io.vidocq.foy.internal.gen.ContextComponentInstantiator;
 import io.vidocq.foy.internal.listener.ListenerRegistry;
 import io.vidocq.foy.internal.security.ConstraintTable;
+import io.vidocq.foy.internal.security.LoginOrigin;
 import io.vidocq.foy.internal.security.SecuritySettings;
 import io.vidocq.foy.internal.security.WebSecurity;
 import io.vidocq.foy.internal.session.InMemorySessionStore;
@@ -365,7 +366,8 @@ public final class WebAppDeployer {
             }
         }
         SecuritySettings settings = ctx.securitySettings();
-        return new WebSecurity(built, WebSecurity.authenticatorFor(model.loginConfig(), settings.identityStore()), settings);
+        return new WebSecurity(built, WebSecurity.authenticatorFor(model.loginConfig(), settings.identityStore()), settings,
+                LoginOrigin.checkEnabled(ctx.getInitParameter(LoginOrigin.CHECK_PARAMETER)));
     }
 
     /**

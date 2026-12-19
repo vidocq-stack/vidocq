@@ -47,6 +47,7 @@ import io.vidocq.foy.internal.listener.CdiRequestScopeListener;
 import io.vidocq.foy.internal.listener.ListenerRegistry;
 import io.vidocq.foy.internal.session.SessionImportScope;
 import io.vidocq.foy.internal.security.InMemoryIdentityStore;
+import io.vidocq.foy.internal.security.LoginOrigin;
 import io.vidocq.foy.internal.security.SecuritySettings;
 import io.vidocq.foy.spi.cdi.CdiContextListeners;
 import io.vidocq.foy.spi.jsp.JspEngine;
@@ -477,6 +478,16 @@ public final class FoyChappeBoot {
 
         /** Whether a successful login changes the session id (session fixation defence); {@code true} by default. */
         public Builder rotateSessionIdOnLogin(boolean rotate) { this.rotateSessionIdOnLogin = rotate; return this; }
+
+        /**
+         * Whether the FORM login action ({@code j_security_check}) refuses a login posted from another site: a
+         * {@code Sec-Fetch-Site: cross-site} request, or one whose {@code Origin} is neither {@code null} nor the
+         * server's own; {@code true} by default. Sets the context init parameter
+         * {@code io.vidocq.foy.security.form-login-origin-check}, so it wins over a {@code <context-param>}.
+         */
+        public Builder formLoginOriginCheck(boolean check) {
+            return initParameter(LoginOrigin.CHECK_PARAMETER, Boolean.toString(check));
+        }
 
         /**
          * Bytes Foy reads from a request body that declares no Content-Length (HTTP/1.1 chunked,

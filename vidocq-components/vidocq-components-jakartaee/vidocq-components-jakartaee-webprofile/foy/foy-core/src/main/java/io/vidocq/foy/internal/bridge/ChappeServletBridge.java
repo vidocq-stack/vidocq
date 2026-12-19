@@ -1406,15 +1406,9 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
                                         Throwable thrown, int errorStatus, String servletName) {
         UnavailableException unavailable = unavailableIn(thrown);
         if (unavailable != null) {
-            String message = "servlet " + ControlCharacters.escape(servletName) + " unavailable, answering "
-                    + errorStatus + ": " + ControlCharacters.escape(unavailable.getMessage());
-            long heldBack = unavailableWarnings.admit(servletName);
-            if (heldBack < 0) {
-                LOG.log(System.Logger.Level.DEBUG, message);
-            } else {
-                LOG.log(System.Logger.Level.WARNING, heldBack == 0 ? message
-                        : message + " (" + heldBack + " more since the previous warning, logged at DEBUG)");
-            }
+            unavailableWarnings.log(LOG, servletName, () -> "servlet " + ControlCharacters.escape(servletName)
+                    + " unavailable, answering " + errorStatus + ": "
+                    + ControlCharacters.escape(unavailable.getMessage()));
             LOG.log(System.Logger.Level.DEBUG, "servlet unavailable", thrown);
             res.clearErrorState();
             res.resetBuffer();

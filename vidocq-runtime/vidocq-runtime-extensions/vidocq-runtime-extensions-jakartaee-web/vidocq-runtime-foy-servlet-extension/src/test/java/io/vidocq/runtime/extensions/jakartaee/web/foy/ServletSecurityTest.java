@@ -32,6 +32,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ServletSecurityTest {
 
+    /** A servlet, so that Foy has something to deploy. */
+    public static class Nothing extends jakarta.servlet.http.HttpServlet {
+    }
+
     @Test
     void nothingConfiguredKeepsFoysDefaults() {
         ServletSecurity security = ServletSecurity.from(FoyExtensionTest.config(Map.of()));
@@ -39,6 +43,36 @@ class ServletSecurityTest {
         assertTrue(security.users().isEmpty());
         assertTrue(security.confidentialPort().isEmpty());
         assertTrue(security.rotateSessionIdOnLogin().isEmpty());
+        assertTrue(security.formLoginOriginCheck().isEmpty());
+    }
+
+    /** BUG-20261219-52: the key turns the origin check of the login action off, through Foy's init parameter. */
+    @Test
+    void theLoginOriginCheckKeyReachesFoy() throws Exception {
+        ServletSecurity security = ServletSecurity.from(FoyExtensionTest.config(Map.of(
+                "vidocq.servlet.form-login-origin-check", " FALSE ")));
+        assertEquals(Optional.of(false), security.formLoginOriginCheck());
+
+        FoyChappeBoot.Builder builder = FoyChappeBoot.builder().contextPath("/")
+                .classLoader(ServletSecurityTest.class.getClassLoader()).discoverPluggability(false)
+                .webXml(new java.io.ByteArrayInputStream("""
+                        <web-app xmlns="https://jakarta.ee/xml/ns/jakartaee" version="6.1">
+                          <servlet><servlet-name>s</servlet-name><servlet-class>%s</servlet-class></servlet>
+                        </web-app>""".formatted(Nothing.class.getName())
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        security.applyTo(builder, Optional.empty(), () -> -1);
+        try (var mounted = builder.build().orElseThrow()) {
+            assertEquals("false", mounted.servletContext()
+                    .getInitParameter("io.vidocq.foy.security.form-login-origin-check"));
+        }
+    }
+
+    @Test
+    void aBadLoginOriginCheckFlagNamesItsKey() {
+        VidocqConfig config = FoyExtensionTest.config(Map.of("vidocq.servlet.form-login-origin-check", "maybe"));
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> ServletSecurity.from(config));
+
+        assertTrue(e.getMessage().contains("vidocq.servlet.form-login-origin-check"), e.getMessage());
     }
 
     @Test

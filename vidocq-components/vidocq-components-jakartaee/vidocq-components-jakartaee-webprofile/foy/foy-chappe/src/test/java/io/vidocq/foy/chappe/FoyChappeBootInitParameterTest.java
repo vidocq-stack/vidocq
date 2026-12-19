@@ -89,6 +89,15 @@ class FoyChappeBootInitParameterTest {
         }
     }
 
+    /** BUG-20261219-52: the login origin check is set through its context parameter. */
+    @Test
+    void theLoginOriginCheckIsAnInitParameter(@TempDir Path dir) throws Exception {
+        try (var mounted = app(dir).formLoginOriginCheck(false).build().orElseThrow()) {
+            assertEquals("false", mounted.servletContext()
+                    .getInitParameter("io.vidocq.foy.security.form-login-origin-check"));
+        }
+    }
+
     @Test
     void aNullNameOrValueIsRejected() {
         var builder = FoyChappeBoot.builder();

@@ -21,6 +21,7 @@ package io.vidocq.foy.spi.log;
 
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 /**
  * Lets one WARNING line per key through every {@link #PERIOD_MILLIS}: a failure a client can repeat at will (one per
@@ -69,6 +70,22 @@ public final class WarningLimiter {
             window.lastWarning = now;
             window.suppressed = 0;
             return suppressed;
+        }
+    }
+
+    /**
+     * Logs the text of {@code message} to {@code log} at WARNING when {@link #admit} lets {@code key} through, saying
+     * how many were held back since the previous one; at {@code DEBUG} otherwise. The text is built only when it is
+     * logged, and logged as is, never formatted: it may quote request values.
+     */
+    public void log(System.Logger log, String key, Supplier<String> message) {
+        long heldBack = admit(key);
+        if (heldBack < 0) {
+            if (log.isLoggable(System.Logger.Level.DEBUG)) log.log(System.Logger.Level.DEBUG, message.get());
+        } else {
+            String text = message.get();
+            log.log(System.Logger.Level.WARNING, heldBack == 0 ? text
+                    : text + " (" + heldBack + " more since the previous warning, logged at DEBUG)");
         }
     }
 }

@@ -40,7 +40,7 @@ The `vidocq.servlet.*`, `vidocq.websocket.*` and `vidocq.http.mount.*` keys are 
 | `vidocq.servlet.users.<user>.password` and the other keys of <<security-keys>>
 | Yes
 | No: the builder, as alone
-| No: `user(...)`, `certificateUser(...)`, `confidentialPort(...)`, `rotateSessionIdOnLogin(...)` (<<standalone-security>>)
+| No: `user(...)`, `certificateUser(...)`, `confidentialPort(...)`, `rotateSessionIdOnLogin(...)`, `formLoginOriginCheck(...)` (<<standalone-security>>)
 
 | `vidocq.http.mount.<mount>.type` and the other keys of <<servlet-mount>>
 | Yes
@@ -268,6 +268,10 @@ The constraints themselves are in `web.xml` or in `@ServletSecurity` (xref:usage
 | `vidocq.servlet.rotate-session-id-on-login`
 | `true`
 | Whether a login gives the session a new id. Leave it `true`: with `false`, an attacker who gave a victim a session id before the login owns the session after it. Any other value stops the start.
+
+| `vidocq.servlet.form-login-origin-check` [.tag-new]#NEW#
+| `true`
+| Whether `j_security_check` refuses, with `403`, a login posted from another site: `Sec-Fetch-Site: cross-site`, or an `Origin` that is neither `null` nor the server's own. Leave it `true`: with `false`, a page of any site can log a visitor's browser into an account it chose. xref:reference.adoc#login-origin-check[What it checks]. It sets the context parameter `io.vidocq.foy.security.form-login-origin-check`. Any other value than `true` or `false` stops the start.
 |===
 
 [#users-explained%collapsible]
@@ -672,6 +676,10 @@ var mounted = FoyChappeBoot.builder()
 | `rotateSessionIdOnLogin(boolean)`
 | `true`
 | Whether a login gives the session a new id.
+
+| `formLoginOriginCheck(boolean)` [.tag-new]#NEW#
+| `true`
+| Whether `j_security_check` refuses a login posted from another site: xref:reference.adoc#login-origin-check[Reference]. It sets the context parameter `io.vidocq.foy.security.form-login-origin-check`, which a `<context-param>` can also give.
 
 | `requestAuthentication(...)`, `accessControl(...)`
 | none

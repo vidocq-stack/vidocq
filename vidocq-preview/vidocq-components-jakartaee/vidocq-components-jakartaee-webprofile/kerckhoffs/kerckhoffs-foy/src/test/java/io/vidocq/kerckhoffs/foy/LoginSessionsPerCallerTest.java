@@ -42,6 +42,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * BUG-20261214-16: one account that logs in through the FORM mechanism, or under {@code @AutoApplySession}, again and
@@ -96,13 +97,37 @@ class LoginSessionsPerCallerTest {
                 .requestAuthentication(inService);
     }
 
-    private static HttpResponse<String> login(HttpClient client, int port, String user, String password)
-            throws Exception {
+    private static HttpResponse<String> login(HttpClient client, int port, String user, String password,
+                                              String... headers) throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/j_security_check"))
                 .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString("j_username=" + user + "&j_password=" + password))
-                .build();
-        return client.send(request, HttpResponse.BodyHandlers.ofString());
+                .POST(HttpRequest.BodyPublishers.ofString("j_username=" + user + "&j_password=" + password));
+        for (int i = 0; i < headers.length; i += 2) request.header(headers[i], headers[i + 1]);
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    /**
+     * BUG-20261219-52: the Jakarta Security FORM mechanism answers {@code j_security_check} too; a login posted from
+     * another site is refused before it reaches the mechanism, and creates no session.
+     */
+    @Test
+    void aLoginPostedFromAnotherSiteIsRefusedBeforeTheMechanism() throws Exception {
+        try (var mounted = app().build().orElseThrow();
+             var client = HttpClient.newHttpClient();
+             Server server = Server.builder().host("localhost").port(0).handler(mounted.handler()).build()) {
+            server.start();
+            int port = server.port();
+
+            var crossSite = login(client, port, "alice", "a-secret", "Sec-Fetch-Site", "cross-site");
+            assertEquals(403, crossSite.statusCode());
+            assertTrue(crossSite.headers().firstValue("set-cookie").isEmpty(), "no session");
+            assertEquals(403, login(client, port, "alice", "a-secret", "Origin", "https://evil.example").statusCode());
+            assertEquals(0, mounted.activeSessions());
+
+            assertEquals(302, login(client, port, "alice", "a-secret", "Sec-Fetch-Site", "same-origin",
+                    "Origin", "http://localhost:" + port).statusCode());
+            assertEquals(302, login(client, port, "alice", "a-secret").statusCode(), "neither header");
+        }
     }
 
     @Test
