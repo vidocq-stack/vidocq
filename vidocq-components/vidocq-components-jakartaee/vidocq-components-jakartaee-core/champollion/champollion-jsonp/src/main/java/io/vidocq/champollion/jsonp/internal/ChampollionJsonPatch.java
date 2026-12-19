@@ -197,6 +197,11 @@ public final class ChampollionJsonPatch implements JsonPatch {
             return drafts.copied();
         }
 
+        /** The work done moving the items of the arrays the operations changed in place. */
+        long steps() {
+            return drafts.steps();
+        }
+
         /** The number of containers whose levels are kept. */
         int remembered() {
             return levels.size();
