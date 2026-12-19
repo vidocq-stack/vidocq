@@ -124,7 +124,8 @@ class PageTest {
         assertTrue(script.contains("method: \"POST\""), "an action is a POST");
         assertTrue(script.contains("\"Content-Type\": \"application/json\""), "a body a cross-site form cannot send");
         assertTrue(script.contains("\"X-Vidocq-Console-Token\": token"), "the token of the boot");
-        assertTrue(script.contains("console.actionToken"), "read from the snapshot");
+        assertTrue(script.contains("meta[name=\"vidocq-console-token\"]"), "read from the page's own document");
+        assertFalse(script.contains("console.actionToken"), "never from the snapshot");
         assertTrue(script.contains("\"X-Vidocq-Console-Secret\": secret"),
                 "on a console open to the network, the secret the developer typed instead");
         assertTrue(script.contains("console.actionAccess"), "which of the two the snapshot says");

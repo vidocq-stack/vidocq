@@ -165,9 +165,10 @@ class ConsoleActionsTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void theSnapshotOfADevBootCarriesTheTokenTheActionsAndTheirLastOutcome() throws Exception {
+    void theSnapshotOfADevBootCarriesTheActionsAndTheirLastOutcomeButNoToken() throws Exception {
         Map<String, Object> console = (Map<String, Object>) Json.object(snapshot.document()).get("console");
-        assertEquals(TOKEN, console.get("actionToken"));
+        assertFalse(console.containsKey("actionToken"), "the page's document carries it, never the snapshot");
+        assertEquals("token", console.get("actionAccess"));
 
         Map<String, Object> setLevel = actionOf("set-level");
         assertEquals("Set level", setLevel.get("label"));

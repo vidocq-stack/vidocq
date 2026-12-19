@@ -119,6 +119,41 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 - **Cause**: the search walked `getParent()` until the filesystem root.
 - **Fix**: `MavenWrapper` looks in the project directory and, above it, in the parents that hold a `pom.xml` (the top
   of the reactor), and nowhere else. The CLI, the dev recompile and the doctor use it.
+## BUG-20261219-51 — Dev console on the loopback: one read of an unauthenticated data endpoint hands any local client the action token
+
+- **Date**: 2026-12-19
+- **Status**: MITIGATED (`fix/runtime-devconsole-token-in-page`): the token is out of the snapshot, but a local
+  process can still read it in the page (see *Left open*)
+- **Module**: `vidocq-runtime-devconsole-extension` (`Snapshot`, `ConsoleHandler`, the new `ConsoleDocument`,
+  `ConsoleMemory`, `DevConsoleExtension`, `console.js`)
+- **Symptom**: in a `dev` launch with the console on the loopback (the default), any process of the machine, another
+  user's included, sends `GET /api/snapshot` with `Host: 127.0.0.1:8888`, no credential, and reads
+  `console.actionToken`; then `POST /api/action/<panel>/<action>` with its own `Origin`, `application/json` and that
+  token runs the action: a configuration override and reload, a pool's *Execute* (SQL with commit), JPQL/JDQL updates
+  and deletes, CSV imports, test runs. The `Origin`, `Host` and content type checks stop a browser page of another
+  site, not a program.
+- **Minimal reproduction**: `ConsoleDocumentTest.theSnapshotNeverCarriesTheToken` (a dev boot on `127.0.0.1`): before
+  the fix the snapshot held `"actionToken":"3f3f…"`; `ConsoleDocumentTest`, then of 13 tests, had 12 failing.
+- **Cause**: BUG-20261214-26 took the token out of the snapshot on the network only. On the loopback, the snapshot, a
+  data endpoint any client let in by `HostGuard` reads, stayed the way the page learnt it.
+- **Fix**: the snapshot never carries the token (`actionAccess` stays). The console serves the page's HTML document
+  itself, `/` and `/index.html`: the template `index.html` with `<meta name="vidocq-console-token" content="…">` first
+  in its `<head>`, on the loopback of a dev boot only, and no meta on the network or outside `dev`. The document
+  carries `Cache-Control: no-store`, `X-Frame-Options: DENY`, `Content-Security-Policy: default-src 'self';
+  base-uri 'none'; form-action 'self'; frame-ancestors 'none'` in place of the console's, no `ETag` nor
+  `Last-Modified`. Its template is read on the first request, and a missing or unreadable one answers `500` with no
+  token. It is served to a page load only, after the `Host` check: `Sec-Fetch-Dest` other than `document` or `Sec-Fetch-Mode` other than `navigate`,
+  when sent, gets `403`. `console.js` reads the token once from the DOM. Since the page reads it only when it loads,
+  the token is now drawn once per JVM (`ConsoleMemory.actionToken()`) and kept across dev reloads, so that an open tab
+  keeps working, as the remembered port already ensures. `/mcp` and `GET /api/language/*` are unchanged. ADR 0001,
+  amendment 4; `dev-console.adoc` (`#security`, `#actions`); `migration.adoc#dev-console-token` for a tool that read
+  `console.actionToken`.
+- **Left open**: this raises the cost of getting the token; it is no authentication. Reading the page stays possible
+  to any local process: it downloads the page as a browser does, without `Sec-Fetch-*` headers, reads the token in it
+  and runs the actions as before. On the loopback, the console
+  trusts whoever can reach it on the machine, which the docs now say. A per-user credential (a token file readable by
+  the developer only, or a launch URL carrying the token) is not done. A page opened before the JVM restarted holds an
+  old token: its actions answer `403` ("reload the page"), as before.
 
 ## BUG-20261218-03 — On Chappe, the REST stack ignored what the `Application` lists
 

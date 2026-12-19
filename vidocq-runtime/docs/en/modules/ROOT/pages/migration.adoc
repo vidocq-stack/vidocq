@@ -284,6 +284,15 @@ parent].
 * **Without a git repository** (a source archive, a build server without the history), the build no longer fails
   on the build identity: `vidocq:build-info` writes `unversionned` as the commit, and the banner shows it.
 
+[#dev-console-token]
+== The dev console's action token is no longer in its snapshot
+
+`GET /api/snapshot` of the dev console no longer has `console.actionToken`; `console.actionAccess` stays. A script or
+a tool that read the token there to send `POST /api/action/<panel>/<action>` reads it from the console's page,
+`GET /`, in `<meta name="vidocq-console-token" content="…">`, on the loopback of a `dev` launch. It sends no
+`Sec-Fetch-Dest` or `Sec-Fetch-Mode` header, or `document` and `navigate`: any other value gets `403`. The token is
+the same for the life of the JVM, dev reloads included. See xref:dev-console.adoc#actions[Actions].
+
 [#websocket-origins]
 == Native WebSocket mounts refuse another origin
 

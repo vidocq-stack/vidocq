@@ -92,10 +92,12 @@ class ConsoleHandlerTest {
         Response index = handler.handle(FakeRequest.get("/", "localhost:8888"));
         Response script = handler.handle(FakeRequest.get("/console.js", "[::1]:8888"));
 
-        assertEquals(List.of("/", "/console.js"), served);
+        assertEquals(List.of("/console.js"), served, "the document is the console's own (ConsoleDocumentTest)");
         assertEquals(200, index.status().code());
-        assertEquals("no-cache", index.headers().firstOrNull("Cache-Control"));
-        assertGuarded(index);
+        assertEquals("no-store", index.headers().firstOrNull("Cache-Control"));
+        assertEquals(ConsoleDocument.CONTENT_SECURITY_POLICY, index.headers().firstOrNull("Content-Security-Policy"));
+        assertEquals("nosniff", index.headers().firstOrNull("X-Content-Type-Options"));
+        assertEquals("no-cache", script.headers().firstOrNull("Cache-Control"));
         assertGuarded(script);
     }
 

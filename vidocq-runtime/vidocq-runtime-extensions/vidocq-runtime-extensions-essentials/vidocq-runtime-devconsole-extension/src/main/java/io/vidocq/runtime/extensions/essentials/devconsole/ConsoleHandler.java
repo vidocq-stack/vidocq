@@ -48,7 +48,9 @@ import java.util.function.IntSupplier;
  *       panel wrote it, {@code Cache-Control: no-cache}: {@code GET} or {@code HEAD} ({@code 405}), a {@code dev}
  *       launch ({@code 404} in any other), no {@code Origin} or the console's own ({@code 403}), a panel and a
  *       language of those ids ({@code 404}). No token, since it only reads, and never logged;</li>
- *   <li>{@code /api/snapshot} is the {@link Snapshot}; every other path is the page, its static files.</li>
+ *   <li>{@code /api/snapshot} is the {@link Snapshot}, which never carries a credential; {@code /} and
+ *       {@code /index.html} are the page's {@linkplain ConsoleDocument document}, the only answer that carries the
+ *       action token, to a page load only; every other path is the page's static files.</li>
  * </ul>
  *
  * <p>An action request is run only when every check passes, in this order, each failure answering without running
@@ -56,16 +58,17 @@ import java.util.function.IntSupplier;
  * {@code application/json} ({@code 415}), which a cross-site form cannot send without a CORS preflight the console
  * never answers; the {@code Origin}, present and equal to {@code http://} followed by the {@code Host} the request
  * was let in with, that is the origin of the page served there ({@code 403}); the credential ({@code 403}): on the
- * loopback, the {@value ConsoleActions#TOKEN_HEADER} header, equal to the token of the boot, which only a page that
- * could read the snapshot knows; on a console open to the network ({@link HostGuard#openToTheNetwork()}), where any
- * client that is no browser passes the {@code Host} and {@code Origin} checks and reads the snapshot, the
+ * loopback, the {@value ConsoleActions#TOKEN_HEADER} header, equal to the token of the JVM, which only a page that
+ * could read the console's document knows; on a console open to the network ({@link HostGuard#openToTheNetwork()}),
+ * where any client that is no browser passes the {@code Host} and {@code Origin} checks and reads the page, the
  * {@value ConsoleActions#SECRET_HEADER} header, equal to {@value DevConsoleSettings#SECRET_KEY}, and no action at all
  * when that key is not set. A refusal for the last two is logged as {@value ConsoleActions#CROSS_SITE}. Then
  * {@link ConsoleActions} checks what the request asks for and runs it.
  *
  * <p>Every answer, a refusal included, carries {@code X-Content-Type-Options: nosniff},
  * {@code Referrer-Policy: no-referrer} and {@code Content-Security-Policy: default-src 'self'; frame-ancestors
- * 'none'}, and no CORS header: another site's page may send a request, it cannot read the answer.
+ * 'none'} (the document's own, stricter, {@value ConsoleDocument#CONTENT_SECURITY_POLICY}), and no CORS header:
+ * another site's page may send a request, it cannot read the answer.
  */
 final class ConsoleHandler implements Handler {
 
@@ -75,6 +78,7 @@ final class ConsoleHandler implements Handler {
     static final String LANGUAGE_PREFIX = "/api/language/";
 
     private static final String CONTENT_SECURITY_POLICY = "default-src 'self'; frame-ancestors 'none'";
+    private static final String CSP = "Content-Security-Policy";
     private static final String CONTENT_TYPE = "Content-Type";
     private static final String ALLOW = "Allow";
     private static final String ORIGIN = "Origin";
@@ -114,6 +118,7 @@ final class ConsoleHandler implements Handler {
     @Override
     public Response handle(Request request) throws Exception {
         Response response;
+        String policy = CONTENT_SECURITY_POLICY;
         String host = request.header("Host").orElse(null);
         ConsoleActions actions = snapshot.actions();
         if (!guard.allows(host, boundPort.getAsInt())) {
@@ -133,10 +138,13 @@ final class ConsoleHandler implements Handler {
             response = Response.builder().status(StatusCode.METHOD_NOT_ALLOWED).header(ALLOW, "GET, HEAD").build();
         } else if (SNAPSHOT_PATH.equals(request.pathInfo())) {
             response = snapshot.handle(request);
+        } else if (ConsoleDocument.names(request.pathInfo())) {
+            response = ConsoleDocument.serve(request, actions);
+            policy = ConsoleDocument.CONTENT_SECURITY_POLICY; // the document's own, stricter
         } else {
             response = page.handle(request);
         }
-        return guarded(response);
+        return guarded(response, policy);
     }
 
     /** An action request of a dev boot, its {@code Host} already let in: the checks, in the order of ADR 0001. */
@@ -285,15 +293,18 @@ final class ConsoleHandler implements Handler {
                 host.length());
     }
 
-    /** {@code response} with the headers that keep other sites out, those it already has kept. */
-    private static Response guarded(Response response) {
+    /**
+     * {@code response} with the headers that keep other sites out, those it already has kept, and {@code policy} as
+     * its {@code Content-Security-Policy}, whatever it had: the console's, or the document's own.
+     */
+    private static Response guarded(Response response, String policy) {
         Headers.Builder headers = Headers.builder();
         for (Headers.Entry entry : response.headers()) {
             headers.add(entry.name(), entry.value());
         }
         headers.set("X-Content-Type-Options", "nosniff");
         headers.set("Referrer-Policy", "no-referrer");
-        headers.set("Content-Security-Policy", CONTENT_SECURITY_POLICY);
+        headers.set(CSP, policy);
         return Response.builder()
                 .status(response.status())
                 .headers(headers.build())

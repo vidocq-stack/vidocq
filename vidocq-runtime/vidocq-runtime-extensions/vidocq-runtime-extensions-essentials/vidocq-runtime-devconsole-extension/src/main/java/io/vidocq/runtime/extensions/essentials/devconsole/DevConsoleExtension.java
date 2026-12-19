@@ -79,8 +79,9 @@ import java.util.regex.Pattern;
  * <h2>What it serves</h2>
  * <p>See {@link ConsoleHandler}: {@code GET /api/snapshot}, the {@link Snapshot} of the boot, and the page, from the
  * resources under {@value #PAGE_RESOURCES}; nothing else, and only to a request that names the console's own
- * address. In a dev launch, {@code POST /api/action/<panel>/<action>} too, behind an origin check and a per-boot
- * token ({@link ConsoleActions}, ADR 0001) — on a console open to the network, behind
+ * address. In a dev launch, {@code POST /api/action/<panel>/<action>} too, behind an origin check and a token drawn
+ * once per JVM, which only the page's document carries ({@link ConsoleActions}, ADR 0001, amendment 4) — on a
+ * console open to the network, behind
  * {@value DevConsoleSettings#SECRET_KEY} instead, and off without it (ADR 0001, amendment 3) — and
  * {@code POST /mcp}, the {@linkplain DevMcp dev MCP}: the same facts as read-only tools for a coding agent, whose
  * URL is printed after the console's, {@code Vidocq dev MCP: ...}.
@@ -204,10 +205,12 @@ public final class DevConsoleExtension implements VidocqExtension, StartupReport
         int port = resolved.port() == 0 ? memory.portForAnyPort() : resolved.port();
         HostGuard guard = new HostGuard(resolved.host());
         // Actions exist in a dev launch only (ADR 0001): anywhere else, no token, and no panel's actions() called.
-        // Open to the network, they need the configured secret instead of the token (ADR 0001, amendment 3).
+        // Open to the network, they need the configured secret instead of the token (ADR 0001, amendment 3). The
+        // token is the JVM's, so that the page, which reads it once from its document, survives a dev reload
+        // (amendment 4).
         String secret = DevConsoleSettings.secret(context.config());
         ConsoleActions actions = resolved.launchMode() == LaunchMode.DEV
-                ? new ConsoleActions(ConsoleActions.newToken(), guard.openToTheNetwork(), secret, clock,
+                ? new ConsoleActions(memory.actionToken(), guard.openToTheNetwork(), secret, clock,
                         ConsoleActions.TIME_LIMIT)
                 : null;
         accessOfActions = actions == null ? null : actions.access();

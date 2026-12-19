@@ -31,10 +31,11 @@
 //   boot, a dev reload included — and then asks for the whole ring again. Time is the server's, never this browser's.
 // - localStorage keeps the selected panel, the pause and each panel's open sub-tab, nothing else, and may refuse all.
 // - In a dev launch, a panel's actions are buttons. Each sends one same-origin POST, application/json, with the
-//   token of the boot the snapshot carries (console.actionToken); a confirmation is asked inline, never with a
-//   blocking dialog. The page shows the line the action returned, or the class of what it threw. On a console open
-//   to the network (console.actionAccess "secret"), the snapshot carries no token: a banner asks once for the value
-//   of vidocq.devconsole.secret, which the page keeps in memory only and sends instead; "off" says the actions are off.
+//   token its own document carries (<meta name="vidocq-console-token">, never the snapshot); a confirmation is asked
+//   inline, never with a blocking dialog. The page shows the line the action returned, or the class of what it threw.
+//   On a console open to the network (console.actionAccess "secret"), the document carries no token: a banner asks
+//   once for the value of vidocq.devconsole.secret, which the page keeps in memory only and sends instead; "off" says
+//   the actions are off.
 // - An action's json argument is a form generated from its JSON Schema when formShape accepts the schema (scalars,
 //   and objects of scalars one level down), the code editor of editor.js otherwise, with a "JSON" switch to that
 //   editor that keeps the values. The editor colours, checks and completes the JSON against the same schema. A
@@ -887,9 +888,9 @@ const actionKey = (panelId, actionId) => panelId + "\u0000" + actionId;
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 /**
- * The panel's own action bar, in a dev launch only (the snapshot then carries console.actionToken): the ungrouped
+ * The panel's own action bar, in a dev launch only (the snapshot then lists the actions): the ungrouped
  * actions, one form each, a text filter above them past FILTER_FROM. A confirmation is asked inline, never with the
- * browser's blocking dialog. The request is a same-origin fetch with the token of the boot.
+ * browser's blocking dialog. The request is a same-origin fetch with the token of the page's document.
  */
 /**
  * The bar of the actions of no group, {bar, apply}: it shows the rows {@code offered} keeps whose text holds the
@@ -2107,7 +2108,7 @@ function inlineOutlet(actionId, panelId) {
   };
 }
 
-/** What the page says when the snapshot carried no token: no action can be sent. */
+/** What the page says when its document carried no token: no action can be sent. */
 const NO_TOKEN = "No token: reload the page.";
 
 /** What the page says when the console, open to the network, has no secret configured: no action runs. */
@@ -2127,8 +2128,16 @@ const LATIN_1 = /^[\u0000-ÿ]*$/;
 const SECRET_NOT_LATIN_1 = "The secret must be ISO-8859-1 (Latin-1) text: an HTTP header carries nothing else. "
   + "Set vidocq.devconsole.secret to such a value.";
 
-/** The action token of the boot, which the snapshot carries in a dev launch on the loopback only. */
-const actionToken = () => page.snapshot && page.snapshot.console && page.snapshot.console.actionToken;
+/**
+ * The action token, read once from the page's own document, <meta name="vidocq-console-token">, which the console
+ * writes in a dev launch on the loopback only; never from the snapshot, which carries none. The token is the JVM's,
+ * so it outlives a dev reload; a page loaded before the JVM restarted is told to reload.
+ */
+const PAGE_TOKEN = (() => {
+  const meta = document.querySelector('meta[name="vidocq-console-token"]');
+  return meta && meta.content ? meta.content : null;
+})();
+const actionToken = () => PAGE_TOKEN;
 
 /** What an action request carries: "token" on the loopback, "secret" or "off" on a console open to the network. */
 const actionAccess = () => (page.snapshot && page.snapshot.console && page.snapshot.console.actionAccess) || "token";

@@ -91,9 +91,9 @@ import java.util.function.Supplier;
  *       {@code [VIDOCQ-DEVC-005]} once per panel and boot, with the stack trace at DEBUG, and calls the panel
  *       again on the next poll. A sample that took more than 5 ms is {@code slow}.</li>
  *   <li>In a {@code dev} launch only, {@code console.actionAccess} says what an action request must carry
- *       ({@link ConsoleActions.Access}): {@code token} on the loopback, where {@code console.actionToken} is the
- *       token of this boot, which the page sends back with every action request; {@code secret} or {@code off} on a
- *       console open to the network, where the snapshot, which anyone let in reads, carries no credential. Each
+ *       ({@link ConsoleActions.Access}): {@code token} on the loopback, where the page sends back with every action
+ *       request the token its own document carried ({@link ConsoleHandler}); {@code secret} or {@code off} on a
+ *       console open to the network. The snapshot, which anyone let in reads, never carries a credential. Each
  *       panel has {@code actions}: {@code [{"id", "label",
  *       "confirmation", "group", "description", "arguments": [{"name", "label", "allowed", "schema"}], "running",
  *       "last": {"text", "time", "ok", "error"}}]}, with {@code group}, {@code description}, {@code schema} and
@@ -339,7 +339,7 @@ final class Snapshot implements Handler {
 
     /**
      * The snapshot document the {@linkplain DevMcp dev MCP} reads: what the page is sent, without what only the page
-     * needs to act, the token of the boot and the actions of each panel, and without the history of the curves.
+     * needs to act, the access of the actions and the actions of each panel, and without the history of the curves.
      * Built by the same code as the page's, so that a tool can show nothing the page does not.
      */
     String toolDocument() {
@@ -402,10 +402,8 @@ final class Snapshot implements Handler {
         }
         out.name("historyTruncated").value(history.truncated());
         if (page && actions != null) {
+            // never the token: whoever passes HostGuard reads the snapshot; the page's document carries it
             out.name("actionAccess").value(actions.access().label());
-            if (actions.access() == ConsoleActions.Access.TOKEN) {
-                out.name("actionToken").value(actions.token());
-            }
         }
         out.endObject();
     }

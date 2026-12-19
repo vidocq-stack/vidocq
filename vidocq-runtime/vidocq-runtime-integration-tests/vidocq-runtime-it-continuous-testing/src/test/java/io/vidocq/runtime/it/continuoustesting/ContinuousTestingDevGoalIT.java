@@ -33,6 +33,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -76,8 +78,11 @@ class ContinuousTestingDevGoalIT {
                     + Fixture.read(log));
             assertFalse(Files.exists(project.resolve("target/vidocq-dev-tests.json")), "no run while paused");
             String console = Fixture.consoleUrl(log);
-            String token = (String) ((Map<?, ?>) Fixture.json(Fixture.get(console + "/api/snapshot"))
-                    .get("console")).get("actionToken");
+            // the page's document carries the token, never the snapshot
+            Matcher meta = Pattern.compile("<meta name=\"vidocq-console-token\" content=\"([0-9a-f]+)\">")
+                    .matcher(Fixture.get(console + "/"));
+            assertTrue(meta.find(), "the console's page carries the action token");
+            String token = meta.group(1);
             assertTrue(Fixture.postAction(console, "tests/run-all", token, "{}").contains("queued"));
             Fixture.awaitLog(mvn, log, "Tests: continuous testing started");
             Map<String, Object> first = Fixture.awaitResults(project, r -> Fixture.is(r, "failed", "run-all"));

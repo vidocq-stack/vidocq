@@ -558,7 +558,7 @@ public List<PanelAction> actions() {
 * **A failure shows its class only.** An exception thrown by `run` is logged at WARNING with its class, its stack trace at DEBUG, and the page shows `failed: IllegalStateException`, never the message, which may carry a secret.
 * **It runs on its own thread.** A virtual thread of the console, one action at a time per panel: a second request while one runs gets `409`. Past 60 seconds the page stops waiting and says so; the action goes on, and its outcome shows when it ends. Unlike `sample()`, an action may do I/O and block: that is what it is for.
 * **A confirmation for what cannot be undone.** When `confirmation` is set, the page asks it inline, next to the button, and sends only on a second click.
-* **The console guards the request, the panel never parses one.** Who may run an action — the console's own page only, behind an origin check and the token of the boot — is decided in one place: see xref:dev-console.adoc#actions[the checks of an action request].
+* **The console guards the request, the panel never parses one.** Who may run an action — the console's own page only, behind an origin check and the token its document carries — is decided in one place: see xref:dev-console.adoc#actions[the checks of an action request].
 
 [#json-argument]
 === A JSON argument
