@@ -45,6 +45,7 @@ import io.vidocq.foy.internal.async.AsyncContextImpl.CycleEnd;
 import io.vidocq.foy.internal.dispatcher.VidocqFilterChain;
 import io.vidocq.foy.internal.error.ControlCharacters;
 import io.vidocq.foy.internal.error.ErrorPageRegistry;
+import io.vidocq.foy.internal.error.LoggedFailure;
 import io.vidocq.foy.spi.log.WarningLimiter;
 import io.vidocq.foy.internal.http.CookieCodec;
 import io.vidocq.foy.internal.http.MultipartLimitException;
@@ -1622,11 +1623,11 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
 
     /**
      * The plain 500 answered when no error page handled {@code e}. The body is generic: the
-     * exception and its message are logged, never echoed to the client. The session cookie the
+     * exception and its message are logged, control characters escaped, never echoed to the client. The session cookie the
      * request would have emitted is kept.
      */
     private Response error(HttpServletRequestImpl req, Throwable e) {
-        LOG.log(System.Logger.Level.ERROR, "unhandled exception while serving the request", e);
+        LOG.log(System.Logger.Level.ERROR, "unhandled exception while serving the request", LoggedFailure.of(e));
         var builder = plainText(StatusCode.INTERNAL_SERVER_ERROR);
         String cookie = req == null ? null : sessionCookieHeader(req);
         if (cookie != null) builder.header("Set-Cookie", cookie);

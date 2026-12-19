@@ -375,6 +375,30 @@ class WebAppDeployerEndToEndTest {
                 + "cannot reach db-internal:5432\\u000d\\u000a[INFO ] forged"), warnings);
     }
 
+    public static class ThrowsWithRequestValue extends HttpServlet {
+        @Override protected void doGet(HttpServletRequest q, HttpServletResponse r) {
+            throw new IllegalArgumentException("bad id: " + q.getParameter("id"));
+        }
+    }
+
+    /** The plain 500 logs the exception with the control characters of its message escaped: one line per record. */
+    @Test
+    void aFailureLoggedByThePlain500HoldsNoRawControlCharacter() throws Exception {
+        deploy(WebAppModel.builder("/")
+                .servlet(new ServletDecl("boom", ThrowsWithRequestValue.class, ThrowsWithRequestValue::new,
+                        List.of("/boom"), Map.of(), Integer.MIN_VALUE, true))
+                .build());
+        List<Throwable> logged;
+        try (var log = io.vidocq.foy.internal.LogCapture.of(
+                io.vidocq.foy.internal.bridge.ChappeServletBridge.class.getName())) {
+            assertEquals(500, get("/boom?id=1%0D%0A%5BINFO%20%5D%20forged%1B%5B2J").statusCode());
+            logged = log.thrown();
+        }
+        var message = logged.stream().map(Throwable::toString)
+                .filter(m -> m.contains("bad id")).findFirst().orElseThrow();
+        assertEquals("java.lang.IllegalArgumentException: bad id: 1\\u000d\\u000a[INFO ] forged\\u001b[2J", message);
+    }
+
     /** A filter that wraps the response does not cost the error page the message of an init() failure. */
     @Test
     void anErrorPageReadsTheInitUnavailableMessageThroughAResponseWrapper() throws Exception {

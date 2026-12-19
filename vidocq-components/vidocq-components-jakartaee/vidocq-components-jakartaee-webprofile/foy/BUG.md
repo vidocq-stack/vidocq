@@ -1,5 +1,23 @@
 # BUG.md — foy
 
+## BUG-20261219-22 — The plain 500 logs the exception with the control characters of its message as they are
+
+- Date: 2026-12-19.
+- Module: `foy-core` (`ChappeServletBridge`, `LoggedFailure`).
+- Symptom: when an exception left the application and no error page matched, the `ERROR` record carried the
+  exception itself. A log formatter prints its message and those of its causes as they are, so a message quoting a
+  decoded request value (`Integer.parseInt` of a parameter holding `%0D%0A`, an unknown enum constant) wrote a
+  carriage return, a line feed or an escape character into the log: a line the client composed could pass for a
+  record of its own.
+- Repro: `WebAppDeployerEndToEndTest.aFailureLoggedByThePlain500HoldsNoRawControlCharacter` and
+  `LoggedFailureTest`: a servlet throwing `IllegalArgumentException("bad id: " + id)` for `id=1%0D%0A[INFO ] forged`.
+- Cause: the exception was handed to the logger unchanged, while the `UnavailableException` line of the same class
+  already escaped its message.
+- Fix: the record carries a `LoggedFailure`, a copy of the exception with the same stack, causes and suppressed
+  exceptions, whose message goes through `ControlCharacters.escape`: each control character, and each backslash,
+  is written as a Java Unicode escape. The other places of the bridge that log a failure are unchanged.
+- Status: Fixed.
+
 ## BUG-20261219-21 — A refused WebSocket handshake writes the whole request path and Origin to the log, every time
 
 - Date: 2026-12-19.
