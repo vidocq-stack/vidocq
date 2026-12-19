@@ -63,6 +63,43 @@ cause hypothesis, and status.
   WARNING lines as `HandlerFailureLog` does (10 at once, then one per second): a refusal past them is logged at DEBUG,
   and the next WARNING line counts those. The ration is a class of its own, `LogRation`, which both logs use.
 
+## BUG-20261219-13 — HTTP/2: the connection receive window was credited as DATA arrived, so unread request bodies were bounded per stream only
+
+- **Date**: 2026-12-19
+- **Status**: FIXED on `fix/chappe-http2-flow-control`
+- **Module**: `chappe-http` (`Http2Connection.handleData`, `Http2Stream.offerData`, `Http2BodyInputStream`)
+- **Symptom**: the stream receive window already reopened as the handler read the body (CHAPPE-024), but the connection
+  window was given back on receipt. What one connection buffered of request bodies nobody reads was bounded by 100
+  streams (`SETTINGS_MAX_CONCURRENT_STREAMS`) times 64 KiB, about 6.4 MiB, and `maxConnectionsPerAddress` (1,000) of
+  them held about 6 GiB of heap for one client. A handler that does not read its body (a static file, a route that
+  ignores it) keeps it queued until its response ends, and a response held by a closed stream window lasts as long as
+  the client wants.
+- **Minimal repro**: `Http2RequestFlowControlTest.theConnectionWindowIsNotCreditedForABodyNobodyReads`: three streams
+  of 64 KiB the handler never reads; the server sent a connection `WINDOW_UPDATE` for them at once.
+  `unreadBodiesOfManyStreamsStopAtTheConnectionWindow` sends four such streams and a fifth: the connection ends with
+  `GOAWAY(FLOW_CONTROL_ERROR)`; before, it never did.
+- **Cause**: `replenishConnectionWindow()` ran after every DATA frame, whether or not any handler read the bytes.
+- **Fix**: the connection window is credited as the application consumes the body, as the stream window is. Each
+  stream counts the body bytes it queued and the reader has not consumed (`Http2Stream.unreadBytes`); `bodyRead` gives
+  what the reader consumed back to the connection (`Http2Connection.creditConnectionWindow`), and a stream that ends
+  with its body unread (response sent, reset, connection closed, body rejected for its size) gives back the rest, once.
+  Bytes that are not queued (padding, DATA for a stream that is gone, a body dropped for its size) are given back at
+  once. The `WINDOW_UPDATE` goes out once half a stream window (32 KiB) is owed, or when the peer holds less than 16 KiB of it
+  and 1 KiB is owed (whatever is owed once it holds none), so a stream nobody reads cannot keep the credit another
+  stream earned and a reader of single bytes makes no frame per byte. The connection thread re-checks what is owed
+  after each DATA frame it counts against the window, so a credit earned while the window was still wide is sent once
+  later DATA spends it. A connection that closes writes no more `WINDOW_UPDATE` for the bodies its streams drop. The connection window
+  is now 256 KiB (four stream windows, opened with a `WINDOW_UPDATE` once the client's `SETTINGS` were acknowledged),
+  so a few streams still upload at full speed together: a connection holds at most that much unread body, whatever its
+  number of streams, instead of 6.4 MiB.
+- **Visible to clients**: a server `WINDOW_UPDATE` on stream 0 right after the `SETTINGS` acknowledgement. A client that
+  overruns the stream window while the connection window is still open still gets `RST_STREAM(FLOW_CONTROL_ERROR)`;
+  one that overruns the connection window gets `GOAWAY(FLOW_CONTROL_ERROR)`. A request body nobody reads holds up to
+  64 KiB of the connection window until its response ends, so a handler that stays silent on a stream with 256 KiB of
+  such bodies stops the uploads of the others on that connection until one of them ends.
+- **Not changed**: no bound across connections (256 KiB times `maxConnections` in the worst case); the HTTP/2 `HEAD`,
+  reset-stream and TLS bounds.
+
 ## BUG-20261216-20 — HTTP/2: a window opened just enough for every other write gave each write a new wait
 
 - **Date**: 2026-12-16

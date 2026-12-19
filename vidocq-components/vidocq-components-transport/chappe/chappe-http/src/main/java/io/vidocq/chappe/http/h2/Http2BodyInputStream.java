@@ -36,7 +36,7 @@ import io.vidocq.chappe.api.RequestBodyTooLargeException;
  * threads), at most {@code readTimeout} in all while the body brings less than 1 KiB, or, for a gRPC call, until the
  * stream was idle for {@code streamIdleTimeout}: the queue is fed by the connection thread, so the
  * wait is a timed park, without a timer thread. Every byte consumed is reported to the stream, which
- * reopens the peer's stream window as the body is read (CHAPPE-024).
+ * reopens the peer's stream window and the connection window as the body is read (CHAPPE-024).
  */
 final class Http2BodyInputStream extends InputStream {
 
@@ -51,7 +51,7 @@ final class Http2BodyInputStream extends InputStream {
     public int read() throws IOException {
         if (!ensureBuffer()) return -1;
         int b = current.get() & 0xFF;
-        stream.bodyBytesConsumed(1);
+        stream.bodyRead(1);
         return b;
     }
 
@@ -62,7 +62,7 @@ final class Http2BodyInputStream extends InputStream {
         if (!ensureBuffer()) return -1;
         int toRead = Math.min(len, current.remaining());
         current.get(b, off, toRead);
-        stream.bodyBytesConsumed(toRead);
+        stream.bodyRead(toRead);
         return toRead;
     }
 

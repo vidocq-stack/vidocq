@@ -67,6 +67,13 @@ public final class Http2Stream {
     private final AtomicInteger consumedSinceUpdate = new AtomicInteger();
     private final IntConsumer windowCredit;
 
+    // The request body bytes queued for the reader and not consumed yet, padding excluded; RELEASED once the stream is
+    // over or its body rejected. Each of them holds a byte of the connection receive window until the reader consumes
+    // it, or the stream releases it: connectionCredit gives the bytes back to that window.
+    private static final int RELEASED = -1;
+    private final AtomicInteger unreadBytes = new AtomicInteger();
+    private final AtomicReference<IntConsumer> connectionCredit = new AtomicReference<>(_ -> {});
+
     // Held from a reset's cancellation to its RST_STREAM, and by a WINDOW_UPDATE write: none follows
     // the RST_STREAM (RFC 9113 §5.1)
     private final ReentrantLock resetLock = new ReentrantLock();
@@ -177,6 +184,7 @@ public final class Http2Stream {
 
     public void close() {
         state = State.CLOSED;
+        releaseUnreadBytes();
     }
 
     /**
@@ -291,6 +299,54 @@ public final class Http2Stream {
         if (increment <= 0) return;
         recvWindow.addAndGet(increment);
         windowCredit.accept(increment);
+    }
+
+    /**
+     * Sets what gives bytes back to the connection receive window: called with the number of request body bytes the
+     * reader consumed, or that the stream dropped unread when it ended. Called by the connection before the stream
+     * receives any DATA.
+     */
+    void connectionCredit(IntConsumer connectionCredit) {
+        this.connectionCredit.set(connectionCredit);
+    }
+
+    /**
+     * Records {@code n} request body bytes the application read: they leave the queue, so they give their room back to
+     * the connection receive window, whatever the state of the stream, then to the stream window as
+     * {@link #bodyBytesConsumed} does. Bytes already released with the stream are not given back twice.
+     */
+    void bodyRead(int n) {
+        int taken = takeUnread(n);
+        if (taken > 0) connectionCredit.get().accept(taken);
+        bodyBytesConsumed(n);
+    }
+
+    /** Takes up to {@code n} of the unread bytes; 0 once they were released. */
+    private int takeUnread(int n) {
+        while (true) {
+            int unread = unreadBytes.get();
+            if (unread < 0) return 0;
+            int taken = Math.min(n, unread);
+            if (unreadBytes.compareAndSet(unread, unread - taken)) return taken;
+        }
+    }
+
+    /** Adds {@code n} bytes to the unread ones; {@code false} once they were released. */
+    private boolean addUnread(int n) {
+        while (true) {
+            int unread = unreadBytes.get();
+            if (unread < 0) return false;
+            if (unreadBytes.compareAndSet(unread, saturatedSum(unread, n))) return true;
+        }
+    }
+
+    /**
+     * The request body bytes still queued are dropped with the stream, or with its rejected body: they give their room
+     * back to the connection receive window, once. Bytes queued later hold none: {@link #offerData} does not count them.
+     */
+    private void releaseUnreadBytes() {
+        int unread = unreadBytes.getAndSet(RELEASED);
+        if (unread > 0) connectionCredit.get().accept(unread);
     }
 
     ReentrantLock resetLock() {
@@ -548,20 +604,27 @@ public final class Http2Stream {
      * stream buffers stays close to its window, in bytes and in entries (BUG-20261210-92). The bytes of a body
      * already rejected as too large are dropped (BUG-20261210-94). An empty buffer is queued as is: it only wakes the
      * reader up.
+     *
+     * @return the bytes queued that hold room of the connection receive window until the reader consumes them: the
+     *     caller gives the others back at once
      */
-    public void offerData(ByteBuffer data) {
+    public int offerData(ByteBuffer data) {
         markActivity();
         if (!data.hasRemaining()) {
             dataQueue.add(ByteBuffer.allocate(0)); // a wake-up buffer: of no capacity, as pollData expects
-            return;
+            return 0;
         }
         queueLock.lock();
         try {
             // Rejected between the limit check of the connection thread and this call: the queue was cleared.
-            if (bodyTooLarge()) return;
+            if (bodyTooLarge()) return 0;
+            // Bytes queued for a stream whose unread bytes were released (a cancelled one the connection still feeds,
+            // a gRPC call past its deadline) hold no room of the connection window: the caller gives it back.
+            int queued = data.remaining();
+            int counted = addUnread(queued) ? queued : 0;
             boolean unread = buffersTaken < buffersQueued;
             if (unread) appendToTail(data);
-            if (!data.hasRemaining()) return;
+            if (!data.hasRemaining()) return counted;
             int size = data.remaining();
             ByteBuffer buffer = ByteBuffer.allocate(unread ? Math.max(size, COALESCED_BUFFER_SIZE) : size);
             buffer.put(data).flip();
@@ -570,6 +633,7 @@ public final class Http2Stream {
             dataQueue.add(buffer);
             tail = buffer;
             buffersQueued++;
+            return counted;
         } finally {
             queueLock.unlock();
         }
@@ -862,6 +926,7 @@ public final class Http2Stream {
             } finally {
                 queueLock.unlock();
             }
+            releaseUnreadBytes(); // outside the lock: giving the room back writes a frame
             dataQueue.add(ByteBuffer.allocate(0)); // wakes a reader waiting on another thread
         }
         return bodyPhase.get() == BODY_TOO_LARGE;

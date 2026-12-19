@@ -80,8 +80,28 @@ public final class Http2Connection {
 
     private static final int WRITE_BUFFER_SIZE = 16_384;
     private static final int DATA_CHUNK_SIZE = 8_192;
-    private static final int WINDOW_UPDATE_THRESHOLD = 32_768;
-    private static final int CONNECTION_WINDOW = 65_535;
+    private static final int DEFAULT_WINDOW = 65_535;
+
+    /**
+     * The connection receive window, four stream windows, opened at the start of the connection. It bounds what a
+     * connection buffers of request bodies nobody reads: the connection window is given back as the application reads
+     * those bodies, not as DATA arrives, so a client cannot pin more than this, whatever its number of streams. Four
+     * stream windows let a few streams upload at full speed together.
+     */
+    static final int CONNECTION_WINDOW = 4 * DEFAULT_WINDOW;
+
+    /** The bytes owed to the peer's connection window that make a WINDOW_UPDATE: half a stream window. */
+    private static final int CONNECTION_WINDOW_UPDATE_THRESHOLD = DEFAULT_WINDOW / 2;
+
+    /** Below this much window left, the peer cannot send a frame: what is owed to it is given back at once. */
+    private static final int CONNECTION_WINDOW_LOW = 16_384;
+
+    /**
+     * What is owed to the peer's connection window gives a WINDOW_UPDATE of at least this much, as long as the peer
+     * holds some window: a reader of single bytes makes none per byte. The peer that holds none is given back what is
+     * owed, whatever it is.
+     */
+    private static final int CONNECTION_WINDOW_MIN_CREDIT = 1_024;
 
     /** How many reset stream ids are remembered, so the frames the peer already sent on them are ignored. */
     private static final int REMEMBERED_RESET_STREAMS = 256;
@@ -268,6 +288,10 @@ public final class Http2Connection {
 
     // --- Flow control (connection) ---
     private final AtomicInteger connectionRecvWindow = new AtomicInteger(CONNECTION_WINDOW);
+    // The bytes of the connection receive window consumed or dropped, not yet given back to the peer.
+    private final AtomicInteger connectionWindowOwed = new AtomicInteger();
+    // Set when the connection closes: no WINDOW_UPDATE is written after it, for the bodies its streams drop.
+    private volatile boolean closing;
     private final AtomicInteger connectionSendWindow = new AtomicInteger(65_535);
     private final ReentrantLock connectionSendLock = new ReentrantLock();
     private final Condition connectionSendWindowAvailable = connectionSendLock.newCondition();
@@ -433,6 +457,9 @@ public final class Http2Connection {
             settingsSent = true;
             if (shutdownAsked.get()) drain();
             readPrefaceSettings();
+            // Opens the connection window to its size, once the client's SETTINGS were acknowledged: the peer sends no
+            // more than the default until it reads this.
+            frameWriter.writeWindowUpdate(0, CONNECTION_WINDOW - DEFAULT_WINDOW);
             frameLoop();
         } catch (Http2ConnectionException e) {
             sendGoaway(e.errorCode());
@@ -712,6 +739,7 @@ public final class Http2Connection {
                 remoteSettings.initialWindowSize(),
                 config.readTimeout(),
                 increment -> creditStreamWindow(streamId, increment));
+        stream.connectionCredit(this::creditConnectionWindow);
         stream.request().initConnectionInfo(connectionInfo);
         stream.request().initStreamId(streamId);
         // Its response ended: its handler's place is given back before the peer can see it, within a bound
@@ -1084,6 +1112,7 @@ public final class Http2Connection {
     private void handleData(Http2Frame.DataFrame frame) throws IOException {
         int streamId = frame.streamId();
         int flowLength = flowControlledLength(frame);
+        int dataLength = frame.data().remaining();
         var stream = streams.get(streamId);
         if (stream == null) {
             discardData(streamId, flowLength);
@@ -1098,14 +1127,14 @@ public final class Http2Connection {
             // The request already ended: the stream is half-closed (remote), or closed and not yet
             // dropped. DATA on it is a stream error STREAM_CLOSED (RFC 9113 §5.1, §6.1).
             resetForPeerError(stream, Http2ErrorCode.STREAM_CLOSED);
-            replenishConnectionWindow();
+            creditConnectionWindow(flowLength);
             return;
         }
 
-        // The connection window is credited back on receipt (replenishConnectionWindow), the stream
-        // window only as the body is read (Http2Stream.bodyBytesConsumed): what a stream buffers is
-        // bounded by its window, and a stream nobody reads never blocks the others (CHAPPE-024).
-        int dataLength = frame.data().remaining();
+        // The stream window is credited back only as the body is read (Http2Stream.bodyBytesConsumed), and so is the
+        // connection window for the bytes that stay queued (Http2Stream.bodyRead): what a connection buffers of
+        // requests nobody reads is bounded by its window, not by its window times its streams (CHAPPE-024). What is
+        // not queued, padding and the body dropped, gives its room back at once.
         if (resetForRefusedData(stream, flowLength, dataLength, frame.endStream())) return;
         stream.consumeRecvWindow(flowLength);
 
@@ -1116,18 +1145,18 @@ public final class Http2Connection {
                 stream.signalEndStream();
                 stream.halfCloseRemote();
             }
-            replenishConnectionWindow();
+            creditConnectionWindow(flowLength);
             return;
         }
         if (stream.exceedsBodyLimit(dataLength) && stream.passBodyLimit()) {
             // Past maxRequestSize once the response is on its way: too late for a 413 (CHAPPE-025).
             resetStream(stream, Http2ErrorCode.CANCEL);
-            replenishConnectionWindow();
+            creditConnectionWindow(flowLength);
             return;
         }
         // Copied by the stream, into the free room of its last unread buffer first (BUG-20261210-92); dropped if the
         // response rejected the body since the limit check above (BUG-20261210-94).
-        if (dataLength > 0) stream.offerData(frame.data());
+        int queued = dataLength > 0 ? stream.offerData(frame.data()) : 0;
         // Padding is flow-controlled but never read: give it back to the stream at once.
         stream.bodyBytesConsumed(flowLength - dataLength);
 
@@ -1135,7 +1164,7 @@ public final class Http2Connection {
             stream.signalEndStream();
             stream.halfCloseRemote();
         }
-        replenishConnectionWindow();
+        creditConnectionWindow(flowLength - queued);
     }
 
     /**
@@ -1153,7 +1182,7 @@ public final class Http2Connection {
         else if (!stream.agreesWithDeclaredLength(dataLength, endStream)) error = Http2ErrorCode.PROTOCOL_ERROR;
         else return false;
         resetForPeerError(stream, error);
-        replenishConnectionWindow();
+        creditConnectionWindow(flowLength);
         return true;
     }
 
@@ -1228,7 +1257,7 @@ public final class Http2Connection {
      * DATA for a stream that is not open. On a stream this endpoint reset (an early response, a refused
      * or overrun stream) the peer may have sent it before it saw the RST_STREAM: ignored (RFC 9113
      * §5.1). On another closed stream it is a stream error STREAM_CLOSED (§6.1). Either way it counts
-     * against the connection window, credited back like any received DATA (§6.9). DATA on stream 0 or
+     * against the connection window, credited back at once: it is not buffered (§6.9). DATA on stream 0 or
      * on a stream never opened stays a connection error (§6.1, §5.1).
      */
     private void discardData(int streamId, int flowLength) throws IOException {
@@ -1245,7 +1274,7 @@ public final class Http2Connection {
         } else if (flowLength == 0) {
             countControlFrame(); // an empty frame on a reset stream: ignored, but bounded by no window
         }
-        replenishConnectionWindow();
+        creditConnectionWindow(flowLength);
     }
 
     /** The flow-controlled size of a DATA frame: its whole payload, padding included (RFC 9113 §6.9.1). */
@@ -1254,13 +1283,30 @@ public final class Http2Connection {
         return frame.data().remaining() + (padded ? frame.padding() + 1 : 0);
     }
 
-    /** Credits the connection receive window back once it runs low: the connection level is credited on receipt. */
-    private void replenishConnectionWindow() throws IOException {
-        int connRecv = connectionRecvWindow.get();
-        if (connRecv < WINDOW_UPDATE_THRESHOLD) {
-            int increment = CONNECTION_WINDOW - connRecv;
-            connectionRecvWindow.addAndGet(increment);
+    /**
+     * Gives {@code n} bytes back to the connection receive window: request body bytes the application consumed or that
+     * were dropped unread, padding, DATA of a stream that is gone. The peer is told once half a stream window is owed, or
+     * as soon as it holds less than a frame of window and 1 KiB is owed (whatever is owed, once it holds none), so a
+     * stream whose body nobody reads never leaves the others without the credit they earned. Any thread: a handler
+     * reading its body, the connection thread, which calls it with 0 after each DATA frame it counted against the
+     * window: what was owed when the window was still wide is due once the frame took it down.
+     */
+    private void creditConnectionWindow(int n) {
+        if (n > 0) connectionWindowOwed.addAndGet(n);
+        if (closing) return; // the peer is gone, or going: nothing more is written to it
+        int owed = connectionWindowOwed.get();
+        if (owed <= 0) return;
+        int window = connectionRecvWindow.get();
+        boolean due = owed >= CONNECTION_WINDOW_UPDATE_THRESHOLD
+                || (window < CONNECTION_WINDOW_LOW && (owed >= CONNECTION_WINDOW_MIN_CREDIT || window <= 0));
+        if (!due) return;
+        int increment = connectionWindowOwed.getAndSet(0);
+        if (increment <= 0) return;
+        connectionRecvWindow.addAndGet(increment);
+        try {
             frameWriter.writeWindowUpdate(0, increment);
+        } catch (IOException _) {
+            // connection lost: the frame loop ends with it
         }
     }
 
@@ -2788,6 +2834,7 @@ public final class Http2Connection {
     }
 
     private void close() {
+        closing = true;
         frameLoopEnded.countDown();
         deadlines.stop();
         // Cancel all active streams: their pending reads end, the bodies they were sending are

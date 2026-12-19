@@ -123,6 +123,10 @@ final class H2TestConnection implements AutoCloseable {
     record Reply(String status, String body) {}
 
     private final Socket socket;
+
+    /** The connection window the server opened to the client: what it may send before it reads another WINDOW_UPDATE. */
+    private int connectionWindow = 65_535;
+
     private final DataInputStream in;
     private DataOutputStream out;
     private final HpackDecoder decoder = new HpackDecoder(4096, 64 * 1024);
@@ -152,7 +156,14 @@ final class H2TestConnection implements AutoCloseable {
         h2.flush();
         for (int i = 0; i < 2; i++) h2.read(); // the server's SETTINGS and its ACK of ours
         h2.frame(TYPE_SETTINGS, FLAG_ACK, 0, new byte[0]);
+        // The server opens its connection window once it acknowledged our SETTINGS, before it reads anything more: its
+        // answer to a PING comes after that WINDOW_UPDATE.
+        h2.frame(TYPE_PING, 0, 0, new byte[8]);
         h2.flush();
+        for (Frame f = h2.read(); f.type() != TYPE_GOAWAY; f = h2.read()) {
+            if (f.type() == TYPE_WINDOW_UPDATE && f.streamId() == 0) h2.connectionWindow += f.windowIncrement();
+            if (f.type() == TYPE_PING && (f.flags() & FLAG_ACK) != 0) break;
+        }
         return h2;
     }
 
@@ -162,6 +173,11 @@ final class H2TestConnection implements AutoCloseable {
      */
     static H2TestConnection over(Socket socket) throws IOException {
         return new H2TestConnection(socket);
+    }
+
+    /** The connection window the server opened to the client, once the connection was open. */
+    int connectionWindow() {
+        return connectionWindow;
     }
 
     /** The bytes the server sent that wait to be read, none of them consumed. */
