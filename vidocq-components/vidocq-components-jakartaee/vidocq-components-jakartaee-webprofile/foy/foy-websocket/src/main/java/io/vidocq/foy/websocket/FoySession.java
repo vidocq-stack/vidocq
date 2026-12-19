@@ -146,6 +146,11 @@ final class FoySession implements Session, WebSocketListener {
      */
     private final HttpSession authenticatingHttpSession;
     /**
+     * How many times {@link #authenticatingHttpSession} had logged out when the handshake built this session: a logout
+     * the container counts after it, before the watch registers, still closes it (BUG-20261219-49).
+     */
+    private final long logoutsAtHandshake;
+    /**
      * The id under which the container watches {@link #authenticatingHttpSession}, {@code null} when it does not. It
      * may lag behind an id change that runs while this session closes: the container then keeps this closed session
      * under the new id until that HTTP session ends, when ending it again does nothing. Harmless, and bounded by the
@@ -237,6 +242,7 @@ final class FoySession implements Session, WebSocketListener {
         this.pathParameters = pathParameters;
         this.userPrincipal = request.getUserPrincipal();
         this.authenticatingHttpSession = request.authenticatingHttpSession();
+        this.logoutsAtHandshake = container.logoutsOf(authenticatingHttpSession);
         this.subprotocol = subprotocol;
         this.localAddress = request.localAddress();
         this.maxIdleTimeout = container.getDefaultMaxSessionIdleTimeout();
@@ -835,6 +841,11 @@ final class FoySession implements Session, WebSocketListener {
     /** The HTTP session that holds the login of the handshake, {@code null} for none. */
     HttpSession authenticatingHttpSession() {
         return authenticatingHttpSession;
+    }
+
+    /** How many times the HTTP session of the handshake had logged out when the handshake built this session. */
+    long logoutsAtHandshake() {
+        return logoutsAtHandshake;
     }
 
     /** The id under which the container watches the HTTP session of the handshake, {@code null} for none. */

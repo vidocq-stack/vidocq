@@ -1,5 +1,31 @@
 # BUG.md — foy
 
+## BUG-20261219-49 — A logout between the WebSocket handshake and `onOpen` leaves the WebSocket open with its principal
+
+- Date: 2026-12-19.
+- Module: `foy-websocket` (`FoyServerContainer`, `FoySession`).
+- Symptom: `HttpServletRequest.logout()` without an invalidation, on a request of the HTTP session that
+  authenticated a WebSocket handshake, closed nothing when it ran after the handshake built its WebSocket session
+  and before `onOpen`: the WebSocket opened, `Session.getUserPrincipal()` answered the user who logged out, and the
+  keep-alive pings held it open for as long as the peer answered them. The window covers the end of the servlet
+  chain, the write of the 101 and the drain of an unread request body; a peer that reads slowly widens it. A login as
+  another caller on that session, which logs the previous one out first, was missed the same way.
+- Repro: `HttpSessionWatchTest.aLogoutBetweenTheHandshakeAndTheOpenClosesTheSession` and
+  `aLogoutThenAnIdChangeBeforeTheOpenStillClosesTheSession` (`foy-websocket`): no Close frame came, and the principal
+  was still there.
+- Cause: the handshake read the principal on the request thread, and the watch of the HTTP session registered only
+  in `onOpen`. A logout in between found no WebSocket to close, and `opened` then checked that the HTTP session had
+  not ended, never that it had not logged out: a logout leaves no trace as an end does in `ending`.
+- Fix: `FoyServerContainer` counts the logouts of each live HTTP session, by its current id (moved on an id change,
+  dropped when the session ends). A WebSocket session reads that count when the handshake builds it; `opened`, once
+  the watch is registered, ends it as a logout (1008 `the user logged out`, `getUserPrincipal()` answers `null`)
+  when the count grew since. The logout counts before it looks for the WebSockets to close, so a logout concurrent
+  with the registration is caught by one side or the other. A logout before the handshake, followed by a login
+  again, leaves the WebSocket open (`aLogoutBeforeTheHandshakeOrOfAnotherHttpSessionLeavesTheSessionOpen`).
+- Status: Fixed. Still open: a logout that runs while the handshake request is between its authentication and the
+  build of its WebSocket session (the filters, the configurator, the endpoint instance) is not seen, as the request
+  keeps the identity it bound at its start.
+
 ## BUG-20261219-24 — `@ServletSecurity` is ignored on a servlet that is an enum or a record
 
 - Date: 2026-12-19.
@@ -664,7 +690,7 @@
   `aLoginAgainAsTheSameUserKeepsTheWebSocketOpen`, `HttpSessionImplTest.aLogoutTellsTheSessionWatches`,
   `RequestAuthenticationEndToEndTest.aLogoutWhoseCleanupFailsStillTellsTheSessionWatches`. Not covered: a handshake
   that runs while another request logs the same session out may open a WebSocket after the logout's watch ran, which
-  keeps its principal; a logout on another node of a clustered `SessionStore` fires nothing on this one; a Jakarta
+  keeps its principal (BUG-20261219-49, fixed for a logout after the handshake built its WebSocket session); a logout on another node of a clustered `SessionStore` fires nothing on this one; a Jakarta
   Security mechanism under `@AutoApplySession` that identifies another caller on a session keeping one (Kerckhoffs'
   `AutoApplySessionSupport` replaces its session attribute) tells Foy nothing, so the WebSockets of the previous
   caller stay open: Kerckhoffs depends on the Jakarta APIs only and has no hook to Foy for it.

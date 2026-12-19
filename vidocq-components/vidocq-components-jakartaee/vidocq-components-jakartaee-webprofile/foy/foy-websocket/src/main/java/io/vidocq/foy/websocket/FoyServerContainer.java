@@ -82,6 +82,12 @@ final class FoyServerContainer implements ServerContainer {
      * session is still valid, so a watch registering meanwhile checks here ({@link #opened}).
      */
     private final Map<String, HttpSession> ending = new ConcurrentHashMap<>();
+    /**
+     * How many times each live HTTP session logged out and stayed valid, by its current id: a WebSocket session reads
+     * it at its handshake, and its watch, once registered, closes it when it grew since ({@link #opened}), as
+     * {@link #ending} does for an end. One entry per HTTP session that logged out, dropped when it ends.
+     */
+    private final Map<String, Long> logouts = new ConcurrentHashMap<>();
     private volatile long asyncSendTimeout;
     private volatile long maxSessionIdleTimeout;
     /** Whether {@link #maxSessionIdleTimeout} is the container's own, which pings keep live peers within. */
@@ -321,8 +327,11 @@ final class FoyServerContainer implements ServerContainer {
      *
      * <p>The watch is registered first, then checked against what ended: an end that runs after the registration
      * finds the session in {@link #authenticated}; one that ran before it left its id in {@link #ending} (the HTTP
-     * session's {@code sessionDestroyed} runs while it is still valid) or left the HTTP session invalid. An id change
-     * that ran between the read of the id and the registration moves the watch to the new id.
+     * session's {@code sessionDestroyed} runs while it is still valid) or left the HTTP session invalid. A logout that
+     * keeps the HTTP session goes the same way: one after the registration finds the session in
+     * {@link #authenticated}, one since the handshake left the count of {@link #logouts} higher than the handshake
+     * read it (BUG-20261219-49). An id change that ran between the read of the id and the registration moves the
+     * watch to the new id.
      */
     void opened(FoySession session) {
         openSessions.compute(session.config(), (config, sessions) -> {
@@ -349,7 +358,18 @@ final class FoyServerContainer implements ServerContainer {
         if (ending.containsKey(id) || !isValid(httpSession)) {
             unwatch(session);
             session.httpSessionEnded();
+        } else if (logouts.getOrDefault(id, 0L) > session.logoutsAtHandshake()) {
+            unwatch(session);
+            session.loggedOut();
         }
+    }
+
+    /**
+     * How many times {@code httpSession} logged out and stayed valid so far, {@code 0} for none or no session: read
+     * by a WebSocket session when the handshake builds it.
+     */
+    long logoutsOf(HttpSession httpSession) {
+        return httpSession == null ? 0 : logouts.getOrDefault(httpSession.getId(), 0L);
     }
 
     void closed(FoySession session) {
@@ -384,6 +404,7 @@ final class FoyServerContainer implements ServerContainer {
     void httpSessionEnded(HttpSession httpSession) {
         String id = httpSession.getId();
         ending.put(id, httpSession);
+        logouts.remove(id);
         forgetEnded();
         Set<FoySession> sessions = authenticated.remove(id);
         if (sessions != null) {
@@ -395,9 +416,13 @@ final class FoyServerContainer implements ServerContainer {
      * {@code httpSession} logged out and stays valid ({@code HttpServletRequest.logout()} without an invalidation):
      * every WebSocket session whose login it held loses its principal and closes with 1008, as when it ends. They no
      * longer follow it, so its later end closes nothing again; a WebSocket opened after a new login is watched anew.
+     * The logout is counted first, so that a WebSocket session whose handshake ran before it and whose watch is not
+     * registered yet closes when it registers ({@link #opened}).
      */
     void httpSessionLoggedOut(HttpSession httpSession) {
-        Set<FoySession> sessions = authenticated.remove(httpSession.getId());
+        String id = httpSession.getId();
+        logouts.merge(id, 1L, Long::sum);
+        Set<FoySession> sessions = authenticated.remove(id);
         if (sessions != null) {
             sessions.forEach(FoySession::loggedOut);
         }
@@ -412,8 +437,12 @@ final class FoyServerContainer implements ServerContainer {
         ending.values().removeIf(ended -> !isValid(ended));
     }
 
-    /** The HTTP session {@code oldId} is now {@code newId}: the sessions it authenticated follow it. */
+    /** The HTTP session {@code oldId} is now {@code newId}: the sessions it authenticated, and its logouts, follow it. */
     void httpSessionIdChanged(String oldId, String newId) {
+        Long loggedOut = logouts.remove(oldId);
+        if (loggedOut != null) {
+            logouts.merge(newId, loggedOut, Long::sum);
+        }
         Set<FoySession> sessions = authenticated.remove(oldId);
         if (sessions == null) {
             return;

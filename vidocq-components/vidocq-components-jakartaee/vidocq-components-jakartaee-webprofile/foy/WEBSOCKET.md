@@ -487,7 +487,12 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
   session listeners, and every session or attribute listener is told whatever the ones before it
   threw (the first `RuntimeException` rethrown at the end, an `Error` at once): an application
   listener cannot make the watch miss an event (BUG-20261216-02).
-- Still open: a handshake that runs while another request logs its session out may open a
-  WebSocket that keeps its principal; a logout on another node of a clustered `SessionStore` is not
+- A logout that runs after the handshake built its WebSocket session and before `onOpen`
+  registered the watch closes it all the same, with 1008 (`the user logged out`), before or just
+  after `Endpoint.onOpen` (BUG-20261219-49): the container counts the logouts of each live HTTP
+  session, by id, the handshake reads that count, and the watch, once registered, compares.
+- Still open: a logout that runs while the handshake request is between its authentication and
+  the build of its WebSocket session (the filters, the configurator, the endpoint instance) is not
+  seen, and that WebSocket keeps its principal; a logout on another node of a clustered `SessionStore` is not
   seen here; a Jakarta Security `@AutoApplySession` mechanism that identifies another caller on a
   session keeping one (Kerckhoffs replaces its session attribute) tells Foy nothing.
