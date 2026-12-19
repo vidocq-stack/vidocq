@@ -20,6 +20,8 @@
 package io.vidocq.foy.internal.container;
 
 import io.vidocq.foy.internal.bridge.HttpServletResponseImpl;
+import io.vidocq.foy.internal.dispatcher.UrlPatternMatcher;
+import jakarta.servlet.AsyncContext;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.GenericServlet;
 import jakarta.servlet.RequestDispatcher;
@@ -40,6 +42,9 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 
 /**
  * The container default servlet (Servlet 6.1 section 12.2): serves the static resources of the
@@ -52,7 +57,11 @@ import java.nio.file.Path;
  * a NUL or an encoded separator is 404 ({@link ResourcePaths#isDispatchable}); a client request
  * additionally cannot reach {@code WEB-INF/} or {@code META-INF/} ({@link ResourcePaths#isServable}),
  * which forward, include, async and error dispatches may serve (section 10.5). A directory is 404
- * (no listing).</p>
+ * (no listing). A page source ({@code *.jsp}, {@code *.jspx}, {@code *.jspf}, a {@code jsp-property-group}
+ * pattern) is 404 on the client's path: a client request, a named forward or include, an async dispatch back to
+ * the client's path. The page engine serves pages, and this servlet never sends their source to a client
+ * (BUG-20261219-45). A forward or include by path, and an error page, are the application's choice and still
+ * reach it, so that a dynamic include of an HTML fragment works.</p>
  *
  * <p><b>Methods.</b> On a request (or async) dispatch: {@code GET} and {@code HEAD} (same headers,
  * no body), {@code OPTIONS} (an {@code Allow} header), anything else 405. A forward, include or
@@ -86,9 +95,68 @@ public final class DefaultServlet extends GenericServlet {
 
     static final String ALLOW = "GET, HEAD, OPTIONS";
 
+    /** The extensions of a page source, which this servlet never sends, in lower case. */
+    private static final List<String> PAGE_EXTENSIONS = List.of(".jsp", ".jspx", ".jspf");
+
+    /**
+     * The {@code jsp-property-group} patterns of the application: the files they match are pages too. Set by
+     * {@link #init()}; {@code null} in an instance deserialised and not initialised again, which then refuses every
+     * path on the client's path.
+     */
+    private transient List<UrlPatternMatcher> pageGroups = List.of();
+
     /** A located resource: its length is known, its last-modified time is {@code -1} when unknown. */
     private record Resource(InputStream stream, long length, long lastModified) {
         String etag() { return lastModified < 0 ? null : "W/\"" + length + "-" + lastModified + "\""; }
+    }
+
+    @Override
+    public void init() {
+        var config = getServletContext().getJspConfigDescriptor();
+        var groups = new ArrayList<UrlPatternMatcher>();
+        if (config != null) {
+            for (var group : config.getJspPropertyGroups()) {
+                for (String pattern : group.getUrlPatterns()) groups.add(UrlPatternMatcher.of(pattern));
+            }
+        }
+        pageGroups = List.copyOf(groups);
+    }
+
+    /**
+     * Whether {@code path} is the source of a page: {@code *.jsp}, {@code *.jspx}, {@code *.jspf} (whatever the case,
+     * for a case-insensitive file system; a file named {@code .jsp} too, which {@code *.jsp} does not map) or a
+     * {@code jsp-property-group} pattern. The page engine serves a page, or nothing does; whatever servlet holds, or
+     * failed to hold, those patterns, its source is never sent to a client (BUG-20261219-45).
+     */
+    private boolean isPageSource(String path) {
+        List<UrlPatternMatcher> groups = pageGroups;
+        if (groups == null) return true; // deserialised and not initialised: the patterns are unknown, fail closed
+        String name = path.substring(path.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+        return PAGE_EXTENSIONS.stream().anyMatch(name::endsWith)
+                || groups.stream().anyMatch(group -> group.matches(path));
+    }
+
+    /**
+     * Whether {@code path} is the one the client asked for rather than one the application chose: a client request; a
+     * named forward or include ({@code getNamedDispatcher}), which keeps the client's paths and sets no
+     * {@code jakarta.servlet.forward.*} or {@code jakarta.servlet.include.*} attribute; an async dispatch back to the
+     * client's path ({@code AsyncContext.dispatch()}). A forward or include by path, and an error page, are the
+     * application's choice.
+     */
+    private static boolean onClientPath(HttpServletRequest req, DispatcherType type, String path) {
+        return switch (type) {
+            case REQUEST -> true;
+            case FORWARD -> req.getAttribute(RequestDispatcher.FORWARD_REQUEST_URI) == null;
+            case INCLUDE -> req.getAttribute(RequestDispatcher.INCLUDE_SERVLET_PATH) == null;
+            case ASYNC -> path.equals(attribute(req, AsyncContext.ASYNC_SERVLET_PATH)
+                    + attribute(req, AsyncContext.ASYNC_PATH_INFO));
+            case ERROR -> false;
+        };
+    }
+
+    private static String attribute(HttpServletRequest req, String name) {
+        Object value = req.getAttribute(name);
+        return value == null ? "" : value.toString();
     }
 
     @Override
@@ -112,7 +180,8 @@ public final class DefaultServlet extends GenericServlet {
             }
         }
         String path = resourcePath(req, type);
-        Resource r = locate(path, type);
+        // A page source is refused on the client's path as a missing resource (BUG-20261219-45).
+        Resource r = onClientPath(req, type, path) && isPageSource(path) ? null : locate(path, type);
         if (r == null) {
             // Tomcat behaviour: an include of a missing resource fails the including servlet.
             if (type == DispatcherType.INCLUDE) throw new FileNotFoundException(path);

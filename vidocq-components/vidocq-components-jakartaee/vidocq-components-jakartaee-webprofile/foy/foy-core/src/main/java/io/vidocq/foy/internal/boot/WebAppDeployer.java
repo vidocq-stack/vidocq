@@ -272,18 +272,25 @@ public final class WebAppDeployer {
 
     /**
      * Registers the JSP engine's servlet on {@code *.jsp} and {@code *.jspx}, unless that name is taken. Those are
-     * the container's mappings: an application's {@code addMapping} takes them (BUG-20261210-151).
+     * the container's mappings: an application's {@code addMapping} takes them (BUG-20261210-151). When a servlet of
+     * the application already holds the name, the engine serves no page: one {@code WARNING} says so
+     * (BUG-20261219-45).
      */
     private static void registerJspServlet(VidocqServletContext ctx) {
         var registration = ctx.addServlet(JSP, ctx.jspEngineApplication().servlet());
-        if (registration != null) {
-            ctx.markJspRegistration(JSP);
-            var patterns = List.of("*.jsp", "*.jspx");
-            ctx.markContainerServlet(JSP, patterns);
-            registration.setLoadOnStartup(1);
-            // One at a time: a pattern the application holds leaves the engine the other one.
-            for (String pattern : patterns) registration.addMapping(pattern);
+        if (registration == null) {
+            LOG.log(System.Logger.Level.WARNING, "a servlet of the application is named 'jsp', the name of the"
+                    + " page engine's servlet: the engine serves no page, and *.jsp, *.jspx and the"
+                    + " jsp-property-group patterns that no servlet of the application maps answer 404;"
+                    + " rename that servlet");
+            return;
         }
+        ctx.markJspRegistration(JSP);
+        var patterns = List.of("*.jsp", "*.jspx");
+        ctx.markContainerServlet(JSP, patterns);
+        registration.setLoadOnStartup(1);
+        // One at a time: a pattern the application holds leaves the engine the other one.
+        for (String pattern : patterns) registration.addMapping(pattern);
     }
 
     /**

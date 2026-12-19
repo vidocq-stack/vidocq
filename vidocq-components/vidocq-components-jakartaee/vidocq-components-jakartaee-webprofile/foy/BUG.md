@@ -143,6 +143,45 @@
   (`nativeRoutesCompareTheSchemeOfTheServerOriginByDefault`, `theSameSchemeKeyFalseComparesHostAndPortOnly`,
   `theSchemeATrustedProxyForwardsIsComparedByDefault`), `FoyWebSocketForwardedTest`
   (`anHttpPageOfTheProxiedHttpsSiteIsRefusedByDefault`, `theSameSchemeKeyFalseLetsAnHttpPageOfTheProxiedHttpsSiteOpen`).
+## BUG-20261219-45 — The default servlet sends page sources: a `*.jspf` fragment, and every page behind a servlet named `jsp`
+
+- Date: 2026-12-19.
+- Module: `foy-core` (`DefaultServlet`, `WebAppDeployer`).
+- Symptom: the container default servlet sent a page source as text in two cases that BUG-20261210-115 and
+  BUG-20261210-157 left open. A fragment kept outside `WEB-INF`, `/includes/header.jspf` say, is mapped by no servlet
+  unless a `jsp-property-group` names `*.jspf`: with or without a page engine, a GET answered `200` with its source.
+  And an application servlet named `jsp` (declared, annotated, disabled, or a `<jsp-file>` one) keeps the page
+  engine's `jsp` servlet from being registered, while the no-engine stand-in is mapped only without an engine:
+  nothing served `*.jsp`, `*.jspx` or the `jsp-property-group` patterns, and the default servlet sent every page as
+  its source (`/admin.jsp` → `200`, scriptlets included), and nothing said why.
+- Repro: `PageSourceNeverServedTest` (`foy-core`):
+  `aServletNamedJspDoesNotLetTheDefaultServletSendThePages` (engine, servlet `jsp` on `/home`, property group
+  `/pages/*` and `*.tpl`: `/admin.jsp`, `/doc.jspx`, `/pages/report.html`, `/layout.tpl` answered `200` with the
+  source), `aFragmentIsNeverSentAsItsSourceWithAnEngine` and `aFragmentIsNeverSentAsItsSourceWithoutEngineNorJspConfig`
+  (`/includes/header.jspf` → `200` with the source), `aNamedDispatchKeepsTheClientsPathAndIsRefused` (a servlet on
+  `/assets/*` that hands requests to `getNamedDispatcher("foy.default")`: `/assets/header.jspf` → `200` with the
+  source), `anAsyncDispatchBackToTheClientsPathIsRefused` (`AsyncContext.dispatch()` from a filter),
+  `aPageSourceIsRefusedWhateverTheCaseOfItsExtension` (a file named `.jsp`, which `*.jsp` does not map),
+  `aServletNamedJspIsReportedOnceWithAnEngine` (no warning).
+- Cause: the default servlet refused only `WEB-INF/`, `META-INF/` and malformed paths; keeping pages away from it
+  was left to the servlets mapped on the page patterns, which `*.jspf` never had and the name clash removed.
+- Fix: `DefaultServlet` refuses a page source on the client's path, as a missing resource: a file whose name ends
+  with `.jsp`, `.jspx` or `.jspf` (case-insensitive, for a resource whose name nothing checks; a file named `.jsp`
+  too) or that a `jsp-property-group` pattern matches (read once in `init()` and not serialised: an instance
+  deserialised and not initialised again refuses every client path, `DefaultServletSerializationTest`). The
+  client's path is that of a client
+  request (`404`), of a named forward or include, which keeps it and sets no `jakarta.servlet.forward.*` or
+  `jakarta.servlet.include.*` attribute (`404`, an include throws `FileNotFoundException`), and of an async
+  dispatch back to it (`AsyncContext.dispatch()`: its path is the `jakarta.servlet.async.*` one). A forward or an
+  include by path, an async dispatch to another path and an error page are the application's choice and still
+  reach the file, so that a dynamic `<jsp:include>` of an HTML fragment works
+  (`anIncludeOrAForwardTheApplicationChoosesStillReachesTheFragment`). The page engine still serves
+  the pages it maps (`aFragmentIsNeverSentAsItsSourceWithAnEngine`, `aPropertyGroupMappedOnTheEngineStillGoesToIt`).
+  `WebAppDeployer.registerJspServlet` logs one `WARNING` when a servlet of the application holds the name `jsp`
+  beside an engine: what happens (the pages answer `404`) and what to do (rename that servlet).
+- Behaviour change: a `.jspf` (or other page source) that the default servlet used to send to a client as text is
+  now `404`. With a servlet named `jsp`, the pages answer `404` instead of their source: the engine still does not
+  serve them, rename that servlet.
 - Status: Fixed.
 
 ## BUG-20261216-02 — A session listener that throws keeps the WebSocket container from closing a logged-out WebSocket
