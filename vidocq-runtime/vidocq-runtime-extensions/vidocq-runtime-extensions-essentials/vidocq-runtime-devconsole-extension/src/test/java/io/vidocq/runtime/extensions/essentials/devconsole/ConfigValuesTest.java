@@ -46,6 +46,30 @@ class ConfigValuesTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"db.password1", "db.password2", "app.secret-key-base", "app.secret_key_base",
+            "quarkus.oidc.credentials.client-secret.value", "gpg.passphrase", "gpg.passcode", "app.passphrase.value",
+            "DB_PASSWORD_1", "mail.smtp.password.value", "%dev.app.secret-key-base"})
+    void aKeyThatHoldsASecretWordAsASegmentIsSecret(String key) {
+        assertTrue(ConfigValues.isSecretKey(key), key);
+        assertEquals("configured", ConfigValues.shown(key, "x", LaunchMode.DEV));
+    }
+
+    @Test
+    void aQueryParameterThatHoldsASecretWordAsASegmentIsHidden() {
+        assertEquals("jdbc:mysql://db/app?user=app&password1=***&ssl=true",
+                ConfigValues.withoutCredentials("jdbc:mysql://db/app?user=app&password1=hunter2&ssl=true"));
+        assertEquals("log passphrase=*** done", ConfigValues.withoutCredentials("log passphrase=abc done"));
+        assertEquals("a.client-secret.value=***", ConfigValues.withoutCredentials("a.client-secret.value=abc"));
+    }
+
+    @Test
+    void aConfiguredUrlWithABlankInItsSecretsIsHiddenWhole() {
+        assertEquals("jdbc:sqlserver://db;user=sa;password=***;encrypt=true",
+                ConfigValues.withoutCredentials("jdbc:sqlserver://db;user=sa;password=my secret phrase;encrypt=true"));
+        assertEquals("jdbc:mysql://***@db/app", ConfigValues.withoutCredentials("jdbc:mysql://app:a/b?c#d@db/app"));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"db.url", "db.password.file", "vidocq.http.port", "password.policy", "app.name",
             "token.lifetime", "db.passwordHash", "vidocq.secrets.dir", "tokens", "mp.config.profile", ""})
     void aKeyWhoseLastSegmentNamesNoSecretIsShown(String key) {

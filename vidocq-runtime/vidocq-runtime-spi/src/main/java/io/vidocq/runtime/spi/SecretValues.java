@@ -49,13 +49,19 @@ import java.util.function.Predicate;
  *       the {@code //} and the {@code @} kept, so a password may hold a {@code /}, a {@code :} or an {@code @}. It is
  *       looked for up to a blank, a {@code "}, a {@code <} or a {@code >}, a {@code ?} or a {@code #} once a
  *       {@code /} has started a path, or a {@code ,} that starts another URL, as in
- *       {@code http://u:p@a,http://u:q@b}; with no path, {@code http://h?mail=a@b} shows {@code http://***@b}. An
+ *       {@code http://u:p@a,http://u:q@b}, or, when the authority starts like {@code user:password} and holds no
+ *       {@code @} before such a character, the first {@code @} after it on the line, before the next {@code //} and
+ *       with no {@code =} in between, ends the user information, so a password may hold a blank, a quote, a bracket, or
+ *       a {@code ?} or {@code #} after a {@code /}; with no path, {@code http://h?mail=a@b} shows
+ *       {@code http://***@b}. An
  *       {@code @} in a path is so taken for the end
  *       of the user information, {@code x://h/p@q} shows {@code x://***@q}: more hidden than needed, never less. One
  *       that shows nothing but {@code *} and {@code :} is left as it is;</li>
  *   <li>Oracle's {@code user/password@}, {@code jdbc:oracle:thin:scott/tiger@db:1521/ORCL}: in a {@code jdbc:} URL
  *       with no {@code //} authority before its last {@code @}, as {@code JdbcUrls} reads it, all from the colon
- *       before its first {@code /} or {@code @} through that last {@code @}, up to a blank or a {@code ?};</li>
+ *       before its first {@code /} or {@code @} through that last {@code @}, up to a blank or a {@code ?}, or, when none holds an {@code @} and a {@code user/} precedes it, the
+ *       first {@code @} after it on the line, before the next {@code jdbc:} and with no {@code =} in between: the
+ *       password may hold a blank or a {@code ?};</li>
  *   <li>the whole line after an OTLP exporter's headers key ({@link #isHeadersKey}) and its {@code =} or
  *       {@code :}, {@code otel.exporter.otlp.headers=Authorization=Bearer x}, and the value of such a JSON member,
  *       whatever the caller's rule for keys.</li>
@@ -68,7 +74,9 @@ import java.util.function.Predicate;
  * masked whole, and so is a {@code ?}, a {@code #} or a {@code ,} in a value. A value in braces, SQL Server's
  * {@code {a;b}}, is one value; an unbalanced brace masks everything after the key. With no {@code ?} or {@code ;}
  * before the key, the value runs to the end of the word in a message, or of the text in a value. In a message
- * ({@link #maskText}) a blank also ends a value and the word; in a value ({@link #maskValue}) only a separator does.
+ * ({@link #maskText}) a blank also ends a value and the word, unless a separator of the style
+ * follows on the line: the value then runs to it, so {@code ;password=my secret phrase;encrypt=true} is masked whole;
+ * in a value ({@link #maskValue}) only a separator does.
  *
  * <p><b>Failing closed.</b> After a masked value, an entry with no {@code =}, or with nothing but blanks before its
  * {@code =}, may be the rest of the value, as {@code b} in {@code ?password=a&b}: it is masked too, and so is every
@@ -261,6 +269,8 @@ public final class SecretValues {
         private int userInfoReadTo;
         /** Where the last JDBC URL read for Oracle's user info ended: a {@code jdbc:} before it is not read again. */
         private int oracleReadTo;
+        /** Where the last look for a separator after a value with blanks ended: no separator before this point. */
+        private int noSeparatorTo = -1;
 
         Masker(String text, Predicate<String> secretKey, boolean blankEnds) {
             this.text = text;
@@ -385,8 +395,25 @@ public final class SecretValues {
                 }
                 from = close + 1;
             }
-            int end = entryEnd(from);
+            int end = valueEnd(from);
             return end < 0 ? length : fragmentsAfter(end);
+        }
+
+        /**
+         * Where the value that starts at {@code from} ends. In a message, a blank ends it, unless a separator of the
+         * style of its word follows on the same line: then it is that separator, so the words of a passphrase are
+         * masked as {@code ;password=my secret phrase;encrypt=true}.
+         */
+        private int valueEnd(int from) {
+            if (!blankEnds || style == NONE || from < noSeparatorTo) {
+                return entryEnd(from, blankEnds);
+            }
+            int end = entryEnd(from, false);
+            if (end >= 0 && end < length && at(end) == style) {
+                return end;
+            }
+            noSeparatorTo = end < 0 ? length : end;
+            return entryEnd(from, true);
         }
 
         /** {@code "key": value}: the key kept, a string value replaced by a masked string, any other by the mask. */
@@ -456,11 +483,61 @@ public final class SecretValues {
                 end++;
             }
             userInfoReadTo = end;
+            if (lastAt < 0 && holdsUserAndPassword(from, end)) {
+                lastAt = atAfterBreak(end);
+            }
             if (lastAt < 0 || isMasked(from, lastAt)) {
                 return -1;
             }
             out.append("//").append(MASK);
             return lastAt;
+        }
+
+        /**
+         * The last {@code @} of the user information whose password holds what ended the authority at {@code end}: a
+         * blank, a quote, a bracket, or a {@code ?} or a {@code #} after a {@code /}. The first {@code @} after
+         * {@code end} on the line, with no {@code =} before it and before the next {@code //}, which starts another
+         * URL, then every {@code @} that follows it up to what ends an authority; {@code -1} when there is none. The
+         * text read is not read again for a {@code //}.
+         */
+        private int atAfterBreak(int end) {
+            int limit = end;
+            while (limit < length && !isLineEnd(at(limit)) && !(at(limit) == '/' && at(limit + 1) == '/')) {
+                limit++;
+            }
+            userInfoReadTo = limit;
+            int first = indexOf('@', end, limit);
+            if (first < 0 || indexOf('=', end, first) >= 0) {
+                return -1;
+            }
+            int lastAt = first;
+            int tail = first + 1;
+            while (tail < length && !endsAuthority(at(tail), true, tail)) {
+                lastAt = at(tail) == '@' ? tail : lastAt;
+                tail++;
+            }
+            userInfoReadTo = Math.max(limit, tail);
+            return lastAt;
+        }
+
+        /**
+         * Whether the authority that starts at {@code from} and was read up to {@code end} begins like
+         * {@code user:password}: a {@code :} before its first {@code /}, with more than digits after the last one,
+         * which a host and its port are.
+         */
+        private boolean holdsUserAndPassword(int from, int end) {
+            int colon = -1;
+            int i = from;
+            while (i < end && at(i) != '/') {
+                colon = at(i) == ':' ? i : colon;
+                i++;
+            }
+            for (int j = colon + 1; colon >= 0 && j < i; j++) {
+                if (!Character.isDigit(at(j))) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /**
@@ -471,14 +548,16 @@ public final class SecretValues {
          * {@code @}.
          */
         private int oracleUser(int start, int keyEnd) {
-            int end = keyEnd + 1;
-            while (end < length && !Character.isWhitespace(at(end)) && at(end) != '?') {
-                end++;
-            }
+            int end = oracleEnd(keyEnd + 1);
             oracleReadTo = end;
             int firstAt = indexOf('@', keyEnd, end);
             if (firstAt < 0) {
-                return -1;
+                firstAt = atAfterOracleBreak(keyEnd, end);
+                if (firstAt < 0) {
+                    return -1;
+                }
+                end = oracleEnd(firstAt + 1);
+                oracleReadTo = end;
             }
             int lastAt = lastIndexOf('@', firstAt, end);
             int slash = indexOf('/', keyEnd, lastAt);
@@ -495,6 +574,39 @@ public final class SecretValues {
             }
             out.append(text, start, colon + 1).append(MASK);
             return lastAt;
+        }
+
+        /** Where the URL read from {@code from} ends: at a blank or a {@code ?}. */
+        private int oracleEnd(int from) {
+            int end = from;
+            while (end < length && !Character.isWhitespace(at(end)) && at(end) != '?') {
+                end++;
+            }
+            return end;
+        }
+
+        /**
+         * The first {@code @} after the blank or the {@code ?} at {@code end} that ended the URL whose scheme ends at
+         * {@code keyEnd}, when what came before it is {@code user/} and the password goes on: no {@code //} authority,
+         * no {@code =} between, and the {@code @} on the same line, before the next {@code jdbc:}. {@code -1}
+         * otherwise.
+         */
+        private int atAfterOracleBreak(int keyEnd, int end) {
+            int slash = indexOf('/', keyEnd, end);
+            int limit = end;
+            while (limit < length && !isLineEnd(at(limit)) && !isJdbc(limit, limit + JDBC.length())) {
+                limit++;
+            }
+            oracleReadTo = limit;
+            if (slash < 0 || opensAuthority(keyEnd, slash)) {
+                return -1;
+            }
+            int user = slash - 1;
+            while (at(user) != ':') {
+                user--;
+            }
+            int firstAt = indexOf('@', end, limit);
+            return user + 1 == slash || firstAt < 0 || indexOf('=', end, firstAt) >= 0 ? -1 : firstAt;
         }
 
         /** Whether the {@code /} at {@code slash} opens a {@code //} that only names precede after {@code colon}. */
@@ -592,7 +704,7 @@ public final class SecretValues {
             int masked = end;
             int cursor = end;
             while (cursor < length && at(cursor) == style) {
-                int next = entryEnd(cursor + 1);
+                int next = entryEnd(cursor + 1, blankEnds);
                 if (next < 0) {
                     return length;
                 }
@@ -608,9 +720,10 @@ public final class SecretValues {
 
         /**
          * Where the entry that starts at {@code from} ends: the next separator of the style outside braces, a blank of
-         * a message outside braces, or the end of the text; {@code -1} when a brace is not balanced.
+         * a message outside braces, or the end of the text; {@code -1} when a brace is not balanced. With
+         * {@code blankEnds} {@code false} a blank does not end it, but a line break does.
          */
-        private int entryEnd(int from) {
+        private int entryEnd(int from, boolean blanks) {
             int depth = 0;
             for (int i = from; i < length; i++) {
                 char c = at(i);
@@ -621,15 +734,15 @@ public final class SecretValues {
                     if (depth < 0) {
                         return -1;
                     }
-                } else if (depth == 0 && endsEntry(c)) {
+                } else if (depth == 0 && endsEntry(c, blanks)) {
                     return i;
                 }
             }
             return depth == 0 ? length : -1;
         }
 
-        private boolean endsEntry(char c) {
-            return (style != NONE && c == style) || (blankEnds && Character.isWhitespace(c));
+        private boolean endsEntry(char c, boolean blanks) {
+            return (style != NONE && c == style) || (blanks ? Character.isWhitespace(c) : isLineEnd(c) && blankEnds);
         }
 
         /** Whether the entry {@code [from, to)} may be the rest of a value: not empty, and with no key before an =. */

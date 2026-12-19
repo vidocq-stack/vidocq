@@ -31,10 +31,13 @@ import java.util.regex.Pattern;
  *
  * <ul>
  *   <li>outside a {@link LaunchMode#DEV dev} launch, nothing: {@value #NOT_SHOWN};</li>
- *   <li>for a key whose last segment names a secret, {@value #MASKED}, as {@code StartupReportSection.secret} writes
- *       it: {@code password}, {@code passwd}, {@code pwd}, {@code secret}, {@code token}, {@code key},
- *       {@code credential(s)}, {@code apikey}, {@code api-key} or {@code private-key}, in any case, alone or as the
- *       end of the segment, so {@code db.adminPassword} and {@code DB_PASSWORD} are secrets too, and for the headers
+ *   <li>for a key that names a secret, {@value #MASKED}, as {@code StartupReportSection.secret} writes it: its last
+ *       segment ends with {@code password}, {@code passwd}, {@code pwd}, {@code secret}, {@code token}, {@code key},
+ *       {@code credential(s)}, {@code apikey}, {@code api-key}, {@code private-key}, {@code passphrase} or {@code passcode}, in any case,
+ *       digits after it ignored, so {@code db.adminPassword}, {@code DB_PASSWORD} and {@code url.password1} are secrets; or one of its
+ *       segments, split at {@code .}, {@code -} and {@code _}, is such a word ({@code password}, {@code secret},
+ *       {@code token}, ...), so {@code app.secret-key-base} and {@code oidc.client-secret.value} are too, unless the
+ *       key ends with a neutral word such as {@code file} or {@code policy} ({@code db.password.file}); and for the headers
  *       of an OTLP exporter, {@code otel.exporter.otlp[.<signal>].headers} or {@code OTEL_EXPORTER_OTLP_HEADERS}
  *       ({@link SecretValues#isHeadersKey});</li>
  *   <li>otherwise the value, without the credentials of a URL: the {@code user:password@} after its {@code //}, or
@@ -56,7 +59,15 @@ final class ConfigValues {
 
     /** The words that make a key segment, or a query parameter, name a secret when it ends with one. */
     private static final List<String> SECRET_WORDS = List.of("password", "passwd", "pwd", "secret", "token", "key",
-            "credentials", "credential", "apikey", "api-key", "private-key");
+            "credentials", "credential", "apikey", "api-key", "private-key", "passphrase", "passcode");
+
+    /** The words that name a secret when a whole segment of a key, split at {@code .}, {@code -} and {@code _}, is one. */
+    private static final List<String> SEGMENT_WORDS = List.of("password", "passwd", "pwd", "secret", "token",
+            "credentials", "credential", "apikey", "passphrase", "passcode");
+
+    /** What a key may end with, after a secret segment, without being a secret: where or how long, not what. */
+    private static final List<String> NEUTRAL_ENDS = List.of("file", "path", "dir", "policy", "lifetime", "ttl",
+            "expiry", "expiration", "length", "header", "name", "algorithm", "enabled", "location", "url");
 
     /** A profile's prefix, {@code %dev.}, at the start of a key. */
     private static final Pattern PROFILE_PREFIX = Pattern.compile("^%[^.]+\\.");
@@ -102,7 +113,7 @@ final class ConfigValues {
             return false;
         }
         String plain = plainKey(key);
-        return namesSecret(plain.substring(plain.lastIndexOf('.') + 1)) || SecretValues.isHeadersKey(plain);
+        return namesSecret(plain) || SecretValues.isHeadersKey(plain);
     }
 
     /**
@@ -123,13 +134,37 @@ final class ConfigValues {
         return SecretValues.maskText(value, ConfigValues::namesSecret);
     }
 
-    private static boolean namesSecret(String name) {
+    /**
+     * Whether {@code name}, a configuration key or the key of a query parameter, names a secret: its last segment ends
+     * with a secret word, digits ending that word read apart ({@code password1}); or one of its segments, split at
+     * {@code -} and {@code _} too, is a secret word ({@code secret-key-base}, {@code client-secret.value}), unless the
+     * key ends with a neutral word ({@code db.password.file}).
+     */
+    static boolean namesSecret(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
+        int dot = lower.lastIndexOf('.');
+        String last = withoutTrailingDigits(lower.substring(dot + 1));
         for (String word : SECRET_WORDS) {
-            if (lower.endsWith(word)) {
+            if (last.endsWith(word)) {
+                return true;
+            }
+        }
+        if (NEUTRAL_ENDS.contains(last)) {
+            return false;
+        }
+        for (String part : lower.split("[._-]")) {
+            if (SEGMENT_WORDS.contains(withoutTrailingDigits(part))) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static String withoutTrailingDigits(String text) {
+        int end = text.length();
+        while (end > 0 && Character.isDigit(text.charAt(end - 1))) {
+            end--;
+        }
+        return text.substring(0, end);
     }
 }

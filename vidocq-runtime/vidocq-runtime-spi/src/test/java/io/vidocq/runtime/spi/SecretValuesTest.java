@@ -113,8 +113,22 @@ class SecretValuesTest {
 
     @Test
     void inAMessageABlankEndsAValueAndTheStyleOfTheWord() {
-        assertEquals("?password=*** b&ssl=1", SecretValues.maskText("?password=a b&ssl=1"));
+        assertEquals("password=*** b", SecretValues.maskText("password=a b"));
         assertEquals("a;b password=*** c", SecretValues.maskText("a;b password=x&y c"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "?password=a b&ssl=1                      | ?password=***&ssl=1",
+        ";password=my secret phrase;encrypt=true  | ;password=***;encrypt=true",
+        ";user=sa;password=a  b c;x=1             | ;user=sa;password=***;x=1",
+        "?user=u&password=a b c&ssl=true          | ?user=u&password=***&ssl=true",
+        ";PWD=Zz;9 later                          | ;PWD=*** later",
+        ";password=a b                            | ;password=*** b",
+    })
+    void aBlankDoesNotEndAValueWhenASeparatorFollowsOnTheLine(String text, String masked) {
+        assertEquals(masked, SecretValues.maskText(text));
+        assertEquals("open " + masked + "\nnext b=c", SecretValues.maskText("open " + text + "\nnext b=c"));
     }
 
     @Test
@@ -311,6 +325,57 @@ class SecretValuesTest {
         assertFalse(SecretValues.isHeadersKey(null));
     }
 
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "http://u:a/b?c#d@h/db                | http://***@h/db",
+        "mysql://app:x/y?z@db:3306/shop       | mysql://***@db:3306/shop",
+        "jdbc:mysql://app:pa ss@db/shop       | jdbc:mysql://***@db/shop",
+        "jdbc:mysql://app:pa  ss  w@db/shop   | jdbc:mysql://***@db/shop",
+        "jdbc:mysql://app:p/q?r s@db:3306/x?a=1 | jdbc:mysql://***@db:3306/x?a=1",
+    })
+    void theUserInfoOfAUrlIsMaskedWhenItsPasswordHoldsABlankOrASlashThenAQuery(String url, String masked) {
+        assertEquals(masked, SecretValues.maskValue(url));
+        assertEquals(masked, SecretValues.maskText(url));
+        assertEquals("at " + masked + "\nnext a@b", SecretValues.maskText("at " + url + "\nnext a@b"));
+    }
+
+    @Test
+    void theUserInfoOfAUrlIsMaskedWhenItsPasswordHoldsAQuoteOrAnAngleBracket() {
+        assertEquals("x://***@h/db", SecretValues.maskValue("x://u:pa\"ss@h/db"));
+        assertEquals("x://***@h/db", SecretValues.maskValue("x://u:pa<ss@h/db"));
+        assertEquals("x://***@h/db", SecretValues.maskValue("x://u:pa>ss@h/db"));
+        assertEquals("x://***@h/db", SecretValues.maskText("x://u:pa\"ss@h/db"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "jdbc:postgresql://db/shop?user=app@example.com", "http://h:8080/x then a@b", "http://h/x then a@b",
+        "http://[::1]:80/x then a@b", "see http://h:8080/x and //y:1 a@b", "x://u:1/b?c=d@e"})
+    void aUrlWithNoUserInfoIsStillLeftAlone(String text) {
+        assertEquals(text, SecretValues.maskText(text));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+        "jdbc:oracle:thin:scott/pa?ss@db:1521/ORCL     | jdbc:oracle:thin:***@db:1521/ORCL",
+        "jdbc:oracle:thin:scott/pa ss@db:1521/ORCL     | jdbc:oracle:thin:***@db:1521/ORCL",
+        "jdbc:oracle:thin:scott/\"p a?s\"@db:1521/ORCL | jdbc:oracle:thin:***@db:1521/ORCL",
+        "jdbc:oracle:thin:scott/p?q r@//db/svc?x=1     | jdbc:oracle:thin:***@//db/svc?x=1",
+    })
+    void theOraclePasswordIsMaskedWhenItHoldsABlankOrAQuestionMark(String url, String masked) {
+        assertEquals(masked, SecretValues.maskValue(url));
+        assertEquals(masked, SecretValues.maskText(url));
+        assertEquals("cannot open " + masked + "\nnow a@b", SecretValues.maskText("cannot open " + url + "\nnow a@b"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "jdbc:h2:file:/tmp/x some a@b", "jdbc:h2:file:/tmp/x?user=a@b.c", "jdbc:postgresql://db/s?mail=a@b",
+        "jdbc:oracle:thin:scott/tiger\nnext a@b", "jdbc:h2:mem:x jdbc:oracle:thin:a/b"})
+    void aJdbcUrlWithNoOracleUserInfoIsLeftAlone(String text) {
+        assertEquals(text, SecretValues.maskText(text));
+    }
+
     /** Inputs whose shape once made the scan go back over the rest of the text for each secret. */
     static Stream<Arguments> hostileShapes() {
         return Stream.of(
@@ -347,7 +412,15 @@ class SecretValuesTest {
                 Arguments.of("", "otel.exporter.otlp.headers:"),
                 Arguments.of("", "\"otel.exporter.otlp.headers\":\""),
                 Arguments.of("", "//a\""),
-                Arguments.of("", "OTEL_EXPORTER_OTLP_HEADERS "));
+                Arguments.of("", "OTEL_EXPORTER_OTLP_HEADERS "),
+                Arguments.of("", "//u:a "),
+                Arguments.of("", "//u:a/b?"),
+                Arguments.of("", "//u:a?"),
+                Arguments.of("", "jdbc:x/y z"),
+                Arguments.of("", "jdbc:x/y?z "),
+                Arguments.of(";password=a", " b"),
+                Arguments.of("", ";password=a b "),
+                Arguments.of("", "password=a "));
     }
 
     @ParameterizedTest

@@ -24,6 +24,42 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   reach `compgen -W`; only the words of the script itself do. The `sed` captures keep `[A-Za-z0-9._-]`, so a key or
   an artifactId with another character is no longer offered. Both shells share the captures.
 
+## BUG-20261219-06 — Dev tools show secrets under keys such as `password1` or `secret-key-base`, and passwords holding a blank, a `?` or a quote
+
+- **Date**: 2026-12-19
+- **Status**: FIXED (`fix/runtime-secret-masking-gaps`)
+- **Modules**: `vidocq-runtime-spi` (`SecretValues`), `vidocq-runtime-devconsole-extension` (`ConfigValues`)
+- **Symptom**: four gaps of the secret masking of BUG-20261215-12 and BUG-20261216-10, in the config panel, the log
+  ring and every message that goes through `SecretValues`:
+  1. the config panel took a key for a secret only when its last segment ended with a secret word: the value of
+     `db.password1`, `app.secret-key-base`, `oidc.client-secret.value`, `gpg.passphrase`, or of a `?password1=` query
+     parameter, was shown;
+  2. the user info of a URL whose password holds a `/` then a `?` or `#`, or a blank, a `"`, a `<` or a `>`, was shown
+     whole;
+  3. in a message, a blank ended the unquoted value of a secret, so `;password=my secret phrase;encrypt=true` showed
+     `secret phrase`;
+  4. Oracle's `jdbc:oracle:thin:scott/pa?ss@db` and `scott/pa ss@db`, quoted or not, was shown whole.
+- **Minimal repro**: `ConfigValues.isSecretKey("app.secret-key-base")` was `false`;
+  `SecretValues.maskValue("http://u:a/b?c#d@h/db")`, `SecretValues.maskText(";password=a b;x=1")` and
+  `SecretValues.maskValue("jdbc:oracle:thin:scott/pa ss@db:1521/ORCL")` returned their input, or its first word masked
+  (`SecretValuesTest`, `ConfigValuesTest`).
+- **Cause**: the key rule of the console was a suffix test on the last segment, where the shared rule looks for the
+  words anywhere; the readers of user info, of an unquoted value and of Oracle's form stopped at the first character
+  a URL does not hold.
+- **Fix**: the console takes a key for a secret when its last segment ends with a secret word, digits after it
+  ignored, or when a segment of the key (split at `.`, `-`, `_`) is one, unless the key ends with a neutral word
+  (`file`, `path`, `policy`, `lifetime`, ...); `passphrase` and `passcode` join the words. In `SecretValues`, when an
+  authority that starts like `user:password` (not a host and its port) holds no `@` before what ended it, the first
+  `@` after it on the same line, before the next `//` and with no `=` in between, is the end of the user info; in a
+  `jdbc:` URL of Oracle's form (`user/` before the break, no `//` authority) the same holds up to the next `jdbc:`;
+  in a message, an unquoted value of a word that has a `;` or `?` style runs to the next separator of that style on
+  the line, and ends at the first blank only when there is none. Each text is still read a bounded number of times.
+- **Behaviour change**: more is masked, never less. In a message, `http://u:p a@b` and `jdbc:oracle:thin:u/p x a@b`
+  on one line read as user info, and a keyed value with a blank followed by a separator later on the line is masked up
+  to it.
+- **Not done**: a password of digits only with a blank (`//u:12 34@h`), a password holding a `=` before a break, and
+  an unquoted password with blanks and no separator after it in a message (`;password=a b` ends at the blank).
+
 ## BUG-20261218-03 — On Chappe, the REST stack ignored what the `Application` lists
 
 - **Date**: 2026-12-18
