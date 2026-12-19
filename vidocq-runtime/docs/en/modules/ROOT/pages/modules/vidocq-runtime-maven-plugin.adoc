@@ -60,7 +60,10 @@
 | `vidocq:test-path`
 | Names the compile and runtime jars in `vidocq.test.runtimePath` for the application `@VidocqIntegrationTest` starts,
   so that a driver no module requires is on its module path; also writes it to `target/vidocq-test-runtime-path`, for a
-  test an IDE starts. Bound to `process-test-classes` by `vidocq-runtime-parent`.
+  test an IDE starts. When Surefire runs the tests on the class path, as `vidocq-runtime-parent` sets it, it also adds
+  the module path of those jars to `argLine`, and leaves them off the class path: the application module is only in
+  the layer of an in-process `@VidocqTest` (xref:testing.adoc#test-jvm[the test JVM]).
+  Bound to `process-test-classes` by `vidocq-runtime-parent`.
   xref:testing.adoc#runtime-dependencies[Details].
 
 | `vidocq:generate-tests`
@@ -192,7 +195,8 @@ project that declares it that way with what the parent carried, where the model 
   jar, resources, clean, install, deploy), only where the version comes from Maven's defaults: Maven 4's default
   compiler cannot read Java 25 class files;
 * the Surefire system property `vidocq.test.runtimePath` (xref:testing.adoc#runtime-dependencies[the runtime
-  dependencies of the tests]) and `m2e.apt.activation=jdt_apt`, which makes Eclipse run the annotation processors;
+  dependencies of the tests]), `surefire.useModulePath=false` (xref:testing.adoc#test-jvm[the test JVM]), and
+  `m2e.apt.activation=jdt_apt`, which makes Eclipse run the annotation processors;
 * the processor path of the extensions, as above.
 
 An execution the pom binds itself, whatever its id and phase, is kept and its goal is not bound twice; a version a

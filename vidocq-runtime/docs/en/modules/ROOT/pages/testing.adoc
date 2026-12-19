@@ -48,8 +48,8 @@ imports, as xref:migration.adoc#application-parent[`vidocq-runtime-parent`] does
 </dependency>
 ----
 
-Nothing goes into `module-info.java`: the tests are patched into the application module, which reads the test
-dependencies on the class path.
+Nothing goes into `module-info.java`: the tests run on the class path, next to the test dependencies, and an
+in-process test runs inside the application module (<<test-jvm>>).
 
 [[in-process]]
 == In the test JVM: `@VidocqTest`
@@ -97,7 +97,8 @@ class HelloResourceTest {
 * **The production layer.** A JUnit session listener of `vidocq-runtime-junit` loads each `@VidocqTest` class from a
   Vauban application layer that holds the application module, its test output over its main output, as Surefire
   patches them; the `VaubanClassLoader` and its transformers are the ones a packaged application runs with. The
-  libraries stay where Surefire put them, on the module path of the test JVM. The merge of the two outputs is kept in
+  libraries are named modules of the test JVM, on the module path `vidocq:test-path` gives it, and the application
+  module is in that layer only (<<test-jvm>>). The merge of the two outputs is kept in
   `target/vidocq-test-layer/`, one directory per content, reused while the classes do not change. Plain unit tests
   and `@VidocqIntegrationTest` classes load as they always did, in the same run.
 * **One start per configuration.** The classes with the same `properties` share one start of the application, in
@@ -121,6 +122,49 @@ class HelloResourceTest {
   test run ends.
 * `VidocqApplication.log()` gives what the application logged since its start (the records of `java.util.logging`,
   which `System.Logger` writes to); the test JVM's own output keeps them as well.
+
+[[test-jvm]]
+=== The test JVM
+
+`vidocq-runtime-parent` runs Surefire on the class path (`surefire.useModulePath=false`), and so does the plugin for
+an application without the parent (xref:modules/vidocq-runtime-maven-plugin.adoc#parentless[the parentless build]).
+`vidocq:test-path`, bound to `process-test-classes`, then adds to the `argLine` property the module path of the
+application's compile and runtime jars, with `--add-modules ALL-MODULE-PATH`, and leaves those jars off the class path
+(`maven.test.dependency.excludes`). `target/classes` and `target/test-classes` stay on the class path:
+
+* the runtime, the bricks and the libraries are named modules of the boot layer, as under `vidocq:run`;
+* the application module is only in the layer of the in-process test, so a `ServiceLoader` through the context class
+  loader, as Vaadin's `Lookup` uses it, finds each provider of its `module-info.java` once. Under Surefire's module
+  path, the JVM resolved the module into the boot layer too, and each `provides` came twice: Vaadin refused to start
+  with _multiple eligible instantiator implementations_ (BUG-20261219-60);
+* JUnit, Mockito and the other test dependencies stay on the class path, as before.
+
+[[plain-tests]]A plain unit test, without `@VidocqTest`, runs in the unnamed module: nothing reads the
+`module-info.java` there. A `provides` clause is ignored, so a plain test that looks the application's own service up
+with `ServiceLoader` needs it in `src/main/resources/META-INF/services` too, and `getClass().getModule()` is the
+unnamed module. An in-process `@VidocqTest` runs in the application module, as before.
+
+[[own-surefire]]An `<argLine>` of your own keeps `@{argLine}`, where the module path goes, as JaCoCo's agent does:
+
+[source,xml]
+----
+<plugin>
+    <artifactId>maven-surefire-plugin</artifactId>
+    <configuration>
+        <argLine>@{argLine} -Xmx1g</argLine>
+    </configuration>
+</plugin>
+----
+
+Without it, or with `-DargLine` on the command line, which replaces the property, `vidocq:test-path` warns and changes
+nothing: the libraries stay on the class path, and an in-process test fails with `Module … not found, required by
+<module>`. `classpathDependencyExcludes` of your own are kept, and the libraries stay on the class path too, behind
+their module. `surefire.useModulePath=true` brings the module path back, and with it the provider found twice.
+
+[[intellij-twice]]IntelliJ IDEA runs the tests of a module that has a descriptor on the module path itself: there the
+application module is still resolved twice, in the boot layer and in the test layer, and each provider of the
+application comes twice. Test what needs one provider, a Vaadin view for one, from Maven (`mvn test`, `vidocq test`)
+or with `@VidocqIntegrationTest`.
 
 [[settings]]
 === Settings
@@ -292,10 +336,11 @@ class HelloResourceTest {
 === What it does
 
 * **Once per test class**, the application starts in a JVM of its own, as `vidocq:run` starts it: the runtime's
-  own main boots the application module from the module path of the tests (`jdk.module.path`). Under Surefire
-  that path holds `target/classes` and the main dependencies; JUnit and the other test dependencies stay on the
-  class path, so the application never sees them. A `@Nested` class shares the application of the class that
-  carries `@VidocqIntegrationTest`.
+  own main boots the application module from the module path of the tests (`jdk.module.path`), with
+  `target/classes` next to `target/test-classes`: under Surefire, that path holds the libraries only (<<test-jvm>>), and
+  the module of `target/classes` names the application. In an IDE that runs the tests on the module path, the test
+  class names it. JUnit and the other test dependencies stay on the class path, so the application never sees them.
+  A `@Nested` class shares the application of the class that carries `@VidocqIntegrationTest`.
 * [[application-layer]]**The application layer is the one of `vidocq:run`**. That path is divided
   as `vidocq:run` divides it: the application module and, under `vidocq.app.layer=all`, the default, its libraries
   go to the application layer through `vidocq.app.path`, and the runtime, the bricks and what they read stay on the
@@ -410,6 +455,6 @@ requests from its own jar, which reads it.
 
 * The application needs an HTTP listener (`vidocq-runtime-chappe-webserver-extension`, which every web extension
   brings): the start waits for its port.
-* The tests run on the module path: an application without `module-info.java`, or a Surefire configured with
-  `useModulePath=false`, has no `jdk.module.path` to start from, and `@VidocqIntegrationTest` says so.
+* The application has a `module-info.java`: without one, or without `target/classes` next to the test classes and
+  without a module path, `@VidocqIntegrationTest` has no module to start, and says so.
 * Each test class starts its own application, in a JVM of its own.

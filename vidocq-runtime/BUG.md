@@ -8,10 +8,12 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 ## BUG-20261219-60 — Under the in-process `@VidocqTest` each provider of the application module is found twice, and Vaadin does not start
 
 - **Date**: 2026-12-19
-- **Status**: OPEN, reproduced on `fix/vidocq-test-in-process-twin-providers`; the fix waits for a design decision
-  (see Options). A regression of BUG-20261114-07, brought back when `@VidocqTest` moved into the test JVM.
+- **Status**: FIXED on `fix/vidocq-test-in-process-twin-providers`, option 1 below, which the maintainer chose on
+  2026-12-19. A regression of BUG-20261114-07, brought back when `@VidocqTest` moved into the test JVM.
 - **Affected module**: vidocq-runtime-junit (`TestLayerFacade`, `InProcessApplications`), vidocq-runtime-core
-  (`TestApplicationLayer`, `VidocqAppLayer.parentLoaderForTest`)
+  (`TestApplicationLayer`, `VidocqAppLayer.parentLoaderForTest`); fixed in vidocq-runtime-maven-plugin
+  (`VidocqTestPathMojo`, new `TestModulePath`, `ApplicationBuild`), vidocq-runtime-parent and vidocq-runtime-junit
+  (`ApplicationLaunch`, `VidocqIntegrationTestExtension`)
 - **Symptom**: under `@VidocqTest`, a Vaadin application whose module declares
   `provides com.vaadin.flow.di.InstantiatorFactory with …VaubanInstantiatorFactory` (no `META-INF/services` file)
   answers 500 to its first Vaadin request: _ServiceException: Cannot init VaadinService because there are multiple
@@ -54,9 +56,38 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
      their own module, and the other effects of the copy stay (resources found twice).
   4. Warn only: fill `twice` for the test layer, so that the start logs `VIDOCQ-LAY-001` with the module, as for a
      trampoline run from the IDE; document `@VidocqIntegrationTest` for an application that needs one provider.
-- **Workaround**: `@VidocqIntegrationTest` (its own JVM, the application off its module path), or the boot copy of the
-  provider declines, as in BUG-20261114-07: `createInstantitor` returns `null` when
+- **Workaround before the fix**: `@VidocqIntegrationTest` (its own JVM, the application off its module path), or the
+  boot copy of the provider declines, as in BUG-20261114-07: `createInstantitor` returns `null` when
   `getClass().getModule().getLayer() == ModuleLayer.boot()` and `ApplicationLayer.current().isPresent()`.
+- **Fix** (option 1):
+  1. `vidocq-runtime-parent` sets `surefire.useModulePath=false`, and `ApplicationBuild` adds it to a parentless
+     application that does not set it (`ApplicationBuildParentAlignmentTest` checks both agree).
+  2. `vidocq:test-path`, when the main output holds a `module-info.class` and Surefire runs on the class path (its
+     `useModulePath` configuration, else the property, the command line's first), appends
+     `--module-path <the compile and runtime jars> --add-modules ALL-MODULE-PATH` to the `argLine` property, which
+     Surefire's `@{argLine}` reads after JaCoCo's agent and what the build set, and puts those jars in
+     `maven.test.dependency.excludes`, so that no library is on both paths. The jars are the ones of
+     `vidocq.test.runtimePath`, the enriched copies of `vidocq:generate` included; `target/classes`,
+     `target/test-classes` and the test dependencies stay on the class path. An `<argLine>` without `@{argLine}`, or
+     `-DargLine`, cannot carry it: the goal warns and changes nothing. The project's own
+     `classpathDependencyExcludes` are kept, the libraries then stay on the class path too.
+  3. `@VidocqIntegrationTest`, for a test class in the unnamed module, takes the module of `target/classes` next to
+     `target/test-classes` (`ApplicationLaunch.moduleOf`, before `-Dvidocq.mainModule`) and adds that output to the
+     module path of the application's JVM (`ApplicationLaunch.modulePath(…, mainOutput)`), only when it holds the
+     module to start.
+  4. The in-process IT module sets the property as the parent does. Documented: testing (the test JVM, plain tests in
+     the unnamed module, an `<argLine>` of one's own, IntelliJ IDEA), the plugin's goal, the migration note, what's new.
+- **Validation**: `ServiceProvidersTest` red before (two providers, one of the `AppClassLoader`), green after; the
+  in-process IT 38/38, its `IntegrationSideBySideTest` included (red under a first spike: `@VidocqIntegrationTest
+  cannot tell which module to start`); `TestModulePathTest`, `VidocqTestPathMojoTest` (the module path after JaCoCo's
+  `argLine`, on the module path, without a descriptor, an `<argLine>` without `@{argLine}`, the project's own
+  excludes), `ApplicationBuildTest`, `ApplicationBuildParentAlignmentTest`, `ApplicationLaunchTest` (the main output
+  and its module). On 2026-12-19, rebased on `main` 6dbbb05d0b: vidocq-runtime-core 822, vidocq-runtime-junit 88,
+  vidocq-runtime-junit-mockito 2, vidocq-runtime-maven-plugin 1427 (1 skipped) and its 8 invoker ITs (`-Pit`),
+  vidocq-runtime-it-create 20 (`CreateThenBuildIT` builds the created projects, parent and parentless), the REST and
+  Noether examples 4 + 5.
+- **Not fixed**: IntelliJ IDEA runs the tests of a module that has a descriptor on the module path itself; there the
+  application module is still in the boot layer and in the test layer, and each provider comes twice.
 
 ## BUG-20261219-01 — Bash completion expanded the words it read from the project's `vidocq.properties` and `pom.xml`
 

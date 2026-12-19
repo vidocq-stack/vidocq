@@ -262,6 +262,10 @@ no compatibility promise.
   the installed application layer and the context class loader, and `deactivate()` restores the context class loader of
   before. A layer installed by the application's own launch is never replaced: activating a test layer over it fails
   with `An application layer is already installed (…): a @VidocqTest cannot boot over it`.
+* *The application module in the layer only.* Under Surefire the tests run on the class path, and the module path of
+  the test JVM holds the libraries only (xref:testing.adoc#test-jvm[the test JVM]): the boot layer has no copy of the
+  application module, whose providers a `ServiceLoader` through the layer's loader would find a second time, through
+  the parent loader (BUG-20261219-60). An IDE that runs the tests on the module path still has that copy.
 * *Reads and opens for the test libraries.* `openTo(module)` makes the application's module read the given module and
   opens every one of its packages to it, the packages of the test classes included, so that the test engine can
   instantiate and inject a test class.

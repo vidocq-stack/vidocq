@@ -554,6 +554,30 @@ stops the start on a value that is neither true nor false. Two messages change: 
 
 `VidocqConfig.getValue(key, type)` now converts every type {spec-mp-config} converts, and `java.nio.file.Path`.
 
+[[tests-on-the-class-path]]
+== The tests run on the class path
+
+From 0.6.0 `vidocq-runtime-parent`, and the plugin for an application without it, run Surefire on the class path
+(`surefire.useModulePath=false`), and `vidocq:test-path` gives the test JVM the module path of the application's
+libraries, without `target/classes` (BUG-20261219-60). Under Surefire's module path, the JVM resolved the application
+module into the boot layer, and the in-process `@VidocqTest` defined it again in its layer: a `ServiceLoader` through
+the context class loader found each provider of the module twice, and a Vaadin application answered 500 to its first
+request (_multiple eligible instantiator implementations_). See xref:testing.adoc#test-jvm[the test JVM].
+
+An application with a Surefire configuration of its own checks three points:
+
+* an `<argLine>` keeps `@{argLine}`: `<argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar}</argLine>`, not
+  `<argLine>-javaagent:...</argLine>`. Without it, `vidocq:test-path` warns, and an in-process test fails with
+  `Module … not found, required by <module>`;
+* `<useModulePath>true</useModulePath>`, or `-Dsurefire.useModulePath=true`, keeps the previous behaviour, the provider
+  found twice included; remove it;
+* a plain unit test runs in the unnamed module: one that looks up a service of the application's own
+  `module-info.java` with `ServiceLoader` finds it only in `src/main/resources/META-INF/services`.
+
+An application that declares the plugin without `<extensions>true</extensions>` and without the parent sets
+`<surefire.useModulePath>false</surefire.useModulePath>` in its `<properties>`, next to the `vidocq:test-path`
+execution it binds.
+
 == Next steps
 
 * xref:getting-started.adoc[Getting started]
