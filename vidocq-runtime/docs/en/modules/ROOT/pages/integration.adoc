@@ -82,7 +82,7 @@ vidocq extension add health-knock
 
 [source,text]
 ----
-  config-ravel added too: health-knock needs it
+  config-ravel added too: health-knock needs an implementation of microprofile-config
 ✔ Added config-ravel  (io.vidocq.runtime.extensions.microprofile:vidocq-runtime-ravel-config-extension)
 ✔ Added health-knock  (io.vidocq.runtime.extensions.microprofile:vidocq-runtime-knock-health-extension)
 ✔ module-info.java updated  (requires/opens for config-ravel, health-knock)

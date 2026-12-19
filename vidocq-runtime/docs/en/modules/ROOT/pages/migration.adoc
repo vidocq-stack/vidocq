@@ -472,6 +472,14 @@ specification's API alone and brings no implementation: the application declares
   one, the start stops with `No MicroProfile Config implementation`. The extension brings Ravel, its build compatible
   extension and its processor; another implementation comes with its own Vidocq extension, which takes the place of
   `config-ravel`.
+* [[microprofile-extensions-bring-no-ravel]]*A MicroProfile extension no longer brings Ravel.* Health, Metrics,
+  OpenAPI, JWT, REST Client, Telemetry and Fault Tolerance require an implementation of {spec-mp-config}, not
+  `config-ravel` by name, and their poms, modules and codegen bundles depend on the {spec-mp-config} API alone. An
+  application that declared, say, `health-knock` alone and got Ravel through it must now declare `config-ravel`:
+  `vidocq doctor` says so, and `vidocq doctor --fix` adds it, as `vidocq extension add` does to a project without an
+  implementation. A module that read `org.eclipse.microprofile.config` through the Config extension's module still
+  reads it through the MicroProfile extension's, which requires it transitively
+  (xref:modules/vidocq-runtime-extensions.adoc#microprofile-requires-config[Extensions]).
 * `@Inject @ConfigProperty` and `ConfigProvider.getConfig()` work in every application. A module that injects a
   property `requires org.eclipse.microprofile.config`.
 * The sources are in xref:configuration.adoc#sources[one table]. The external `vidocq.properties`,

@@ -131,16 +131,18 @@ How to add one: xref:integration.adoc#vidocq-add[Integration, Add an extension].
 |===
 
 [[microprofile-requires-config]]Every MicroProfile extension (Health, Metrics, OpenAPI, JWT, REST Client, Telemetry,
-Fault Tolerance) depends on `vidocq-runtime-ravel-config-extension`, and its codegen bundle on Ravel's: without a
-MicroProfile Config implementation, Heisenberg, Grimm and Cyrano fell back to their annotation values and defaults,
-and a key such as `com.example.Svc/call/Retry/maxRetries=5` was ignored without a word (Vidocq/vidocq#829). Its
-module `requires transitive` the Config extension's, so `@Inject @ConfigProperty` works in the application with any
-of them. Their descriptors name `config-ravel` in `requires-extensions`: `vidocq extension add health-knock` and
-`vidocq create -x health-knock` declare `config-ravel` too, with its codegen bundle, and `vidocq doctor` warns on a
-project that declares a MicroProfile extension without it. The Swagger UI extension serves static files, reads no
-key, and goes with the OpenAPI extension, which brings Ravel. From 0.6.0 the runtime reads its own configuration
-through {spec-mp-config} too, and every application declares `config-ravel`, which `vidocq create` adds; `vidocq
-doctor` fails on an application that declares no implementation, and `vidocq doctor --fix` adds `config-ravel`.
+Fault Tolerance) reads its keys through {spec-mp-config}: without an implementation, Heisenberg, Grimm and Cyrano fell
+back to their annotation values and defaults, and a key such as `com.example.Svc/call/Retry/maxRetries=5` was ignored
+without a word (Vidocq/vidocq#829). [.tag-new]#NEW# It requires an implementation of {spec-mp-config}, not Ravel by
+name, and brings none (Vidocq/vidocq#925): it depends on the {spec-mp-config} API alone, and its module
+`requires transitive org.eclipse.microprofile.config`, so `@Inject @ConfigProperty` compiles in the application whatever
+the implementation. The application declares the implementation, as it does without a MicroProfile extension:
+`config-ravel` (Ravel) by default, or another one through its own Vidocq extension, whose
+`META-INF/vidocq/extension.properties` says `implements = microprofile-config`. Their descriptors name the capability,
+`microprofile-config`, in `requires-extensions`: an extension of the project that implements it meets it, and
+`vidocq extension add health-knock` and `vidocq create -x health-knock` add `config-ravel`, with its codegen bundle, only
+to a project that has none. `vidocq doctor` fails on an application that declares no implementation, and
+`vidocq doctor --fix` adds `config-ravel`. The Swagger UI extension serves static files and reads no key.
 
 CDI (xref:vauban::index.adoc[Vauban]) and JSON (xref:champollion::index.adoc[Champollion]) are not standalone extensions: Vauban is the engine built into `vidocq-runtime-core`, and Champollion ships transitively with the REST extension.
 

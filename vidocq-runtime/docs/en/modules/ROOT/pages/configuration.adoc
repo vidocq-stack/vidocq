@@ -40,7 +40,7 @@ application that `@VidocqIntegrationTest` starts gets its system properties from
 
 [cols="3,2,2,2",options="header"]
 |===
-| Source | Without the Config extension | With the Config extension (Ravel, brought by every MicroProfile extension) |
+| Source | Without the Config extension | With the Config extension (Ravel, which every application declares) |
   In a test (`@VidocqIntegrationTest`)
 
 | `src/main/resources/vidocq.properties`, and `application.properties` next to it (<<priority>>)
@@ -78,7 +78,7 @@ application that `@VidocqIntegrationTest` starts gets its system properties from
 
 [cols="3,2,2,2",options="header"]
 |===
-| Settings | Without the Config extension | With the Config extension (Ravel, brought by every MicroProfile extension) |
+| Settings | Without the Config extension | With the Config extension (Ravel, which every application declares) |
   In a test (`@VidocqIntegrationTest`)
 
 | `vidocq.profile`, `mp.config.property.expressions.enabled` (<<profiles>>), and the keys of <<start>>, <<logging>> and <<dev-console>>
