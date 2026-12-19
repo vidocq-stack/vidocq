@@ -176,7 +176,7 @@ as the persistence units `vidocq:generate` freezes (Vidocq/vidocq#829). Up to 0.
 
 The file outside the application has the ordinal 250. `-Dvidocq.config.file=<file>`, which `vidocq run --config <file>` sets, names that file itself, of any name, in place of the `vidocq.properties` of `vidocq.config.dir`, `VIDOCQ_CONFIG_DIR` or `conf/`; a file that does not exist stops the start (xref:configuration.adoc#external-file-explained[A file outside the application]).
 
-[.tag-new]#NEW# The sources are those of {spec-mp-config}, in every application: xref:configuration.adoc#sources[the one table of sources]. The runtime no longer has an engine of its own (xref:migration.adoc#one-configuration-engine[One configuration engine]).
+[.tag-new]#NEW# The sources are those of {spec-mp-config}, through the implementation the application declares (`config-ravel`): xref:configuration.adoc#sources[the one table of sources]. The runtime no longer has an engine of its own (xref:migration.adoc#one-configuration-engine[One configuration engine]).
 
 [#configuration-key-descriptions]
 == Configuration key descriptions

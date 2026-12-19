@@ -9,7 +9,7 @@ Lite). Each MicroProfile/Jakarta spec ships as an independent **extension** disc
 `ServiceLoader` (Quarkus-inspired). Non-negotiable constraints:
 
 - **JDK 25** with **native Java Modules**: every module has a `module-info.java`.
-- **Zero third-party runtime dependencies** in the core; functionality is added through extensions. The core depends on Vauban (CDI) and on Ravel (MicroProfile Config), its one configuration engine (Vidocq/vidocq#925): `VidocqConfig` is a facade over the MicroProfile `Config`, and an extension reads it without depending on MicroProfile.
+- **Zero third-party runtime dependencies** in the core; functionality is added through extensions. The core depends on Vauban (CDI) and on the MicroProfile Config API, its one configuration engine, with no implementation (Vidocq/vidocq#925): `VidocqConfig` is a facade over the MicroProfile `Config`, and an extension reads it without depending on MicroProfile. Every application declares an implementation, `config-ravel` (Ravel), which `vidocq create` adds; the start fails without one.
 - **Virtual-thread native**: use `ScopedValue` (JEP 487) for `@RequestScoped` context — never `ThreadLocal` (pinning).
 - **Compile-time over reflection**: Vauban generates proxies/interceptors via the JDK 25 Class-File API; extensions use APT codegen, not runtime reflection (GraalVM-friendly).
 - **English only** for code, comments, Javadoc, commits, docs, **and CodeFloe issues/PRs** (title, body, comments) (see `~/.claude/CLAUDE.md`).
@@ -48,7 +48,7 @@ application's parent):
 - `vidocq-runtime-parent` — the parent of an application (Vidocq/vidocq#339): imports the BOM, wires the indexer and
   the plugin, carries no setting of this repository. Both are published flattened (no parent, no profile).
 - `vidocq-runtime-spi` — public extension SPI: `VidocqExtension`, `ExtensionContext`.
-- `vidocq-runtime-core` — lifecycle orchestrator, `ServiceLoader` discovery, bean scan, and the configuration: Ravel, with the runtime's MicroProfile sources (`io.vidocq.runtime.core.config.sources`).
+- `vidocq-runtime-core` — lifecycle orchestrator, `ServiceLoader` discovery, bean scan, and the configuration: the MicroProfile Config API, with the runtime's sources (`io.vidocq.runtime.core.config.sources`); the implementation comes from an extension (`config-ravel`).
 - `vidocq-runtime-core-codegen` — Vauban indexer APT bundle (wired globally via root `pluginManagement`).
 - `vidocq-runtime-extensions/` — delivered extensions, grouped by domain: `*-essentials` (Chappe HTTP), `*-jakartaee-core` (Cassini REST), `*-jakartaee-web` (Mansart data/pool/transactions), `*-microprofile` (config, rest-client, jwt, telemetry, health, metrics, openapi), `*-module-repackaged` (third-party jars repackaged as Java modules).
 - `vidocq-runtime-config-keys` — the one reader of the descriptions of configuration keys a jar ships under `META-INF/vidocq/` (`config-user-keys.properties`, written by the jar's author, and `config-keys.properties`, generated): patterns, problems of a file, merge across jars, the files of a jar (`KeyFiles`) and what a value has against the description of its key (`KeyCatalog.check`). For the runtime and for the tools; no dependency. The format is in `reference.adoc#configuration-key-descriptions`.
