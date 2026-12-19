@@ -19,7 +19,6 @@
  */
 package io.vidocq.chappe.api.internal;
 
-import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
 /**
@@ -44,21 +43,14 @@ public final class HandlerFailureLog {
     public static final int MESSAGE_MAX = 256;
 
     /** The WARNING lines written at once before the ration applies. */
-    static final int BURST = 10;
-
-    /** The time that earns one more WARNING line, up to {@link #BURST}. */
-    private static final long REFILL_NANOS = TimeUnit.SECONDS.toNanos(1);
+    static final int BURST = LogRation.BURST;
 
     private static final HandlerFailureLog SHARED = new HandlerFailureLog(System::nanoTime);
 
-    private final LongSupplier clock;
-    private long allowance = BURST;
-    private long refilledAt;
-    private long unreported;
+    private final LogRation ration;
 
     HandlerFailureLog(LongSupplier clock) {
-        this.clock = clock;
-        this.refilledAt = clock.getAsLong();
+        this.ration = new LogRation(clock);
     }
 
     /** Logs to {@code log} that the handler of {@code method} {@code path} failed with {@code failure}: a 500. */
@@ -94,33 +86,12 @@ public final class HandlerFailureLog {
         }
         line.append("), ").append(outcome);
         String text = line.toString();
-        long skipped = take();
+        long skipped = ration.take();
         if (skipped >= 0) {
             log.log(
                     System.Logger.Level.WARNING,
                     skipped == 0 ? text : text + "; " + skipped + " more handler failures logged at DEBUG only");
         }
         log.log(System.Logger.Level.DEBUG, text, failure);
-    }
-
-    /**
-     * Takes one WARNING line from the allowance: the failures logged at DEBUG only since the last one, or {@code -1}
-     * when the allowance is spent, and this failure is counted instead.
-     */
-    private synchronized long take() {
-        long now = clock.getAsLong();
-        long earned = (now - refilledAt) / REFILL_NANOS;
-        if (earned > 0) {
-            allowance = Math.min(BURST, allowance + earned);
-            refilledAt = allowance == BURST ? now : refilledAt + earned * REFILL_NANOS;
-        }
-        if (allowance == 0) {
-            unreported++;
-            return -1;
-        }
-        allowance--;
-        long skipped = unreported;
-        unreported = 0;
-        return skipped;
     }
 }

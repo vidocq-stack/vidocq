@@ -30,6 +30,23 @@ cause hypothesis, and status.
   the filters added before it, and now sits after them, as it does for the routes registered after it. A root
   filter added after a mount now guards it.
 
+## BUG-20261219-11 — A refused WebSocket handshake wrote a WARNING with the whole origin and path, with no ration
+
+- **Date**: 2026-12-19
+- **Status**: FIXED on `fix/chappe-log-hardening`
+- **Module**: `chappe-api` (`DefaultRouterBuilder`, `WebSocketRefusalLog`, `LogRation`)
+- **Symptom**: each handshake the origin policy refused (the default is the server's own origin) wrote a WARNING
+  naming the client's `Origin` and the request path, as long as the client sent them and with each byte above 0x7F
+  written as several characters, so a request head of 8 KiB could write a line of tens of KiB. A client could repeat
+  the request on one connection and fill the log.
+- **Minimal repro**: `WebSocketOriginTest.theWarningCutsAndEscapesALongOriginAndPath`: a handshake with a 4,000
+  character origin and path wrote a line of more than 8,000 characters. `WebSocketRefusalLogTest` checks the ration.
+- **Cause**: the line was built from the raw values and written for every refusal, where the log of a failed handler
+  (`HandlerFailureLog`) already cuts its values and rations its WARNING lines.
+- **Fix**: `WebSocketRefusalLog` escapes the origin and the path and cuts each after 256 characters, and rations the
+  WARNING lines as `HandlerFailureLog` does (10 at once, then one per second): a refusal past them is logged at DEBUG,
+  and the next WARNING line counts those. The ration is a class of its own, `LogRation`, which both logs use.
+
 ## BUG-20261216-20 — HTTP/2: a window opened just enough for every other write gave each write a new wait
 
 - **Date**: 2026-12-16

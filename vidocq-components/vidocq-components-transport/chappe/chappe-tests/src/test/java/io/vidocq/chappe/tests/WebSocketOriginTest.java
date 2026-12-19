@@ -108,6 +108,21 @@ class WebSocketOriginTest {
                 "records=" + CapturingLoggerFinder.RECORDS);
     }
 
+    @Test
+    void theWarningCutsAndEscapesALongOriginAndPath() throws Exception {
+        int port = start(Router.builder().webSocket("/long/{x}", HANDLER).build());
+
+        assertEquals(
+                403,
+                status(
+                        port,
+                        "/long/" + "p".repeat(4_000),
+                        Map.of("Origin", "http://cut.example/" + "o".repeat(4_000))));
+        String line = warningFor("http://cut.example/");
+        assertTrue(line.length() < 1_000, "length " + line.length());
+        assertTrue(line.contains("..."), line);
+    }
+
     private static String warningFor(String origin) {
         return CapturingLoggerFinder.RECORDS.stream()
                 .filter(r -> ROUTER_LOGGER.equals(r.logger())

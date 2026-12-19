@@ -40,7 +40,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import io.vidocq.chappe.api.internal.HandlerFailureLog;
-import io.vidocq.chappe.api.internal.HeaderFields;
+import io.vidocq.chappe.api.internal.WebSocketRefusalLog;
 
 /**
  * Default implementation of {@link Router.Builder}.
@@ -286,13 +286,7 @@ final class DefaultRouterBuilder implements Router.Builder {
             }
             var origin = headers.firstOrNull("Origin");
             if (!origins.allows(origin, headers.firstOrNull("Host"), request.isSecure())) {
-                LOG.log(
-                        System.Logger.Level.WARNING,
-                        "WebSocket handshake from origin {0} refused on {1}: not the server''s origin"
-                                + " and not allowed by {2}",
-                        HeaderFields.printable(origin),
-                        HeaderFields.printable(request.path()),
-                        origins.setting());
+                WebSocketRefusalLog.refused(LOG, origin, request.path(), origins.setting());
                 return Response.builder()
                         .status(StatusCode.FORBIDDEN)
                         .body("WebSocket origin not allowed")
