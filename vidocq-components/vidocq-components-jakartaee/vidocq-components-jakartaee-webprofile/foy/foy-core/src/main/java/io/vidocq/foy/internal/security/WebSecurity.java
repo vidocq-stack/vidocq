@@ -24,6 +24,7 @@ import io.vidocq.foy.internal.listener.ListenerFailures;
 import io.vidocq.foy.internal.security.ConstraintTable.Decision;
 import io.vidocq.foy.internal.session.HttpSessionImpl;
 import io.vidocq.foy.internal.webxml.SecurityDefs.LoginConfigDef;
+import io.vidocq.foy.spi.log.WarningLimiter;
 import io.vidocq.foy.spi.security.AccessControl;
 import io.vidocq.foy.spi.security.Identity;
 import io.vidocq.foy.spi.security.IdentityStore;
@@ -50,6 +51,10 @@ public final class WebSecurity {
     private final Authenticator authenticator;
     private final SecuritySettings settings;
     private final boolean refuseAll;
+    /** Whether a login posted from another site is refused (BUG-20261219-52, {@link LoginOrigin}). */
+    private final boolean loginOriginCheck;
+    /** Holds back the WARNING lines of the logins {@link #loginOriginCheck} refuses: a page can post them at will. */
+    private final WarningLimiter refusedLogins = new WarningLimiter();
     /** Set once the unconfigured context has explained, once, why it refuses every request. */
     private final AtomicBoolean warned = new AtomicBoolean();
     /** Set once a failure of the {@link AccessControl} in {@link #guards} was logged. */
@@ -62,22 +67,35 @@ public final class WebSecurity {
      * instance, which logs one WARNING on its first refused request.
      */
     public static WebSecurity unconfigured() {
-        return new WebSecurity(ConstraintTable.EMPTY, new DenyingAuthenticator("NONE"), SecuritySettings.DEFAULTS, true);
+        return new WebSecurity(ConstraintTable.EMPTY, new DenyingAuthenticator("NONE"), SecuritySettings.DEFAULTS, true,
+                true);
     }
 
     /** {@code true} for the fail-closed security of an unconfigured context. */
     public boolean refusesEveryRequest() { return refuseAll; }
 
+    /** The security of an application whose login action refuses a login posted from another site. */
     public WebSecurity(ConstraintTable constraints, Authenticator authenticator, SecuritySettings settings) {
-        this(constraints, authenticator, settings, false);
+        this(constraints, authenticator, settings, true);
+    }
+
+    /**
+     * @param loginOriginCheck whether the login action refuses a login posted from another site
+     *                         ({@link LoginOrigin}); the context parameter {@value LoginOrigin#CHECK_PARAMETER}
+     *                         turns it off
+     */
+    public WebSecurity(ConstraintTable constraints, Authenticator authenticator, SecuritySettings settings,
+                       boolean loginOriginCheck) {
+        this(constraints, authenticator, settings, false, loginOriginCheck);
     }
 
     private WebSecurity(ConstraintTable constraints, Authenticator authenticator, SecuritySettings settings,
-                        boolean refuseAll) {
+                        boolean refuseAll, boolean loginOriginCheck) {
         this.constraints = Objects.requireNonNull(constraints, "constraints");
         this.authenticator = Objects.requireNonNull(authenticator, "authenticator");
         this.settings = Objects.requireNonNull(settings, "settings");
         this.refuseAll = refuseAll;
+        this.loginOriginCheck = loginOriginCheck;
     }
 
     /** No constraint, BASIC over the settings' store: chosen explicitly (tests, a bridge built by hand). */
@@ -163,9 +181,48 @@ public final class WebSecurity {
      * likes. A login action refused for want of a confidential transport is not read: its credentials stay unread.
      */
     public boolean readsLoginFormFirst(String canonicalPath, boolean secure) {
-        if (refuseAll || !canonicalPath.endsWith(FormAuthenticator.LOGIN_ACTION)) return false;
-        if (!(authenticator instanceof FormAuthenticator) && settings.requestAuthentication() == null) return false;
+        if (refuseAll || !answersLoginAction(canonicalPath)) return false;
         return secure || !constraints.decide(canonicalPath, "POST").confidential();
+    }
+
+    /**
+     * Whether {@code canonicalPath} is a FORM login action a mechanism answers: {@code j_security_check} with the
+     * container's FORM mechanism or any {@link RequestAuthentication} runtime installed.
+     */
+    private boolean answersLoginAction(String canonicalPath) {
+        return canonicalPath.endsWith(FormAuthenticator.LOGIN_ACTION)
+                && (authenticator instanceof FormAuthenticator || settings.requestAuthentication() != null);
+    }
+
+    /**
+     * Whether {@code req} is a login posted from another site, which the login action refuses before its credentials
+     * are read and before it creates or changes a session (BUG-20261219-52): see {@link LoginOrigin}. A refusal is
+     * logged at WARNING, once a minute, with the request's values escaped and cut; the others at DEBUG.
+     */
+    private boolean refusesLoginFromAnotherSite(HttpServletRequestImpl req, String canonicalPath) {
+        if (!loginOriginCheck || !"POST".equals(req.getMethod()) || !answersLoginAction(canonicalPath)) return false;
+        String fetchSite = req.getHeader("Sec-Fetch-Site");
+        String origin = req.getHeader("Origin");
+        if (!LoginOrigin.refuses(fetchSite, origin, req.getScheme(), req.getServerName(), req.getServerPort())) {
+            return false;
+        }
+        refusedLogins.log(LOG, "login-origin", () -> refusedLoginMessage(req, fetchSite, origin));
+        return true;
+    }
+
+    /** The log line of a login {@link #refusesLoginFromAnotherSite} refused; its request values quoted. */
+    private static String refusedLoginMessage(HttpServletRequestImpl req, String fetchSite, String origin) {
+        String scheme = req.getScheme();
+        String host = req.getServerName();
+        int port = req.getServerPort();
+        String hint = LoginOrigin.onlySchemeDiffers(origin, scheme, host, port)
+                ? "; the Origin's scheme differs from the request's: a TLS-terminating proxy must be declared trusted,"
+                        + " or set vidocq.servlet.form-login-origin-check=false"
+                : "";
+        return "refused a login posted to j_security_check of context '" + req.getContextPath()
+                + "' from another site (Sec-Fetch-Site " + LoginOrigin.quoted(fetchSite) + ", Origin "
+                + LoginOrigin.quoted(origin) + ", server " + LoginOrigin.quoted(scheme + "://" + host + ":" + port)
+                + ")" + hint + "; " + LoginOrigin.CHECK_PARAMETER + "=false turns this check off";
     }
 
     /**
@@ -173,7 +230,8 @@ public final class WebSecurity {
      * when the request proceeds; otherwise the response is produced (401 challenge, 403, or the
      * mechanism's challenge) and {@code false} is returned. Any exception fails closed: the caller
      * does not invoke the target. Order: the identity cached in the session (FORM) is restored, a
-     * CONFIDENTIAL constraint on a plain request is refused or redirected to HTTPS, then a FORM login action is handled
+     * CONFIDENTIAL constraint on a plain request is refused or redirected to HTTPS, a login posted from another site is
+     * refused, then a FORM login action is handled
      * (whatever its access rule), then the access rule applies.
      */
     public boolean admit(HttpServletRequestImpl req, HttpServletResponse res, String canonicalPath)
@@ -194,6 +252,10 @@ public final class WebSecurity {
         // application never accepts credentials over plain HTTP.
         if (decision.confidential() && !req.isSecure()) {
             refuseInsecure(req, res);
+            return false;
+        }
+        if (refusesLoginFromAnotherSite(req, canonicalPath)) {
+            res.sendError(HttpServletResponse.SC_FORBIDDEN);
             return false;
         }
         if (authenticator instanceof FormAuthenticator form && form.isLoginAction(canonicalPath)) {

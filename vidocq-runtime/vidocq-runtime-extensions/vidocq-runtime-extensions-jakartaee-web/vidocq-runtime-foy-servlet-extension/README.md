@@ -30,6 +30,7 @@ adds both.
 | `vidocq.servlet.users.<name>.password`, `.roles` | none | Development users of Foy's in-memory identity store |
 | `vidocq.servlet.confidential-port` | the port the HTTPS listener bound; none (403) without one | HTTPS port of `CONFIDENTIAL`/`INTEGRAL` constraints |
 | `vidocq.servlet.rotate-session-id-on-login` | `true` | Change the session id on login |
+| `vidocq.servlet.form-login-origin-check` | `true` | `j_security_check` refuses (`403`) a login posted from another site (`Sec-Fetch-Site: cross-site`, or a foreign `Origin`) |
 | `vidocq.servlet.max-parameter-count` | `1000` | Request parameters, query string and body together; `-1`: no limit |
 | `vidocq.servlet.max-form-body-size` | `2097152` | Bytes of a form body read into parameters; `-1`: no limit |
 | `vidocq.servlet.max-chunked-request-body-size` | `10485760` | Bytes of a body without `Content-Length`; `-1`: no limit |

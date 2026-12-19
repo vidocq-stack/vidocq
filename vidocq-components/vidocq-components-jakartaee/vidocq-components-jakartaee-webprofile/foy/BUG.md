@@ -184,6 +184,55 @@
   serve them, rename that servlet.
 - Status: Fixed.
 
+## BUG-20261219-52 — A login posted to `j_security_check` from another site logs the visitor into the attacker's account
+
+- Date: 2026-12-19.
+- Status: fixed on `fix/foy-login-csrf`.
+- Module: `foy-core` (`WebSecurity`, `LoginOrigin`, `WebAppDeployer`), `foy-api` (`WarningLimiter`), `foy-chappe`
+  (`FoyChappeBoot.Builder.formLoginOriginCheck`), and the Vidocq runtime (`vidocq-runtime-foy-servlet-extension`).
+- Symptom: the FORM login action had no defence against a cross-site post (login CSRF). A page of any site that
+  auto-submits `<form method=POST action="https://app.example/j_security_check">` with its own `j_username` and
+  `j_password` got the visitor's browser a `302` and a new session cookie holding the attacker's login: the visitor
+  then used the application as the attacker (what they typed, uploaded or paid went to the attacker's account).
+  Nothing checked a token, the `Origin`, or `Sec-Fetch-Site`; the default `SameSite=Lax` session cookie does not stop
+  it, since the cookie set by the answer to a top-level navigation is stored. The same held for a Jakarta Security
+  FORM mechanism, which answers `j_security_check` through `RequestAuthentication`.
+- Repro: `FormLoginOriginEndToEndTest` (`foy-core`): `POST /j_security_check` with `Sec-Fetch-Site: cross-site`, or
+  `Origin: https://evil.example`, and alice's credentials answered `302` and logged in;
+  `LoginSessionsPerCallerTest.aLoginPostedFromAnotherSiteIsRefusedBeforeTheMechanism` (`kerckhoffs-foy`) for the
+  Jakarta Security mechanism.
+- Cause: `WebSecurity.admit` handed every `POST` to the login action to `FormAuthenticator.processLogin`, or to the
+  `RequestAuthentication` runtime, whatever page it came from.
+- Fix: `WebSecurity.admit` refuses with `403` a `POST` to `j_security_check` (where `readsLoginFormFirst` says a
+  mechanism answers it: the container's FORM mechanism or any `RequestAuthentication` runtime) whose
+  `Sec-Fetch-Site` is `cross-site`, or that carries an `Origin` that is neither `null` nor the server's own: the
+  scheme, host and port of the request, a missing port standing for the scheme's default (`LoginOrigin`). The
+  refusal comes after the transport check and before the credentials are decoded, the mechanism is asked, or a
+  session is created or changed; the form bytes are still read before the session access, as BUG-20261214-27 needs.
+  `same-origin`, `same-site` and `none` pass, `Origin: null` passes unless the fetch is cross-site, and a post with
+  neither header passes (older clients, tools). A refusal is logged at `WARNING` once a minute at most, the others at
+  `DEBUG` (`WarningLimiter.log`, which the unavailable-servlet warning now uses too), with each header value cut at
+  64 characters and its control characters escaped; the line is built only when it is logged. When only the scheme
+  of the `Origin` differs from the request's (a TLS-terminating proxy that forwards over plain HTTP without telling
+  Foy), the warning says so and names the two ways out. The check reads the canonical path, so
+  `/x/../j_security_check` and `/j_security_check;jsessionid=...` are checked too. The context parameter
+  `io.vidocq.foy.security.form-login-origin-check` (`true` or `false`, ignoring case; absent or blank is `true`;
+  another value stops the deployment, naming it) turns the check off; `FoyChappeBoot.Builder.formLoginOriginCheck`
+  sets it, and the Vidocq key `vidocq.servlet.form-login-origin-check` (same values; another one stops the start,
+  naming the key) sets that builder option.
+- Decision: on by default. A login form served by the application itself is same-origin, and the Servlet TCK sends
+  neither header. Foy reads no forwarding header: behind a proxy that changes the scheme, host or port, the request
+  must reach Foy with the ones the browser used (the Vidocq runtime does it for a trusted proxy), or the check must
+  be turned off. A per-session login token was not chosen: it needs the login page to carry it, which a page of the
+  application does not do today.
+- Behaviour change: a login posted to `j_security_check` from another site, or through a proxy that rewrites the
+  scheme, host or port without telling Foy, answers `403` where it logged in.
+- Tests: `LoginOriginTest`, `FormLoginOriginEndToEndTest` (`foy-core`); `WarningLimiterTest` (`foy-api`);
+  `FoyChappeBootInitParameterTest`
+  (`theLoginOriginCheckIsAnInitParameter`); `LoginSessionsPerCallerTest`
+  (`aLoginPostedFromAnotherSiteIsRefusedBeforeTheMechanism`, `kerckhoffs-foy`); `ServletSecurityTest`
+  (`theLoginOriginCheckKeyReachesFoy`, `aBadLoginOriginCheckFlagNamesItsKey`), `ServletSettingsTest`.
+
 ## BUG-20261216-02 — A session listener that throws keeps the WebSocket container from closing a logged-out WebSocket
 
 - Date: 2026-12-16.

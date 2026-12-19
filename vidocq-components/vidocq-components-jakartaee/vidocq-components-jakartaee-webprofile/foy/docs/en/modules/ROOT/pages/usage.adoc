@@ -782,7 +782,7 @@ Two more settings:
 ----
 
 * `BASIC` sends `401` with `WWW-Authenticate: Basic realm="<realm-name>"` (`Restricted` when no `realm-name` is given). A missing `login-config`, or one without `auth-method`, means BASIC.
-* `FORM` forwards an unauthenticated request to `form-login-page` (the browser keeps the original URL). The login page posts `j_username` and `j_password` to `j_security_check`, with `POST` only. On success the client is redirected to the saved target (the protected `GET` that triggered the login), or to the context root; on failure the request is forwarded to `form-error-page`.
+* `FORM` forwards an unauthenticated request to `form-login-page` (the browser keeps the original URL). The login page posts `j_username` and `j_password` to `j_security_check`, with `POST` only. On success the client is redirected to the saved target (the protected `GET` that triggered the login), or to the context root; on failure the request is forwarded to `form-error-page`. A login posted from another site (`Sec-Fetch-Site: cross-site`, or a foreign `Origin`) answers `403` [.tag-new]#NEW#: xref:reference.adoc#login-origin-check[Reference].
 * `CLIENT-CERT` authenticates from the TLS client certificate: see <<client-cert>>.
 * `DIGEST` and any other method are not supported: their protected resources answer `403`.
 

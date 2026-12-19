@@ -103,6 +103,7 @@ public final class FoyExtension implements VidocqExtension, StartupReportContrib
                 ServletSettings.ORDER_KEY,
                 ServletSettings.RESPONSE_CHARACTER_ENCODING, ServletSecurity.USERS_PREFIX + "*",
                 ServletSecurity.CONFIDENTIAL_PORT, ServletSecurity.ROTATE_SESSION_ID,
+                ServletSecurity.FORM_LOGIN_ORIGIN_CHECK,
                 ServletRequestLimits.MAX_PARAMETER_COUNT, ServletRequestLimits.MAX_FORM_BODY_SIZE,
                 ServletRequestLimits.MAX_CHUNKED_REQUEST_BODY_SIZE, ServletRequestLimits.MAX_MULTIPART_PARTS,
                 ServletRequestLimits.MAX_MULTIPART_PART_HEADER_SIZE, ServletRequestLimits.MAX_ACTIVE_SESSIONS,

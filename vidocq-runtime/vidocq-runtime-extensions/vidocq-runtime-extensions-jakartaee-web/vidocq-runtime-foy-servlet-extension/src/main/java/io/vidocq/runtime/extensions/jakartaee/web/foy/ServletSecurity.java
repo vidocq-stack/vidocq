@@ -49,12 +49,16 @@ import java.util.function.IntSupplier;
  *                               listener is bound to, and such a request gets 403 when there is none
  * @param rotateSessionIdOnLogin {@code vidocq.servlet.rotate-session-id-on-login}; empty: Foy's
  *                               default, on
+ * @param formLoginOriginCheck   {@code vidocq.servlet.form-login-origin-check}: whether {@code j_security_check}
+ *                               refuses a login posted from another site; empty: Foy's default, on
  */
-record ServletSecurity(List<User> users, OptionalInt confidentialPort, Optional<Boolean> rotateSessionIdOnLogin) {
+record ServletSecurity(List<User> users, OptionalInt confidentialPort, Optional<Boolean> rotateSessionIdOnLogin,
+                       Optional<Boolean> formLoginOriginCheck) {
 
     static final String USERS_PREFIX = "vidocq.servlet.users.";
     static final String CONFIDENTIAL_PORT = "vidocq.servlet.confidential-port";
     static final String ROTATE_SESSION_ID = "vidocq.servlet.rotate-session-id-on-login";
+    static final String FORM_LOGIN_ORIGIN_CHECK = "vidocq.servlet.form-login-origin-check";
     private static final String SUBJECT_DN = ".subject-dn";
     /** The keys of a user, after {@code vidocq.servlet.users.<name>.}. */
     private static final Set<String> PROPERTIES = Set.of("password", "subject-dn", "roles");
@@ -127,8 +131,10 @@ record ServletSecurity(List<User> users, OptionalInt confidentialPort, Optional<
         }
         OptionalInt port = config.getValue(CONFIDENTIAL_PORT).map(v -> OptionalInt.of(port(v)))
                 .orElse(OptionalInt.empty());
-        Optional<Boolean> rotate = config.getValue(ROTATE_SESSION_ID).map(ServletSecurity::flag);
-        return new ServletSecurity(List.copyOf(users), port, rotate);
+        Optional<Boolean> rotate = config.getValue(ROTATE_SESSION_ID).map(v -> flag(ROTATE_SESSION_ID, v));
+        Optional<Boolean> originCheck = config.getValue(FORM_LOGIN_ORIGIN_CHECK)
+                .map(v -> flag(FORM_LOGIN_ORIGIN_CHECK, v));
+        return new ServletSecurity(List.copyOf(users), port, rotate, originCheck);
     }
 
     /**
@@ -171,6 +177,7 @@ record ServletSecurity(List<User> users, OptionalInt confidentialPort, Optional<
             builder.confidentialPort(httpsPort);
         }
         rotateSessionIdOnLogin.ifPresent(builder::rotateSessionIdOnLogin);
+        formLoginOriginCheck.ifPresent(builder::formLoginOriginCheck);
     }
 
     /** The application's {@link IdentityStore} bean; empty without a bean manager or a bean. */
@@ -191,11 +198,11 @@ record ServletSecurity(List<User> users, OptionalInt confidentialPort, Optional<
         }
     }
 
-    private static boolean flag(String value) {
+    private static boolean flag(String key, String value) {
         return switch (value.trim().toLowerCase(Locale.ROOT)) {
             case "true" -> true;
             case "false" -> false;
-            default -> throw new IllegalArgumentException(ROTATE_SESSION_ID + " must be true or false, got '" + value + "'");
+            default -> throw new IllegalArgumentException(key + " must be true or false, got '" + value + "'");
         };
     }
 }
