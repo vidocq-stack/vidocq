@@ -193,6 +193,27 @@ public final class RequestPaths {
     }
 
     /**
+     * Encodes one decoded path segment for a URL: every character outside the RFC 3986 unreserved set (letters,
+     * digits, {@code -._~}) is percent-encoded as UTF-8 bytes, a lone surrogate as U+FFFD. Unlike
+     * {@link #encodeUriPath}, the sub-delimiters ({@code ' ( ) ; = :} ...) are encoded too, so the result can be
+     * written into a quoted string or an attribute of a page and read as one segment whatever it holds.
+     */
+    public static String encodeSegment(String segment) {
+        StringBuilder out = new StringBuilder(segment.length() + 16);
+        int i = 0;
+        while (i < segment.length()) {
+            char c = segment.charAt(i);
+            if (c < 0x80 && (isAsciiAlphaNumeric(c) || "-._~".indexOf(c) >= 0)) {
+                out.append(c);
+                i++;
+            } else {
+                i = appendEncoded(out, segment, i);
+            }
+        }
+        return out.toString();
+    }
+
+    /**
      * Percent-encodes the character at {@code i} as UTF-8 bytes, a surrogate pair as its code point
      * and a lone surrogate as U+FFFD; returns the index after it.
      */

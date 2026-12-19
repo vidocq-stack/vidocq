@@ -19,6 +19,7 @@
  */
 package io.vidocq.foy.internal.bridge;
 
+import io.vidocq.foy.internal.http.RequestPaths;
 import io.vidocq.foy.internal.container.VidocqServletContext;
 import io.vidocq.foy.internal.http.CookieCodec;
 import jakarta.servlet.ServletOutputStream;
@@ -749,21 +750,21 @@ public final class HttpServletResponseImpl implements HttpServletResponse {
     }
 
     /**
-     * The last segment of the request URI, without its path parameters (a {@code ;jsessionid} the client sent among
-     * them), for a URL made of a query alone; {@code null} when it is empty or the request URI is not under the
-     * context path and a slash (the context root {@code /ctx} itself): {@code ;jsessionid=X} would then name another
-     * path. A segment holding a {@code :} starts with {@code ./}, so that a browser does not read its start as a
-     * scheme.
+     * The last segment of the request path for a URL made of a query alone, percent-encoded again from the decoded
+     * path ({@link RequestPaths#canonicalize}, then {@link RequestPaths#encodeSegment}), so what the client wrote
+     * in the request URI reaches the URL only as unreserved characters and escapes, and never carries its path
+     * parameters (a {@code ;jsessionid} the client sent among them). {@code null} when the path is refused, is not
+     * under the context path and a slash, or its last segment is empty ({@code /ctx/dir/}): {@code ;jsessionid=X}
+     * would then name another path.
      */
     private String lastSegmentOfTheRequest() {
         String uri = boundRequest.getRequestURI();
         String contextPath = boundRequest.getContextPath();
-        if (uri == null || !uri.startsWith((contextPath == null ? "" : contextPath) + "/")) return null;
-        String segment = uri.substring(uri.lastIndexOf('/') + 1);
-        int parameters = segment.indexOf(';');
-        String name = parameters < 0 ? segment : segment.substring(0, parameters);
-        if (name.isEmpty()) return null;
-        return name.indexOf(':') < 0 ? name : "./" + name;
+        String prefix = (contextPath == null ? "" : contextPath) + "/";
+        String decoded = RequestPaths.canonicalize(uri);
+        if (decoded == null || !decoded.startsWith(prefix)) return null;
+        String name = decoded.substring(decoded.lastIndexOf('/') + 1);
+        return name.isEmpty() ? null : RequestPaths.encodeSegment(name);
     }
 
     /**

@@ -1,5 +1,24 @@
 # BUG.md — foy
 
+## BUG-20261219-23 — `encodeURL` of a query-only URL copies the request's last path segment as the client wrote it
+
+- Date: 2026-12-19.
+- Module: `foy-core` (`HttpServletResponseImpl`, `RequestPaths`).
+- Symptom: `encodeURL("?page=2")` returned the last segment of the raw request URI, then `;jsessionid=<id>`, then
+  the query. The segment is free under a prefix or default mapping and Foy lets a quote, parentheses and a few
+  other characters through, so a page that writes the result into a quoted string (`var next='...'`) was handed the
+  client's own text. The only change made was a `./` prefix for a segment holding a colon.
+- Repro: `SessionCoreTest.encodeUrlOfAQueryAloneWritesTheRequestsLastSegmentEncoded` (a request to
+  `/ctx/s/x'-alert(1)-'` returned `x'-alert(1)-';jsessionid=...?a=b`), `RequestPathsTest`.
+- Cause: `lastSegmentOfTheRequest` cut the raw request URI instead of resolving the URL against the request path as
+  Foy reads it.
+- Fix: the URL is resolved against the decoded request path (`RequestPaths.canonicalize`), and its last segment is
+  written again by `RequestPaths.encodeSegment`: every character outside the RFC 3986 unreserved set is
+  percent-encoded as UTF-8. A colon is then `%3A`, which makes the `./` prefix needless. A path that is refused, or
+  an empty last segment, still leaves the URL unchanged.
+- Behaviour change: `x:y` is returned as `x%3Ay;jsessionid=...`; a browser follows it to the same path.
+- Status: Fixed.
+
 ## BUG-20261219-22 — The plain 500 logs the exception with the control characters of its message as they are
 
 - Date: 2026-12-19.

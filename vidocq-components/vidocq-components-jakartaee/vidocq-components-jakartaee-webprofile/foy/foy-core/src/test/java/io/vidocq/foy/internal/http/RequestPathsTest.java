@@ -165,4 +165,13 @@ class RequestPathsTest {
         String once = RequestPaths.encodeUriPath(path);
         assertEquals(once, RequestPaths.encodeUriPath(once), path);
     }
+
+    @Test
+    void aSegmentKeepsOnlyTheUnreservedCharactersWhenItIsEncoded() {
+        assertEquals("a-b.c_d~E9", RequestPaths.encodeSegment("a-b.c_d~E9"));
+        assertEquals("x%27-alert%281%29-%27", RequestPaths.encodeSegment("x'-alert(1)-'"));
+        assertEquals("a%3Ab%3Bc%2Fd%25%20%22%3C%3E%60", RequestPaths.encodeSegment("a:b;c/d% \"<>`"));
+        assertEquals("%C3%A9%F0%9F%98%80%EF%BF%BD", RequestPaths.encodeSegment("\u00e9\uD83D\uDE00\uD800"));
+        assertEquals("", RequestPaths.encodeSegment(""));
+    }
 }

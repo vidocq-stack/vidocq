@@ -118,7 +118,7 @@ class SessionCoreTest {
                             + "|OUT=" + resp.encodeURL("/other/b")
                             + "|ABS=" + resp.encodeURL("http://localhost:" + port + "/ctx/z#q"));
                 }
-                case "elsewhere", "x:elsewhere" -> {
+                case "elsewhere", "x:elsewhere", "x'-alert(1)-'", "a\">b é" -> {
                     HttpSession s = req.getSession(true);
                     out.write("ID=" + s.getId()
                             + "|SPACE=" + resp.encodeURL(" https://evil.example/")
@@ -756,12 +756,28 @@ class SessionCoreTest {
         assertEquals("elsewhere;jsessionid=" + id + "?a=b", followed.value("QUERY_ONLY"));
     }
 
-    /** BUG-20261210-54: a last segment holding a colon is not read as a scheme by the browser. */
+    /** A last segment holding a colon is written percent-encoded, so a browser does not read its start as a scheme. */
     @Test
     void encodeUrlOfAQueryAloneUnderASegmentWithAColonKeepsItRelative() throws Exception {
         deploy(WebAppModel.builder("/ctx").servlet(ops()).trackingModes(EnumSet.of(SessionTrackingMode.URL)));
         var r = get("/ctx/s/x:elsewhere", null);
-        assertEquals("./x:elsewhere;jsessionid=" + r.value("ID") + "?a=b", r.value("QUERY_ONLY"));
+        assertEquals("x%3Aelsewhere;jsessionid=" + r.value("ID") + "?a=b", r.value("QUERY_ONLY"));
+    }
+
+    /**
+     * The last segment the client chose is decoded and written again with every character outside the RFC 3986
+     * unreserved set percent-encoded: a quote, a parenthesis or a decoded character cannot end a string of the page
+     * the URL is written into.
+     */
+    @Test
+    void encodeUrlOfAQueryAloneWritesTheRequestsLastSegmentEncoded() throws Exception {
+        deploy(WebAppModel.builder("/ctx").servlet(ops()).trackingModes(EnumSet.of(SessionTrackingMode.URL)));
+
+        var quote = get("/ctx/s/x'-alert(1)-'", null);
+        assertEquals("x%27-alert%281%29-%27;jsessionid=" + quote.value("ID") + "?a=b", quote.value("QUERY_ONLY"), quote::toString);
+
+        var escaped = get("/ctx/s/a%22%3Eb%20%C3%A9", null);
+        assertEquals("a%22%3Eb%20%C3%A9;jsessionid=" + escaped.value("ID") + "?a=b", escaped.value("QUERY_ONLY"));
     }
 
     @Test

@@ -81,7 +81,7 @@ class HttpServletResponseImplTest {
     @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', value = {
             "/ctx | /ctx/s/page              | page;jsessionid=X?a=b",
             "/ctx | /ctx/s/page;jsessionid=X | page;jsessionid=X?a=b",
-            "/ctx | /ctx/s/x:y               | ./x:y;jsessionid=X?a=b",
+            "/ctx | /ctx/s/x:y               | x%3Ay;jsessionid=X?a=b",
             "/ctx | /ctx                     | ?a=b",
             "/ctx | /ctx/                    | ?a=b",
             "/ctx | /ctx/s/                  | ?a=b",
