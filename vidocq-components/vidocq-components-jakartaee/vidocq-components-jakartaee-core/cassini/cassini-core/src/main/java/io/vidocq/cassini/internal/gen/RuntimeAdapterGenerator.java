@@ -654,37 +654,50 @@ public final class RuntimeAdapterGenerator {
         try {
             Method fs = type.getDeclaredMethod(METHOD_FROM_STRING, String.class);
             if (Modifier.isStatic(fs.getModifiers()) && Modifier.isPublic(fs.getModifiers())) {
-                return InlineStrategy.ENUM_WITH_FROM_STRING;
+                return declaresChecked(fs) ? InlineStrategy.FALLBACK : InlineStrategy.ENUM_WITH_FROM_STRING;
             }
         } catch (NoSuchMethodException _) { /* no such method: the next candidate is tried */ }
         return InlineStrategy.ENUM_PLAIN;
     }
 
-    /** A public static valueOf(String), a public static fromString(String), then a public (String) constructor. */
+    /**
+     * A public static valueOf(String), a public static fromString(String), then a public (String) constructor. The one
+     * found first is not inlined when it declares a checked exception: the inline conversion catches runtime exceptions
+     * only, so a refused value escaped the 404 of a query parameter ({@code URI(String)}, vidocq-security-scans#46);
+     * {@code support.param} converts it and maps the failure.
+     */
     private static InlineStrategy factoryStrategy(Class<?> type) {
         try {
             Method valueOf = type.getDeclaredMethod(METHOD_VALUE_OF, String.class);
             if (Modifier.isStatic(valueOf.getModifiers()) && Modifier.isPublic(valueOf.getModifiers())) {
-                return InlineStrategy.VALUE_OF;
+                return declaresChecked(valueOf) ? InlineStrategy.FALLBACK : InlineStrategy.VALUE_OF;
             }
         } catch (NoSuchMethodException _) { /* no such method: the next candidate is tried */ }
 
         try {
             Method fromString = type.getDeclaredMethod(METHOD_FROM_STRING, String.class);
             if (Modifier.isStatic(fromString.getModifiers()) && Modifier.isPublic(fromString.getModifiers())) {
-                return InlineStrategy.FROM_STRING;
+                return declaresChecked(fromString) ? InlineStrategy.FALLBACK : InlineStrategy.FROM_STRING;
             }
         } catch (NoSuchMethodException _) { /* no such method: the next candidate is tried */ }
 
         try {
             Constructor<?> c = type.getDeclaredConstructor(String.class);
             if (Modifier.isPublic(c.getModifiers())) {
-                return InlineStrategy.STRING_CTOR;
+                return declaresChecked(c) ? InlineStrategy.FALLBACK : InlineStrategy.STRING_CTOR;
             }
         } catch (NoSuchMethodException _) { /* no String constructor either */ }
 
         // Can't safely inline
         return InlineStrategy.FALLBACK;
+    }
+
+    /** Whether {@code member} declares an exception that is neither a {@code RuntimeException} nor an {@code Error}. */
+    private static boolean declaresChecked(java.lang.reflect.Executable member) {
+        for (Class<?> thrown : member.getExceptionTypes()) {
+            if (!RuntimeException.class.isAssignableFrom(thrown) && !Error.class.isAssignableFrom(thrown)) return true;
+        }
+        return false;
     }
 
     /**

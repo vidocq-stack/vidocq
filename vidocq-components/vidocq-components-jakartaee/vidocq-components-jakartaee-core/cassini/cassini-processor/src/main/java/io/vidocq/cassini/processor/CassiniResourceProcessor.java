@@ -1622,16 +1622,31 @@ public class CassiniResourceProcessor extends AbstractProcessor {
         if (!isPublicType(te)) return InlineStrategy.FALLBACK;
 
         // Enum: prefer public static fromString(String), else Enum.valueOf
-        if (te.getKind() == ElementKind.ENUM) {
-            return hasPublicStaticStringMethod(te, "fromString")
-                    ? InlineStrategy.ENUM_WITH_FROM_STRING
-                    : InlineStrategy.ENUM_PLAIN;
-        }
-        if (hasPublicStaticStringMethod(te, "valueOf"))   return InlineStrategy.VALUE_OF;
-        if (hasPublicStaticStringMethod(te, "fromString")) return InlineStrategy.FROM_STRING;
-        if (hasPublicStringConstructor(te))                return InlineStrategy.STRING_CTOR;
+        return factoryStrategy(te);
+    }
 
-        return InlineStrategy.FALLBACK;
+    /**
+     * Enum: a public static fromString(String), else Enum.valueOf. Other types: a public static valueOf(String), a public
+     * static fromString(String), then a public (String) constructor. A member that declares a checked exception is not
+     * inlined: the generated source would not compile, as the inline conversion catches runtime exceptions only
+     * (vidocq-security-scans#46); support.param converts it.
+     */
+    private InlineStrategy factoryStrategy(TypeElement te) {
+        if (te.getKind() == ElementKind.ENUM) {
+            return inlined(publicStaticStringMethod(te, "fromString"), InlineStrategy.ENUM_WITH_FROM_STRING,
+                    InlineStrategy.ENUM_PLAIN);
+        }
+        ExecutableElement valueOf = publicStaticStringMethod(te, "valueOf");
+        if (valueOf != null) return inlined(valueOf, InlineStrategy.VALUE_OF, null);
+        ExecutableElement fromString = publicStaticStringMethod(te, "fromString");
+        if (fromString != null) return inlined(fromString, InlineStrategy.FROM_STRING, null);
+        return inlined(publicStringConstructor(te), InlineStrategy.STRING_CTOR, InlineStrategy.FALLBACK);
+    }
+
+    /** {@code strategy} for {@code member}, {@code FALLBACK} when it declares a checked exception, {@code absent} without it. */
+    private InlineStrategy inlined(ExecutableElement member, InlineStrategy strategy, InlineStrategy absent) {
+        if (member == null) return absent;
+        return declaresChecked(member) ? InlineStrategy.FALLBACK : strategy;
     }
 
     /** True if {@code type} is (a subtype of) {@code jakarta.ws.rs.core.PathSegment}. */
@@ -1656,22 +1671,34 @@ public class CassiniResourceProcessor extends AbstractProcessor {
         return true;
     }
 
-    /** True if {@code te} declares a {@code public static <Type> name(String)} method. */
-    private boolean hasPublicStaticStringMethod(TypeElement te, String name) {
+    /** The {@code public static <Type> name(String)} method {@code te} declares, or {@code null}. */
+    private ExecutableElement publicStaticStringMethod(TypeElement te, String name) {
         for (Element enc : te.getEnclosedElements()) {
             if (enc.getKind() == ElementKind.METHOD && enc.getSimpleName().contentEquals(name)
                     && enc.getModifiers().contains(Modifier.STATIC)
                     && takesOneString((ExecutableElement) enc)) {
-                return true;
+                return (ExecutableElement) enc;
             }
         }
-        return false;
+        return null;
     }
 
-    /** True if {@code te} declares a {@code public <Type>(String)} constructor. */
-    private boolean hasPublicStringConstructor(TypeElement te) {
+    /** The {@code public <Type>(String)} constructor {@code te} declares, or {@code null}. */
+    private ExecutableElement publicStringConstructor(TypeElement te) {
         for (Element enc : te.getEnclosedElements()) {
-            if (enc.getKind() == ElementKind.CONSTRUCTOR && takesOneString((ExecutableElement) enc)) return true;
+            if (enc.getKind() == ElementKind.CONSTRUCTOR && takesOneString((ExecutableElement) enc)) {
+                return (ExecutableElement) enc;
+            }
+        }
+        return null;
+    }
+
+    /** Whether {@code member} declares an exception that is neither a {@code RuntimeException} nor an {@code Error}. */
+    private boolean declaresChecked(ExecutableElement member) {
+        TypeElement runtime = elements.getTypeElement("java.lang.RuntimeException");
+        TypeElement error = elements.getTypeElement("java.lang.Error");
+        for (TypeMirror thrown : member.getThrownTypes()) {
+            if (!types.isSubtype(thrown, runtime.asType()) && !types.isSubtype(thrown, error.asType())) return true;
         }
         return false;
     }

@@ -268,6 +268,56 @@ class CassiniResourceProcessorTest {
     }
 
     /**
+     * A {@code @*Param} field whose type converts through a member that declares a checked exception ({@code URI(String)},
+     * a {@code valueOf} that throws one) is not inlined: the generated source did not compile, as the inline
+     * conversion caught only runtime exceptions (vidocq-security-scans#46). It goes through {@code support.param}.
+     */
+    @Test
+    void aParamTypeWhoseConversionDeclaresACheckedExceptionCompiles() throws Throwable {
+        File checked = writeSource("io/vidocq/cassini/test/apt/Checked.java", """
+                package io.vidocq.cassini.test.apt;
+
+                public class Checked {
+                    public Checked(String s) throws Exception {
+                        if (s.isEmpty()) throw new Exception("empty");
+                    }
+                }
+                """);
+        File parsed = writeSource("io/vidocq/cassini/test/apt/Parsed.java", """
+                package io.vidocq.cassini.test.apt;
+
+                public class Parsed {
+                    public static Parsed valueOf(String s) throws java.io.IOException {
+                        return new Parsed();
+                    }
+                }
+                """);
+        File resource = writeSource("io/vidocq/cassini/test/apt/CheckedResource.java", """
+                package io.vidocq.cassini.test.apt;
+
+                import jakarta.ws.rs.GET;
+                import jakarta.ws.rs.Path;
+                import jakarta.ws.rs.QueryParam;
+
+                @Path("/checked")
+                public class CheckedResource {
+                    @QueryParam("u") public java.net.URI uri;
+                    @QueryParam("c") public Checked checked;
+                    @QueryParam("p") public Parsed parsed;
+                    @QueryParam("l") public java.util.List<java.net.URI> uris;
+
+                    @GET public String get() { return String.valueOf(uri); }
+                }
+                """);
+        File outDir = tempDir.resolve("out-checked").toFile();
+        outDir.mkdirs();
+
+        URLClassLoader loader = compileWithProcessor(outDir, checked, parsed, resource);
+
+        assertNotNull(loader.loadClass("io.vidocq.cassini.test.apt.CheckedResource$$CassiniAdapter"));
+    }
+
+    /**
      * The descriptor makes its {@code Application} without reflection, so that a runtime reads what it lists
      * (vidocq-security-scans#101); it makes none when the class has no constructor without arguments it can call.
      */

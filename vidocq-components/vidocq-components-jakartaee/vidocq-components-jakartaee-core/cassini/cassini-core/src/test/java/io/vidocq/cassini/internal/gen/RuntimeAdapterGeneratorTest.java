@@ -1300,6 +1300,56 @@ class RuntimeAdapterGeneratorTest {
                 "M6b: FALLBACK strategy must delegate to support.param() and inject the result");
     }
 
+    /** A public type whose String constructor declares a checked exception. */
+    public static final class CheckedCtor {
+        public CheckedCtor(String value) throws Exception {
+            if (value.isEmpty()) throw new Exception("empty");
+        }
+    }
+
+    /** A public type whose valueOf declares a checked exception. */
+    public static final class CheckedValueOf {
+        public static CheckedValueOf valueOf(String value) throws java.io.IOException {
+            if (value.isEmpty()) throw new java.io.IOException("empty");
+            return new CheckedValueOf();
+        }
+    }
+
+    static class CheckedResource {
+        @QueryParam("u")
+        public java.net.URI uri;
+
+        @QueryParam("c")
+        public CheckedCtor checked;
+
+        @QueryParam("v")
+        public CheckedValueOf valueOf;
+
+        @QueryParam("l")
+        public List<java.net.URI> uris;
+    }
+
+    /**
+     * A conversion through a member that declares a checked exception is not inlined: the inline conversion catches
+     * runtime exceptions only, so a refused value escaped the 404 of a query parameter as a checked exception
+     * (vidocq-security-scans#46). It goes through {@code support.param}, which converts and maps it.
+     */
+    @Test
+    void aConversionThatDeclaresACheckedExceptionIsNotInlined() throws Exception {
+        for (var field : RuntimeAdapterGenerator.collectFields(CheckedResource.class)) {
+            assertEquals(RuntimeAdapterGenerator.InlineStrategy.FALLBACK,
+                    RuntimeAdapterGenerator.resolveInlineStrategy(field), field.javaFieldName());
+        }
+        ResourceAdapter adapter = (ResourceAdapter) RuntimeAdapterGenerator.generate(CheckedResource.class)
+                .getDeclaredConstructor().newInstance();
+        java.net.URI expected = java.net.URI.create("http://x/y");
+        RawValuesSupport support = new RawValuesSupport(Map.of("QUERY:u", List.of("a b|")),
+                Map.of("QUERY:u", expected));
+        CheckedResource target = new CheckedResource();
+        adapter.injectFields(target, support, true);
+        assertSame(expected, target.uri, "support.param converts it, not an inline new URI(\"a b|\")");
+    }
+
     @Test
     void m6b_resolveInlineStrategyForKnownTypes() {
         // White-box: verify strategy resolution for the M6b types

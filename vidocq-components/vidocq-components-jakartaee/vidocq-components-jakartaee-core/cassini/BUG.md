@@ -2128,3 +2128,22 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 - **Fix**: each goes through `RequestText.excerpt`. The exception a parameter conversion threw stays the cause of the
   `WebApplicationException`, as Jakarta REST §3.2 requires (an `ExceptionMapper` reads it); Cassini logs a cause only
   with an unmapped `500`, so no Cassini log line quotes it.
+
+## BUG-20261218-13 — Generated adapters inlined String conversions that declare checked exceptions
+
+- **Date**: 2026-12-18
+- **Status**: FIXED (fix/cassini-checked-param-constructors)
+- **Severity**: low (an application does not compile, or a refused value answers 500; vidocq-security-scans#46)
+- **Symptom**: for a `@*Param` field whose type converts through a `valueOf`, `fromString` or `(String)` constructor
+  that declares a checked exception (`java.net.URI`, whose constructor throws `URISyntaxException`), the processor
+  inlined the call in a `try` that catches runtime exceptions only: the generated source did not compile. The
+  run-time generator emitted the same call in bytecode, where nothing checks it, so a refused value escaped the `404`
+  of a query parameter as a checked exception.
+- **Minimal repro**: `CassiniResourceProcessorTest.aParamTypeWhoseConversionDeclaresACheckedExceptionCompiles`
+  (unreported `URISyntaxException`, `IOException`, `Exception`); `RuntimeAdapterGeneratorTest
+  .aConversionThatDeclaresACheckedExceptionIsNotInlined` (`STRING_CTOR` chosen for `URI`).
+- **Cause**: the inline strategy looked at the member's presence and visibility, not at the exceptions it declares;
+  `InjectionSupport.coercionError` takes a `RuntimeException`.
+- **Fix**: both generators fall back to `support.param` (`ParamValueConverter`, which maps a refused value to the
+  `404` or `400` of its parameter) when the member they would inline declares a checked exception. The SPI is
+  unchanged.
