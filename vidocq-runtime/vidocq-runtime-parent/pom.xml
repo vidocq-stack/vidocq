@@ -51,6 +51,10 @@
         <!-- Empty, so that <argLine>@{argLine} -javaagent:...</argLine> (Mockito as an agent for @InjectMock) starts
              the test JVM without JaCoCo too: without the property, Surefire passes "@{argLine}" as is. -->
         <argLine></argLine>
+        <!-- The tests run on the class path, and vidocq:test-path adds to argLine the module path of the libraries,
+             without target/classes: the application module is then only in the layer of the in-process @VidocqTest,
+             and a ServiceLoader finds each of its providers once (BUG-20261219-60). -->
+        <surefire.useModulePath>false</surefire.useModulePath>
     </properties>
 
     <dependencyManagement>

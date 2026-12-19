@@ -41,6 +41,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -318,8 +319,42 @@ class ApplicationLaunchTest {
         assertEquals("/a:/b", ApplicationLaunch.modulePath("/a:/b", " "));
 
         var e = assertThrows(IllegalStateException.class, () -> ApplicationLaunch.modulePath(null, "/c.jar"));
-        assertTrue(e.getMessage().startsWith("@VidocqIntegrationTest starts the application from the module path of"
-                + " the tests, and they run on the class path"), e.getMessage());
+        assertTrue(e.getMessage().startsWith("@VidocqIntegrationTest starts the application module from the build"
+                + " output next to the tests, and found none"), e.getMessage());
+    }
+
+    /**
+     * Surefire runs the tests on the class path, and the module path {@code vidocq:test-path} gives the test JVM holds
+     * the libraries only: the main output joins it first (BUG-20261219-60).
+     */
+    @Test
+    void theMainOutputJoinsAModulePathOfLibraries() {
+        String sep = java.io.File.pathSeparator;
+
+        assertEquals(String.join(sep, "/app/classes", "/m2/core.jar", "/m2/postgresql.jar"),
+                ApplicationLaunch.modulePath("/m2/core.jar", String.join(sep, "/m2/core.jar", "/m2/postgresql.jar"),
+                        Path.of("/app/classes")));
+        assertEquals(String.join(sep, "/app/classes", "/m2/core.jar"),
+                ApplicationLaunch.modulePath(null, "/m2/core.jar", Path.of("/app/classes")));
+        assertEquals("/app/classes", ApplicationLaunch.modulePath(" ", null, Path.of("/app/classes")));
+    }
+
+    /** An IDE puts the main output on the module path of the tests already: it is not named twice. */
+    @Test
+    void aMainOutputTheTestsModulePathHoldsIsNotAddedAgain() {
+        String sep = java.io.File.pathSeparator;
+
+        assertEquals(String.join(sep, "/m2/core.jar", "/app/classes"),
+                ApplicationLaunch.modulePath(String.join(sep, "/m2/core.jar", "/app/classes"), null,
+                        Path.of("/app/classes")));
+    }
+
+    /** The test class is in the unnamed module under Surefire: the main output's descriptor names the module. */
+    @Test
+    void theMainOutputNamesItsModule() throws IOException {
+        assertEquals("com.acme.demo", ApplicationLaunch.moduleOf(explicit("com.acme.demo")));
+        assertNull(ApplicationLaunch.moduleOf(Files.createDirectories(dir.resolve("no-descriptor"))));
+        assertNull(ApplicationLaunch.moduleOf(null));
     }
 
     /**

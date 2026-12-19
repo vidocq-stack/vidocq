@@ -22,8 +22,11 @@ package io.vidocq.runtime.maven;
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.artifact.DefaultArtifact;
 import org.apache.maven.artifact.handler.DefaultArtifactHandler;
+import org.apache.maven.model.Build;
 import org.apache.maven.model.Model;
+import org.apache.maven.model.Plugin;
 import org.apache.maven.project.MavenProject;
+import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -35,6 +38,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * Surefire puts on the module path only the dependencies the application module requires: a runtime dependency
@@ -125,5 +129,105 @@ class VidocqTestPathMojoTest {
         assertEquals(String.join(File.pathSeparator, copy.toString(), "/m2/core.jar"),
                 VidocqTestPathMojo.runtimePath(List.of(artifact("books", Artifact.SCOPE_COMPILE, "jar"),
                         artifact("core", Artifact.SCOPE_COMPILE, "jar")), build));
+    }
+
+    /** A project whose Surefire runs on the class path, with JaCoCo's agent in {@code argLine}. */
+    private static MavenProject onTheClassPath(Xpp3Dom surefireConfiguration) {
+        Model model = new Model();
+        model.setBuild(new Build());
+        Plugin surefire = new Plugin();
+        surefire.setGroupId("org.apache.maven.plugins");
+        surefire.setArtifactId("maven-surefire-plugin");
+        surefire.setConfiguration(surefireConfiguration);
+        model.getBuild().addPlugin(surefire);
+        model.getProperties().setProperty("surefire.useModulePath", "false");
+        model.getProperties().setProperty("argLine", "-javaagent:jacoco.jar");
+        MavenProject project = new MavenProject(model);
+        project.setArtifacts(new LinkedHashSet<>(List.of(artifact("core", Artifact.SCOPE_COMPILE, "jar"),
+                artifact("junit", Artifact.SCOPE_TEST, "jar"))));
+        return project;
+    }
+
+    private static VidocqTestPathMojo mojo(MavenProject project, Path build, boolean descriptor) throws Exception {
+        Path classes = Files.createDirectories(build.resolve("classes"));
+        if (descriptor) {
+            Files.writeString(classes.resolve("module-info.class"), "a descriptor");
+        }
+        VidocqTestPathMojo mojo = new VidocqTestPathMojo();
+        mojo.project = project;
+        mojo.buildDirectory = build.toFile();
+        mojo.outputDirectory = classes.toFile();
+        return mojo;
+    }
+
+    /**
+     * Surefire runs the tests on the class path: the libraries go on the module path of the test JVM, after the
+     * {@code argLine} of the build, and leave the class path, so that the application module is resolved only in the
+     * layer of the in-process {@code @VidocqTest} (BUG-20261219-60).
+     */
+    @Test
+    void onTheClassPathTheLibrariesGetAModulePathOfTheirOwn(@TempDir Path build) throws Exception {
+        MavenProject project = onTheClassPath(null);
+
+        mojo(project, build, true).execute();
+
+        assertEquals("-javaagent:jacoco.jar --module-path /m2/core.jar --add-modules ALL-MODULE-PATH",
+                project.getProperties().getProperty("argLine"));
+        assertEquals("org.dep:core", project.getProperties().getProperty("maven.test.dependency.excludes"));
+    }
+
+    /** Surefire on the module path puts the module there itself: the argument line stays the build's. */
+    @Test
+    void onTheModulePathTheArgLineStays(@TempDir Path build) throws Exception {
+        MavenProject project = onTheClassPath(null);
+        project.getProperties().setProperty("surefire.useModulePath", "true");
+
+        mojo(project, build, true).execute();
+
+        assertEquals("-javaagent:jacoco.jar", project.getProperties().getProperty("argLine"));
+        assertNull(project.getProperties().getProperty("maven.test.dependency.excludes"));
+    }
+
+    /** A module without a descriptor runs on the class path as it always did. */
+    @Test
+    void withoutADescriptorTheArgLineStays(@TempDir Path build) throws Exception {
+        MavenProject project = onTheClassPath(null);
+
+        mojo(project, build, false).execute();
+
+        assertEquals("-javaagent:jacoco.jar", project.getProperties().getProperty("argLine"));
+    }
+
+    /** An {@code <argLine>} without {@code @{argLine}} cannot carry it: the libraries stay on the class path. */
+    @Test
+    void anArgLineThatCannotCarryItLeavesTheLibrariesOnTheClassPath(@TempDir Path build) throws Exception {
+        Xpp3Dom configuration = new Xpp3Dom("configuration");
+        Xpp3Dom argLine = new Xpp3Dom("argLine");
+        argLine.setValue("-Xmx1g");
+        configuration.addChild(argLine);
+        MavenProject project = onTheClassPath(configuration);
+
+        mojo(project, build, true).execute();
+
+        assertEquals("-javaagent:jacoco.jar", project.getProperties().getProperty("argLine"));
+        assertNull(project.getProperties().getProperty("maven.test.dependency.excludes"));
+    }
+
+    /** The dependency excludes the project configures are its own: the module path still goes in. */
+    @Test
+    void theExcludesOfTheProjectAreLeftAlone(@TempDir Path build) throws Exception {
+        Xpp3Dom configuration = new Xpp3Dom("configuration");
+        Xpp3Dom excludes = new Xpp3Dom("classpathDependencyExcludes");
+        Xpp3Dom one = new Xpp3Dom("classpathDependencyExclude");
+        one.setValue("org.other:x");
+        excludes.addChild(one);
+        configuration.addChild(excludes);
+        MavenProject project = onTheClassPath(configuration);
+
+        mojo(project, build, true).execute();
+
+        assertEquals("-javaagent:jacoco.jar --module-path /m2/core.jar --add-modules ALL-MODULE-PATH",
+                project.getProperties().getProperty("argLine"));
+        assertNull(project.getProperties().getProperty("maven.test.dependency.excludes"));
     }
 }

@@ -20,6 +20,7 @@
 package io.vidocq.runtime.maven;
 
 import org.apache.maven.artifact.Artifact;
+import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
@@ -35,6 +36,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Properties;
 import java.util.Set;
 
 /**
@@ -47,6 +49,12 @@ import java.util.Set;
  *
  * <p>The same path goes to {@value #FILE} in the build directory: a test an IDE starts gets no property from
  * Surefire, and {@code vidocq-runtime-junit} reads the file then.</p>
+ *
+ * <p>When Surefire runs the tests of a module that has a descriptor on the class path ({@code useModulePath} false,
+ * as {@code vidocq-runtime-parent} sets it), the goal also adds the module path of those jars to the {@code argLine}
+ * property, which Surefire's {@code @{argLine}} reads, and leaves them off the class path
+ * ({@code maven.test.dependency.excludes}): the libraries are named modules of the test JVM, and the application
+ * module, off its module path, is only in the layer of the in-process {@code @VidocqTest} (BUG-20261219-60).</p>
  *
  * <p>Bound to {@code process-test-classes} by {@code vidocq-runtime-parent}.</p>
  */
@@ -70,6 +78,12 @@ public class VidocqTestPathMojo extends AbstractMojo {
     @Parameter(defaultValue = "${project.build.directory}", readonly = true)
     File buildDirectory;
 
+    @Parameter(defaultValue = "${project.build.outputDirectory}", readonly = true)
+    File outputDirectory;
+
+    @Parameter(defaultValue = "${session}", readonly = true)
+    MavenSession session;
+
     @Override
     public void execute() throws MojoExecutionException {
         if (PomModule.skipped(project, "test-path", getLog())) {
@@ -85,6 +99,36 @@ public class VidocqTestPathMojo extends AbstractMojo {
         } catch (IOException e) {
             throw new MojoExecutionException("Could not write " + file, e);
         }
+        if (outputDirectory != null && Files.isRegularFile(outputDirectory.toPath().resolve("module-info.class"))) {
+            handOverTheModulePath(path);
+        }
+    }
+
+    /** The module path of the libraries in {@code argLine}, when Surefire runs the tests on the class path. */
+    private void handOverTheModulePath(String path) {
+        var surefire = project.getPlugin(TestModulePath.SUREFIRE);
+        Properties user = session == null ? new Properties() : session.getUserProperties();
+        Properties properties = project.getProperties();
+        if (path.isEmpty() || !TestModulePath.onTheClassPath(surefire, user, properties)) {
+            return;
+        }
+        String blocked = TestModulePath.blocked(surefire, user);
+        if (blocked != null) {
+            getLog().warn("Vidocq test-path: " + blocked + ", so the tests do not get the module path of the"
+                    + " application's libraries, and an in-process @VidocqTest cannot build its layer. Write"
+                    + " <argLine>" + TestModulePath.LATE_ARG_LINE + " ...</argLine>, or run Surefire on the module path"
+                    + " (useModulePath true), where a provider of the application module is found twice.");
+            return;
+        }
+        properties.setProperty(TestModulePath.ARG_LINE,
+                TestModulePath.argLine(properties.getProperty(TestModulePath.ARG_LINE), path));
+        if (TestModulePath.excludesConfigured(surefire) || user.getProperty(TestModulePath.EXCLUDES_PROPERTY) != null) {
+            getLog().info("Vidocq test-path: Surefire's dependency excludes are the project's own; the libraries stay"
+                    + " on the class path too, behind their module.");
+            return;
+        }
+        properties.setProperty(TestModulePath.EXCLUDES_PROPERTY, TestModulePath.excludes(
+                properties.getProperty(TestModulePath.EXCLUDES_PROPERTY), project.getArtifacts()));
     }
 
     /**
@@ -95,11 +139,17 @@ public class VidocqTestPathMojo extends AbstractMojo {
         List<String> jars = new ArrayList<>();
         for (Artifact artifact : artifacts) {
             File file = artifact.getFile();
-            if (RUNTIME_SCOPES.contains(artifact.getScope()) && file != null && file.getName().endsWith(".jar")) {
+            if (onTheRuntimePath(artifact)) {
                 jars.add(EnrichedJars.isEnriched(buildDir, file.toPath())
                         ? EnrichedJars.resolve(buildDir, file.toPath()).toString() : file.getPath());
             }
         }
         return String.join(File.pathSeparator, jars);
+    }
+
+    /** Whether {@code artifact} is a jar of the compile or runtime scope, which the runtime path names. */
+    static boolean onTheRuntimePath(Artifact artifact) {
+        File file = artifact.getFile();
+        return RUNTIME_SCOPES.contains(artifact.getScope()) && file != null && file.getName().endsWith(".jar");
     }
 }

@@ -42,8 +42,8 @@ import java.util.function.Predicate;
  * the build {@code vidocq-runtime-parent} carries, where the model lacks it (Vidocq/vidocq#380): the Java release,
  * the source encoding, the compiler argument that turns the Vauban provides hint off, the six executions of the
  * plugin (the build identity, {@code build-info}, among them, where {@code git-commit-id-maven-plugin} does not write
- * it), the versions of the lifecycle plugins, the runtime path Surefire hands to the tests, and the m2e switch that runs
- * the annotation processors in Eclipse. What the model has, from the parent or from the application's own pom, is
+ * it), the versions of the lifecycle plugins, the runtime path Surefire hands to the tests, the class path Surefire
+ * runs them on, and the m2e switch that runs the annotation processors in Eclipse. What the model has, from the parent or from the application's own pom, is
  * kept as it is: an execution is told by its goal, whatever its id and phase, and a release by the properties or the
  * compiler configuration.
  *
@@ -69,6 +69,12 @@ final class ApplicationBuild {
     static final String M2E_APT_MODE = "jdt_apt";
     /** Empty, as in the parent: Surefire's {@code @{argLine}} needs the property to exist. */
     static final String ARG_LINE = "argLine";
+    /**
+     * {@code false}, as in the parent: Surefire runs the tests on the class path, and {@code vidocq:test-path} gives the
+     * test JVM the libraries' module path, without the application's outputs (BUG-20261219-60).
+     */
+    static final String USE_MODULE_PATH = "surefire.useModulePath";
+    static final String CLASS_PATH = "false";
     /**
      * The key under which the participant leaves what it added to a project ({@code MavenProject.getContextValue}),
      * the list {@link #complete} returns: {@code vidocq:checkpom} reads it to ask the pom for what an IDE reads there.
@@ -159,6 +165,10 @@ final class ApplicationBuild {
         if (!model.getProperties().containsKey(ARG_LINE)) {
             model.getProperties().setProperty(ARG_LINE, "");
             added.add(propertyNote(ARG_LINE, ""));
+        }
+        if (!model.getProperties().containsKey(USE_MODULE_PATH)) {
+            model.getProperties().setProperty(USE_MODULE_PATH, CLASS_PATH);
+            added.add(propertyNote(USE_MODULE_PATH, CLASS_PATH));
         }
         return List.copyOf(added);
     }

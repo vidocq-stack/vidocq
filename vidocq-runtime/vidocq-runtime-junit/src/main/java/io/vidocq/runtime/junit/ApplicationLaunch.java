@@ -340,7 +340,8 @@ final class ApplicationLaunch {
 
     /**
      * The module to start: the one {@code @VidocqIntegrationTest(module)} names, else the module of the test class,
-     * which Surefire and the IDEs patch into the application module, else {@code -Dvidocq.mainModule}.
+     * which an IDE patches into the application module, else the module the main output holds ({@link #moduleOf}):
+     * Surefire runs the tests on the class path, else {@code -Dvidocq.mainModule}.
      */
     static String module(String declared, String testClassModule, String mainModuleProperty) {
         if (declared != null && !declared.isBlank()) {
@@ -357,25 +358,49 @@ final class ApplicationLaunch {
                 + " -Dvidocq.mainModule.");
     }
 
-    /**
-     * The module path of the tests ({@code jdk.module.path}), which the application runs on, followed by the
-     * entries of {@code runtimePath} it does not hold yet. An entry of {@code runtimePath} under
-     * {@code vidocq-enriched/}, the copy {@code vidocq:generate} wrote of a dependency, replaces the jar of the same
-     * file name.
-     */
+    /** The name of the module {@code output}, a build output, holds; {@code null} without one, or a descriptor. */
+    static String moduleOf(Path output) {
+        if (output == null || !Files.isRegularFile(output.resolve("module-info.class"))) {
+            return null;
+        }
+        return ModuleFinder.of(output).findAll().stream()
+                .map(reference -> reference.descriptor().name())
+                .findFirst()
+                .orElse(null);
+    }
+
+    /** {@link #modulePath(String, String, Path)} without a main output. */
     static String modulePath(String jdkModulePath, String runtimePath) {
-        if (jdkModulePath == null || jdkModulePath.isBlank()) {
-            throw new IllegalStateException("@VidocqIntegrationTest starts the application from the module path of the"
-                    + " tests, and they run on the class path: give the application a module-info.java, and leave"
-                    + " Surefire's useModulePath on.");
+        return modulePath(jdkModulePath, runtimePath, null);
+    }
+
+    /**
+     * The module path of the tests ({@code jdk.module.path}), which the application runs on, after the main output of
+     * the application when it does not hold it, followed by the entries of {@code runtimePath} it does not hold yet. An
+     * entry of {@code runtimePath} under {@code vidocq-enriched/}, the copy {@code vidocq:generate} wrote of a
+     * dependency, replaces the jar of the same file name.
+     *
+     * <p>An IDE puts the main output on the module path of the tests. Surefire, under {@code vidocq-runtime-parent},
+     * runs them on the class path, and the module path {@code vidocq:test-path} gives the test JVM holds the libraries
+     * only: the application module stays off it, so that the JVM does not resolve it into the boot layer
+     * (BUG-20261219-60).</p>
+     */
+    static String modulePath(String jdkModulePath, String runtimePath, Path mainOutput) {
+        boolean noModulePath = jdkModulePath == null || jdkModulePath.isBlank();
+        if (noModulePath && mainOutput == null) {
+            throw new IllegalStateException("@VidocqIntegrationTest starts the application module from the build"
+                    + " output next to the tests, and found none: give the application a module-info.java, and run"
+                    + " the tests from target/test-classes next to target/classes.");
         }
-        if (runtimePath == null || runtimePath.isBlank()) {
-            return jdkModulePath;
-        }
-        List<String> runtime = List.of(runtimePath.split(File.pathSeparator)).stream()
-                .filter(entry -> !entry.isBlank()).toList();
+        List<String> runtime = runtimePath == null ? List.of() : List.of(runtimePath.split(File.pathSeparator))
+                .stream().filter(entry -> !entry.isBlank()).toList();
         Set<String> entries = new LinkedHashSet<>();
-        for (String entry : jdkModulePath.split(File.pathSeparator, -1)) {
+        List<String> tests = noModulePath ? List.of() : List.of(jdkModulePath.split(File.pathSeparator, -1));
+        if (mainOutput != null && tests.stream().filter(entry -> !entry.isBlank())
+                .noneMatch(entry -> Path.of(entry).equals(mainOutput))) {
+            entries.add(mainOutput.toString());
+        }
+        for (String entry : tests) {
             if (entry.isBlank()) {
                 continue; // an empty entry names no module, as for runtimePath
             }

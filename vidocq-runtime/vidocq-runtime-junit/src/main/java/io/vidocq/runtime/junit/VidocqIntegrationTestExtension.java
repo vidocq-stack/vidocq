@@ -96,11 +96,17 @@ public final class VidocqIntegrationTestExtension implements BeforeAllCallback, 
 
     private static VidocqApplication start(Class<?> testClass) {
         Settings settings = Settings.of(testClass);
-        String module = ApplicationLaunch.module(settings.module(), testClass.getModule().getName(),
+        Path testClasses = ApplicationLaunch.classesOf(testClass.getProtectionDomain().getCodeSource());
+        // Surefire runs the tests on the class path: the main output is off the module path of the tests
+        Path mainOutput = testClass.getModule().isNamed() || testClasses == null ? null
+                : TestLayerFacade.mainRoot(testClasses).orElse(null);
+        String mainOutputModule = ApplicationLaunch.moduleOf(mainOutput);
+        String module = ApplicationLaunch.module(settings.module(),
+                testClass.getModule().isNamed() ? testClass.getModule().getName() : mainOutputModule,
                 System.getProperty("vidocq.mainModule"));
         String modulePath = ApplicationLaunch.modulePath(System.getProperty("jdk.module.path"),
                 ApplicationLaunch.runtimePath(System.getProperty(ApplicationLaunch.RUNTIME_PATH_PROPERTY),
-                        ApplicationLaunch.classesOf(testClass.getProtectionDomain().getCodeSource())));
+                        testClasses), module.equals(mainOutputModule) ? mainOutput : null);
         List<String> properties = ApplicationLaunch.properties(
                 ApplicationLaunch.devServiceProperties(System.getProperties()),
                 settings.properties().toArray(String[]::new));

@@ -134,11 +134,11 @@ class ApplicationBuildTest {
     /**
      * The release IntelliJ reads from the pom, the encoding, the switch that runs the processors in Eclipse, and the
      * empty {@code argLine} that {@code @{argLine}} in Surefire's configuration needs (Mockito's agent for
-     * {@code @InjectMock}).
+     * {@code @InjectMock}), and the tests on the class path (BUG-20261219-60).
      */
     @ParameterizedTest
     @CsvSource({"maven.compiler.release, 25", "project.build.sourceEncoding, UTF-8", "m2e.apt.activation, jdt_apt",
-            "argLine, ''"})
+            "argLine, ''", "surefire.useModulePath, false"})
     void aPropertyTheProjectDoesNotSetGetsTheParentsValue(String property, String value) {
         Model model = application();
 
@@ -238,14 +238,26 @@ class ApplicationBuildTest {
         assertEquals(List.of(), added.stream().filter(note -> note.contains("sourceEncoding")).toList());
     }
 
+    /** A project that keeps Surefire on the module path keeps it there: its own provider is then found twice. */
+    @Test
+    void aModulePathTheProjectAsksForIsKept() {
+        Model model = application();
+        model.getProperties().setProperty("surefire.useModulePath", "true");
+
+        List<String> added = ApplicationBuild.complete(model);
+
+        assertEquals("true", model.getProperties().getProperty("surefire.useModulePath"));
+        assertEquals(List.of(), added.stream().filter(note -> note.contains("useModulePath")).toList());
+    }
+
     /** The model of an application under vidocq-runtime-parent already has all of it: nothing changes. */
     @Test
     void aProjectWithTheParentSeesNoChange() {
         Model model = application();
         List<String> firstPass = ApplicationBuild.complete(model);
         // Seven executions, the release, the encoding, the compiler argument, the Surefire property, the m2e switch,
-        // the empty argLine, two versions.
-        assertEquals(15, firstPass.size(), firstPass.toString());
+        // the empty argLine, the class path of the tests, two versions.
+        assertEquals(16, firstPass.size(), firstPass.toString());
 
         List<String> secondPass = ApplicationBuild.complete(model);
 

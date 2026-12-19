@@ -97,6 +97,7 @@ class ApplicationBuildParentAlignmentTest {
         assertEquals(ApplicationBuild.UTF_8, parent.getProperties().getProperty(ApplicationBuild.SOURCE_ENCODING));
         assertEquals(ApplicationBuild.M2E_APT_MODE, parent.getProperties().getProperty(ApplicationBuild.M2E_APT));
         assertEquals("", parent.getProperties().getProperty(ApplicationBuild.ARG_LINE));
+        assertEquals(ApplicationBuild.CLASS_PATH, parent.getProperties().getProperty(ApplicationBuild.USE_MODULE_PATH));
     }
 
     @Test
