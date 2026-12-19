@@ -101,7 +101,7 @@ final class PointerPath implements JsonString {
 
     /** {@link JsonString#equals}: any string of the same text. */
     @Override public boolean equals(Object o) {
-        return o == this || o instanceof JsonString other && getString().equals(other.getString());
+        return o == this || (o instanceof JsonString other && getString().equals(other.getString()));
     }
 
     @Override public int hashCode() {
