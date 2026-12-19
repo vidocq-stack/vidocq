@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * What the console remembers from one boot to the next within a JVM: the dev reload loop boots the application
  * again and creates a new console each time, but this module stays in the boot layer, so one instance,
- * {@link #JVM}, outlives every boot. It holds two plain values, never an object of the application, which would
+ * {@link #JVM}, outlives every boot. It holds three plain values, never an object of the application, which would
  * keep a previous application in memory.
  */
 final class ConsoleMemory {
@@ -35,6 +35,7 @@ final class ConsoleMemory {
 
     private final AtomicReference<String> printedUrl = new AtomicReference<>();
     private final AtomicInteger boundPort = new AtomicInteger();
+    private final AtomicReference<String> actionToken = new AtomicReference<>();
 
     /**
      * Records that a boot listens at {@code url}, and says whether to print it: on the first boot of the JVM, and on
@@ -59,5 +60,14 @@ final class ConsoleMemory {
     /** Records the port a boot bound. */
     void bound(int port) {
         boundPort.set(port);
+    }
+
+    /**
+     * The action token of this JVM, drawn on the first call ({@link ConsoleActions#newToken()}) and the same for every
+     * later boot: the page reads it from its own document, once, when it loads, so an open tab keeps running actions
+     * across a dev reload instead of having to be reloaded for a new token.
+     */
+    String actionToken() {
+        return actionToken.updateAndGet(token -> token != null ? token : ConsoleActions.newToken());
     }
 }

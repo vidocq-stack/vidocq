@@ -225,3 +225,34 @@ applies only where the token cannot be a credential, which keeps the loopback as
 
 Left open: the console speaks plain HTTP, so the secret crosses the network in clear, and there is no attempt limit
 beyond the strength of the secret the developer chose.
+
+## Amendment 4 (2026-12-19) — the token in the page's document, never in the snapshot
+
+* Status: Accepted
+
+On the loopback, check 4 still rested on a token that `GET /api/snapshot` handed to whoever passed `HostGuard`, with
+no credential: one read of a data endpoint by any local client, another user of the machine included, was enough to
+run every action, SQL that commits among them.
+
+* **The snapshot carries no token**, on the loopback as anywhere; nor does any other data endpoint. It still says
+  `"actionAccess": "token"`.
+* **The page's HTML document carries it**: `/` and `/index.html` are served by the console itself, the template
+  `index.html` with `<meta name="vidocq-console-token" content="…">` first in its `<head>`, on the loopback of a dev
+  boot only. The page's script reads it once, from the DOM. No inline script: the policy stays `default-src 'self'`.
+* **The document is protected**: `Cache-Control: no-store`, `X-Frame-Options: DENY`, and
+  `Content-Security-Policy: default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`; no
+  `ETag` nor `Last-Modified` to revalidate a copy with.
+* **The document goes to a page load only**: after the `Host` check, a request whose `Sec-Fetch-Dest` is not
+  `document` or whose `Sec-Fetch-Mode` is not `navigate`, when sent, gets `403`. A client that sends neither, an
+  older browser or a program, is let in as before.
+* **The token is drawn once per JVM**, kept in the console's memory across dev reloads: the page reads it only when
+  it loads, and an open tab must keep working after a reload, as the port of `vidocq.devconsole.port=0` does.
+* **`/mcp` and `GET /api/language/*` are unchanged**, as amendment 3 decided: they only read.
+
+This raises the cost of getting the token; it is no authentication. A program on the machine downloads the document
+as a browser does and reads the token in it. The perimeter on the loopback stays "whoever can reach the console on
+the machine", which `dev-console.adoc` now says in so many words.
+
+Considered: a token file readable by the developer only, or a launch URL with the token in its fragment, printed by
+the plugin (a real per-user credential, but a new step at every start and a change to how the console is opened, left
+to a later decision); a token on every request, the snapshot included (the same, and it closes the reads too).

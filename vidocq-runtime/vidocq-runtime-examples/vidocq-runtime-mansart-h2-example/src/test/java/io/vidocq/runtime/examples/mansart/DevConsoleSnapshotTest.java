@@ -211,7 +211,7 @@ class DevConsoleSnapshotTest {
         List<?> actions = (List<?>) panel("migration").get("actions");
         assertEquals(List.of("migrate", "clean-and-migrate"),
                 actions.stream().map(a -> ((Map<?, ?>) a).get("id")).toList());
-        String token = (String) ((Map<?, ?>) snapshot.get("console")).get("actionToken");
+        String token = actionToken();
 
         String migrated = postAction("migration/migrate", token, "{\"datasource\":\"default\"}");
         String refused = postAction("migration/clean-and-migrate", token, "{\"datasource\":\"default\"}");
@@ -246,7 +246,7 @@ class DevConsoleSnapshotTest {
                 .filter(a -> "m.product-repository.find-by-id".equals(a.get("id"))).findFirst()
                 .orElseGet(() -> fail("no findById action in " + actions));
         assertEquals("ProductRepository", findById.get("group"));
-        String token = (String) ((Map<?, ?>) snapshot.get("console")).get("actionToken");
+        String token = actionToken();
 
         Map<?, ?> espresso = runProducts(token, "find-by-id", "{\"id\":1}", null);
         assertEquals("1 row", espresso.get("result"));
@@ -283,7 +283,7 @@ class DevConsoleSnapshotTest {
                 .filter(a -> "jdql.query".equals(a.get("id"))).findFirst()
                 .orElseGet(() -> fail("no JDQL query action in " + actions));
         assertEquals("JDQL", query.get("group"));
-        String token = (String) ((Map<?, ?>) snapshot.get("console")).get("actionToken");
+        String token = actionToken();
 
         Map<?, ?> dear = runJdql(token, "query",
                 "{\"query\":\"FROM Product WHERE price > :min ORDER BY name\",\"params\":{\"min\":3}}", null);
@@ -311,7 +311,7 @@ class DevConsoleSnapshotTest {
         List<?> actions = (List<?>) panel("mansart-data").get("actions");
         List<?> ids = actions.stream().map(a -> ((Map<?, ?>) a).get("id")).toList();
         assertTrue(ids.containsAll(List.of("jdql.export", "jdql.import")), "the CSV actions: " + ids);
-        String token = (String) ((Map<?, ?>) snapshot.get("console")).get("actionToken");
+        String token = actionToken();
 
         Map<?, ?> export = runCsv(token, "export", Map.of("query", "FROM Product WHERE id <= 3 ORDER BY id"), null);
         assertEquals("text/csv", export.get("contentType"));
@@ -405,7 +405,7 @@ class DevConsoleSnapshotTest {
     }
 
     /**
-     * Sends the console an action request as its own page does: JSON, its own {@code Origin}, the token of the boot.
+     * Sends the console an action request as its own page does: JSON, its own {@code Origin}, the token of its document.
      * {@code Origin} is a restricted header of {@link HttpURLConnection}: the surefire configuration lets it through.
      *
      * @return the body of the answer, which must be 200
@@ -432,6 +432,14 @@ class DevConsoleSnapshotTest {
         } finally {
             connection.disconnect();
         }
+    }
+
+    /** The action token, as the page reads it: from its own document, never from the snapshot. */
+    private static String actionToken() throws IOException {
+        String page = get(consoleUrl(), "text/html");
+        Matcher meta = Pattern.compile("<meta name=\"vidocq-console-token\" content=\"([0-9a-f]+)\">").matcher(page);
+        assertTrue(meta.find(), page);
+        return meta.group(1);
     }
 
     /** The URL the console logged. */

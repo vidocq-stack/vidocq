@@ -44,8 +44,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * The actions of a dev boot whose console listens on an address that is not a loopback one. There, the {@code Host}
  * check lets in any IP address, and a client that is no browser sets whatever {@code Origin} it likes: the snapshot,
- * which needs no credential, must not hand it a credential that runs an action. Actions are off until
- * {@value DevConsoleSettings#SECRET_KEY} is set, then need that secret instead of the per-boot token.
+ * which needs no credential, and the page must not hand it a credential that runs an action. Actions are off until
+ * {@value DevConsoleSettings#SECRET_KEY} is set, then need that secret instead of the token.
  */
 class ConsoleActionsOnTheNetworkTest {
 
@@ -119,10 +119,12 @@ class ConsoleActionsOnTheNetworkTest {
 
         Map<String, Object> console = consoleRead(HOST);
         Object read = console.get("actionToken");
+        String document = body(handler.handle(FakeRequest.get("/", HOST)));
         Response response = post(HOST, ORIGIN,
                 Map.of(ConsoleActions.TOKEN_HEADER, read == null ? TOKEN : (String) read));
 
         assertNull(read, "the snapshot hands no credential to whoever reaches the console");
+        assertFalse(document.contains(TOKEN), "nor does the page");
         assertEquals(403, response.status().code(), body(response));
         assertEquals(List.of(), panel.runs);
     }
@@ -201,11 +203,12 @@ class ConsoleActionsOnTheNetworkTest {
         dev("127.0.0.1", SECRET);
 
         Map<String, Object> console = consoleRead("127.0.0.1:8888");
-        Response ran = post("127.0.0.1:8888", "http://127.0.0.1:8888",
-                Map.of(ConsoleActions.TOKEN_HEADER, (String) console.get("actionToken")));
+        String document = body(handler.handle(FakeRequest.get("/", "127.0.0.1:8888")));
+        Response ran = post("127.0.0.1:8888", "http://127.0.0.1:8888", Map.of(ConsoleActions.TOKEN_HEADER, TOKEN));
 
         assertEquals("token", console.get("actionAccess"));
-        assertEquals(TOKEN, console.get("actionToken"));
+        assertFalse(console.containsKey("actionToken"), "the snapshot never carries it");
+        assertTrue(document.contains("<meta name=\"vidocq-console-token\" content=\"" + TOKEN + "\">"), document);
         assertEquals(200, ran.status().code(), body(ran));
         assertEquals(List.of(Map.of()), panel.runs);
     }

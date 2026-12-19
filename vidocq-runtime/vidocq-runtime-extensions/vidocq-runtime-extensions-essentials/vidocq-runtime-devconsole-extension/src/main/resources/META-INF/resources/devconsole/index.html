@@ -20,7 +20,8 @@
 
     The Vidocq dev console. Plain HTML, one stylesheet and one ES module, console.js, which imports the code
     editor's editor.js and editor-core.js, all served by the console itself: no build step, nothing loaded from
-    another site. console.js polls api/snapshot and draws it.
+    another site. console.js polls api/snapshot and draws it. In a dev launch on the loopback, the console writes the
+    action token first in the head, a meta named vidocq-console-token: the snapshot never carries it.
 
 -->
 <!doctype html>

@@ -51,6 +51,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -617,8 +619,12 @@ class DevConsoleExtensionTest {
 
         Map<String, Object> console = (Map<String, Object>) Json.object(get(url(port) + "api/snapshot").body())
                 .get("console");
-        String token = (String) console.get("actionToken");
-        assertTrue(token != null && token.matches("[0-9a-f]{64}"), String.valueOf(token));
+        assertFalse(console.containsKey("actionToken"), "the snapshot never carries it");
+        Matcher meta = Pattern.compile("<meta name=\"vidocq-console-token\" content=\"([0-9a-f]{64})\">")
+                .matcher(get(url(port)).body());
+        assertTrue(meta.find(), "the page's document carries it");
+        String token = meta.group(1);
+        assertEquals(memory.actionToken(), token, "the token of the JVM, the same after a dev reload");
         assertEquals("token", console.get("actionAccess"), "on the loopback, the token is the whole credential");
 
         String own = "http://127.0.0.1:" + port;

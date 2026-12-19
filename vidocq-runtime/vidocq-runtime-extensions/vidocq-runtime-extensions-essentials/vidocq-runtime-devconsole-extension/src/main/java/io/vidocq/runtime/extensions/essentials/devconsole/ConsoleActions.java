@@ -48,7 +48,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.LongSupplier;
 
 /**
- * The actions of one dev boot (ADR 0001): the per-boot token the page sends back, the checks of a request that
+ * The actions of one dev boot (ADR 0001): the token the page sends back, the checks of a request that
  * {@link ConsoleHandler} leaves to it, the run itself and the last outcome of each action. Exists in a
  * {@code dev} launch only: outside it the console has none, and its handler no action endpoint.
  *
@@ -79,7 +79,7 @@ final class ConsoleActions {
 
     /** The prefix of an action's path: {@code /api/action/<panel>/<action>}. */
     static final String PATH_PREFIX = "/api/action/";
-    /** The header that carries the per-boot token. */
+    /** The header that carries the token. */
     static final String TOKEN_HEADER = "X-Vidocq-Console-Token";
     /** The header that carries {@value DevConsoleSettings#SECRET_KEY}, on a console open to the network. */
     static final String SECRET_HEADER = "X-Vidocq-Console-Secret";
@@ -132,9 +132,9 @@ final class ConsoleActions {
     }
 
     /**
-     * The actions of a boot on the loopback, which the per-boot token guards.
+     * The actions of a boot on the loopback, which the token guards.
      *
-     * @param token     the token of this boot, as {@link #newToken()} draws it
+     * @param token     the token of this boot, hex digits, as {@link #newToken()} draws it
      * @param clock     the server's clock, in epoch milliseconds
      * @param timeLimit how long a request waits for its action
      */
@@ -143,7 +143,8 @@ final class ConsoleActions {
     }
 
     /**
-     * @param token     the token of this boot, as {@link #newToken()} draws it
+     * @param token     the token of this boot, hex digits, as {@link #newToken()} draws it (the JVM's, in
+     *                  {@link ConsoleMemory#actionToken()})
      * @param network   whether the console is open to the network ({@link HostGuard#openToTheNetwork()})
      * @param secret    {@value DevConsoleSettings#SECRET_KEY}, or {@code null} when it is not set; read on the
      *                  network only, never logged
@@ -171,14 +172,14 @@ final class ConsoleActions {
      * What an action request must carry to run, decided once per boot from where the console listens.
      *
      * <p>On the loopback, the {@code Host} and {@code Origin} checks keep every browser page but the console's own
-     * out, and the per-boot token, which the snapshot hands the page, keeps out a page of another site. Open to the
-     * network, the {@code Host} check lets in any IP address and a client that is no browser writes the
-     * {@code Origin} it likes: it would read the token from the snapshot as the page does. There, the credential is
-     * {@value DevConsoleSettings#SECRET_KEY}, which the developer types in the page once and which the snapshot never
-     * carries; without it, the actions are off.
+     * out, and the token, which only the page's {@linkplain ConsoleDocument document} carries, keeps out a page of
+     * another site. Open to the network, the {@code Host} check lets in any IP address and a client that is no
+     * browser writes the {@code Origin} it likes: it would read the token from the document as the page does. There,
+     * the credential is {@value DevConsoleSettings#SECRET_KEY}, which the developer types in the page once and which
+     * the console never hands out; without it, the actions are off. The snapshot carries no credential at all.
      */
     enum Access {
-        /** On the loopback: the per-boot token of the snapshot, as ADR 0001 decided. */
+        /** On the loopback: the token of the page's document (ADR 0001, amendment 4). */
         TOKEN("token"),
         /** Open to the network, a secret configured: that secret, in {@value ConsoleActions#SECRET_HEADER}. */
         SECRET("secret"),
@@ -227,7 +228,7 @@ final class ConsoleActions {
         return HexFormat.of().formatHex(bytes);
     }
 
-    /** The token of this boot, which the snapshot gives the page. */
+    /** The token of this boot, which the page's document carries ({@link ConsoleDocument}). */
     String token() {
         return token;
     }
