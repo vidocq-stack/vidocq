@@ -5,6 +5,28 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261219-20 — gRPC: the gzip inflate budget was per HTTP/2 connection only, so many connections multiplied the heap it bounds
+
+- **Date**: 2026-12-19
+- **Status**: FIXED on `fix/chappe-grpc-inflate-server-budget`
+- **Module**: `chappe-http` (`GrpcInflateBudget`, `GrpcServerInflateBudget`)
+- **Symptom**: each HTTP/2 connection could hold up to its own inflate budget (32 MiB) of inflated gRPC messages at
+  once, and a server accepts 1,000 connections per client address and 10,000 in all by default. A client with many
+  connections, each sending `grpc-encoding: gzip` messages of a few kilobytes that inflate to 4 MiB, and its handlers
+  slow to return (a response blocked on a closed send window), pinned about 32 MiB per connection: the heap grew with
+  the number of connections, with nothing to stop it.
+- **Minimal repro**: `GrpcServerInflateBudgetTest.connectionsWithinTheirOwnBudgetAreRefusedOncePastTheServerBudget`:
+  several connection budgets, each inflating below its own limit, together past what the server may hold; none was
+  refused.
+- **Cause**: the budget was an object of each connection (`Http2Connection`), and nothing counted what all the
+  connections held.
+- **Fix**: `GrpcServerInflateBudget`, one per process, which every connection budget also draws on: the room an
+  inflation may fill is reserved (atomically) before it starts, and the unused part given back, so that no two
+  connections spend the same room. A message past what the server has left ends its call with `RESOURCE_EXHAUSTED`,
+  as for the connection's budget, unless it inflates to 64 KiB or less. Default 256 MiB, eight connection budgets;
+  system property `io.vidocq.chappe.grpc.serverInflateBudget`, in bytes, read once, like the connection's
+  `io.vidocq.chappe.grpc.inflateBudget` it complements (neither is a `ServerConfig` setting).
+
 ## BUG-20261219-15 — TLS 1.3: a peer could send KeyUpdate messages without limit
 
 - **Date**: 2026-12-19

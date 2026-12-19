@@ -41,8 +41,9 @@ import java.util.concurrent.locks.ReentrantLock;
  * itself does not allocate past that bound either, whatever the number of streams.
  * <p>
  * What it does not bound: a message the application keeps after it read the next one, completed the call or
- * returned; the messages sent uncompressed, whose size is what the peer sends, not a multiple of it; and the number
- * of connections, each of which has a budget of its own.
+ * returned; and the messages sent uncompressed, whose size is what the peer sends, not a multiple of it. The
+ * number of connections is bounded through the {@linkplain GrpcServerInflateBudget budget of the whole server},
+ * which the calls of every connection also draw on.
  * <p>
  * The budget is 32 MiB, or the number of bytes in the system property {@value #LIMIT_PROPERTY}, read when a
  * connection starts; a value that is not a number of bytes, zero or more, keeps the default with a warning.
@@ -68,13 +69,14 @@ public final class GrpcInflateBudget {
     private static final AtomicReference<Setting> LAST_SETTING = new AtomicReference<>();
 
     private final long limit;
+    private final GrpcServerInflateBudget server;
     private final AtomicLong held = new AtomicLong();
     /** One inflation at a time: it sizes itself on the room left, which only a release can grow meanwhile. */
     private final ReentrantLock inflating = new ReentrantLock();
 
     /** The budget of a new connection: {@value #LIMIT_PROPERTY} as it is now, or 32 MiB. */
     public GrpcInflateBudget() {
-        this(limitFrom(System.getProperty(LIMIT_PROPERTY)));
+        this(limitFrom(System.getProperty(LIMIT_PROPERTY)), GrpcServerInflateBudget.shared());
     }
 
     /**
@@ -82,8 +84,18 @@ public final class GrpcInflateBudget {
      * @throws IllegalArgumentException if {@code limit} is negative
      */
     GrpcInflateBudget(long limit) {
+        this(limit, new GrpcServerInflateBudget(Long.MAX_VALUE / 2));
+    }
+
+    /**
+     * @param limit  the inflated bytes the calls of the connection may hold at once
+     * @param server the budget of the whole server, which the calls of the connection draw on too
+     * @throws IllegalArgumentException if {@code limit} is negative
+     */
+    GrpcInflateBudget(long limit, GrpcServerInflateBudget server) {
         if (limit < 0) throw new IllegalArgumentException("limit must be >= 0, got " + limit);
         this.limit = limit;
+        this.server = server;
     }
 
     /** The budget a value of {@value #LIMIT_PROPERTY} sets: the default when it is absent or not a byte count. */
@@ -132,27 +144,42 @@ public final class GrpcInflateBudget {
      */
     byte[] inflate(byte[] compressed, int maxMessageSize) throws IOException {
         inflating.lock();
+        long reserved = 0;
         try (var gz = new GzipMessageInputStream(new ByteArrayInputStream(compressed))) {
             long room = Math.max(0L, limit - held.get());
+            int floor = Math.min(SMALL_MESSAGE, maxMessageSize);
             // The room left, and a small message at least, never more than the message size limit.
-            int cap = Math.clamp(room, Math.min(SMALL_MESSAGE, maxMessageSize), maxMessageSize);
+            int connectionCap = Math.clamp(room, floor, maxMessageSize);
+            // What the server has left may be less: the room is reserved, so that no other connection takes it.
+            reserved = server.reserve(connectionCap, floor);
+            int cap = (int) reserved;
             byte[] message = gz.readNBytes(cap);
             if (gz.read() != -1) {
+                if (cap < connectionCap) {
+                    throw new GrpcMessageTooLargeException("gRPC message inflates past the " + cap
+                            + " bytes left of the server's inflate budget of " + server.limit() + " bytes");
+                }
                 throw cap == maxMessageSize
                         ? new GrpcMessageTooLargeException(maxMessageSize)
                         : new GrpcMessageTooLargeException("gRPC message inflates past the " + room
                                 + " bytes left of its connection's budget of " + limit + " bytes");
             }
+            server.give(reserved - message.length); // the message keeps its size, charged to the call
+            reserved = 0;
             held.addAndGet(message.length);
             return message;
         } finally {
+            server.give(reserved);
             inflating.unlock();
         }
     }
 
     /** Gives back {@code bytes} an {@link #inflate} charged. */
     void release(long bytes) {
-        if (bytes > 0) held.addAndGet(-bytes);
+        if (bytes > 0) {
+            held.addAndGet(-bytes);
+            server.give(bytes);
+        }
     }
 
     private record Setting(String raw, long limit) {}

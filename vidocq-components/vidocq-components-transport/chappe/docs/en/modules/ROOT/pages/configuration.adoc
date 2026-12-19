@@ -1235,6 +1235,10 @@ They apply however Chappe runs: in a Vidocq application, from a `main`, or with 
 | 32 MiB
 | How many bytes the gzip messages of one gRPC connection may take once decompressed, all calls together. <<inflate-budget-explained,Explanation>>
 
+| `io.vidocq.chappe.grpc.serverInflateBudget` [.tag-new]#NEW#
+| 256 MiB
+| How many bytes the gzip messages of all the gRPC connections of the server may take once decompressed, together. <<inflate-budget-explained,Explanation>>
+
 | `io.vidocq.chappe.http2.orphanedHandlersPerPeer` [.tag-new]#NEW#
 | `100`
 | How many handlers one client may leave running on HTTP/2 connections it closed. <<orphaned-handlers-explained,Explanation>>
@@ -1254,7 +1258,9 @@ They apply however Chappe runs: in a Vidocq application, from a `main`, or with 
 java -Dio.vidocq.chappe.grpc.inflateBudget=134217728 ...
 ----
 
-*What it does not cover.* Uncompressed messages, and the number of connections: each has its own budget. Details: xref:reference.adoc#request-body-limits[Request body limits].
+*The server-wide budget.* `io.vidocq.chappe.grpc.serverInflateBudget` bounds what the calls of all the connections hold together, 256 MiB by default, eight connection budgets: a client that opens many connections cannot make the server hold more than that, whatever the number. A call that does not fit in what the server has left ends with `RESOURCE_EXHAUSTED` too. Raise it with `-Dio.vidocq.chappe.grpc.serverInflateBudget=<bytes>` for a server with many busy gRPC clients and a large heap; it is read once.
+
+*What it does not cover.* Uncompressed messages. Details: xref:reference.adoc#request-body-limits[Request body limits].
 ====
 
 [#orphaned-handlers-explained%collapsible]
