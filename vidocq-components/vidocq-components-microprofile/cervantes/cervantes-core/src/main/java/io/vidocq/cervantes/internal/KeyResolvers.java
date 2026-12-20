@@ -74,15 +74,12 @@ public final class KeyResolvers {
      *
      * <p>For HTTP(S) URLs, loading is <em>lazy</em> so that the CDI producer
      * can be built before the server exposing the key is ready. The format (JWKS JSON
-     * or PEM) is detected at the first key resolution. The URL is re-read at
-     * detection time to capture rewrites performed by the TCK harness after
-     * server startup ({@code mp.jwt.verify.publickey.location} can be updated in
-     * system properties between the construction of the solver and the first request).</p>
+     * or PEM) is detected at the first key resolution, from the location given here:
+     * the value of MicroProfile Config at start, which nothing replaces later.</p>
      */
     public static KeyResolver fromLocation(String location, Optional<SignatureAlgorithm.Family> family) throws JwtValidationException {
         if (location.startsWith("http://") || location.startsWith("https://")) {
-            // Lazy auto-detect resolver: URL is re-read from system properties at detection time
-            // to capture port rewrites applied after server startup (TCK harness pattern). The transport is
+            // Lazy auto-detect resolver: the URL is fetched at the first key resolution. The transport is
             // checked now, so a refused location fails the start instead of every validation (CERV-012).
             JwksSource.checkTransport(URI.create(location), location);
             return new LazyHttpKeyResolver(location, family);
@@ -99,13 +96,13 @@ public final class KeyResolvers {
      * Lazy solver for HTTP(S) URLs: self-detect JWKS JSON or PEM at first access.
      * Memoizes the delegate resolver after detection to avoid fetching again.
      *
-     * <p>The location is re-read through the property system at each new detection (i.e. when the
-     * delegate is null) to capture rewrites performed by the harness after boot.</p>
+     * <p>The location is the one given at construction, read from MicroProfile Config at start: nothing
+     * replaces it later.</p>
      */
     private static final class LazyHttpKeyResolver implements KeyResolver {
 
-        /** The config key that holds the actual current URL (may change after rewrite). */
-        private final String initialLocation;
+        /** The configured URL of the key document. */
+        private final String location;
         private final Optional<SignatureAlgorithm.Family> family;
         /** How long a failed detection is refused before the next attempt. */
         private static final long BACKOFF_NANOS = java.util.concurrent.TimeUnit.SECONDS.toNanos(15);
@@ -118,8 +115,8 @@ public final class KeyResolvers {
         private boolean failed;
         private JwtValidationException failure;
 
-        LazyHttpKeyResolver(String initialLocation, Optional<SignatureAlgorithm.Family> family) {
-            this.initialLocation = initialLocation;
+        LazyHttpKeyResolver(String location, Optional<SignatureAlgorithm.Family> family) {
+            this.location = location;
             this.family = family;
         }
 
@@ -162,8 +159,6 @@ public final class KeyResolvers {
         }
 
         private KeyResolver detect() throws JwtValidationException {
-            // Re-read location from system property at detection time to capture post-startup rewrites.
-            String location = System.getProperty("mp.jwt.verify.publickey.location", initialLocation);
             JwksSource source = JwksSource.fromLocation(location);
             byte[] bytes = source.fetch();
             String content = new String(bytes, StandardCharsets.UTF_8).trim();

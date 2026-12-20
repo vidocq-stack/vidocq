@@ -135,9 +135,27 @@ public class CervantesJwtDeployableContainer implements DeployableContainer<Cerv
             throw new DeploymentException("Only WebArchive supported, got " + archive.getClass());
         }
 
-        // 1. Extract MP Config properties from archive and set as system properties
+        // Context path from the archive name, and the port the Chappe server takes at step 9: both are known
+        // before the container starts, so the configuration it reads at start already holds the right URLs.
+        String archiveName = war.getName();
+        String ctxName = archiveName == null ? "" : archiveName;
+        if (ctxName.endsWith(".war")) ctxName = ctxName.substring(0, ctxName.length() - 4);
+        String contextPath = ctxName.isEmpty() ? "/" : "/" + ctxName;
+        int port = findFreePort();
+
+        // 1. Extract MP Config properties from archive and set as system properties (Ravel reads them through
+        // its system property source). The TCK creates its deployment WARs with a hardcoded base URL
+        // (default http://localhost:8080/); mp.jwt.tck.jwks.baseURL, mp.jwt.verify.publickey.location and
+        // mp.jwt.decrypt.key.location are rewritten to the ephemeral port and context path
+        // (http://127.0.0.1:<port>/<ctxName>/) before the container starts: Cervantes reads the key locations
+        // from MicroProfile Config at start, and never again.
         Properties configProps = extractConfig(war);
         exportToSystemProperties(configProps);
+        String selfBaseUrl = "http://127.0.0.1:" + port + contextPath + "/";
+        System.setProperty("mp.jwt.tck.jwks.baseURL", selfBaseUrl);
+        exportedKeys.add("mp.jwt.tck.jwks.baseURL");
+        rewriteUrlSystemProperty("mp.jwt.verify.publickey.location", selfBaseUrl);
+        rewriteUrlSystemProperty("mp.jwt.decrypt.key.location", selfBaseUrl);
 
         // 2. Stop any existing Vauban container
         VaubanContainer existing = VaubanContainer.current();
@@ -177,11 +195,7 @@ public class CervantesJwtDeployableContainer implements DeployableContainer<Cerv
 
         VaubanContainer container = VaubanContainer.current();
 
-        // 5. Determine context path from archive name
-        String archiveName = war.getName();
-        String ctxName = archiveName == null ? "" : archiveName;
-        if (ctxName.endsWith(".war")) ctxName = ctxName.substring(0, ctxName.length() - 4);
-        String contextPath = ctxName.isEmpty() ? "/" : "/" + ctxName;
+        // 5. The context path was determined before the container started (above).
 
         // 6. Find Application class in archive (if any)
         Application application = null;
@@ -274,8 +288,7 @@ public class CervantesJwtDeployableContainer implements DeployableContainer<Cerv
             rootHandler = new ContextStrippingHandler(prefix, delegate);
         }
 
-        // 9. Start Chappe server on ephemeral port
-        int port = findFreePort();
+        // 9. Start Chappe server on the ephemeral port chosen before the container started
         Server server = Server.builder()
                 .host("127.0.0.1")
                 .port(port)
@@ -289,18 +302,6 @@ public class CervantesJwtDeployableContainer implements DeployableContainer<Cerv
                 + " contextPath=" + contextPath
                 + " applicationPath=" + applicationPath
                 + " stripPrefix=" + stripPrefix);
-
-        // Rewrite mp.jwt.tck.jwks.baseURL and any mp.jwt.verify.publickey.location / mp.jwt.decrypt.key.location
-        // that contain "http://localhost:8080/" to point at our actual ephemeral port + context path.
-        // The TCK creates deployment WARs with a hardcoded baseURL (default: http://localhost:8080/) before
-        // the container is started; we fix the system properties after starting so the lazy resolver sees
-        // the correct URL at request time.
-        // Base URL for self-referential key endpoints: http://127.0.0.1:<port>/<ctxName>/
-        String selfBaseUrl = "http://127.0.0.1:" + port + contextPath + "/";
-        System.setProperty("mp.jwt.tck.jwks.baseURL", selfBaseUrl);
-        exportedKeys.add("mp.jwt.tck.jwks.baseURL");
-        rewriteUrlSystemProperty("mp.jwt.verify.publickey.location", selfBaseUrl);
-        rewriteUrlSystemProperty("mp.jwt.decrypt.key.location", selfBaseUrl);
 
         // 10. Return ProtocolMetaData Servlet 3.0
         // contextRoot = WAR context path only (without applicationPath).

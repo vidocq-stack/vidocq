@@ -5,6 +5,39 @@ Entry format: `short id · date · symptom · minimal repro · cause hypothesis 
 
 ---
 
+## BUG-20261221-50 — An `http(s)://` key location is read again from a system property at the first token
+
+- **Opening date**: 2026-12-21
+- **Status**: fixed 2026-12-21
+
+### Symptom
+
+For an `http://` or `https://` `mp.jwt.verify.publickey.location`, the lazy resolver read the location again from the
+system property of the same name at the first token, and preferred it over the value MicroProfile Config had given
+at start. When a source of higher ordinal (a custom `ConfigSource`, the boot properties of a test start) or a
+`%profile.` key set another value, the keys came from the system property's address instead of the configured one.
+
+### Minimal repro
+
+`KeyResolversTest.httpLocation_isTheConfiguredOne_whateverTheSystemPropertySaysLater`: build the resolver with the
+URL of one server, then set `-Dmp.jwt.verify.publickey.location` to the URL of another server serving another key.
+The first token was checked with the other server's key, and the configured server was never called.
+
+### Cause
+
+`KeyResolvers.LazyHttpKeyResolver.detect` called `System.getProperty("mp.jwt.verify.publickey.location", …)`. It
+served the MicroProfile JWT TCK harness, which rewrote that system property to its ephemeral port after the container
+had started.
+
+### Fix
+
+The resolver fetches the location it was built with, the value of MicroProfile Config at start, and nothing else.
+The TCK harness (`CervantesJwtDeployableContainer`) now picks its port and rewrites the key locations in the
+configuration before the container starts. Behaviour change: a system property set after the start no longer
+changes the key location.
+
+---
+
 ## BUG-20261221-49 — The payload of a bearer token is parsed before its signature is checked
 
 - **Opening date**: 2026-12-21

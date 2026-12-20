@@ -143,15 +143,16 @@ class KeyResolversTest {
     }
 
     @Test
-    void httpLocation_isReReadFromTheSystemPropertyAtDetection() throws Exception {
+    void httpLocation_isTheConfiguredOne_whateverTheSystemPropertySaysLater() throws Exception {
         String previous = System.getProperty(LOCATION_PROPERTY);
-        try (TestHttpServer stale = new TestHttpServer(500, "stale");
-             TestHttpServer current = new TestHttpServer(200, pem(rsa.getPublic()))) {
-            KeyResolver resolver = KeyResolvers.fromLocation(stale.url(PEM_PATH), ANY);
-            System.setProperty(LOCATION_PROPERTY, current.url(PEM_PATH));
+        try (TestHttpServer configured = new TestHttpServer(200, pem(rsa.getPublic()));
+             TestHttpServer other = new TestHttpServer(200, pem(ec.getPublic()))) {
+            KeyResolver resolver = KeyResolvers.fromLocation(configured.url(PEM_PATH), ANY);
+            System.setProperty(LOCATION_PROPERTY, other.url(PEM_PATH));
 
             assertEquals(rsa.getPublic(), resolve(resolver, SignatureAlgorithm.RS256));
-            assertEquals(0, stale.requests());
+            assertEquals(1, configured.requests());
+            assertEquals(0, other.requests());
         } finally {
             if (previous == null) {
                 System.clearProperty(LOCATION_PROPERTY);

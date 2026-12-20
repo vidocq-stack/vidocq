@@ -84,7 +84,7 @@ Stack assembled by the runner:
 | Vauban (`io.vidocq.vauban.core`) in embedded mode — instantiated per Arquillian deployment
 
 | Arquillian container
-| `CervantesJwtDeployableContainer` — for each ShrinkWrap archive: extracts the bean classes, copies the archive's `META-INF/microprofile-config.properties` to system properties, starts Cassini + Chappe on a random port, rewrites `mp.jwt.verify.publickey.location=http://localhost:8080/…` to the actual ephemeral port
+| `CervantesJwtDeployableContainer` — for each ShrinkWrap archive: extracts the bean classes, picks a random port, copies the archive's `META-INF/microprofile-config.properties` to system properties and rewrites `mp.jwt.verify.publickey.location=http://localhost:8080/…` to that port, all before the container starts (Cervantes reads the key location from MicroProfile Config at start only), then starts Cassini + Chappe on that port
 
 | HTTP transport
 | Chappe (`io.vidocq.chappe.http`)
@@ -118,7 +118,7 @@ The TCK surfaced several gaps between the spec and the initial implementation; e
 | Component | Resolved gap
 
 | `KeyResolvers`
-| _Lazy_ HTTP load + PEM-vs-JWKS auto-detection on the same URL + URL re-read after the server starts (the port is only known after bind).
+| _Lazy_ HTTP load + PEM-vs-JWKS auto-detection on the same URL, fetched at the first token (the server that serves the key may start after the application).
 
 | `JwksSource`
 | Added `Accept: application/json` header (§9.2.2) + class-path resource resolution honoured.
