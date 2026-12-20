@@ -36,6 +36,7 @@ final class SchemaCleaner {
      * @param currentSchema the schema the connection works in
      * @param historyTable  the history table, which may live in another schema
      * @return the statements, to run in order; H2 drops everything, PostgreSQL drops and creates the current schema
+     * @throws IllegalStateException         for PostgreSQL when there is no current schema
      * @throws UnsupportedOperationException for any other database
      */
     static List<String> statements(String product, String currentSchema, String historyTable) {
@@ -43,6 +44,10 @@ final class SchemaCleaner {
             return List.of("DROP ALL OBJECTS");
         }
         if ("PostgreSQL".equalsIgnoreCase(product)) {
+            if (currentSchema == null) {
+                throw new IllegalStateException("vdsmlt cannot clean PostgreSQL: the connection has no current schema"
+                        + " to drop");
+            }
             String schema = "\"" + currentSchema.replace("\"", "\"\"") + "\"";
             return List.of("DROP SCHEMA " + schema + " CASCADE", "CREATE SCHEMA " + schema,
                     "DROP TABLE IF EXISTS " + historyTable);

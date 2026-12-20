@@ -118,10 +118,23 @@ public final class VdsmltSchemaMigrator implements SchemaMigrator {
         try (Connection c = ApplicationDrivers.connect(t.jdbcUrl(), t.username(), t.password(), loader)) {
             List<String> statements = SchemaCleaner.statements(c.getMetaData().getDatabaseProductName(),
                     c.getSchema(), table.name());
-            for (String sql : statements) {
-                try (Statement statement = c.createStatement()) {
-                    statement.execute(sql);
+            // one transaction where the database has transactional DDL (PostgreSQL): a failed CREATE SCHEMA must not
+            // leave the DROP SCHEMA done
+            c.setAutoCommit(false);
+            try {
+                for (String sql : statements) {
+                    try (Statement statement = c.createStatement()) {
+                        statement.execute(sql);
+                    }
                 }
+                c.commit();
+            } catch (SQLException e) {
+                try {
+                    c.rollback();
+                } catch (SQLException rollbackFailed) {
+                    e.addSuppressed(rollbackFailed);
+                }
+                throw e;
             }
         } catch (SQLException e) {
             throw new IllegalStateException("vdsmlt: datasource " + t.dataSourceName()

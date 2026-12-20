@@ -153,6 +153,13 @@ class VdsmltInfoCleanH2Test {
     }
 
     @Test
+    void cleanOfPostgresqlWithoutACurrentSchemaIsRefusedNotANullPointer() {
+        var e = assertThrows(IllegalStateException.class, () -> SchemaCleaner.statements("PostgreSQL", null, TABLE));
+
+        assertTrue(e.getMessage().contains("current schema"), e.getMessage());
+    }
+
+    @Test
     void cleanOfAnotherDatabaseIsNotSupported() {
         var e = assertThrows(UnsupportedOperationException.class,
                 () -> SchemaCleaner.statements("MySQL", "app", TABLE));

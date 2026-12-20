@@ -73,7 +73,7 @@ class VdsmltSchemaMigratorPostgresIT {
     @BeforeEach
     void emptySchema() throws SQLException {
         try (Connection c = connection(); var s = c.createStatement()) {
-            s.execute("DROP SCHEMA public CASCADE");
+            s.execute("DROP SCHEMA IF EXISTS public CASCADE");
             s.execute("CREATE SCHEMA public");
         }
     }
@@ -138,6 +138,38 @@ class VdsmltSchemaMigratorPostgresIT {
 
         assertEquals(0, scalar("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public'"));
         assertEquals(new MigrationResult(1, "1", false), migrate(scripts));
+    }
+
+    /**
+     * The datasource's user owns the schema but may not create one: the {@code CREATE SCHEMA} of a clean fails after
+     * the {@code DROP SCHEMA ... CASCADE}, which must not be left done.
+     */
+    @Test
+    @Timeout(240)
+    void aCleanWhoseCreateFailsDropsNothing() throws Exception {
+        try (Connection c = connection(); var s = c.createStatement()) {
+            s.execute("DROP ROLE IF EXISTS limited");
+            s.execute("CREATE ROLE limited LOGIN PASSWORD 'limited'");
+            s.execute("ALTER SCHEMA public OWNER TO limited");
+            s.execute("CREATE TABLE public.keep (id INT)");
+            s.execute("ALTER TABLE public.keep OWNER TO limited");
+        }
+        try {
+            MigrationTarget limited = new MigrationTarget("default", postgres.getJdbcUrl(), "limited", "limited",
+                    List.of(), false, false);
+
+            assertThrows(IllegalStateException.class,
+                    () -> new VdsmltSchemaMigrator().clean(limited, new Scripts().lister(), new Scripts().loader()));
+
+            assertEquals(1, scalar("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public'"
+                    + " AND table_name = 'keep'"), "the schema and its table are still there");
+        } finally {
+            try (Connection c = connection(); var s = c.createStatement()) {
+                s.execute("DROP SCHEMA IF EXISTS public CASCADE");
+                s.execute("CREATE SCHEMA public");
+                s.execute("DROP ROLE limited");
+            }
+        }
     }
 
     @Test
