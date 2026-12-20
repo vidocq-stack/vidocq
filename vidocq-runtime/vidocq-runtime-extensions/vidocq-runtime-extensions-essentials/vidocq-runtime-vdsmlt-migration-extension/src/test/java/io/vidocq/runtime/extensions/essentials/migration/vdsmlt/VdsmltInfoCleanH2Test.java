@@ -30,6 +30,7 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -56,7 +57,7 @@ class VdsmltInfoCleanH2Test {
         assertEquals(List.of(new Migration("1", "create", "SQL", "", "Pending"),
                 new Migration("2", "seed", "SQL", "", "Pending")), info.pending());
         assertEquals(0, count("SELECT COUNT(*) FROM information_schema.tables WHERE table_name = '"
-                + TABLE.toUpperCase() + "'"), "listing writes nothing");
+                + TABLE.toUpperCase(Locale.ROOT) + "'"), "listing writes nothing");
     }
 
     @Test

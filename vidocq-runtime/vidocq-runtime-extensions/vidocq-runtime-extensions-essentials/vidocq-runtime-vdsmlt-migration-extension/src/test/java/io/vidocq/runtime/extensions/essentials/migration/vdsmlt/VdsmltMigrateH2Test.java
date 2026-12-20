@@ -29,6 +29,7 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -180,7 +181,7 @@ class VdsmltMigrateH2Test {
         assertTrue(failure.getMessage().contains("V2__broken.sql"), failure.getMessage());
         assertTrue(failure.getMessage().contains("statement 2"), failure.getMessage());
         assertTrue(failure.getMessage().contains("INSERT INTO nowhere (id) VALUES (2)"), failure.getMessage());
-        assertTrue(failure.getMessage().toLowerCase().contains("nowhere"), "the driver's own message: "
+        assertTrue(failure.getMessage().toLowerCase(Locale.ROOT).contains("nowhere"), "the driver's own message: "
                 + failure.getMessage());
         assertEquals(List.of("1 create SUCCESS", "2 broken FAILED"), history(url));
         assertEquals(0, scalar(url, "SELECT COUNT(*) FROM item"), "the statement before the failure is rolled back");
@@ -217,7 +218,7 @@ class VdsmltMigrateH2Test {
         assertEquals(1, scalar(url, "SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'HISTORY'"
                 + " AND table_schema = 'APP'"));
         assertEquals(0, scalar(url, "SELECT COUNT(*) FROM information_schema.tables WHERE table_name = '"
-                + TABLE.toUpperCase() + "'"));
+                + TABLE.toUpperCase(Locale.ROOT) + "'"));
     }
 
     @Test
@@ -327,7 +328,7 @@ class VdsmltMigrateH2Test {
 
         assertTrue(e.getMessage().contains("V1_typo.sql"), e.getMessage());
         assertEquals(0, scalar(url, "SELECT COUNT(*) FROM information_schema.tables WHERE table_name = '"
-                + TABLE.toUpperCase() + "'"));
+                + TABLE.toUpperCase(Locale.ROOT) + "'"));
     }
 
     @Test
@@ -404,7 +405,7 @@ class VdsmltMigrateH2Test {
 
         assertTrue(e.getMessage().contains("V2__open.sql"), e.getMessage());
         assertEquals(0, scalar(url, "SELECT COUNT(*) FROM information_schema.tables WHERE table_name IN ('"
-                + TABLE.toUpperCase() + "', 'ITEM')"));
+                + TABLE.toUpperCase(Locale.ROOT) + "', 'ITEM')"));
     }
 
     // ── fixtures ─────────────────────────────────────────────────────────────
