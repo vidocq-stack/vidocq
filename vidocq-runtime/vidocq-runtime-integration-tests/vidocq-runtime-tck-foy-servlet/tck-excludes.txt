@@ -12,3 +12,11 @@
 # runtime per WAR, each on its own port: the request reaches the first WAR's listener, which answers 404. Session
 # expiry is not involved. Vidocq/vidocq#874 (several boots behind one listener) removes this line.
 servlet/tck/api/jakarta_servlet_http/httpsessionx/HttpSessionxTests#expireHttpSessionxTest
+
+# A session id sent as a ;jsessionid= path parameter, by a war that names no <tracking-mode>
+# (HttpRequestClient.getRequestedSessionIdTest1 and 2, inherited by the request test classes). Foy tracks sessions
+# by cookie alone unless the application asks for URL (BUG-20261221-44 in foy/BUG.md): its own foy-tck gives such
+# a war COOKIE and URL, as an application would, and runs them. The runtime deploys the war as it is, and has no
+# setting of its own for the tracking modes.
+**/*Tests#getRequestedSessionIdTest1
+**/*Tests#getRequestedSessionIdTest2

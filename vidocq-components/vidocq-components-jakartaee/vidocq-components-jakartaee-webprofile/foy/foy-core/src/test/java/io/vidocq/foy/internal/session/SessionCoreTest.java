@@ -247,6 +247,11 @@ class SessionCoreTest {
         return new ServletDecl("ops", Ops.class, Ops::new, List.of("/s/*"), Map.of(), -1, true);
     }
 
+    /** The {@code COOKIE} and {@code URL} modes an application asks for with {@code <tracking-mode>}. */
+    private static WebAppModel.Builder withUrlTracking(WebAppModel.Builder model) {
+        return model.trackingModes(EnumSet.of(SessionTrackingMode.COOKIE, SessionTrackingMode.URL));
+    }
+
     private void deploy(WebAppModel.Builder model) {
         deployment = WebAppDeployer.deploy(model.build(), DeployOptions.defaults(getClass().getClassLoader()));
         var r = TestServerLauncherAccess.start(deployment.handler());
@@ -382,7 +387,7 @@ class SessionCoreTest {
     /** With URL tracking, the request in flight on the old id does not rewrite its URLs with the new id. */
     @Test
     void aRequestInFlightOnTheOldIdDoesNotEncodeTheNewIdInUrls() throws Exception {
-        deploy(WebAppModel.builder("/ctx").servlet(ops()));
+        deploy(withUrlTracking(WebAppModel.builder("/ctx").servlet(ops())));
         var untouched = rotateWhileHeld("then=encode", true);
         assertEquals("EARLY=null|ENCODE=page", untouched.held().body());
         assertEquals(List.of(), untouched.held().headers("Set-Cookie"), untouched.held().head());
@@ -452,6 +457,7 @@ class SessionCoreTest {
     void anIdChangedDuringTheLookUpIsNotHandedOut() throws Exception {
         var store = new PausingStore();
         var ctx = new VidocqServletContext("/");
+        ctx.setSessionTrackingModes(EnumSet.of(SessionTrackingMode.URL));
         manager = new SessionManager(store, ctx, 1800);
         HttpSessionImpl session = manager.createNew();
         String old = session.getId();
@@ -849,16 +855,42 @@ class SessionCoreTest {
     // ---- fix round 1 ----
 
     @Test
-    void defaultTrackingModesAreCookieAndUrl() {
+    void defaultTrackingModeIsCookieAlone() {
         var ctx = new VidocqServletContext("/");
-        assertEquals(EnumSet.of(SessionTrackingMode.COOKIE, SessionTrackingMode.URL),
-                ctx.getDefaultSessionTrackingModes());
+        assertEquals(EnumSet.of(SessionTrackingMode.COOKIE), ctx.getDefaultSessionTrackingModes());
         assertEquals(ctx.getDefaultSessionTrackingModes(), ctx.getEffectiveSessionTrackingModes());
     }
 
+    /** By default the session id travels in no URL: {@code encodeURL} adds nothing, even before the cookie came back. */
     @Test
-    void defaultModesRewriteUrlsUntilTheClientSendsTheCookie() throws Exception {
+    void defaultModesNeverRewriteUrls() throws Exception {
         deploy(WebAppModel.builder("/ctx").servlet(ops()));
+        var r = get("/ctx/s/encode", null);
+        assertEquals("page?x=1#f", r.value("REL"));
+        assertEquals(1, r.headers("Set-Cookie").size(), r.head());
+    }
+
+    /** By default a {@code ;jsessionid=} path parameter does not find the session it names. */
+    @Test
+    void defaultModesIgnoreAUrlSessionId() throws Exception {
+        deploy(WebAppModel.builder("/ctx").servlet(ops()));
+        String id = get("/ctx/s/create", null).value("ID");
+        assertEquals("REQ=null|S=null", get("/ctx/s/peek;jsessionid=" + id, null).body());
+        assertEquals("REQ=" + id + "|S=" + id, get("/ctx/s/peek", "JSESSIONID=" + id).body());
+    }
+
+    /** {@code setSessionTrackingModes} still turns URL tracking on. */
+    @Test
+    void anInitializerCanTurnUrlTrackingOn() throws Exception {
+        deploy(WebAppModel.builder("/ctx").servlet(ops()).initializer((classes, ctx) -> ctx.setSessionTrackingModes(
+                EnumSet.of(SessionTrackingMode.COOKIE, SessionTrackingMode.URL))));
+        String id = get("/ctx/s/create", null).value("ID");
+        assertEquals("REQ=" + id + "|S=" + id, get("/ctx/s/peek;jsessionid=" + id, null).body());
+    }
+
+    @Test
+    void cookieAndUrlModesRewriteUrlsUntilTheClientSendsTheCookie() throws Exception {
+        deploy(withUrlTracking(WebAppModel.builder("/ctx").servlet(ops())));
         var r = get("/ctx/s/encode", null);
         String id = r.value("ID");
         assertEquals("page;jsessionid=" + id + "?x=1#f", r.value("REL"));
@@ -986,7 +1018,7 @@ class SessionCoreTest {
 
     @Test
     void theSessionCookieWinsOverAJsessionidPathParameter() throws Exception {
-        deploy(WebAppModel.builder("/ctx").servlet(ops()));
+        deploy(withUrlTracking(WebAppModel.builder("/ctx").servlet(ops())));
         String cookieId = get("/ctx/s/create", null).value("ID");
         String urlId = get("/ctx/s/create", null).value("ID");
         assertNotEquals(cookieId, urlId);

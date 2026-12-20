@@ -36,6 +36,7 @@ import io.vidocq.foy.internal.webxml.SecurityDefs.SecurityConstraintDef;
 import io.vidocq.foy.spi.security.IdentityStore;
 import jakarta.servlet.ServletRequestEvent;
 import jakarta.servlet.ServletRequestListener;
+import jakarta.servlet.SessionTrackingMode;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -51,6 +52,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -109,18 +111,30 @@ class FormAuthenticationEndToEndTest {
     static volatile CountDownLatch release = new CountDownLatch(0);
 
     private static WebAppModel formModel(List<SecurityConstraintDef> constraints) {
+        return formModelBuilder(constraints).build();
+    }
+
+    private static WebAppModel.Builder formModelBuilder(List<SecurityConstraintDef> constraints) {
         return WebAppModel.builder("/")
                 .servlet(new ServletDecl("page", Page.class, Page::new,
                         List.of("/login", "/error", "/put", "/open", "/held", "/param", "/slow", "/secure/*"), Map.of(),
                         -1, false))
                 .securityConstraints(constraints)
-                .loginConfig(new LoginConfigDef("FORM", null, "/login", "/error"))
-                .build();
+                .loginConfig(new LoginConfigDef("FORM", null, "/login", "/error"));
+    }
+
+    private static List<SecurityConstraintDef> adminOnlySecure() {
+        return List.of(constraint(List.of("/secure/*"), List.of(), List.of(), List.of("admin"), null));
     }
 
     private static SecureApp formApp() {
-        return new SecureApp(formModel(List.of(
-                constraint(List.of("/secure/*"), List.of(), List.of(), List.of("admin"), null))));
+        return new SecureApp(formModel(adminOnlySecure()));
+    }
+
+    /** {@link #formApp()} with the {@code COOKIE} and {@code URL} tracking modes, which the application asks for. */
+    private static SecureApp formAppWithUrlTracking() {
+        return new SecureApp(formModelBuilder(adminOnlySecure())
+                .trackingModes(EnumSet.of(SessionTrackingMode.COOKIE, SessionTrackingMode.URL)).build());
     }
 
     @Test
@@ -210,7 +224,7 @@ class FormAuthenticationEndToEndTest {
 
     @Test
     void aClientTrackedByUrlGetsTheRotatedIdInTheRedirect() throws Exception {
-        try (var app = formApp()) {
+        try (var app = formAppWithUrlTracking()) {
             HttpClient noCookies = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
             var challenge = noCookies.send(app.request("/secure/page?x=1").GET().build(),
                     HttpResponse.BodyHandlers.ofString());

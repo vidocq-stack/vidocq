@@ -494,6 +494,10 @@ These settings are the ones of the Servlet specification. They work the same wit
 | `JSESSIONID`, `HttpOnly`, `SameSite=Lax`, and `Secure` on HTTPS
 | `<session-config><cookie-config>`. <<cookie-explained,Lines to copy>>
 
+| Session tracking modes [.tag-new]#NEW#
+| `COOKIE` alone: the session id travels in no URL
+| `<session-config><tracking-mode>`, or `ServletContext.setSessionTrackingModes`. List `COOKIE` and `URL` for clients without cookies: a `;jsessionid=` then finds the session and `encodeURL` writes it. xref:migration.adoc#url-tracking-off[Why it is off]
+
 | Limits of an upload
 | none but <<body-limits,those of the container>>
 | `@MultipartConfig` on the servlet, or `<multipart-config>`. <<multipart-explained,What does the client get?>>

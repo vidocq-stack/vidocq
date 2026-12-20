@@ -250,6 +250,8 @@ class ContainerGuardsEndToEndTest {
     @Test
     void theWelcomeRedirectKeepsAUrlTrackedSession() throws Exception {
         deploy("/ctx", b -> b.welcomeFiles(List.of("index.html"))
+                .trackingModes(java.util.EnumSet.of(jakarta.servlet.SessionTrackingMode.COOKIE,
+                        jakarta.servlet.SessionTrackingMode.URL))
                 .servlet(decl("mk", MakeSession.class, MakeSession::new, "/mk")));
         String id = get("/ctx/mk").body();
         var r = get("/ctx/foo;jsessionid=" + id);

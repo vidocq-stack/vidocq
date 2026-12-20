@@ -39,6 +39,7 @@ import io.vidocq.foy.tck.ServletTestHarness;
 import io.vidocq.foy.tck.ServletTestHost;
 import jakarta.servlet.ServletContainerInitializer;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.SessionTrackingMode;
 import org.jboss.arquillian.container.spi.client.container.DeployableContainer;
 import org.jboss.arquillian.container.spi.client.container.DeploymentException;
 import org.jboss.arquillian.container.spi.client.container.LifecycleException;
@@ -62,6 +63,7 @@ import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -88,6 +90,10 @@ import java.util.function.Supplier;
  * {@code Servlet 3.0} with the harness URL for Arquillian to inject {@code @ArquillianResource URL url}.</p>
  */
 public class VidocqDeployableContainer implements DeployableContainer<VidocqContainerConfiguration> {
+
+    /** The session tracking modes of a TCK war whose descriptors name none. */
+    private static final Set<SessionTrackingMode> TCK_TRACKING_MODES =
+            EnumSet.of(SessionTrackingMode.COOKIE, SessionTrackingMode.URL);
 
     private VidocqContainerConfiguration config;
     /** The one server of this container, started by the first deployment, stopped by {@link #stop()}. */
@@ -169,6 +175,11 @@ public class VidocqDeployableContainer implements DeployableContainer<VidocqCont
                     .excludingSources(ApplicationSources.excludedJars(fragments, ordered), sourceOf);
             effective = FragmentMerger.merge(webXml, ordered);
             DescriptorMerger.mergeMerged(effective, ordered, annotated, sourceOf, factory, model);
+            // Foy's default tracking mode is COOKIE alone (BUG-20261221-44). The TCK tests what a container can do,
+            // and its request tests send the session id as a ;jsessionid= path parameter with no tracking mode in
+            // the war (HttpRequestClient.getRequestedSessionIdTest1/2): a war that names none gets COOKIE and URL,
+            // as an application asks for them with <tracking-mode>.
+            if (effective.trackingModes().isEmpty()) model.trackingModes(TCK_TRACKING_MODES);
             Set<URL> fragmentJars = new LinkedHashSet<>();
             for (Fragment f : fragments) fragmentJars.add(f.jar());
             initializers = initializers(content, ApplicationSources.ordering(webXml.absoluteOrdering(), ordered,

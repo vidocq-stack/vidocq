@@ -1,5 +1,25 @@
 # BUG.md — foy
 
+## BUG-20261221-44 — The session id was read from and written into URLs by default
+
+- Date: 2026-12-21.
+- Module: `foy-core` (`VidocqServletContext.getDefaultSessionTrackingModes`).
+- Symptom: an application that sets neither `<tracking-mode>` nor `setSessionTrackingModes` had the tracking modes
+  `COOKIE` and `URL`. A request with no session cookie and a `;jsessionid=<id>` path parameter reached the live session
+  `<id>`, and `encodeURL` / `encodeRedirectURL` appended `;jsessionid=<id>` to the URLs of every first response. A
+  session id in a URL lands in access logs, browser history, `Referer` headers and shared links, where anyone who
+  reads it holds the session: a second credential channel that a browser holding cookies never needs.
+- Repro: `SessionCoreTest.defaultModesIgnoreAUrlSessionId` and `defaultModesNeverRewriteUrls` (`foy-core`): create a
+  session, then `GET /ctx/s/peek;jsessionid=<id>` without the cookie found it; `encodeURL("page?x=1#f")` gave
+  `page;jsessionid=<id>?x=1#f`.
+- Cause: the default modes followed Tomcat (BUG-20261009-07's ruling), `{COOKIE, URL}`. The specification leaves the
+  default modes to the container.
+- Fix: the default is `COOKIE` alone. Each source of the id was already read only when its mode is effective, so a
+  `;jsessionid=` no longer finds a session and `encodeURL` adds nothing. An application that serves clients without
+  cookies asks for `COOKIE` and `URL` with `<tracking-mode>` or `setSessionTrackingModes`. Documented in the migration
+  page (`url-tracking-off`), the reference and the configuration page.
+- Status: Fixed.
+
 ## BUG-20261220-04 — The container's own locks were the session, the async context and the servlet context the application holds
 
 - Date: 2026-12-20.

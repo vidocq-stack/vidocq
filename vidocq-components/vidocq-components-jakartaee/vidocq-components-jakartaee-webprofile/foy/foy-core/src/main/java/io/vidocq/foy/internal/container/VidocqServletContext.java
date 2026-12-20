@@ -1182,11 +1182,13 @@ public final class VidocqServletContext implements ServletContext {
         this.effectiveSessionTrackingModes = modes == null ? null : EnumSet.copyOf(modes);
     }
     /**
-     * The container default is {@code COOKIE} and {@code URL} (as Tomcat; {@code SSL} is never a
-     * default); {@code <tracking-mode>} in the descriptor replaces it.
+     * The container default is {@code COOKIE} alone, a choice the specification leaves to the container: the session
+     * id travels in no URL, where logs, {@code Referer} headers and shared links would carry it, unless the application
+     * asks for {@code URL}. {@code SSL} is never a default. {@code <tracking-mode>} in the descriptor replaces it, and
+     * {@code setSessionTrackingModes} sets the effective modes.
      */
     @Override public Set<SessionTrackingMode> getDefaultSessionTrackingModes() {
-        return descriptorTrackingModes == null ? EnumSet.of(SessionTrackingMode.COOKIE, SessionTrackingMode.URL)
+        return descriptorTrackingModes == null ? EnumSet.of(SessionTrackingMode.COOKIE)
                 : EnumSet.copyOf(descriptorTrackingModes);
     }
     @Override public Set<SessionTrackingMode> getEffectiveSessionTrackingModes() {

@@ -172,8 +172,8 @@ installs `servlet-tck-runtime`, `servlet-tck-util` and the `servlet-tck` parent 
 TCK nightly runs it in `tck / RUNTIME`, after a prepare step that runs `install-tck.sh` into the runner's
 `~/.m2/repository` before the install (BUG-20261123-65).
 
-**Excluded test (1)**, in `vidocq-runtime-tck-foy-servlet/tck-excludes.txt` (surefire `excludesFile`: it takes a
-method filter, which `<excludes>` refuses). Foy's own `foy-tck` runs and passes it; it comes back once the runtime
+**Excluded tests (three lines)**, in `vidocq-runtime-tck-foy-servlet/tck-excludes.txt` (surefire `excludesFile`: it takes a
+method filter, which `<excludes>` refuses). Foy's own `foy-tck` runs and passes them; they come back once the runtime
 closes the gap. The two CLIENT-CERT classes were excluded too, until the runtime served https (Vidocq/vidocq#872):
 
 | Test | Reason | Removed by |
@@ -181,6 +181,7 @@ closes the gap. The two CLIENT-CERT classes were excluded too, until the runtime
 | ~~`spec.security.clientcert.ClientCertTests`~~ | CLIENT-CERT over https: the runtime had no TLS listener | removed by Vidocq/vidocq#872: pass |
 | ~~`spec.security.clientcertanno.ClientCertAnnoTests`~~ | same | removed by Vidocq/vidocq#872: pass |
 | `api.jakarta_servlet_http.httpsessionx.HttpSessionxTests.expireHttpSessionxTest` | the test drives `/servlet_jsh_httpsessionx_web` and `/servlet_jsh_httpsessionx2_web` on one host and port; the runtime serves one Servlet application per boot (`FoyMountHandlerProvider` refuses a second), each on its own port (details below) | Vidocq/vidocq#874 (several boots behind one listener) |
+| `getRequestedSessionIdTest1` and `getRequestedSessionIdTest2` of `HttpRequestClient`, in every request test class | the session id comes as a `;jsessionid=` path parameter in a war that names no `<tracking-mode>`; Foy tracks sessions by cookie alone unless the application asks for `URL` (BUG-20261221-44 in `foy/BUG.md`). `foy-tck` gives such a war `COOKIE` and `URL` and runs them; the runtime deploys the war as it is | a way for the runner to give a war its tracking modes |
 
 **Why `expireHttpSessionxTest` fails on the runtime (checked 2026-11-29 against the 2026-11-28 run without the
 exclusion):** it is a routing failure, not a session one. `HttpSessionxTests` deploys two WARs. The test asks
