@@ -15,7 +15,7 @@ and tested, never released: tassis), `vidocq-runtime/` (the runtime, its extensi
 
 - Java 25 (Temurin) and Maven 3.10.0, pinned in `.sdkmanrc`. Always the wrapper at the root: `./mvnw`.
 - `./mvnw install` builds the whole reactor. `-pl <path> -am` builds one module and what it needs.
-  `./fastbuild.sh` builds it in parallel (`-T 1C`); `--changed` only what the branch
+  `./fastbuild.sh` cleans and builds it in parallel (`-T 1C`, `--no-clean` keeps `target/`); `--changed` only what the branch
   changed and what depends on it (gitflow-incremental-builder, off by default, `-Dgib.disable=false`; not in a git
   worktree, which it cannot read); `--tests` runs the tests; `--repo <dir>` builds into a scratch repository.
 - A module that compiles with an annotation processor of the reactor names it in its `<annotationProcessorPaths>`
