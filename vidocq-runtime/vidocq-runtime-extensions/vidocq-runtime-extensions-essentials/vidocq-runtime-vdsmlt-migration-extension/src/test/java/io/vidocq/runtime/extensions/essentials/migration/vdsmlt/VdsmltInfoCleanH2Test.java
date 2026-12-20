@@ -34,6 +34,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -71,7 +72,7 @@ class VdsmltInfoCleanH2Test {
         assertEquals("SQL", first.type());
         assertEquals("Success", first.state());
         assertFalse(first.installedOn().isEmpty());
-        assertTrue(Instant.parse(first.installedOn()) != null, "ISO-8601: " + first.installedOn());
+        assertNotNull(Instant.parse(first.installedOn()), "ISO-8601: " + first.installedOn());
     }
 
     @Test

@@ -33,6 +33,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -72,7 +73,7 @@ class VdsmltMigrateH2Test {
             assertEquals("V1__create.sql", rs.getString("script"));
             assertEquals(scripts.script("V1__create.sql").checksum(), rs.getString("checksum"));
             assertEquals("SA", rs.getString("installed_by"));
-            assertTrue(rs.getTimestamp("installed_on") != null);
+            assertNotNull(rs.getTimestamp("installed_on"));
             assertTrue(rs.getInt("execution_time") >= 0);
             assertEquals(1, rs.getInt("success"));
             assertFalse(rs.next());
@@ -101,9 +102,11 @@ class VdsmltMigrateH2Test {
 
     @Test
     void severalStatementsOfAScriptRunInOneTransaction() throws Exception {
-        scripts.put("V1__create.sql", "CREATE TABLE item (id INT PRIMARY KEY, name VARCHAR(20));\n"
-                + "INSERT INTO item VALUES (1, 'a;b');\n-- a comment; with a semicolon\n"
-                + "INSERT INTO item VALUES (2, 'c');");
+        scripts.put("V1__create.sql", """
+                CREATE TABLE item (id INT PRIMARY KEY, name VARCHAR(20));
+                INSERT INTO item VALUES (1, 'a;b');
+                -- a comment; with a semicolon
+                INSERT INTO item VALUES (2, 'c');""");
 
         migrate(target(url));
 
