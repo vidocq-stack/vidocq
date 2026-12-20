@@ -168,7 +168,7 @@ loaded twice (xref:modules/vidocq-runtime-core.adoc#vidocq-lay-001[the anomaly])
 
 * The https://vidocq.dev/intellij-plugin/[Vidocq IntelliJ plugin] gives such a launch the layout of Maven: it reads
   the libraries from `target/vidocq-test-runtime-path`, which `vidocq:test-path` writes, and puts them on the module
-  path, the application on the class path. From its build `0.1.0-20261220.2001` it runs Maven's
+  path, the application on the class path. From its build `0.1.0-20261220.2034` it runs Maven's
   `process-test-classes` of the module before the launch: open the test and click _Run_, nothing to build first.
 * Without the plugin, run what needs one provider, a Vaadin view for one, from Maven (`mvn test`, `vidocq test`) or with
   `@VidocqIntegrationTest`.
