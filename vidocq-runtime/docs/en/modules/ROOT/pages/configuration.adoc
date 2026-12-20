@@ -442,7 +442,7 @@ The application reads these keys, from every source of <<priority>>, with or wit
 [source,text]
 ----
   extensions  chappe-engine, migration, mansart-pool, rest-cassini, chappe-mount-config, chappe-bootstrap
-  migration   flyway: default 1 applied, version 1
+  migration   vdsmlt: default 1 applied, version 1
 ----
 
 *When to change it.* `VIDOCQ_STARTUP_REPORT=detailed` for one start, when a deployed application does not do what you expect. `off` when the log must hold your lines only: the warnings with a `VIDOCQ-...` code are still logged.
@@ -980,7 +980,7 @@ Each component has a page with all its keys. `vidocq extension list` shows the e
 | persistence units
 | xref:{page-component-version}@noether::configuration.adoc#with-vidocq[Noether]
 
-| `migration-vdsmlt`, `migration-flyway`
+| `migration-vdsmlt`
 | the scripts that create the schema
 | xref:schema-migration.adoc#schema-migration-keys[Schema migration]
 

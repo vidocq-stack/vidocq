@@ -36,13 +36,9 @@ How to add one: xref:integration.adoc#vidocq-add[Integration, Add an extension].
 | `essentials`
 | Schema-migration facade — runs the configured migration engine before the datasource opens, and says what it did in the startup report(<<schema-migration>>).
 
-| `vidocq-runtime-flyway-migration-extension`
-| `essentials`
-| Flyway-based schema migrations. [[flyway-opens-migrations]]`vidocq extension add migration-flyway` and `vidocq create -x migration-flyway`write `opens db.migration;` at once and create `src/main/resources/db/migration` with a `README.md`: the JVM refuses a module that opens a package without a file, and Flyway ignores everything but its scripts. A folder that already holds a script is left as it is. An `opens` does not reach a sub-folder: `vidocq:check-module-info` asks for one per sub-folder of scripts too, such as `opens db.migration.v1;` for scripts in `src/main/resources/db/migration/v1`, and `vidocq doctor --fix` writes them. Without them a jlink image does not find the files. The Liquibase extension, `migration-liquibase`, is removed in 0.6.0 (xref:schema-migration.adoc#liquibase-removed[why, and what to do instead]).
-
 | `vidocq-runtime-vdsmlt-migration-extension`
 | `essentials`
-| VDSMLT, schema migrations with no dependency [.tag-new]#NEW#: a simple tool that runs the versioned SQL scripts of `db/migration`, the same folder and names as Flyway's. A more complete migration tool, to complement it, is in development. See xref:schema-migration.adoc#vdsmlt[VDSMLT].
+| VDSMLT, schema migrations with no dependency [.tag-new]#NEW#: a simple tool that runs the versioned SQL scripts of `db/migration`. A more complete migration tool, to complement it, is in development. See xref:schema-migration.adoc#vdsmlt[VDSMLT]. [[vdsmlt-opens-migrations]]`vidocq extension add migration-vdsmlt` and `vidocq create -x migration-vdsmlt` write `opens db.migration;` at once and create `src/main/resources/db/migration` with a `README.md`: the JVM refuses a module that opens a package without a file, and VDSMLT reads only its scripts. A folder that already holds a script is left as it is. An `opens` does not reach a sub-folder: `vidocq:check-module-info` asks for one per sub-folder of scripts too, such as `opens db.migration.v1;` for scripts in `src/main/resources/db/migration/v1`, and `vidocq doctor --fix` writes them. Without them a jlink image does not find the files. The Flyway extension, `migration-flyway`, and the Liquibase one, `migration-liquibase`, are removed in 0.6.0 (xref:schema-migration.adoc#flyway-removed[Flyway], xref:schema-migration.adoc#liquibase-removed[Liquibase]: why, and what to do instead).
 
 
 | `vidocq-runtime-peano-el-extension`
@@ -554,15 +550,12 @@ The extension that hosts a langchain4j-cdi MCP server on Vidocq, `vidocq-runtime
 [#schema-migration]
 == Schema migration
 
-`migration-vdsmlt` or `migration-flyway` runs your scripts when the application starts, before the pools open. How to add it, its keys and what it reports: xref:schema-migration.adoc[Schema migration].
+`migration-vdsmlt` runs your scripts when the application starts, before the pools open. How to add it, its keys and what it reports: xref:schema-migration.adoc[Schema migration].
 
 [#schema-migration-backends]
 === What the backend brings
 
-What each backend brings, VDSMLT nothing and Flyway its version and licence: xref:schema-migration.adoc#schema-migration-backends[What the backend brings].
-
-[#flyway-prefixes-warning]
-The harmless warning `Could not transfer metadata /.meta/prefixes.txt` that Maven 3.10 prints with Flyway: xref:schema-migration.adoc#flyway-prefixes-warning[the note there].
+What the backend brings, nothing for VDSMLT: xref:schema-migration.adoc#schema-migration-backends[What the backend brings].
 
 [#schema-migration-keys]
 === Configuration
@@ -572,7 +565,7 @@ The keys `vidocq.migration.*`, with their explanations: xref:schema-migration.ad
 [#schema-migration-layer]
 === Scripts in the application layer
 
-How Flyway finds the scripts in a packaged application and under `vidocq:dev`: xref:schema-migration.adoc#schema-migration-layer[Where the scripts are read from].
+How VDSMLT finds the scripts in a packaged application and under `vidocq:dev`: xref:schema-migration.adoc#schema-migration-layer[Where the scripts are read from].
 
 [#schema-migration-report]
 === In the startup report

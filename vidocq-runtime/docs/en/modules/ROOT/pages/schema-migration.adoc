@@ -1,5 +1,5 @@
 = Schema migration
-:description: Create and update the database schema when a Vidocq application starts, with VDSMLT or Flyway: add it, configure it, and read what it did.
+:description: Create and update the database schema when a Vidocq application starts, with VDSMLT: add it, configure it, and read what it did.
 
 [.lead]
 Your SQL scripts run when the application starts, before the first connection pool opens. The application never serves a request on an old schema: a script that fails stops the start.
@@ -7,14 +7,14 @@ Your SQL scripts run when the application starts, before the first connection po
 [#add]
 == Add it
 
-From the folder of a Vidocq application, with Flyway:
+From the folder of a Vidocq application:
 
 [source,bash]
 ----
-vidocq extension add pool-mansart migration-flyway
+vidocq extension add pool-mansart migration-vdsmlt
 ----
 
-The command adds the two extensions, creates `src/main/resources/db/migration` and opens that folder in `module-info.java` (`opens db.migration;`), so that Flyway can read it. It also adds the PostgreSQL driver and the PostgreSQL xref:dev-services.adoc[dev service]: `vidocq dev` then starts a database in a container, when Docker runs. For another database, add its driver to the `pom.xml` instead.
+The command adds the two extensions, creates `src/main/resources/db/migration` and opens that folder in `module-info.java` (`opens db.migration;`), so that VDSMLT can read it. It also adds the PostgreSQL driver and the PostgreSQL xref:dev-services.adoc[dev service]: `vidocq dev` then starts a database in a container, when Docker runs. For another database, add its driver to the `pom.xml` instead.
 
 Write a first script:
 
@@ -41,13 +41,13 @@ The startup report says what ran. The first start applies the script, the next o
 
 [source,text]
 ----
-  migration   flyway: default 1 applied, version 1
-  migration   flyway: default 0 applied, version 1
+  migration   vdsmlt: default 1 applied, version 1
+  migration   vdsmlt: default 0 applied, version 1
 ----
 
-Do not edit a script that ran: Flyway compares it with the one it recorded, and stops the start. The next change of the schema goes in a new one, `V2__add_author.sql`.
+Do not edit a script that ran: VDSMLT compares it with the checksum it recorded, and stops the start. The next change of the schema goes in a new one, `V2__add_author.sql`.
 
-Vidocq ships two backends: Flyway, and <<vdsmlt,VDSMLT>> [.tag-new]#NEW#, a simple one with no dependency, which reads the same scripts. The Liquibase extension, `migration-liquibase`, is removed in 0.6.0 [.tag-new]#NEW#: <<liquibase-removed,what to do instead>>.
+Vidocq ships one backend, <<vdsmlt,VDSMLT>> [.tag-new]#NEW#, a simple one with no dependency. The Flyway extension, `migration-flyway`, and the Liquibase one, `migration-liquibase`, are removed in 0.6.0 [.tag-new]#NEW#: <<flyway-removed,Flyway>>, <<liquibase-removed,Liquibase>>.
 
 [#schema-migration-keys]
 == Configuration
@@ -65,7 +65,7 @@ The keys go in `src/main/resources/vidocq.properties`, or in any other xref:conf
 
 | `vidocq.migration.engine`
 | the one that is there
-| The backend to run, `flyway` or `vdsmlt`, when the application has more than one. <<engine-explained,What happens without it>>
+| The backend to run, `vdsmlt`, when the application has more than one: one that you add yourself, for instance. <<engine-explained,What happens without it>>
 
 | `vidocq.migration.locations`
 | `classpath:db/migration`
@@ -86,8 +86,8 @@ The keys go in `src/main/resources/vidocq.properties`, or in any other xref:conf
 
 | `vidocq.migration.table` +
 `vidocq.migration.<name>.table`
-| `vdsmlt_schema_history` (VDSMLT), `flyway_schema_history` (Flyway)
-| The history table of the datasource, `table` or `schema.table`: letters, digits and `_`. Any other value stops the start. With Flyway, which quotes the name, give a table name without a schema, and on PostgreSQL write it in lower case. [.tag-new]#NEW#
+| `vdsmlt_schema_history`
+| The history table of the datasource, `table` or `schema.table`: letters, digits and `_`. Any other value stops the start. [.tag-new]#NEW#
 |===
 
 A mistyped key, such as `vidocq.migration.location`, is reported when the application starts: `read by nothing and has no effect` (xref:modules/vidocq-runtime-core.adoc#vidocq-cfg-003[`VIDOCQ-CFG-003`]).
@@ -114,9 +114,9 @@ The profile must then be active: `VIDOCQ_PROFILE=prod`. Or set the environment v
 [#engine-explained%collapsible]
 .vidocq.migration.engine: I have two migration backends, which one runs?
 ====
-*Why it exists.* An application migrates with one engine. Vidocq ships two backends, Flyway and <<vdsmlt,VDSMLT>>, and an application can add another: an extension that implements `SchemaMigrator` (<<liquibase-removed>>). When two are in it, the runtime does not choose for you.
+*Why it exists.* An application migrates with one engine. Vidocq ships one backend, <<vdsmlt,VDSMLT>>, and an application can add another: an extension that implements `SchemaMigrator` (<<liquibase-removed>>). When two are in it, the runtime does not choose for you.
 
-*What you observe.* Without the key, the start stops: `vidocq.migration: multiple backends present [flyway, vdsmlt] — set vidocq.migration.engine to one of them`. The list holds the name each backend gives itself. With no backend at all, the start stops too: `vidocq.migration: migrations configured but no SchemaMigrator backend on the path — add the migration-flyway extension`.
+*What you observe.* Without the key, the start stops: `vidocq.migration: multiple backends present [acme, vdsmlt] — set vidocq.migration.engine to one of them`. The list holds the name each backend gives itself. With no backend at all, the start stops too: `vidocq.migration: migrations configured but no SchemaMigrator backend on the path — add the migration-vdsmlt extension`.
 
 *When to change it.* Only while you move from one to the other. Otherwise remove the backend you do not use. When it is your last backend, delete its folder of scripts too: as long as `src/main/resources/db/migration` is there, the build asks `module-info.java` to open it.
 ====
@@ -126,7 +126,7 @@ The profile must then be active: `VIDOCQ_PROFILE=prod`. Or set the environment v
 ====
 *Why it exists.* An application can have several datasources (`vidocq.pool.audit.url`). Each has its own scripts, and some are not yours to migrate. So a named datasource is migrated only when you say where its scripts are.
 
-*What you observe.* With the two databases below, the report says `flyway: default 1 applied, version 1; audit 1 applied, version 1`.
+*What you observe.* With the two databases below, the report says `vdsmlt: default 1 applied, version 1; audit 1 applied, version 1`.
 
 [source,properties]
 ----
@@ -136,7 +136,7 @@ vidocq.pool.audit.password=
 vidocq.migration.audit.locations=classpath:db/audit
 ----
 
-With Flyway, open the new folder in `module-info.java` as well, `opens db.audit;`: a jlink image needs it.
+Open the new folder in `module-info.java` as well, `opens db.audit;`: a jlink image needs it.
 
 *What it does not cover.* The environment variable `VIDOCQ_MIGRATION_AUDIT_LOCATIONS` alone does not enrol the datasource, and nothing warns: the runtime cannot find the name `audit` in it (xref:configuration.adoc#free-names[why]). Write the key in `vidocq.properties`; an environment variable can then change its value.
 ====
@@ -146,11 +146,11 @@ With Flyway, open the new folder in `module-info.java` as well, `opens db.audit;
 ====
 *Why it exists.* By default, an application without any script starts, with the warning <<vidocq-mig-001,`VIDOCQ-MIG-001`>>: you can add the extension before your first script. In production, you may prefer a start that stops.
 
-*What you observe.* With `true` and a location that does not exist, the start stops: `Unable to resolve location classpath:db/migrations.`
+*What you observe.* With `true` and a location that holds no script, the start stops with the message below.
 
-A folder that holds files but no migration stops the start too [.tag-new]#NEW#, such as `db/migration` with nothing but the `README.md` of `vidocq extension add migration-flyway`: the message names the location and says that it holds no migration (`Unable to resolve location classpath:db/migration: it holds no migration, only ...` in the application layer, `Datasource default: none of the locations [classpath:db/migration] holds a migration` otherwise). A script, a file whose name ends with one of Flyway's suffixes, `.sql` by default, or a Java migration is needed. Up to 0.5.0, the README was enough to pass.
+A folder that holds files but no migration stops the start too [.tag-new]#NEW#, such as `db/migration` with nothing but the `README.md` of `vidocq extension add migration-vdsmlt`: the message names the location and says that it holds no `.sql` file (`vdsmlt: the location 'classpath:db/migration' holds no .sql file, and vidocq.migration.failOnMissingLocations is true`). A `.sql` script is needed. Up to 0.5.0, the README was enough to pass.
 
-*What it does not cover.* These checks are Flyway's. A backend of your own gets the key as `MigrationTarget.failOnMissingLocations()`, and checks what it chooses to.
+*What it does not cover.* These checks are VDSMLT's. A backend of your own gets the key as `MigrationTarget.failOnMissingLocations()`, and checks what it chooses to.
 ====
 
 [#clean-explained%collapsible]
@@ -173,11 +173,11 @@ A folder that holds files but no migration stops the start too [.tag-new]#NEW#, 
 [#existing-database%collapsible]
 .My database already has tables: what happens at the first start?
 ====
-*What you observe.* With Flyway, the start stops: `Found non-empty schema(s) "PUBLIC" but no schema history table. Use baseline() or set baselineOnMigrate to true to initialize the schema history table.` Flyway refuses to guess which scripts this database already has.
+*What you observe.* VDSMLT has no baseline command, and records only the scripts it ran. On a schema that has tables and no history, it runs every script from the first: the first `create table` of a table that exists fails, and the start stops with `V1 (V1__create_book.sql) failed at statement 1: ...` (<<vdsmlt-refusals>>).
 
-*What to do.* Run Flyway's own `baseline` command once on that database, from its command line or its Maven plugin: it writes the history table with the version the schema is at, and the application then runs the scripts above it. This step was not tried here.
+*What to do.* Create the history table and insert one row for each script the database already has, as <<vdsmlt-from-flyway>> does for a database that Flyway migrated: the checksum may be empty, the next start fills it in. The application then runs the scripts above the last one you recorded. This step was not tried on a database of your own here.
 
-*What it does not cover.* The extension has no key for `baselineOnMigrate`, and does not read Flyway's own settings: neither a `flyway.conf` file nor the `FLYWAY_*` environment variables.
+*What it does not cover.* No key skips a script, and no setting makes the start accept a schema without a history.
 ====
 
 [#vdsmlt]
@@ -190,7 +190,7 @@ VDSMLT, the Vidocq database schema migration light tool, runs versioned SQL scri
 vidocq extension add pool-mansart migration-vdsmlt
 ----
 
-As with Flyway, the command creates `src/main/resources/db/migration` and opens it in `module-info.java`. The startup report then says `migration   vdsmlt: default 1 applied, version 1`.
+The command creates `src/main/resources/db/migration` and opens it in `module-info.java`. The startup report then says `migration   vdsmlt: default 1 applied, version 1`.
 
 *What it does.*
 
@@ -218,7 +218,7 @@ Each message starts with `vdsmlt: datasource <name>, table <table>:` and says wh
 | What it found | What to do
 
 | A `.sql` file whose name is not a script name, such as `V1_init.sql` (one `_`)
-| Rename it. Flyway would ignore it; VDSMLT stops, so that it never silently does not run.
+| Rename it. VDSMLT stops, so that a script never silently does not run.
 
 | Two scripts with the same version
 | Give one of them another version.
@@ -244,7 +244,7 @@ The checksum is the SHA-256 of the script, read with its line ends turned into `
 [#vdsmlt-from-flyway]
 === From Flyway to VDSMLT
 
-The scripts and their folder do not change. The history does: VDSMLT keeps its own table, so that a database that Flyway migrated would get every script again at the first start. Before that start, create VDSMLT's table and copy Flyway's applied scripts into it:
+The Flyway extension is removed in 0.6.0 (<<flyway-removed>>). The scripts and their folder do not change: the same `V<version>__<description>.sql` files run. The history does: VDSMLT keeps its own table, so that a database that Flyway migrated would get every script again at the first start. Before that start, create VDSMLT's table and copy Flyway's applied scripts into it:
 
 [source,sql]
 ----
@@ -267,7 +267,7 @@ FROM "flyway_schema_history"
 WHERE "success" AND "type" = 'SQL' AND "version" IS NOT NULL;
 ----
 
-The quotes match the lower-case names Flyway gives its table, on H2 as on PostgreSQL. The empty checksums are filled in at the next start. Then replace the extension, in this order: `vidocq extension remove migration-flyway`, then `vidocq extension add migration-vdsmlt`. The scripts stay where they are, and the second command opens their folder again. Flyway's repeatable scripts (`R__`) have no equivalent: move what they do into versioned scripts first.
+The quotes match the lower-case names Flyway gives its table, on H2 as on PostgreSQL. The empty checksums are filled in at the next start. Then replace the extension, in this order: on 0.5.x, `vidocq extension remove migration-flyway`, then `vidocq extension add migration-vdsmlt`; on 0.6.0, where the first id is no longer in the catalog, remove the Flyway dependency from the `pom.xml` and the `requires` of its module from `module-info.java` by hand. The scripts stay where they are, and the command opens their folder again. Flyway's repeatable scripts (`R__`), Java migrations and undo scripts have no equivalent: move what they do into versioned SQL scripts first.
 
 [#schema-migration-report]
 == In the startup report
@@ -279,7 +279,7 @@ The section `migration`, *Schema migration*, says what each datasource's migrati
 | Line | Value
 
 | summary
-| The engine, then each datasource: `flyway: default 2 applied, version 2`, or `default not migrated` when nothing was found. With no datasource, `idle: no vidocq.pool[.<name>].url`; turned off, `disabled: vidocq.migration.enabled=false`.
+| The engine, then each datasource: `vdsmlt: default 2 applied, version 2`, or `default not migrated` when nothing was found. With no datasource, `idle: no vidocq.pool[.<name>].url`; turned off, `disabled: vidocq.migration.enabled=false`.
 
 | `<datasource>`
 | In the detailed report: `0 applied, version 2`. The version is the one the schema is at. On a restart with nothing left to run it is the current one, and the log line says `Migration done: datasource=default applied=0 version=2` where it used to say `version=(none)`.
@@ -298,7 +298,7 @@ A datasource's migration found no migration at its locations, and its schema his
 [VIDOCQ-MIG-001] datasource default: no migration found in [classpath:db/migration] and none in its schema history; the schema was not migrated Check vidocq.migration.locations and that the scripts are in the application
 ----
 
-Check the key the hint names, and that the scripts are packaged with the application under that path. In a launch that leaves the application module in the boot layer (<<schema-migration-layer>>), also check that `module-info.java` opens their package (`opens db.migration;`). A schema whose history holds a migration, a repeatable one included, is never flagged, so an up-to-date restart is not an anomaly. `vidocq.migration.failOnMissingLocations=true` stops the start instead when a Flyway location is missing (<<missing-explained,what it checks exactly>>).
+Check the key the hint names, and that the scripts are packaged with the application under that path. In a launch that leaves the application module in the boot layer (<<schema-migration-layer>>), also check that `module-info.java` opens their package (`opens db.migration;`). A schema whose history holds a migration, a repeatable one included, is never flagged, so an up-to-date restart is not an anomaly. `vidocq.migration.failOnMissingLocations=true` stops the start instead when a location holds no script (<<missing-explained,what it checks exactly>>).
 
 [#schema-migration-actions]
 == The `migration` panel of the dev console
@@ -315,7 +315,7 @@ The dev console shows the section as the `migration` panel, with the boot facts 
 
 | `last-run`
 | text
-| What ran last and how many migrations it applied: `boot: 2 applied`, `migrate: 1 applied`, `clean-and-migrate: 3 applied`, or `migrate: failed (FlywayValidateException)`, by the exception's class only, when an action failed.
+| What ran last and how many migrations it applied: `boot: 2 applied`, `migrate: 1 applied`, `clean-and-migrate: 3 applied`, or `migrate: failed (IllegalStateException)`, by the exception's class only, when an action failed.
 
 | `clean`
 | text
@@ -323,7 +323,7 @@ The dev console shows the section as the `migration` panel, with the boot facts 
 
 | `applied`, `pending`
 | table
-| The migrations the schema history records, the latest 100, and those still to run, the first 100: version, description, type, installed on and state, as Flyway's `info` gives them. Absent, `listed in a dev launch only`, outside a `dev` launch.
+| The migrations the schema history records, the latest 100, and those still to run, the first 100: version, description, type, installed on and state, as the history table records them. Absent, `listed in a dev launch only`, outside a `dev` launch.
 |===
 
 The migrations are listed once after the boot's migration, in a `dev` launch only, and again after each action: listing opens a connection, and the page's polls never do.
@@ -331,16 +331,16 @@ The migrations are listed once after the boot's migration, in a `dev` launch onl
 In a `dev` launch the panel offers two actions (xref:dev-console.adoc#security[the console runs them for its own page only]), each on one migrated datasource, picked from a list:
 
 * *Migrate now*, `migrate`, applies the migrations added since the boot, as the boot does, without a restart: `default: 1 migration applied, schema at version 3`. Its outcome replaces the one the panel shows.
-* *Clean and migrate*, `clean-and-migrate`, asks first: _Drop every object in the schema of the chosen datasource, then migrate it again? This cannot be undone._ It then drops every table, view and sequence of the schema, its history included, with Flyway's `clean`, and migrates it from scratch: `default: schema cleaned, 3 migrations applied, schema at version 3`. It is refused unless the datasource's `cleanDisabled` key is `false`, and then drops nothing: `default: clean refused, nothing dropped; set vidocq.migration.cleanDisabled=false to allow it`. Flyway itself refuses too, since the extension passes it that same setting.
+* *Clean and migrate*, `clean-and-migrate`, asks first: _Drop every object in the schema of the chosen datasource, then migrate it again? This cannot be undone._ It then drops every table, view and sequence of the schema, its history included, as <<vdsmlt,VDSMLT>> does, and migrates it from scratch: `default: schema cleaned, 3 migrations applied, schema at version 3`. It is refused unless the datasource's `cleanDisabled` key is `false`, and then drops nothing: `default: clean refused, nothing dropped; set vidocq.migration.cleanDisabled=false to allow it`.
 
-Actions on one datasource run one after the other. An action runs while the application runs: a query on the datasource at the same time may fail, which the developer who clicked accepts. The answer and the log line name the datasource and counts, never its URL or password. A backend written for an older SPI, without `info` or `clean`, shows its tables absent, `flyway cannot list the migrations` for instance, and answers `clean-and-migrate` with `default: flyway cannot clean a schema, nothing dropped`.
+Actions on one datasource run one after the other. An action runs while the application runs: a query on the datasource at the same time may fail, which the developer who clicked accepts. The answer and the log line name the datasource and counts, never its URL or password. A backend written for an older SPI, without `info` or `clean`, shows its tables absent, `acme cannot list the migrations` for instance, and answers `clean-and-migrate` with `default: acme cannot clean a schema, nothing dropped`.
 
 [#schema-migration-layer]
 == Where the scripts are read from
 
-`vidocq:dev`, `vidocq:run` and the launcher that `vidocq:package` writes by default boot the application in a module layer of its own. The class loader of a layer serves a script by name, but lists no directory, so an engine that scans a folder itself finds nothing there. The Flyway extension lists the `classpath:` locations for it, from the application's own modules (xref:modules/vidocq-runtime-spi.adoc#application-layer[Listing the application's files]), and reads each file by name: SQL scripts, SQL callbacks and Java migrations such as `V3__Backfill.class`, from a directory (`vidocq:dev`) or a jar (the `app/` of a distribution). A script keeps the name Flyway's own scanner gives it, so a schema history written by a flat launch, or through `filesystem:`, stays valid. Flyway instantiates a Java migration itself, so its package must stay open to it, as the `opens db.migration;` that `vidocq:check-module-info` requires.
+`vidocq:dev`, `vidocq:run` and the launcher that `vidocq:package` writes by default boot the application in a module layer of its own. The class loader of a layer serves a script by name, but lists no directory, so an engine that scans a folder itself finds nothing there. The VDSMLT extension lists the `classpath:` locations for it, from the application's own modules (xref:modules/vidocq-runtime-spi.adoc#application-layer[Listing the application's files]), and reads each file by name, from a directory (`vidocq:dev`) or a jar (the `app/` of a distribution). In a launch with one layer, such as a jlink image, it lists those of the application module's layer.
 
-A `@VidocqMain` trampoline launched from the IDE re-layers the application in `Vidocq.run()`, so this launch takes this path too. A launch that leaves the application module in the JVM's boot layer keeps the backend's own scanning: a jlink image, `-Dvidocq.dev.layer=false` or `vidocq.package.layer=false`, with or without a trampoline (xref:modules/vidocq-runtime-maven-plugin.adoc#layer-off[no application layer]), a class-path launch, and the tests. Flyway locations that mix `classpath:` with `filesystem:` are left to Flyway's scanner, which cannot list the `classpath:` ones in the application layer. The migration logs a warning saying so: keep the locations all `classpath:` or all `filesystem:`.
+A `@VidocqMain` trampoline launched from the IDE re-layers the application in `Vidocq.run()`, so this launch takes this path too. A launch that leaves the application module in the JVM's boot layer (a jlink image, `-Dvidocq.dev.layer=false` or `vidocq.package.layer=false`, with or without a trampoline (xref:modules/vidocq-runtime-maven-plugin.adoc#layer-off[no application layer]), a class-path launch, and the tests) scans the directories of the class path. A `classpath:` location is the only kind VDSMLT reads: `filesystem:` stops the start. The package of the scripts is opened in `module-info.java` (`opens db.migration;`), as `vidocq:check-module-info` requires.
 
 [#schema-migration-backends]
 == What the backend brings
@@ -349,10 +349,15 @@ A backend brings its engine into the application, with the engine's own dependen
 
 * `vidocq-runtime-vdsmlt-migration-extension`: nothing. It needs the JDK's `java.sql` and the application's JDBC driver.
 
-* `vidocq-runtime-flyway-migration-extension`: Flyway 13.9.0 (`flyway-core`, `flyway-database-postgresql` and `flyway-database-cockroachdb`), Apache 2.0. Of Jackson, only `jackson-annotations` comes with it: since Flyway 13.5, `jackson-databind` serves Flyway's TOML and JSON configuration files only, which the extension does not read.
+[#flyway-removed]
+== Flyway: removed in 0.6.0 [.tag-new]#NEW#
 
-[#flyway-prefixes-warning]
-NOTE: Under Maven 3.10, the Maven of the wrapper `vidocq create` writes, a build with the Flyway backend prints `[WARNING] Could not transfer metadata /.meta/prefixes.txt from/to flyway-community-db-support (https://maven.pkg.github.com/flyway/flyway-community-db-support): HTTP Status: 401`, and goes on. It is harmless. Maven 3.10 reads the list of prefixes of every repository the resolution meets. `flyway-parent`, up to 13.9.0, declares a GitHub Packages repository that refuses anonymous reads. Nothing is downloaded from it: Maven Central serves every Flyway artifact. Maven 3.9 printed nothing (BUG-20261108-02).
+Up to 0.5.x, the `migration-flyway` extension (`vidocq-runtime-flyway-migration-extension`) ran Flyway 13.9.0. It is removed in 0.6.0, and <<vdsmlt,VDSMLT>> is the one backend Vidocq ships. An application on 0.5.x keeps the extension until it moves to 0.6.0. `vidocq extension add migration-flyway` now answers that the id is not in the catalog and suggests `migration-vdsmlt`.
+
+An application that used it, on 0.6.0:
+
+* moves to `migration-vdsmlt` (<<add>>). Its `V<version>__<description>.sql` scripts run unchanged. A database that Flyway migrated has a history VDSMLT does not read: <<vdsmlt-from-flyway,copy it first>>, or the first start runs every script again. VDSMLT has no repeatable (`R__`) scripts, no Java migrations and no undo scripts (<<vdsmlt,what it does not do>>).
+* or keeps Flyway through an extension of its own that implements `SchemaMigrator`, the SPI of the `migration` extension. Flyway is a third-party dependency, so that extension lives outside the Vidocq monorepo, as the extensions of the VidocqCodeUniverse_VCU organisation do. With VDSMLT in the application too, <<engine-explained,`vidocq.migration.engine`>> picks one.
 
 [#liquibase-removed]
 == Liquibase: removed in 0.6.0 [.tag-new]#NEW#
@@ -361,5 +366,5 @@ Up to 0.5.x, the `migration-liquibase` extension (`vidocq-runtime-liquibase-migr
 
 An application that used it, on 0.6.0:
 
-* moves to `migration-flyway` (<<add>>), and writes its changes as Flyway scripts. A database that Liquibase migrated has tables but no Flyway history: <<existing-database,the first start stops>> until that database has a baseline.
-* or keeps Liquibase through an extension of its own that implements `SchemaMigrator`, the SPI of the `migration` extension. Liquibase is a third-party dependency, so that extension lives outside the Vidocq monorepo, as the extensions of the VidocqCodeUniverse_VCU organisation do. With Flyway in the application too, <<engine-explained,`vidocq.migration.engine`>> picks one.
+* moves to `migration-vdsmlt` (<<add>>), and writes its changes as SQL scripts. A database that Liquibase migrated has tables but no VDSMLT history: <<existing-database,the first start stops>> until that database has one.
+* or keeps Liquibase through an extension of its own that implements `SchemaMigrator`, the SPI of the `migration` extension. Liquibase is a third-party dependency, so that extension lives outside the Vidocq monorepo, as the extensions of the VidocqCodeUniverse_VCU organisation do. With VDSMLT in the application too, <<engine-explained,`vidocq.migration.engine`>> picks one.

@@ -68,7 +68,7 @@ $ curl http://localhost:8080/hello
 Hello from Vidocq!
 ----
 
-`--extension` takes several names, separated by commas: `rest-cassini,pool-mansart,migration-flyway`. Without `--name`, on a terminal, the command asks its questions. The options: xref:modules/vidocq-runtime-cli.adoc#create[`vidocq create`]. The project step by step: xref:getting-started.adoc[Getting started].
+`--extension` takes several names, separated by commas: `rest-cassini,pool-mansart,migration-vdsmlt`. Without `--name`, on a terminal, the command asks its questions. The options: xref:modules/vidocq-runtime-cli.adoc#create[`vidocq create`]. The project step by step: xref:getting-started.adoc[Getting started].
 
 [#vidocq-add]
 === Add an extension
@@ -117,7 +117,7 @@ Keep the comments: they tell `vidocq extension remove health-knock` which lines 
 Depending on the extension, the command also:
 
 * adds its settings to `src/main/resources/vidocq.properties`, as comments to complete (`pool-mansart`);
-* creates the folder where it reads its files (`migration-flyway`);
+* creates the folder where it reads its files (`migration-vdsmlt`);
 * adds the xref:dev-services.adoc[dev service] that starts its database in dev mode (`pool-mansart`).
 
 [source,bash]

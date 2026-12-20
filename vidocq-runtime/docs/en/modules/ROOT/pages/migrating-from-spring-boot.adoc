@@ -151,12 +151,12 @@ changes shape. *None yet* means Vidocq has no equivalent today; the section give
 | <<transactions>>
 
 | Flyway
-| `migration-flyway`
-| Same
-| <<data>>
+| `migration-vdsmlt`
+| Change
+| <<schema-migrations>>
 
 | Liquibase
-| None in 0.6.0: `migration-flyway`, or a `SchemaMigrator` of your own
+| None in 0.6.0: `migration-vdsmlt`, or a `SchemaMigrator` of your own
 | None yet
 | <<schema-migrations>>
 
@@ -736,14 +736,16 @@ What changes, property by property: xref:{page-component-version}@noether::migra
 Hibernate ORM].
 
 [#schema-migrations]
-=== Flyway and Liquibase
+=== Flyway and Liquibase, with VDSMLT
 
-`migration-flyway` runs the scripts at start, before the pool opens, as Spring Boot does.
-The scripts stay in `src/main/resources/db/migration`. `vidocq extension add migration-flyway` writes the
+`migration-vdsmlt` runs the scripts at start, before the pool opens, as Spring Boot does with Flyway.
+The `V<n>__*.sql` scripts stay in `src/main/resources/db/migration`, and the same files work. `vidocq extension add migration-vdsmlt` writes the
 `opens db.migration;` line a named module needs. Keys:
 xref:modules/vidocq-runtime-extensions.adoc#schema-migration-keys[Schema migration].
 
-`liquibase-core` has no extension in 0.6.0: move to `migration-flyway`, or write a `SchemaMigrator`
+Three differences. VDSMLT has no repeatable (`R__`) scripts, no Java migrations and no undo scripts: move what they do into versioned SQL scripts first. VDSMLT keeps its own history table, `vdsmlt_schema_history`, so a database that Flyway migrated needs it filled in before the first start: xref:schema-migration.adoc#vdsmlt-from-flyway[From Flyway to VDSMLT]. Flyway's own settings (`flyway.conf`, `spring.flyway.*` other than the locations) are not read. VDSMLT is a simple tool; a more complete migration tool is in development.
+
+`liquibase-core` has no extension in 0.6.0: move to `migration-vdsmlt`, or write a `SchemaMigrator`
 (xref:schema-migration.adoc#liquibase-removed[Liquibase: removed in 0.6.0]).
 
 [#transactions]
@@ -1028,8 +1030,8 @@ right-click Run in the IDE; it is then an `@VidocqMain` trampoline that calls `V
 | `spring-boot-starter-security` (form login) | `security-kerckhoffs` (preview)
 | `spring-cloud-starter-openfeign` | `rest-client-cyrano`
 | `springdoc-openapi-starter-webmvc-ui` | `openapi-grimm`, `openapi-ui-grimm`
-| `flyway-core` | `migration-flyway`
-| `liquibase-core` | None in 0.6.0: `migration-flyway`, or a `SchemaMigrator` (<<schema-migrations>>)
+| `flyway-core` | `migration-vdsmlt` (<<schema-migrations>>)
+| `liquibase-core` | None in 0.6.0: `migration-vdsmlt`, or a `SchemaMigrator` (<<schema-migrations>>)
 | `spring-boot-starter-websocket` | `websocket-foy` (programmatic API only, Vidocq/vidocq#65)
 | `spring-boot-starter-validation` | None yet (Vidocq/vidocq#64)
 | `spring-boot-starter-cache` | None yet

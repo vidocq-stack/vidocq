@@ -133,7 +133,7 @@ curl http://localhost:8080/api/authors/Italo%20Calvino/books
 
 *The model.* Three entities: a `Book` has an `Author` (`@ManyToOne`) and its `ReadingNote`s (`@OneToMany`, the inverse side of the note's `@ManyToOne`). Named queries find a book by ISBN, an author by name, and an author's books sorted by title. The identifiers are `@GeneratedValue`, which Noether draws from a generator table at `persist()`; an `IDENTITY` key would be known only at the flush.
 
-*The unit.* `META-INF/persistence.xml` declares one JTA unit, `library`, with no data source and no class: it takes the default Mansart pool (`vidocq.pool.url`) and manages every entity of the module. Noether creates the tables at the start (`drop-and-create`), without Flyway, so a restart begins with an empty notebook.
+*The unit.* `META-INF/persistence.xml` declares one JTA unit, `library`, with no data source and no class: it takes the default Mansart pool (`vidocq.pool.url`) and manages every entity of the module. Noether creates the tables at the start (`drop-and-create`), without a migration tool, so a restart begins with an empty notebook.
 
 *The work.* `Library` is an `@ApplicationScoped` bean with a `@PersistenceContext EntityManager` and `@Transactional` methods. They return records, built inside the transaction: the API never writes an entity, whose relations point back to each other. Cataloguing a book finds or creates its author, then refuses an ISBN already catalogued by throwing: the transaction rolls back, and the author created for the refused book goes with it (the API answers 409).
 

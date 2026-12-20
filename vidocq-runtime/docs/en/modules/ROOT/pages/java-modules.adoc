@@ -28,7 +28,7 @@ Without that line nothing fails at build time: the first request that serializes
 | When | What happens
 
 | `vidocq create`, `vidocq extension add`
-| The `requires` and `opens` an extension needs (for instance `opens db.migration;` for Flyway, its folder created) are written at once, each line marked `// vidocq:<extension id>`.
+| The `requires` and `opens` an extension needs (for instance `opens db.migration;` for VDSMLT, its folder created) are written at once, each line marked `// vidocq:<extension id>`.
 
 | `vidocq dev`
 | After each compile, a package the runtime will reach by reflection and the module does not open is opened, in `module-info.java` and in the compiled `module-info.class`; the console prints `✔ module-info.java: opens com.example.library.book;   (…)` and the application starts.

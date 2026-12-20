@@ -143,14 +143,14 @@ code changes shape. *None yet* means Vidocq has no equivalent today; the section
 | <<data>>
 
 | Flyway
-| `migration-flyway`
-| Same
-| <<flyway>>
+| `migration-vdsmlt`
+| Change
+| <<schema-migrations>>
 
 | Liquibase
-| None in 0.6.0: `migration-flyway`, or a `SchemaMigrator` of your own
+| None in 0.6.0: `migration-vdsmlt`, or a `SchemaMigrator` of your own
 | None yet
-| <<flyway>>
+| <<schema-migrations>>
 
 | Quarkus extensions
 | Vidocq runtime extensions
@@ -561,7 +561,7 @@ Vidocq ignores the `quarkus.*` keys. Those with a Vidocq key:
 | `quarkus.datasource."orders".jdbc.url` | `vidocq.pool.orders.url` | A named data source, injected as `@Named("orders") DataSource`.
 | `quarkus.datasource.db-kind` | None | The driver follows the URL; add the driver's jar.
 | `quarkus.flyway.migrate-at-start` | `vidocq.migration.enabled` | Vidocq migrates at start by default; Quarkus does not.
-| `quarkus.flyway.locations` | `vidocq.migration.locations` | `classpath:db/migration` by default.
+| `quarkus.flyway.locations` | `vidocq.migration.locations` | `classpath:db/migration` by default, `classpath:` locations only.
 | `quarkus.hibernate-orm.database.generation` | `vidocq.persistence.<unit>.properties.jakarta.persistence.schema-generation.database.action` | `create`, `drop-and-create` or `none`. `update` and `validate` have no equivalent.
 | `quarkus.profile` | `vidocq.profile` | One profile only.
 | `quarkus.application.name` | `otel.service.name` | For telemetry.
@@ -663,16 +663,18 @@ fields and accessors.
 Mansart Data maps basic attributes, embeddables and to-one references, on H2 and PostgreSQL. A `@OneToMany`
 collection needs Jakarta Persistence (Noether). The queries are JDQL, where the leading `SELECT` is implicit.
 
-[#flyway]
-=== Flyway
+[#schema-migrations]
+=== Flyway and Liquibase, with VDSMLT
 
-`quarkus-flyway` becomes `migration-flyway`. `quarkus-liquibase` has no extension in 0.6.0: move to `migration-flyway`,
-or write a `SchemaMigrator` (xref:schema-migration.adoc#liquibase-removed[Liquibase: removed in 0.6.0]). The scripts
-stay in `src/main/resources/db/migration`. Two differences:
+`quarkus-flyway` becomes `migration-vdsmlt`. `quarkus-liquibase` has no extension in 0.6.0: move to `migration-vdsmlt`,
+or write a `SchemaMigrator` (xref:schema-migration.adoc#liquibase-removed[Liquibase: removed in 0.6.0]). The `V<n>__*.sql` scripts
+stay in `src/main/resources/db/migration`, and the same files work. Four differences:
 
 * Vidocq migrates the default data source at start, whenever `vidocq.pool.url` is set: `vidocq.migration.enabled=false`
   turns it off. Quarkus waits for `quarkus.flyway.migrate-at-start=true`.
-* A named Java module opens its scripts to Flyway: `vidocq extension add migration-flyway` writes `opens db.migration;`.
+* A named Java module opens its scripts to VDSMLT: `vidocq extension add migration-vdsmlt` writes `opens db.migration;`.
+* VDSMLT has no repeatable (`R__`) scripts, no Java migrations and no undo scripts: move what they do into versioned SQL scripts first. VDSMLT is a simple tool; a more complete migration tool is in development.
+* VDSMLT keeps its own history table, `vdsmlt_schema_history`: a database that Flyway migrated needs it filled in before the first start (xref:schema-migration.adoc#vdsmlt-from-flyway[From Flyway to VDSMLT]).
 
 Keys: xref:modules/vidocq-runtime-extensions.adoc#schema-migration-keys[Schema migration].
 
@@ -754,12 +756,12 @@ Each Quarkus extension an application uses maps to a Vidocq runtime extension, o
 | <<panache>>.
 
 | `quarkus-flyway`
-| `migration-flyway`
-| <<flyway>>.
+| `migration-vdsmlt`
+| <<schema-migrations>>.
 
 | `quarkus-liquibase`
 | None in 0.6.0
-| Move to `migration-flyway`, or write a `SchemaMigrator` (<<flyway>>).
+| Move to `migration-vdsmlt`, or write a `SchemaMigrator` (<<schema-migrations>>).
 
 | `quarkus-undertow`
 | `servlet-foy`

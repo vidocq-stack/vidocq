@@ -3,9 +3,9 @@
 Vidocq is strict about Java Modules: every application is a named module with a hand-curated `module-info.java`.
 Some extensions need the **consumer** module to declare a module directive that nothing forces at
 compile time — it compiles fine on the classpath and in the TCK, and only breaks on the module path
-(a real `docker compose up` / `jlink` boot). The canonical example is schema migration: Flyway
+(a real `docker compose up` / `jlink` boot). The canonical example is schema migration: VDSMLT
 scans the `db.migration` package for its SQL scripts, so a
-named module must open the folder of its backend (`opens db.migration;` for Flyway) or the migration silently
+named module must open the folder of its backend (`opens db.migration;` for VDSMLT) or the migration silently
 finds nothing at runtime.
 
 The `vidocq-runtime-maven-plugin` catches these at build time.
@@ -22,7 +22,7 @@ the exact, copy-pasteable fix:
 
 ```
 [ERROR] module-info of 'com.acme.app' is missing 1 directive(s) required by its Vidocq extensions — `vidocq doctor --fix` adds them, or add to src/main/java/module-info.java:
-[ERROR]     opens db.migration;   (migration-flyway reads its files there)
+[ERROR]     opens db.migration;   (migration-vdsmlt reads its files there)
 ```
 
 Configuration:
@@ -60,9 +60,9 @@ module-info.requires.static = java.compiler
 module-info.opens-resource-package = db.migration
 ```
 
-Each backend names its own folder: `migration-flyway` asks for `opens db.migration`. The extension it brings,
+Each backend names its own folder: `migration-vdsmlt` asks for `opens db.migration`. The extension it brings,
 `migration`, asks for nothing (Vidocq/vidocq#950: it asked for `opens db.migration` whatever the backend, and an
-application that replaced Flyway by another backend failed its build).
+application that replaced one backend by another failed its build).
 No first-party extension ships the file below.
 
 **An extension outside the catalog** declares what its consumers must add by shipping
@@ -92,14 +92,14 @@ module would be absent at run time (BUG-20261107-03).
 **An `opens <pkg>` applies only to a module that contains `<pkg>`.** You neither need, nor can
 legally, open a package you do not have. The plugin checks the module's output directory for the
 package before requiring it, so a module that merely *depends on* an extension (e.g. a library that depends on
-`migration-flyway` but ships no `db.migration` folder) is a no-op rather than wrongly told to open a package it
+`migration-vdsmlt` but ships no `db.migration` folder) is a no-op rather than wrongly told to open a package it
 lacks. The folders below an opened package that hold resources are asked for too (`opens db.changelog.changes;`).
 This is also what lets the check run reactor-wide.
 
 ## What is and is not checked
 
 **Checked:** dependency-driven directives — the `requires` and `opens` an app needs purely because it depends on
-an extension. `opens db.migration` of Flyway is the marquee case.
+an extension. `opens db.migration` of VDSMLT is the marquee case.
 
 **Checked too, from the compiled classes:** the packages the runtime reaches by reflection — the entities (Jakarta
 Data) without a model generated at build time, the types a REST resource or provider takes or returns, with the

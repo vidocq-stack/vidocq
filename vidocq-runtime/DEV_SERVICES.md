@@ -534,7 +534,7 @@ nothing changes.
 `MigrationExtension` is a `VidocqExtension` with priority **150** — after the Chappe
 transport (100), before the Mansart pool (200). On startup it reads the
 `vidocq.pool[.<name>].url|username|password` coordinates already present in your
-configuration, constructs a JDBC connection inside the chosen engine (Flyway),
+configuration, constructs a JDBC connection inside the chosen engine (VDSMLT),
 and applies all pending migrations. No runtime `DataSource` is required — the migration
 extension opens its own short-lived connection and releases it before the pool starts.
 
@@ -543,29 +543,35 @@ database can be reached by a running application.
 
 ### Add a backend module
 
-Add the Flyway backend module to your project's `<dependencies>` (`vidocq extension add migration-flyway`):
+Add the VDSMLT backend module to your project's `<dependencies>` (`vidocq extension add migration-vdsmlt`):
 
 ```xml
-<!-- Flyway (Apache 2.0) -->
+<!-- VDSMLT: no third-party dependency -->
 <dependency>
   <groupId>io.vidocq.runtime.extensions.essentials</groupId>
-  <artifactId>vidocq-runtime-flyway-migration-extension</artifactId>
+  <artifactId>vidocq-runtime-vdsmlt-migration-extension</artifactId>
 </dependency>
 ```
 
+VDSMLT is a simple tool, made to start a project; a more complete migration tool is in development. It runs
+versioned `V<n>__*.sql` scripts, with no repeatable (`R__`) scripts, no Java migrations and no undo.
+
 The Liquibase backend (`migration-liquibase`) is removed in 0.6.0: Liquibase 5 moved to the Functional Source
-License, and 4.33.0, the last Apache 2.0 release, gets no more fixes. Move to Flyway, or keep Liquibase through an
+License, and 4.33.0, the last Apache 2.0 release, gets no more fixes. Move to VDSMLT, or keep Liquibase through an
 extension of your own that implements `SchemaMigrator`, outside the monorepo
 (`docs/en/modules/ROOT/pages/schema-migration.adoc`, "Liquibase: removed in 0.6.0").
 
-If the application has another `SchemaMigrator` besides Flyway, set `vidocq.migration.engine=flyway` (or the other
+The Flyway backend (`migration-flyway`) is removed in 0.6.0 too: its scripts run unchanged under VDSMLT, and a
+database that Flyway migrated needs its history copied first (`schema-migration.adoc`, "From Flyway to VDSMLT").
+
+If the application has another `SchemaMigrator` besides VDSMLT, set `vidocq.migration.engine=vdsmlt` (or the other
 backend's name) to disambiguate; the extension throws at boot if it finds two backends and no engine selector.
 
 ### Script locations
 
 | Engine | Default location | File naming |
 |--------|------------------|-------------|
-| Flyway | `classpath:db/migration` | `V1__description.sql`, `V2__…` |
+| VDSMLT | `classpath:db/migration` | `V1__description.sql`, `V2__…` |
 
 Place your scripts under `src/main/resources/` so Maven packages them into the JAR:
 
@@ -584,16 +590,15 @@ directive for every package that contains migration resources:
 
 ```java
 module com.example.app {
-    // Flyway reads scripts from this package at runtime
+    // VDSMLT reads scripts from this package at runtime
     opens db.migration;
 }
 ```
 
 Without this directive, in a launch that leaves the application module in the JVM's boot layer
 (`-Dvidocq.dev.layer=false` or `vidocq.package.layer=false`, with or without a `@VidocqMain` trampoline:
-they set `vidocq.app.layer.off`, BUG-20261114-10), Flyway cannot discover
-the scripts and the migration appears to apply zero changes, silently leaving your schema empty. Flyway
-also needs it to instantiate Java migrations, in every launch.
+they set `vidocq.app.layer.off`, BUG-20261114-10), the backend cannot discover
+the scripts and the migration appears to apply zero changes, silently leaving your schema empty.
 
 A second cause, fixed by Vidocq/vidocq#96 (0.4.0): `vidocq:dev`, `vidocq:run` and the launcher
 `vidocq:package` writes by default boot the application in a module layer of its own, whose class loader
@@ -610,9 +615,9 @@ the matching `vidocq.pool[.<name>].*` keys — you do not repeat them.
 | Key | Default | Description |
 |-----|---------|-------------|
 | `vidocq.migration.enabled` | `true` | Set to `false` to skip all migrations at boot |
-| `vidocq.migration.engine` | _(auto)_ | The backend's name, `flyway` for instance — required only when several `SchemaMigrator` backends are on the path |
+| `vidocq.migration.engine` | _(auto)_ | The backend's name, `vdsmlt` for instance — required only when several `SchemaMigrator` backends are on the path |
 | `vidocq.migration.locations` | engine default | Override the `@Default` datasource script location(s), comma-separated. Read from every source (`vidocq.properties`, `-D`, `VIDOCQ_MIGRATION_LOCATIONS`); before Vidocq/vidocq#96 only the environment variable worked, the other two stopped the boot with a `StringIndexOutOfBoundsException` |
-| `vidocq.migration.failOnMissingLocations` | `false` | `true`: a Flyway location that holds no script stops the boot (`Unable to resolve location …`) instead of migrating nothing |
+| `vidocq.migration.failOnMissingLocations` | `false` | `true`: a location that holds no script stops the boot (`vdsmlt: the location … holds no .sql file`) instead of migrating nothing |
 | `vidocq.migration.<name>.locations` | — | Opt-in migration of a **named** datasource; the named datasource is **not** migrated unless this key is set |
 
 ### Default vs named datasources
@@ -627,7 +632,7 @@ the matching `vidocq.pool[.<name>].*` keys — you do not repeat them.
 ### Real example — `vidocq-runtime-mansart-h2-example`
 
 The bundled example (`vidocq-runtime-examples/vidocq-runtime-mansart-h2-example`) uses
-Flyway to create the `products` table at boot:
+a `V<n>__*.sql` migration to create the `products` table at boot:
 
 ```
 src/main/resources/db/migration/V1__products.sql

@@ -627,7 +627,7 @@ arguments, each of which may also be a comma-separated list, as `-Dextensions` r
 
 | `list [--installed\|--available\|--all] [--refresh]` | List extensions. `--installed` (default) lists the extensions of the project in the current directory; `--available` lists the catalog built into the CLI, by family (Jakarta EE, MicroProfile, Data, Web); `--all` shows both. xref:modules/vidocq-runtime-maven-plugin.adoc#report-goals[`mvn vidocq:list-extensions`] gives the same list.
 | `add <id…>` | Inject the matching `<dependency>` into `pom.xml`, the extension's APT codegen bundle into the compiler's `annotationProcessorPaths` when the build needs one (<<extension-codegen-path>>), and its directives into `src/main/java/module-info.java`. When the pom or one of its parents imports `vidocq-runtime-bom` (the pom `vidocq create` writes, a `vidocq-runtime-parent` from 0.4.0, or a parent of your own [.tag-new]#NEW#), the `<dependency>` carries no `<version>`. Otherwise it carries the version of the Vidocq parent, else the one of the Vidocq dependencies the poms already have [.tag-new]#NEW#, else the CLI's. A `maven-compiler-plugin` that `add` declares for a codegen path gets a version when no pom gives one [.tag-new]#NEW#: Maven warned at each build.
-| `remove <id…>` | Remove the matching project-level `<dependency>`, its codegen path and its `module-info.java` directives — undoing `add`. The settings `add` wrote into `vidocq.properties` stay: they are the application's. [.tag-new]#NEW# The folder `add` created for the files of the extension goes too, `src/main/resources/db/migration` for `migration-flyway`, when it holds nothing but the `README.md` `add` wrote, unchanged. A folder with a file of yours stays, and the command says so: `src/main/resources/db/migration stays, with the files of the application`.
+| `remove <id…>` | Remove the matching project-level `<dependency>`, its codegen path and its `module-info.java` directives — undoing `add`. The settings `add` wrote into `vidocq.properties` stay: they are the application's. [.tag-new]#NEW# The folder `add` created for the files of the extension goes too, `src/main/resources/db/migration` for `migration-vdsmlt`, when it holds nothing but the `README.md` `add` wrote, unchanged. A folder with a file of yours stays, and the command says so: `src/main/resources/db/migration stays, with the files of the application`.
 | [[extension-required]]required extensions | An extension may need another to work: `data-mansart` reads the DataSource of `pool-mansart`. `add data-mansart` (and `create -x data-mansart`) adds the pool too, with its dev service, driver and test block, and says so. `remove data-mansart` keeps the pool, which works alone, and names `vidocq extension remove pool-mansart`; removing the pool while `data-mansart` stays warns, as Mansart Data then has no DataSource unless the application produces one. `vidocq doctor` shows **Required extensions** when one is missing. [.tag-new]#NEW# A requirement may name a capability instead, which any extension that implements it meets: a MicroProfile extension requires `microprofile-config`, so `add health-knock` adds `config-ravel`, the default implementation, only to a project that declares none, and says so (`config-ravel added too: health-knock needs an implementation of microprofile-config`); `remove health-knock` keeps the implementation without a word, and removing the last one while a MicroProfile extension stays warns. The **Config implementation** check reports a missing one (Vidocq/vidocq#925).
 |===
 
@@ -688,8 +688,8 @@ $ vidocq extension add mansart-persistence
 `health-knock`, `persistence-noether`. `vidocq extension add rest<TAB>` offers `rest-cassini` and
 `rest-client-cyrano`, and the function alone names an extension when only one id starts with it: `vidocq extension
 add health` adds `health-knock`, while `vidocq extension add rest` lists both. An extension without a codename keeps
-its name (`crac`, `migration`, `naming`, `jdbc-telemetry`), and the Flyway engine follows the
-migration facade: `migration-flyway`. The Maven artifactIds do not change
+its name (`crac`, `migration`, `naming`, `jdbc-telemetry`), and the VDSMLT engine follows the
+migration facade: `migration-vdsmlt`. The Maven artifactIds do not change
 (`vidocq-runtime-knock-health-extension`).
 
 The ids up to 0.4.0 still work wherever an id is accepted (`extension add`, `extension remove`, `create -x`, and the
@@ -709,7 +709,6 @@ with the former id. Completion and `extension list` show the new ids only.
 | `jstl-bodoni` | `bodoni-jstl`
 | `jwt-cervantes` | `cervantes-jwt`
 | `metrics-dirac` | `dirac-metrics`
-| `migration-flyway` | `flyway-migration`
 | `openapi-grimm` | `grimm-openapi`
 | `openapi-ui-grimm` | `grimm-openapi-ui`
 | `pages-ibarra` | `ibarra-pages`
@@ -787,7 +786,7 @@ it creates with a `README.md`, and which `remove` takes back:
 
 [source,properties]
 ----
-# migration-flyway: the scripts are in db/migration
+# migration-vdsmlt: the scripts are in db/migration
 module-info.opens-resource-package = db.migration
 ----
 
@@ -795,7 +794,7 @@ Only `id` and `description` are required. The `module-info.*` keys are what `add
 what xref:modules/vidocq-runtime-maven-plugin.adoc#goals[`vidocq:check-module-info`] asks of a module that depends on
 the extension: a `requires` when its classes use that module, an `opens` when the folder exists. An extension outside
 the catalog states the same in `META-INF/vidocq/module-requirements.properties` [.tag-new]#NEW#: no first-party
-extension ships that file any more. The `migration` extension, which the Flyway backend brings, asked there for
+extension ships that file any more. The `migration` extension, which the VDSMLT backend brings, asked there for
 `opens db.migration` whatever the backend.
 
 `list --installed`, `vidocq info` and `vidocq doctor` resolve the project's runtime dependencies
@@ -910,7 +909,7 @@ read what the pom and `module-info.java` declare.
 | **Codegen bundles** | ✔ every catalog extension the pom declares has its `-codegen` bundle on `annotationProcessorPaths`, or the plugin puts it there (a `vidocq-runtime-parent` from 0.4.0, or the plugin declared with `<extensions>true</extensions>`); ✘ a bundle is missing; ⚠ a bundle whose extension is gone.
 | **Vauban indexer** | ✔ the indexer, `vidocq-runtime-core-codegen`, is on the processor path; ✘ `annotationProcessorPaths` replace the parent's, which hold it, instead of appending (`combine.children="append"`), or, without the Vidocq parent, the pom does not declare it.
 | **Dependency codegen** |✔ `vidocq:generate` runs on the build: `vidocq-runtime-parent` from 0.4.0 binds it (0.4.0-RC1 aside), or the pom names `<goal>generate</goal>`; ⚠ it does not run, or `vidocq.generate.skip` turns it off — the dependency jars then get no generated code (see xref:modules/vidocq-runtime-maven-plugin.adoc#generate[the `vidocq:generate` goal]).
-| **Module directives** | ✔ `module-info.java` declares the `requires` (and `opens`) of each extension, the `opens` of the resource packages it reads included, such as Flyway's `opens db.migration`, and, once the application is compiled, the `opens` of the packages the runtime reaches by reflection, read from `target/classes` as `vidocq:check-module-info` reads them (entities (Jakarta Data) without a model generated at build time, the types a REST resource returns, interceptors with a private method); before a compile it says to compile for those; ✘ one is missing, which `vidocq:check-module-info` would fail the build on; ✘ no `module-info.java`, which an application needs to start (⚠ in a library).
+| **Module directives** | ✔ `module-info.java` declares the `requires` (and `opens`) of each extension, the `opens` of the resource packages it reads included, such as VDSMLT's `opens db.migration`, and, once the application is compiled, the `opens` of the packages the runtime reaches by reflection, read from `target/classes` as `vidocq:check-module-info` reads them (entities (Jakarta Data) without a model generated at build time, the types a REST resource returns, interceptors with a private method); before a compile it says to compile for those; ✘ one is missing, which `vidocq:check-module-info` would fail the build on; ✘ no `module-info.java`, which an application needs to start (⚠ in a library).
 | **Required extensions**| Shown only when a declared extension lacks one it requires: ⚠ `data-mansart needs pool-mansart`. Not fixable: the application may provide it itself, its own `@Produces DataSource` for Mansart Data.
 | **JWT verification**| Shown with `jwt-cervantes`. ✔ `vidocq.properties` sets `mp.jwt.verify.publickey.location` or `mp.jwt.verify.publickey`, in any profile; ⚠ none: the Keycloak dev service sets it under `vidocq dev` and the tests, and production would reject every token. Not fixable: only the application knows its identity provider.
 | **Dev services**| ✔ each extension with a dev service (`pool-mansart`, `jwt-cervantes`, `telemetry-humboldt`) has its provider on `vidocq-runtime-maven-plugin`, the provider and `vidocq-runtime-devservices-junit` in test scope (not for the collector), and, for the pool, a JDBC driver; ⚠ one is missing (xref:dev-services.adoc#declared-for-you[Declared for you]).
@@ -959,7 +958,7 @@ reflection, under `// added by vidocq: the runtime reaches these packages by ref
 `reflection`, so `extension remove` never takes such a line away. A file written before, with several blocks, is
 merged into that layout on the next write.
 
-A created project reports no warning. `doctor` asks for the `opens` the catalog extensions need, Flyway's
+A created project reports no warning. `doctor` asks for the `opens` the catalog extensions need, VDSMLT's
 `opens db.migration` included, and for those of the packages reached by reflection, with the same code as
 `vidocq:check-module-info` at `process-classes`; an extension
 outside the catalog is known to the build only, through the descriptors of the resolved dependencies, and
