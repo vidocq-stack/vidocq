@@ -40,6 +40,13 @@
             <artifactId>champollion-jsonb</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- The fixtures compile with and without Vauban's @ClientProxies in sight (BUG-20261220-03). -->
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-api</artifactId>
+            <version>${vauban.version}</version>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>io.vidocq.champollion</groupId>
             <artifactId>champollion-jsonp</artifactId>

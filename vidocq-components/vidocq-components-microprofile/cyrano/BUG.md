@@ -604,6 +604,7 @@ never sees. The first call answers 500: BUG-20261205-59.) Where the extensions r
 builds a `java.lang.reflect.Proxy` and prints `RUNTIME CODE GENERATION FALLBACK` for each normal-scoped client
 (seen in `CyranoScopeConfigAtStartTest`). Closing that gap would need `cyrano-processor` (or Vauban's processor) to
 write the client proxy of a `@RegisterRestClient` interface that carries a normal scope at compile; not done here.
+(2026-12-20: done for every public client interface, whatever its scope at compile: BUG-20261220-03.)
 
 ## BUG-20261123-57 — The TCK script installs the branch into the shared `~/.m2`
 
@@ -915,3 +916,37 @@ and the multi-argument `URI` constructors always quote `%`, so each escape made 
 
 Not done. Encoding `[` and `]` as `%5B` / `%5D` in the array keys, or building the URI with `URI.create` once every
 part is encoded, would avoid the second pass.
+
+## BUG-20261220-03 — A client made `@ApplicationScoped` by `<client>/mp-rest/scope` gets a `java.lang.reflect.Proxy` at each start
+
+- **Opened**: 2026-12-20
+- **Status**: FIXED (fix/cyrano-client-proxies-at-build)
+- **Found by**: the forge-dashboard application, whose clients take their scope from the configuration: each start
+  printed `VAUBAN — RUNTIME CODE GENERATION FALLBACK`, one line per client.
+
+### Symptom
+
+A client interface without a scope of its own, with `<interface>/mp-rest/scope=jakarta.enterprise.context.ApplicationScoped`
+in the configuration of the start: the client works, but its client proxy is a `java.lang.reflect.Proxy` the container
+builds at each start (every call through reflection, no ahead-of-time run), and the start warns of the fallback.
+
+### Minimal Repro
+
+`vidocq-runtime-it-cyrano-javamodule`, `ClientScopeFromConfigTest`: the key set, `VidocqBootstrap` started, the
+injected `GreetingClient` was `jdk.proxy2.$Proxy44`.
+
+### Cause
+
+The scope is read at start: `CyranoRestClientCdiExtension` asks `ExtensionPhase.isBuildTime()` so that it runs again
+there (BUG-20261123-47). At compile it saw no key, so the client was `@Dependent`, and Vauban's processor wrote no
+client proxy for it. A synthetic bean whose scope turns normal at start has no proxy to use, unless its interface is
+listed in `@io.vidocq.vauban.api.ClientProxies`, which the brick cannot do: the interfaces are the application's.
+
+### Fix
+
+`cyrano-processor` lists the interface in `@ClientProxies` on the `$$CyranoClient` it writes, in the interface's
+package, so Vauban's processor writes the client proxy next to it, whatever the scope at compile. Only for a public
+`@RegisterRestClient` interface (Vauban's processor refuses another), and only when the module reads `vauban-api`
+(another container has no use for it, and the annotation would not compile). Tests: `ClientProxiesListingTest`
+(listed, not listed without `vauban-api`, not listed for a package-private interface) and `ClientScopeFromConfigTest`.
+

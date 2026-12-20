@@ -49,6 +49,18 @@ On the module path the fallback needs the interface's package opened to `io.vido
 * `ClientProxyRegistry.serviceLoaderHits()`, `preGeneratedHits()` and `runtimeGeneratedHits()` count which tier
   resolved each interface.
 
+[[client-proxy-at-build]]
+=== The client proxy of a normal-scoped client [.tag-new]#NEW#
+
+A client is a synthetic bean whose scope `<interface>/mp-rest/scope` can set at start. A normal scope
+(`@ApplicationScoped`, `@RequestScoped`) needs a client proxy, which Vauban's processor writes only for the
+interfaces it is told about. The `$$CyranoClient` of a public `@RegisterRestClient` interface therefore carries
+`@io.vidocq.vauban.api.ClientProxies(<Interface>.class)` when the module reads `vauban-api`, and the proxy is written
+at build, next to the interface, whatever the scope at compile. Up to 0.5.0 a client the configuration made
+`@ApplicationScoped` got a `java.lang.reflect.Proxy` at each start, and the start printed
+_VAUBAN — RUNTIME CODE GENERATION FALLBACK_ (BUG-20261220-03). A package-private interface keeps the run-time proxy and
+the warning: Vauban's processor refuses to list it, as its proxy may implement it from another package.
+
 == Call pipeline
 
 [mermaid]
