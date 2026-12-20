@@ -167,6 +167,24 @@ class VdsmltInfoCleanH2Test {
         assertTrue(e.getMessage().contains("MySQL"), e.getMessage());
     }
 
+    /** The public migrator takes any target: the name it writes into SQL is checked again here. */
+    @Test
+    void aHistoryTableNameThatIsNoIdentifierIsRefusedBeforeAnySql() {
+        MigrationTarget target = new MigrationTarget("default", url, "sa", "", List.of(), false, false,
+                "history; DROP TABLE item");
+
+        var migrate = assertThrows(IllegalArgumentException.class,
+                () -> new VdsmltSchemaMigrator().migrate(target, scripts.lister(), scripts.loader()));
+        var info = assertThrows(IllegalArgumentException.class,
+                () -> new VdsmltSchemaMigrator().info(target, scripts.lister(), scripts.loader()));
+        var clean = assertThrows(IllegalArgumentException.class,
+                () -> new VdsmltSchemaMigrator().clean(target, scripts.lister(), scripts.loader()));
+
+        assertTrue(migrate.getMessage().contains("history; DROP TABLE item"), migrate.getMessage());
+        assertTrue(info.getMessage().contains("not a table name"), info.getMessage());
+        assertTrue(clean.getMessage().contains("not a table name"), clean.getMessage());
+    }
+
     // ── fixtures ─────────────────────────────────────────────────────────────
 
     private MigrationTarget target(boolean cleanDisabled) {

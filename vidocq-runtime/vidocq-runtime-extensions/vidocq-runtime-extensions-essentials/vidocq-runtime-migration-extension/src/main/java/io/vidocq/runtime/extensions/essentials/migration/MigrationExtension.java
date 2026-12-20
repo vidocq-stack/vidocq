@@ -43,7 +43,6 @@ import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -84,8 +83,6 @@ public final class MigrationExtension implements VidocqExtension, StartupReportC
     private static final String DEFAULT_CLEAN_DISABLED_KEY = PREFIX + CLEAN_DISABLED_SUFFIX;
     private static final String TABLE_SUFFIX = "table";
     private static final String DEFAULT_TABLE_KEY = PREFIX + TABLE_SUFFIX;
-    /** An identifier, optionally prefixed by a schema of the same form: used unquoted by the backends. */
-    private static final Pattern TABLE_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?");
     /**
      * The keys read whatever the datasources; each named datasource adds its {@code <name>.locations},
      * {@code <name>.cleanDisabled} and {@code <name>.table}.
@@ -517,7 +514,7 @@ public final class MigrationExtension implements VidocqExtension, StartupReportC
     private static String historyTable(VidocqConfig cfg, String name) {
         String key = tableKey(name);
         return cfg.getValue(key).map(String::strip).map(table -> {
-            if (!TABLE_NAME.matcher(table).matches()) {
+            if (!MigrationTarget.isHistoryTableName(table)) {
                 throw new IllegalStateException(key + " is not a table name: '" + table + "'. Use letters, digits and"
                         + " underscores, not starting with a digit, optionally prefixed by a schema and a dot, such as"
                         + " app.schema_history");

@@ -19,6 +19,8 @@
  */
 package io.vidocq.runtime.extensions.essentials.migration.vdsmlt;
 
+import io.vidocq.runtime.extensions.essentials.migration.MigrationTarget;
+
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
@@ -71,8 +73,15 @@ final class HistoryTable {
 
     /**
      * @param name the table, {@code table} or {@code schema.table}; {@code null} for {@link #DEFAULT_NAME}
+     * @throws IllegalArgumentException when it is no such name: it is written into SQL unquoted, and the migrator
+     *                                  takes any target, not only one the migration extension built
      */
     HistoryTable(String name) {
+        if (name != null && !MigrationTarget.isHistoryTableName(name)) {
+            throw new IllegalArgumentException("vdsmlt: '" + name + "' is not a table name: use letters, digits and"
+                    + " underscores, not starting with a digit, optionally prefixed by a schema and a dot, such as"
+                    + " app.schema_history");
+        }
         this.name = name == null ? DEFAULT_NAME : name;
         int dot = this.name.indexOf('.');
         this.schema = dot < 0 ? null : this.name.substring(0, dot);
@@ -170,14 +179,6 @@ final class HistoryTable {
             }
         }
         return rows;
-    }
-
-    /** The highest rank in the table, the lock row's when nothing ran. */
-    int lastRank(Connection c) throws SQLException {
-        try (Statement statement = c.createStatement();
-             ResultSet rs = statement.executeQuery("SELECT MAX(installed_rank) FROM " + name)) {
-            return rs.next() ? rs.getInt(1) : LOCK_RANK;
-        }
     }
 
     /** Records {@code script} as run, or as failed. Does not commit. */

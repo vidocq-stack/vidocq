@@ -82,4 +82,17 @@ class MigrationTargetTest {
 
         assertEquals(url, new MigrationTarget("default", url, "sa", "pw", List.of()).jdbcUrl());
     }
+
+    @ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"history", "_h1", "app.history", "A_b.C_d"})
+    void aTableNameIsAnIdentifierOptionallyPrefixedByASchema(String name) {
+        assertTrue(MigrationTarget.isHistoryTableName(name), name);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"1history", "a-b", "a b", ".h", "a.", "a.b.c", "a;b",
+            "a\"b", "drop table x;--", ""})
+    void anythingElseIsNotATableName(String name) {
+        assertFalse(MigrationTarget.isHistoryTableName(name), name);
+    }
 }

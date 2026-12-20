@@ -20,6 +20,7 @@
 package io.vidocq.runtime.extensions.essentials.migration;
 
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * One datasource to migrate. {@code locations} are where the backend reads its migrations (Flyway
@@ -44,6 +45,8 @@ public record MigrationTarget(String dataSourceName, String jdbcUrl, String user
                               List<String> locations, boolean failOnMissingLocations, boolean cleanDisabled,
                               String historyTable) {
 
+    /** An identifier, optionally prefixed by a schema of the same form: what a backend may use unquoted. */
+    private static final Pattern TABLE_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?");
     private static final String JDBC = "jdbc:";
     private static final String ELLIPSIS = "…";
     private static final int MAX_SUB_PROTOCOL_LENGTH = 32;
@@ -64,6 +67,18 @@ public record MigrationTarget(String dataSourceName, String jdbcUrl, String user
     public MigrationTarget(String dataSourceName, String jdbcUrl, String username, String password,
                            List<String> locations) {
         this(dataSourceName, jdbcUrl, username, password, locations, false);
+    }
+
+    /**
+     * Whether {@code name} may be a {@link #historyTable()}: an identifier of letters, digits and underscores, not
+     * starting with a digit, optionally prefixed by a schema of the same form and a dot. The one definition, for the
+     * extension that reads the key and for a backend that writes the name into SQL.
+     *
+     * @param name the candidate
+     * @return {@code true} when it is such a name
+     */
+    public static boolean isHistoryTableName(String name) {
+        return name != null && TABLE_NAME.matcher(name).matches();
     }
 
     /**
