@@ -24,6 +24,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Optional;
@@ -64,6 +65,22 @@ public final class HttpDownloads implements AutoCloseable {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException("Download interrupted", e);
+        }
+    }
+
+    /**
+     * Saves {@code url} to {@code file}, then checks it against the checksum the repository publishes next to it
+     * ({@link PublishedDigest}); on a missing checksum or a mismatch, {@code file} is deleted (BUG-20261221-48).
+     *
+     * @throws IOException when the download fails, no checksum is published, or the file does not match it
+     */
+    public void downloadVerified(String url, Path file) throws IOException {
+        download(url, file);
+        try {
+            PublishedDigest.verify(file, url, this::fetch);
+        } catch (IOException e) {
+            Files.deleteIfExists(file);
+            throw e;
         }
     }
 

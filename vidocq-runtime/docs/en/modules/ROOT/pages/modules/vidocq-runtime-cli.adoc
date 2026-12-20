@@ -1046,6 +1046,20 @@ Updates the CLI itself, from the same repositories as `install.sh`:
   takes the published build only when it was deployed after the running CLI was built: a local
   build of newer sources is never downgraded.
 
+Before anything is unpacked, the downloaded archive is checked against the checksum the repository publishes next
+to it: `<archive>.sha256` when there is one, else `<archive>.sha1`, the SHA-1 file every Maven deployment uploads, on
+Maven Central and on `maven.vidocq.dev` [.tag-new]#NEW#. An archive that does not match, or that has no published
+checksum, is refused, and the installed CLI stays as it was:
+
+[source]
+----
+Update failed: The download of https://repo1.maven.org/.../vidocq-runtime-cli-0.4.1-cli.zip does not match its published SHA-1 checksum: it is refused.
+----
+
+A mirror named by `VIDOCQ_CENTRAL` or `VIDOCQ_SNAPSHOTS` must serve the checksum files too. The checksum comes from
+the same repository as the archive: it catches a damaged or truncated download, not a repository that serves both a
+forged archive and its checksum.
+
 The new version is unpacked next to the others in `~/.vidocq/cli` and swapped in by renaming
 the directory, the `vidocq` launcher in `~/.local/bin` (or `$VIDOCQ_BIN`) is pointed at it, and
 an installed completion script is regenerated. Earlier versions stay where they are.

@@ -5,6 +5,29 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261221-48 — `vidocq update` installed the downloaded CLI archive without checking it
+
+- **Date**: 2026-12-21
+- **Status**: FIXED (`fix/runtime-config-and-cli-update`, commit `fix(cli): check the downloaded CLI archive against
+  its published checksum`).
+- **Module**: `vidocq-runtime-cli` (`CommandRunner.runUpdate`, `HttpDownloads`, new `PublishedDigest`)
+- **Symptom**: `vidocq update` downloaded `vidocq-runtime-cli-<version>-cli.zip` (`CommandRunner.runUpdate`,
+  `http.download(zipUrl, zip)`) and handed it to `CliInstaller.install`, which unpacked it and pointed the `vidocq`
+  launcher at it. No checksum or signature was read anywhere on the path: a truncated or altered archive, from a
+  broken download or a mirror named by `VIDOCQ_CENTRAL` / `VIDOCQ_SNAPSHOTS`, became the CLI the next command ran.
+- **Minimal repro**: a local repository serving the metadata and a zip whose `.sha1` names another file; `vidocq
+  update` installed the zip. In the code: `PublishedDigestTest.anArchiveThatDoesNotMatchIsRefusedBeforeItIsUnpacked`
+  and `anArchiveWithoutAPublishedDigestIsRefused`, against a local HTTP server.
+- **Cause**: the update path (`UpdatePlan` → `HttpDownloads.download` → `CliInstaller.install`) had no integrity
+  check. The release (`.forgejo/workflows/release.yml`, `release.sh` of `Vidocq/ci`) publishes signed files with
+  MD5 and SHA-1 checksums only; the nightly deploys SNAPSHOTs with the same checksum files.
+- **Fix**: `HttpDownloads.downloadVerified` downloads the archive, then `PublishedDigest.verify` compares it with
+  `<archive>.sha256` when the repository has one, else `<archive>.sha1`, before `CliInstaller.install` unpacks
+  anything. A mismatch, a missing checksum or a checksum file that is not a digest of the right length refuses the
+  archive and deletes it; the installed CLI stays. The checksum comes from the same repository: it protects against
+  a damaged download, not against a repository that serves a forged archive with its checksum (the `.asc` signature
+  would; not checked yet).
+
 ## BUG-20261221-47 — The update notice printed the repository's version on the terminal as it came
 
 - **Date**: 2026-12-21

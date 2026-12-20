@@ -668,7 +668,7 @@ public final class CommandRunner {
                     Path zip = TempFiles.createFile("vidocq-cli", ".zip");
                     Path target;
                     try {
-                        http.download(zipUrl, zip);
+                        http.downloadVerified(zipUrl, zip);
                         target = CliInstaller.install(zip, installed.getParent(), version, build);
                     } finally {
                         Files.deleteIfExists(zip);
