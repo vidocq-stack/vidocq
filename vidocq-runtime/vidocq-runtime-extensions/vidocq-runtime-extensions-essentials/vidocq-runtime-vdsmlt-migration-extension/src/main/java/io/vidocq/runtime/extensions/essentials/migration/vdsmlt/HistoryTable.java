@@ -93,6 +93,11 @@ final class HistoryTable {
         return name;
     }
 
+    /** The schema the name gives, such as {@code app}; {@code null} for a name without one. */
+    String schema() {
+        return schema;
+    }
+
     /**
      * Whether the table exists. The database says how it stores identifiers, so the name is tried as given, in upper
      * case and in lower case; a table of the current schema when the name has none.

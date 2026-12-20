@@ -5,6 +5,56 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261220-06 — On PostgreSQL, the VDSMLT clean could drop a table named like the history table in another schema
+
+- **Date**: 2026-12-20
+- **Status**: FIXED (`fix/vdsmlt-clean-own-schema`, commit `fix(migration): the clean drops only the datasource's
+  schema`).
+- **Module**: `vidocq-runtime-vdsmlt-migration-extension` (`SchemaCleaner`)
+- **Symptom**: *Clean and migrate* on a PostgreSQL datasource whose connection works in a schema other than the last
+  one of its search path, `app` with `search_path = app, public` for example, drops a table of `public` named like
+  the history table (`public.vdsmlt_schema_history` by default), with its rows, on top of emptying `app`.
+- **Minimal repro**: `CREATE SCHEMA app; CREATE TABLE public.vdsmlt_schema_history (id INT)`, one row in it; a
+  datasource URL ending in `currentSchema=app,public`; migrate one script, then `clean`: the table of `public` is
+  gone. In the code: `VdsmltSchemaMigratorPostgresIT.cleanOfAnotherSchemaLeavesATableOfTheSameNameInPublicAlone`.
+- **Cause**: after `DROP SCHEMA "app" CASCADE` and `CREATE SCHEMA "app"`, the clean ran
+  `DROP TABLE IF EXISTS vdsmlt_schema_history`, unqualified. `app` was empty by then, so the name resolved through
+  the search path to the next schema holding such a table. That drop is needed only for a history table named with
+  a schema of its own; an unqualified one lived in the schema just dropped.
+- **Fix**: the clean drops the history table only when its name has a schema, and then by that qualified name. The
+  run's own statements (history table creation, the lock, the reads and writes of the history) were checked for the
+  same pattern: they stay unqualified, but each comes after `HistoryTable.exists` looked in the current schema
+  only and `CREATE TABLE` created the table there, the first schema an unqualified name resolves to.
+
+## BUG-20261220-05 — On H2, the VDSMLT clean dropped every schema of the database, with its users and roles
+
+- **Date**: 2026-12-20
+- **Status**: FIXED (`fix/vdsmlt-clean-own-schema`, commit `fix(migration): the clean drops only the datasource's
+  schema`).
+- **Module**: `vidocq-runtime-vdsmlt-migration-extension` (`SchemaCleaner`)
+- **Symptom**: *Clean and migrate* on an H2 datasource dropped every schema of the database, their tables and rows
+  included, every user but the connected one, and every role and grant, where the documentation promises that it
+  empties the datasource's schema. A datasource in a schema other than `PUBLIC` lost `PUBLIC`'s objects too. On a
+  database holding a materialized view, the clean never returned, one CPU busy.
+- **Minimal repro**: an H2 database with `CREATE SCHEMA other; CREATE TABLE other.keep (id INT)`, one row in it, and
+  `CREATE USER keeper PASSWORD 'keeper'`; migrate the `PUBLIC` datasource, then `clean`: `other.keep` and `KEEPER`
+  are gone. In the code: `VdsmltInfoCleanH2Test.cleanLeavesTheOtherSchemasAndTheUsersOfTheDatabaseAlone` and
+  `cleanOfADatasourceInAnotherSchemaEmptiesThatSchemaOnly`.
+- **Cause**: the clean sent `DROP ALL OBJECTS`, which H2 applies to the whole database: it drops every schema it can
+  (all but `PUBLIC` and `INFORMATION_SCHEMA`), the objects of `PUBLIC`, the users and roles other than the session's,
+  and every right (`org.h2.command.ddl.DropDatabase`, H2 2.3.232). Its loop over the tables never drops a
+  materialized view, and runs again as long as a table has a dependent: the table behind a materialized view always
+  has one.
+- **Fix**: the clean lists the objects of the connection's schema from `INFORMATION_SCHEMA` (synonyms, views,
+  tables, sequences, constants, functions and aggregates, domains, in that order) and drops each by its qualified,
+  quoted name, the tables, views and domains with `CASCADE`. The schema itself stays: H2 refuses to drop `PUBLIC`. A
+  history table named with a schema of its own is dropped by that name, and nothing else of its schema. A schema
+  holding a materialized view is refused before any drop: H2 2.3.232 drops the view but leaves its table in the
+  schema, nameless, and the next `CREATE TABLE` there fails with a `NullPointerException`
+  (`MaterializedView.removeChildrenAndResources` never removes that table from the schema).
+  `VdsmltInfoCleanH2Test.cleanDropsEveryKindOfObjectOfTheSchema` keeps every kind of object covered, and
+  `cleanOfASchemaHoldingAMaterializedViewIsRefusedAndDropsNothing` the refusal.
+
 ## BUG-20261219-54 — Surefire reports carry the dev services' passwords, readable by other local accounts
 
 - **Date**: 2026-12-19

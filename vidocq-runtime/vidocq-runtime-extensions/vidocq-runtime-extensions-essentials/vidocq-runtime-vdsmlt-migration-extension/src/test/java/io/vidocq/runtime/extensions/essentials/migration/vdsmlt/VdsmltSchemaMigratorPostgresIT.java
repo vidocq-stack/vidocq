@@ -149,6 +149,41 @@ class VdsmltSchemaMigratorPostgresIT {
     }
 
     /**
+     * A datasource working in {@code shop}, with {@code public} behind it on the search path: the clean empties
+     * {@code shop}, and a table of {@code public} named like the history table, which an unqualified name reaches once
+     * {@code shop} is empty, stays.
+     */
+    @Test
+    @Timeout(240)
+    void cleanOfAnotherSchemaLeavesATableOfTheSameNameInPublicAlone() throws Exception {
+        try (Connection c = connection(); var s = c.createStatement()) {
+            s.execute("CREATE SCHEMA shop");
+            s.execute("CREATE TABLE public.vdsmlt_schema_history (id INT)");
+            s.execute("INSERT INTO public.vdsmlt_schema_history VALUES (7)");
+        }
+        try {
+            String url = postgres.getJdbcUrl();
+            MigrationTarget shop = new MigrationTarget("default", url + (url.contains("?") ? "&" : "?")
+                    + "currentSchema=shop,public", postgres.getUsername(), postgres.getPassword(), List.of(), false,
+                    false);
+            Scripts scripts = new Scripts().put("V1__create.sql", "CREATE TABLE item (id INT PRIMARY KEY);");
+            VdsmltSchemaMigrator migrator = new VdsmltSchemaMigrator();
+            assertEquals(new MigrationResult(1, "1", false), migrator.migrate(shop, scripts.lister(), scripts.loader()));
+            assertEquals(2, scalar("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'shop'"));
+
+            migrator.clean(shop, scripts.loader());
+
+            assertEquals(0, scalar("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'shop'"));
+            assertEquals(1, scalar("SELECT COUNT(*) FROM public.vdsmlt_schema_history WHERE id = 7"),
+                    "the table of public is still there");
+        } finally {
+            try (Connection c = connection(); var s = c.createStatement()) {
+                s.execute("DROP SCHEMA IF EXISTS shop CASCADE");
+            }
+        }
+    }
+
+    /**
      * The datasource's user owns the schema but may not create one: the {@code CREATE SCHEMA} of a clean fails after
      * the {@code DROP SCHEMA ... CASCADE}, which must not be left done.
      */

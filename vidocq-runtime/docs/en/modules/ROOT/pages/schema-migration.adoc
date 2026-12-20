@@ -158,7 +158,7 @@ A folder that holds files but no migration stops the start too [.tag-new]#NEW#, 
 ====
 *Why it exists.* While you write the first scripts, you want to start again from an empty schema. The dev console has a button for it, *Clean and migrate* (<<schema-migration-actions>>), which deletes all the data. This key keeps it refused until you allow it.
 
-*What you observe.* With `true`: `default: clean refused, nothing dropped; set vidocq.migration.cleanDisabled=false to allow it`. With `false`, the button drops every table, view and sequence of the schema, then runs all the scripts.
+*What you observe.* With `true`: `default: clean refused, nothing dropped; set vidocq.migration.cleanDisabled=false to allow it`. With `false`, the button drops every table, view and sequence of the datasource's schema, and of no other, then runs all the scripts.
 
 *When to change it.* For your own database, in the dev profile only:
 
@@ -199,7 +199,7 @@ The command creates `src/main/resources/db/migration` and opens it in `module-in
 * It records each script in its history table, `vdsmlt_schema_history` unless `vidocq.migration[.<name>].table` names another, with its checksum.
 * Two instances that start together do not run a script twice: the second waits for the first, then finds nothing left to do. A database that gives up waiting, as H2 does at its lock timeout, is asked again for 60 seconds.
 * The history is written in the schema the run started in, even when a script changes the session's schema (`SET SCHEMA`, a new `search_path`).
-* The dev console lists the applied and pending scripts. Its clean action works on H2 and PostgreSQL: on H2 it drops every object; on PostgreSQL it drops the current schema and creates it again, in one transaction, so a failure leaves it as it was. The new schema belongs to the datasource's user, with the default grants: a grant given to other roles on the old one is gone.
+* The dev console lists the applied and pending scripts. Its clean action works on H2 and PostgreSQL, on the schema the datasource's connection works in and on nothing else: the other schemas of the database, its users and its roles stay. On H2 it drops the objects of that schema one by one (tables, views, sequences, constants, domains, functions, synonyms) and keeps the schema, which H2 cannot drop when it is `PUBLIC`; H2 commits each statement, so a failure leaves dropped what was dropped before it. A schema holding a materialized view is refused, and nothing is dropped: H2 2.3 drops one but leaves its table behind, and the schema can no longer create a table. On PostgreSQL it drops the schema and creates it again, in one transaction, so a failure leaves it as it was. The new schema belongs to the datasource's user, with the default grants: a grant given to other roles on the old one is gone. On both, an object of another schema that depends on the schema's objects, such as a view or a foreign key, goes with them, as `CASCADE` does; a history table named with a schema of its own (`vidocq.migration.table=app.history`) is dropped alone, and the rest of that schema stays.
 
 *What it does not do.* No repeatable (`R__`) or undo (`U__`) scripts, no Java migrations, no placeholders, no callbacks, no baseline command, no `filesystem:` locations, UTF-8 scripts only. A procedural block that needs a client-side delimiter (Oracle's `/`, SQL Server's `GO`) does not run. It is tested on H2 and PostgreSQL. Its known limits:
 

@@ -27,7 +27,6 @@ import io.vidocq.runtime.spi.ApplicationLayer;
 
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Duration;
 import java.util.List;
 import java.util.function.Function;
@@ -98,8 +97,8 @@ public final class VdsmltSchemaMigrator implements SchemaMigrator {
     }
 
     /**
-     * Drops every object of the schema, and the history table: {@code DROP ALL OBJECTS} on H2, the current schema
-     * dropped and created again on PostgreSQL.
+     * Drops every object of the schema the connection works in, and the history table, and nothing of another
+     * schema: H2 drops the objects one by one, PostgreSQL drops the schema and creates it again.
      *
      * @throws IllegalStateException         when the target's {@code cleanDisabled} is {@code true}
      * @throws UnsupportedOperationException on any other database
@@ -116,43 +115,13 @@ public final class VdsmltSchemaMigrator implements SchemaMigrator {
         }
         HistoryTable table = new HistoryTable(t.historyTable());
         try (Connection c = ApplicationDrivers.connect(t.jdbcUrl(), t.username(), t.password(), loader)) {
-            List<String> statements = SchemaCleaner.statements(c.getMetaData().getDatabaseProductName(),
-                    c.getSchema(), table.name());
             // one transaction where the database has transactional DDL (PostgreSQL): a failed CREATE SCHEMA must not
             // leave the DROP SCHEMA done
             c.setAutoCommit(false);
-            executeAll(c, statements);
+            SchemaCleaner.clean(c, c.getMetaData().getDatabaseProductName(), table);
         } catch (SQLException e) {
             throw new IllegalStateException("vdsmlt: datasource " + t.dataSourceName()
                     + " could not be cleaned: " + e.getMessage(), e);
-        }
-    }
-
-    /** Runs {@code statements} in the transaction of {@code c} and commits, or rolls back on the first failure. */
-    private static void executeAll(Connection c, List<String> statements) throws SQLException {
-        try {
-            for (String sql : statements) {
-                execute(c, sql);
-            }
-            c.commit();
-        } catch (SQLException e) {
-            rollbackKeeping(c, e);
-            throw e;
-        }
-    }
-
-    private static void execute(Connection c, String sql) throws SQLException {
-        try (Statement statement = c.createStatement()) {
-            statement.execute(sql);
-        }
-    }
-
-    /** Rolls back; a rollback that fails too is kept as suppressed on {@code failure}, which is thrown after. */
-    private static void rollbackKeeping(Connection c, SQLException failure) {
-        try {
-            c.rollback();
-        } catch (SQLException rollbackFailed) {
-            failure.addSuppressed(rollbackFailed);
         }
     }
 
