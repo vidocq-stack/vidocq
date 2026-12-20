@@ -171,9 +171,11 @@ public final class AdapterRegistry {
             return Optional.of(adopt(beanClass, adapter, false));
         } catch (ClassNotFoundException _) {
             // No pre-generated adapter; fall through to runtime generator.
-        } catch (Exception e) {
+        } catch (Exception | LinkageError e) {
+            // A LinkageError is the class itself refused (it fails verification, or a type it names is missing): it
+            // is not an Exception, and no request may fail on it
             LOG.log(Level.WARNING, e, () -> "Pre-generated adapter found but failed to instantiate for "
-                    + beanClass.getName() + ": " + e.getMessage());
+                    + beanClass.getName() + ": " + firstLine(e.getMessage()));
             // fall through to runtime generation
         }
 
@@ -185,7 +187,7 @@ public final class AdapterRegistry {
             LOG.fine("Runtime-generated adapter used for " + beanClass.getName());
             RuntimeGeneration.generated(beanClass);
             return Optional.of(adopt(beanClass, adapter, false));
-        } catch (Exception e) {
+        } catch (Exception | LinkageError e) {
             // The reflective fallback is a supported path: one actionable line at WARNING,
             // full stack trace only when FINE is enabled.
             LOG.warning("Runtime adapter generation failed for " + beanClass.getName()
@@ -255,7 +257,15 @@ public final class AdapterRegistry {
                 message = current.getMessage();
             }
         }
-        return message != null ? message : String.valueOf(t);
+        return message != null ? firstLine(message) : String.valueOf(t);
+    }
+
+    /** The first line of {@code message}: the verifier explains a refused class over many lines. */
+    private static String firstLine(String message) {
+        if (message == null) return null;
+        String text = message.strip();
+        int end = text.indexOf('\n');
+        return end < 0 ? text : text.substring(0, end).strip();
     }
 
     /**
