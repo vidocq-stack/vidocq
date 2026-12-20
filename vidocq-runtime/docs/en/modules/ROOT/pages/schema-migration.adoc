@@ -175,7 +175,7 @@ A folder that holds files but no migration stops the start too [.tag-new]#NEW#, 
 ====
 *What you observe.* VDSMLT has no baseline command, and records only the scripts it ran. On a schema that has tables and no history, it runs every script from the first: the first `create table` of a table that exists fails, and the start stops with `V1 (V1__create_book.sql) failed at statement 1: ...` (<<vdsmlt-refusals>>).
 
-*What to do.* Create the history table and insert one row for each script the database already has, as <<vdsmlt-from-flyway>> does for a database that Flyway migrated: the checksum may be empty, the next start fills it in. The application then runs the scripts above the last one you recorded. This step was not tried on a database of your own here.
+*What to do.* Create the history table and insert one row for each script the database already has, as <<vdsmlt-from-flyway>> does for a database that Flyway migrated: the checksum may be empty, the next start fills it in. The application then runs the scripts above the last one you recorded.
 
 *What it does not cover.* No key skips a script, and no setting makes the start accept a schema without a history.
 ====
