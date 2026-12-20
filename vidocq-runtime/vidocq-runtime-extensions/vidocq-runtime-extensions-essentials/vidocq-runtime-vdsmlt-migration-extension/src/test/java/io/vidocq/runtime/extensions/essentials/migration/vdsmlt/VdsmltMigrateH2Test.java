@@ -320,6 +320,26 @@ class VdsmltMigrateH2Test {
                 + TABLE.toUpperCase() + "'"));
     }
 
+    @Test
+    void aScriptWithAByteOrderMarkRuns() throws Exception {
+        scripts.put("V1__create.sql", "\uFEFFCREATE TABLE item (id INT PRIMARY KEY);");
+
+        assertEquals(new MigrationResult(1, "1", false), migrate(target(url)));
+        assertEquals(0, scalar(url, "SELECT COUNT(*) FROM item"));
+    }
+
+    @Test
+    void aScriptThatCannotBeSplitStopsTheStartBeforeAnythingIsCreated() throws Exception {
+        scripts.put("V1__ok.sql", "CREATE TABLE item (id INT PRIMARY KEY);")
+                .put("V2__open.sql", "/* src/*.sql */\nCREATE TABLE other (id INT);");
+
+        var e = assertThrows(IllegalArgumentException.class, () -> migrate(target(url)));
+
+        assertTrue(e.getMessage().contains("V2__open.sql"), e.getMessage());
+        assertEquals(0, scalar(url, "SELECT COUNT(*) FROM information_schema.tables WHERE table_name IN ('"
+                + TABLE.toUpperCase() + "', 'ITEM')"));
+    }
+
     // ── fixtures ─────────────────────────────────────────────────────────────
 
     private MigrationResult migrate(MigrationTarget target) {

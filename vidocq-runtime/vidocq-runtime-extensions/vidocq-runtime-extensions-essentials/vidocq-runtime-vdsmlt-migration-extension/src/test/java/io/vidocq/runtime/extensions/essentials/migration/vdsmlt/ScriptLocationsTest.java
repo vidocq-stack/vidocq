@@ -154,6 +154,26 @@ class ScriptLocationsTest {
     }
 
     @Test
+    void aScriptThatCannotBeSplitStopsTheStartNamingItsFile() throws Exception {
+        Path root = files(Map.of("db/migration/v1/V1__one.sql", "/* a path: src/*.sql */\nCREATE TABLE a(id INT);"));
+
+        var e = assertThrows(IllegalArgumentException.class,
+                () -> ScriptLocations.find(DEFAULT, false, null, loader(root)));
+
+        assertTrue(e.getMessage().contains("v1/V1__one.sql"), e.getMessage());
+        assertTrue(e.getMessage().contains("block comment opened at line 1"), e.getMessage());
+    }
+
+    @Test
+    void aByteOrderMarkIsNotPartOfTheText() throws Exception {
+        Path root = files(Map.of("db/migration/V1__one.sql", "\uFEFFSELECT 1"));
+
+        List<Script> found = ScriptLocations.find(DEFAULT, false, null, loader(root));
+
+        assertEquals("SELECT 1", found.getFirst().text());
+    }
+
+    @Test
     void anEmptyLocationIsRefusedWhenMissingLocationsFailAndFineOtherwise() throws Exception {
         Path root = files(Map.of("db/migration/README.md", "# nothing to run"));
 

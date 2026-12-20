@@ -37,8 +37,11 @@ final class SqlSplitter {
 
     /**
      * The statements of {@code script}, in order, each trimmed, its comments kept. A last statement without
-     * {@code ;} counts; a blank statement and one made of comments only are dropped. An unterminated string, comment
-     * or dollar quote runs to the end of the script, so that the driver reports it.
+     * {@code ;} counts; a blank statement and one made of comments only are dropped.
+     *
+     * @throws IllegalArgumentException for an unterminated string, quoted identifier, block comment or dollar quote,
+     *                                  naming it and the line where it opened: the rest of the script would
+     *                                  otherwise be taken for its text, and silently never run
      */
     static List<String> split(String script) {
         List<String> statements = new ArrayList<>();
@@ -54,10 +57,10 @@ final class SqlSplitter {
                 start = i;
                 content = false;
             } else if (c == '\'') {
-                i = quoted(script, i, '\'', escapeString(script, i));
+                i = quoted(script, i, '\'', escapeString(script, i), "string");
                 content = true;
             } else if (c == '"' || c == '`') {
-                i = quoted(script, i, c, false);
+                i = quoted(script, i, c, false, "quoted identifier");
                 content = true;
             } else if (c == '-' && next(script, i) == '-') {
                 i = lineComment(script, i);
@@ -92,7 +95,7 @@ final class SqlSplitter {
     }
 
     /** The index after the string or identifier that opens at {@code i}; a doubled quote is part of it. */
-    private static int quoted(String script, int i, char quote, boolean backslashEscapes) {
+    private static int quoted(String script, int i, char quote, boolean backslashEscapes, String what) {
         int length = script.length();
         int j = i + 1;
         while (j < length) {
@@ -108,13 +111,16 @@ final class SqlSplitter {
                 j++;
             }
         }
-        return length;
+        throw unterminated(script, i, what, "");
     }
 
-    /** The index of the line end that closes the comment opened at {@code i}, or the end of the script. */
+    /** The index of the line end ({@code \n} or {@code \r}) that closes the comment opened at {@code i}. */
     private static int lineComment(String script, int i) {
-        int end = script.indexOf('\n', i);
-        return end < 0 ? script.length() : end;
+        int j = i;
+        while (j < script.length() && script.charAt(j) != '\n' && script.charAt(j) != '\r') {
+            j++;
+        }
+        return j;
     }
 
     /** The index after the comment opened at {@code i}, which nests as PostgreSQL's does. */
@@ -133,7 +139,11 @@ final class SqlSplitter {
                 j++;
             }
         }
-        return Math.min(j, length);
+        if (depth > 0) {
+            throw unterminated(script, i, "block comment", ": a /* inside a comment opens a nested one, as in"
+                    + " PostgreSQL, so each needs its own */ (a path such as src/*.sql does)");
+        }
+        return j;
     }
 
     /**
@@ -164,7 +174,21 @@ final class SqlSplitter {
     private static int dollarQuoted(String script, int i, int tagEnd) {
         String tag = script.substring(i, tagEnd + 1);
         int close = script.indexOf(tag, tagEnd + 1);
-        return close < 0 ? script.length() : close + tag.length();
+        if (close < 0) {
+            throw unterminated(script, i, "dollar-quoted body " + tag, "");
+        }
+        return close + tag.length();
+    }
+
+    private static IllegalArgumentException unterminated(String script, int opened, String what, String hint) {
+        int line = 1;
+        for (int k = 0; k < opened; k++) {
+            char c = script.charAt(k);
+            if (c == '\n' || (c == '\r' && next(script, k) != '\n')) {
+                line++;
+            }
+        }
+        return new IllegalArgumentException("unterminated " + what + " opened at line " + line + hint);
     }
 
     private static boolean identifierPart(char c) {

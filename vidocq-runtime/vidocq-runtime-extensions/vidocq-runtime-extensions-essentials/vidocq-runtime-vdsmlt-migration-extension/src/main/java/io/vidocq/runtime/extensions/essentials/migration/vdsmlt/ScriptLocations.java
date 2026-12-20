@@ -64,7 +64,8 @@ final class ScriptLocations {
      * @param loader                 the loader that serves the application's files
      * @return the scripts, each version once
      * @throws IllegalArgumentException for a location that is not {@code classpath:}, a {@code .sql} file whose
-     *                                  name is not a script's, or a script that is not UTF-8
+     *                                  name is not a script's, a script that is not UTF-8, or one that
+     *                                  {@link SqlSplitter} refuses (an unterminated comment, say)
      * @throws IllegalStateException    for an empty location when {@code failOnMissingLocations}, and for two
      *                                  scripts of one version
      * @throws UncheckedIOException     when a directory or a file cannot be read
@@ -90,7 +91,10 @@ final class ScriptLocations {
                         + " are in the application");
             }
             for (Source source : sources) {
-                Script.parse(source.relativePath(), source.text()).ifPresent(scripts::add);
+                Script.parse(source.relativePath(), source.text()).ifPresent(script -> {
+                    checkSplits(script);
+                    scripts.add(script);
+                });
             }
         }
         scripts.sort((a, b) -> Script.VERSION_ORDER.compare(a.version(), b.version()));
@@ -103,6 +107,19 @@ final class ScriptLocations {
             }
         }
         return scripts;
+    }
+
+    /**
+     * Splits the script now, as the run will, so that a script the splitter refuses stops the start naming its
+     * file, before any connection is opened.
+     */
+    private static void checkSplits(Script script) {
+        try {
+            SqlSplitter.split(script.text());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("vdsmlt: the script '" + script.path() + "' cannot be split into"
+                    + " statements: " + e.getMessage(), e);
+        }
     }
 
     /** One {@code .sql} file of a location. */
@@ -201,13 +218,17 @@ final class ScriptLocations {
         }
     }
 
-    /** The text of a script, which must be UTF-8: a replaced character would silently change its checksum. */
+    /**
+     * The text of a script, which must be UTF-8: a replaced character would silently change its checksum. A leading
+     * byte order mark is not text: a database would reject it.
+     */
     private static String decode(String name, byte[] bytes) {
         try {
-            return StandardCharsets.UTF_8.newDecoder()
+            String text = StandardCharsets.UTF_8.newDecoder()
                     .onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
                     .decode(ByteBuffer.wrap(bytes)).toString();
+            return text.startsWith("\uFEFF") ? text.substring(1) : text;
         } catch (CharacterCodingException e) {
             throw new IllegalArgumentException("vdsmlt: the script '" + name + "' is not UTF-8: convert it", e);
         }

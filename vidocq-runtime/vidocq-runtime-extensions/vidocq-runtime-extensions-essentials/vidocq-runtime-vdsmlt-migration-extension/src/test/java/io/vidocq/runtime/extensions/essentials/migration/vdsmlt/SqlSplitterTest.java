@@ -24,6 +24,8 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A script is split at the semicolons that are not inside a string, an identifier, a comment or a dollar quote. */
 class SqlSplitterTest {
@@ -146,8 +148,51 @@ class SqlSplitterTest {
     }
 
     @Test
-    void anUnterminatedStringTakesTheRestOfTheScript() {
-        assertEquals(List.of("SELECT 'abc; SELECT 2;"), SqlSplitter.split("SELECT 'abc; SELECT 2;"));
+    void anUnterminatedStringStopsTheScriptNamingTheLineItOpened() {
+        var e = assertThrows(IllegalArgumentException.class,
+                () -> SqlSplitter.split("SELECT 1;\nSELECT 'abc; SELECT 2;"));
+
+        assertTrue(e.getMessage().contains("string"), e.getMessage());
+        assertTrue(e.getMessage().contains("line 2"), e.getMessage());
+    }
+
+    @Test
+    void anUnterminatedQuotedIdentifierStopsTheScript() {
+        var d = assertThrows(IllegalArgumentException.class, () -> SqlSplitter.split("SELECT \"abc;"));
+        var b = assertThrows(IllegalArgumentException.class, () -> SqlSplitter.split("\n\nSELECT `abc;"));
+
+        assertTrue(d.getMessage().contains("quoted identifier") && d.getMessage().contains("line 1"), d.getMessage());
+        assertTrue(b.getMessage().contains("quoted identifier") && b.getMessage().contains("line 3"), b.getMessage());
+    }
+
+    @Test
+    void anUnterminatedDollarQuoteStopsTheScript() {
+        var e = assertThrows(IllegalArgumentException.class, () -> SqlSplitter.split("DO $body$ BEGIN; END $$;"));
+
+        assertTrue(e.getMessage().contains("dollar-quoted body"), e.getMessage());
+        assertTrue(e.getMessage().contains("$body$") && e.getMessage().contains("line 1"), e.getMessage());
+    }
+
+    /** A {@code /*} inside a comment opens a nested one, as in PostgreSQL: a path such as {@code src/*.sql} does. */
+    @Test
+    void anUnterminatedBlockCommentStopsTheScriptAndSaysWhyANestedOneOpened() {
+        var e = assertThrows(IllegalArgumentException.class,
+                () -> SqlSplitter.split("/* scripts in src/*.sql */\nCREATE TABLE a(id INT);"));
+
+        assertTrue(e.getMessage().contains("block comment"), e.getMessage());
+        assertTrue(e.getMessage().contains("line 1"), e.getMessage());
+        assertTrue(e.getMessage().contains("nested"), e.getMessage());
+    }
+
+    @Test
+    void aLineCommentEndsAtACarriageReturnToo() {
+        assertEquals(List.of("-- header\rCREATE TABLE a(id INT)", "SELECT 2"),
+                SqlSplitter.split("-- header\rCREATE TABLE a(id INT); SELECT 2;"));
+    }
+
+    @Test
+    void aLineCommentAtTheEndOfTheScriptIsFine() {
+        assertEquals(List.of("SELECT 1"), SqlSplitter.split("SELECT 1; -- done"));
     }
 
     @Test
