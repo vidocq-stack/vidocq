@@ -37,6 +37,8 @@ while (($#)); do
 done
 
 maven=(./mvnw -B -ntp)
+# -B turns colours off: keep them when a person reads the output.
+[[ -t 1 ]] && maven+=(-Dstyle.color=always)
 [[ -n "$repo" ]] && maven+=("-Dmaven.repo.local=$repo" "-Dmaven.repo.local.tail=$HOME/.m2/repository")
 
 start=$SECONDS
