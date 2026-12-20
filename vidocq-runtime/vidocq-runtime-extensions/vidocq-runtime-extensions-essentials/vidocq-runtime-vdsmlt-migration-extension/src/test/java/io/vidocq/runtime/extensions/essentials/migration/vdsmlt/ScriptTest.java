@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -126,9 +127,9 @@ class ScriptTest {
 
     @Test
     void aChangedTextChangesTheChecksum() {
-        assertTrue(!script("a\nb").checksum().equals(script("a\nc").checksum()));
-        assertTrue(!script("a\nb").checksum().equals(script("a\n\nb").checksum()), "a blank line counts");
-        assertTrue(!script("a\nb").checksum().equals(script("a\nb\n").checksum()), "a final newline counts");
+        assertNotEquals(script("a\nb").checksum(), script("a\nc").checksum());
+        assertNotEquals(script("a\nb").checksum(), script("a\n\nb").checksum(), "a blank line counts");
+        assertNotEquals(script("a\nb").checksum(), script("a\nb\n").checksum(), "a final newline counts");
     }
 
     private static Script script(String text) {

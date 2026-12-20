@@ -21,7 +21,6 @@ package io.vidocq.runtime.extensions.essentials.migration.vdsmlt;
 
 import io.vidocq.runtime.extensions.essentials.migration.MigrationExtension;
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.devconsole.LivePanel;
 import io.vidocq.runtime.spi.devconsole.PanelAction;
@@ -81,9 +80,9 @@ class MigrationPanelH2Test {
 
     @Test
     void migrateAppliesAMigrationAddedAfterTheBoot() throws Exception {
-        Path scripts = scripts();
         String url = url();
-        booted(url, scripts, Map.of());
+        booted(url, Map.of());
+        Path scripts = dir.resolve("app/db/migration");
         Files.writeString(scripts.resolve("V2__create_gizmo.sql"), "CREATE TABLE gizmo (id INT PRIMARY KEY);");
 
         String result = run("migrate");
@@ -100,7 +99,7 @@ class MigrationPanelH2Test {
     @Test
     void cleanAndMigrateIsRefusedByDefaultAndDropsNothing() throws Exception {
         String url = url();
-        booted(url, scripts(), Map.of());
+        booted(url, Map.of());
         execute(url, "INSERT INTO widget VALUES (1)");
 
         String result = run("clean-and-migrate");
@@ -113,7 +112,7 @@ class MigrationPanelH2Test {
     @Test
     void cleanAndMigrateWithTheKeyRecreatesTheSchema() throws Exception {
         String url = url();
-        booted(url, scripts(), Map.of("vidocq.migration.cleanDisabled", "false"));
+        booted(url, Map.of("vidocq.migration.cleanDisabled", "false"));
         execute(url, "INSERT INTO widget VALUES (1)");
 
         String result = run("clean-and-migrate");
@@ -126,7 +125,7 @@ class MigrationPanelH2Test {
     @Test
     void thePasswordReachesNeitherThePageNorTheResults() throws Exception {
         String url = url();
-        booted(url, scripts(), Map.of("vidocq.migration.cleanDisabled", "false"));
+        booted(url, Map.of("vidocq.migration.cleanDisabled", "false"));
 
         String results = run("migrate") + run("clean-and-migrate");
         String sample = sampled().toString();
@@ -146,7 +145,8 @@ class MigrationPanelH2Test {
     }
 
     /** The extension through a boot: configured, migrated, started in a dev launch — publishes the panel's control. */
-    private void booted(String url, Path scripts, Map<String, String> more) throws Exception {
+    private void booted(String url, Map<String, String> more) throws Exception {
+        scripts();
         Thread.currentThread().setContextClassLoader(new URLClassLoader(
                 new URL[]{dir.resolve("app").toUri().toURL()}, testLoader));
         Map<String, String> config = new HashMap<>(Map.of(
@@ -210,7 +210,6 @@ class MigrationPanelH2Test {
 
     private record DevContext() implements ExtensionContext {
         @Override public VaubanContainer container() { return null; }
-        @Override public VidocqConfiguration configuration() { return null; }
         @Override public VidocqConfig config() { return null; }
         @Override public LaunchMode launchMode() { return LaunchMode.DEV; }
     }

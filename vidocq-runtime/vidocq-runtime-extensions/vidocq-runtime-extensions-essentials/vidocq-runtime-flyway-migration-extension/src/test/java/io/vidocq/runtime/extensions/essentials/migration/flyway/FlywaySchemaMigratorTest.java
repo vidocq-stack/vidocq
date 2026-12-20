@@ -79,7 +79,9 @@ class FlywaySchemaMigratorTest {
         MigrationTarget target = new MigrationTarget("default", url, "sa", "",
                 List.of("classpath:db/testmigration"), false, true, "app.history");
 
-        var e = assertThrows(IllegalStateException.class, () -> new FlywaySchemaMigrator().migrate(target));
+        FlywaySchemaMigrator migrator = new FlywaySchemaMigrator();
+
+        var e = assertThrows(IllegalStateException.class, () -> migrator.migrate(target));
 
         assertTrue(e.getMessage().contains("vidocq.migration.table"), e.getMessage());
         assertTrue(e.getMessage().contains("app.history"), e.getMessage());
@@ -91,7 +93,9 @@ class FlywaySchemaMigratorTest {
         MigrationTarget target = new MigrationTarget("audit", url(), "sa", "",
                 List.of("classpath:db/testmigration"), false, true, "app.history");
 
-        var e = assertThrows(IllegalStateException.class, () -> new FlywaySchemaMigrator().info(target));
+        FlywaySchemaMigrator migrator = new FlywaySchemaMigrator();
+
+        var e = assertThrows(IllegalStateException.class, () -> migrator.info(target));
 
         assertTrue(e.getMessage().contains("vidocq.migration.audit.table"), e.getMessage());
     }

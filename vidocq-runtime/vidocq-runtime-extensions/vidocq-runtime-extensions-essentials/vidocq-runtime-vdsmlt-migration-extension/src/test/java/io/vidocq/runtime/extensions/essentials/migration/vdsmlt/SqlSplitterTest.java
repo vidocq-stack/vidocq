@@ -121,8 +121,12 @@ class SqlSplitterTest {
 
     @Test
     void aFunctionBodyHoldingSemicolonsIsOneStatement() {
-        String function = "CREATE FUNCTION add_one(i INT) RETURNS INT AS $body$\n"
-                + "BEGIN\n  RETURN i + 1;\nEND;\n$body$ LANGUAGE plpgsql";
+        String function = """
+                CREATE FUNCTION add_one(i INT) RETURNS INT AS $body$
+                BEGIN
+                  RETURN i + 1;
+                END;
+                $body$ LANGUAGE plpgsql""";
 
         assertEquals(List.of(function, "SELECT add_one(1)"), SqlSplitter.split(function + ";\nSELECT add_one(1);\n"));
     }
@@ -135,8 +139,13 @@ class SqlSplitterTest {
 
     @Test
     void blankAndCommentOnlyStatementsAreDropped() {
-        assertEquals(List.of("SELECT 1"), SqlSplitter.split(";; \n;\n-- nothing here;\n; /* nor; here */ ;\nSELECT 1;\n"
-                + "-- the end"));
+        assertEquals(List.of("SELECT 1"), SqlSplitter.split("""
+                ;;\s
+                ;
+                -- nothing here;
+                ; /* nor; here */ ;
+                SELECT 1;
+                -- the end"""));
         assertEquals(List.of(), SqlSplitter.split(""));
         assertEquals(List.of(), SqlSplitter.split("   \n  -- only a comment"));
     }

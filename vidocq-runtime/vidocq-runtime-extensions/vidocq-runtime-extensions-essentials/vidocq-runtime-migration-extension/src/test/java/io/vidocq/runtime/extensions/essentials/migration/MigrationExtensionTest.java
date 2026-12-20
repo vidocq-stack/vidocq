@@ -153,7 +153,9 @@ class MigrationExtensionTest {
     void flywayAndVdsmltTogetherNeedTheEngineKey() {
         List<SchemaMigrator> both = List.of(new FakeMigrator("flyway"), new FakeMigrator("vdsmlt"));
 
-        var e = assertThrows(IllegalStateException.class, () -> MigrationExtension.select(both, Optional.empty()));
+        Optional<String> noEngine = Optional.empty();
+
+        var e = assertThrows(IllegalStateException.class, () -> MigrationExtension.select(both, noEngine));
 
         assertTrue(e.getMessage().contains("multiple backends present [flyway, vdsmlt]"), e.getMessage());
         assertTrue(e.getMessage().contains("set vidocq.migration.engine to one of them"), e.getMessage());
@@ -353,12 +355,14 @@ class MigrationExtensionTest {
     @Test
     void tableNamesAreAnIdentifierOptionallyPrefixedByASchema() {
         for (String valid : List.of("history", "_h1", "app.history", "A_b.C_d")) {
-            assertDoesNotThrow(() -> MigrationExtension.buildTargets(MapConfig.of(Map.of(
-                    "vidocq.pool.url", "jdbc:h2:mem:def", "vidocq.migration.table", valid))), valid);
+            var config = MapConfig.of(Map.of(
+                    "vidocq.pool.url", "jdbc:h2:mem:def", "vidocq.migration.table", valid));
+            assertDoesNotThrow(() -> MigrationExtension.buildTargets(config), valid);
         }
         for (String invalid : List.of("1history", "a-b", "a b", ".h", "a.", "a.b.c", "a;b", "a\"b")) {
-            assertThrows(IllegalStateException.class, () -> MigrationExtension.buildTargets(MapConfig.of(Map.of(
-                    "vidocq.pool.url", "jdbc:h2:mem:def", "vidocq.migration.table", invalid))), invalid);
+            var config = MapConfig.of(Map.of(
+                    "vidocq.pool.url", "jdbc:h2:mem:def", "vidocq.migration.table", invalid));
+            assertThrows(IllegalStateException.class, () -> MigrationExtension.buildTargets(config), invalid);
         }
     }
 

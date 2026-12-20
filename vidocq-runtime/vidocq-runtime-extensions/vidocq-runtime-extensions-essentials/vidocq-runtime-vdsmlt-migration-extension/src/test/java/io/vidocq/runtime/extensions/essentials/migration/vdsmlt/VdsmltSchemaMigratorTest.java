@@ -34,7 +34,7 @@ class VdsmltSchemaMigratorTest {
     void isFoundAsTheVdsmltEngine() {
         List<SchemaMigrator> found = ServiceLoader.load(SchemaMigrator.class).stream()
                 .map(ServiceLoader.Provider::get)
-                .filter(migrator -> migrator instanceof VdsmltSchemaMigrator)
+                .filter(VdsmltSchemaMigrator.class::isInstance)
                 .toList();
 
         assertEquals(1, found.size());

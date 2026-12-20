@@ -43,6 +43,7 @@ class VdsmltMigrateH2Test {
 
     private final Scripts scripts = new Scripts();
     private final String url = url();
+    private final MigrationTarget defaultTarget = target(url);
 
     @Test
     void aFirstRunAppliesEveryScriptInVersionOrder() throws Exception {
@@ -121,7 +122,7 @@ class VdsmltMigrateH2Test {
         migrate(target(url));
         scripts.remove("V1__create.sql");
 
-        var e = assertThrows(IllegalStateException.class, () -> migrate(target(url)));
+        var e = assertThrows(IllegalStateException.class, () -> migrate(defaultTarget));
 
         assertTrue(e.getMessage().contains("V1 is applied but no script has that version any more"), e.getMessage());
         assertNamesDatasourceAndTable(e);
@@ -133,7 +134,7 @@ class VdsmltMigrateH2Test {
         migrate(target(url));
         scripts.put("V1__create.sql", "CREATE TABLE item (id INT PRIMARY KEY, price INT);");
 
-        var e = assertThrows(IllegalStateException.class, () -> migrate(target(url)));
+        var e = assertThrows(IllegalStateException.class, () -> migrate(defaultTarget));
 
         assertTrue(e.getMessage().contains("V1 (V1__create.sql) was changed after it was applied"), e.getMessage());
         assertTrue(e.getMessage().contains("UPDATE " + TABLE + " SET checksum = '"
@@ -159,7 +160,7 @@ class VdsmltMigrateH2Test {
         migrate(target(url));
         scripts.put("V1_5__late.sql", "INSERT INTO item (id) VALUES (2);");
 
-        var e = assertThrows(IllegalStateException.class, () -> migrate(target(url)));
+        var e = assertThrows(IllegalStateException.class, () -> migrate(defaultTarget));
 
         assertTrue(e.getMessage().contains("V1.5 is older than the latest applied version V2: give it a later"
                 + " version"), e.getMessage());
@@ -171,7 +172,7 @@ class VdsmltMigrateH2Test {
         scripts.put("V1__create.sql", "CREATE TABLE item (id INT PRIMARY KEY);")
                 .put("V2__broken.sql", "INSERT INTO item (id) VALUES (1);\nINSERT INTO nowhere (id) VALUES (2);");
 
-        var failure = assertThrows(IllegalStateException.class, () -> migrate(target(url)));
+        var failure = assertThrows(IllegalStateException.class, () -> migrate(defaultTarget));
 
         assertTrue(failure.getMessage().contains("V2__broken.sql"), failure.getMessage());
         assertTrue(failure.getMessage().contains("statement 2"), failure.getMessage());
@@ -181,7 +182,7 @@ class VdsmltMigrateH2Test {
         assertEquals(List.of("1 create SUCCESS", "2 broken FAILED"), history(url));
         assertEquals(0, scalar(url, "SELECT COUNT(*) FROM item"), "the statement before the failure is rolled back");
 
-        var next = assertThrows(IllegalStateException.class, () -> migrate(target(url)));
+        var next = assertThrows(IllegalStateException.class, () -> migrate(defaultTarget));
 
         assertTrue(next.getMessage().contains("V2 failed on "), next.getMessage());
         assertTrue(next.getMessage().contains("Fix the schema by hand, delete its row (installed_rank = 2) from "
@@ -192,7 +193,7 @@ class VdsmltMigrateH2Test {
     @Test
     void afterTheFailureRowIsDeletedTheFixedScriptRuns() throws Exception {
         scripts.put("V1__broken.sql", "CREATE TABLE item (id INT PRIMARY KEY);\nINSERT INTO nowhere (id) VALUES (2);");
-        assertThrows(IllegalStateException.class, () -> migrate(target(url)));
+        assertThrows(IllegalStateException.class, () -> migrate(defaultTarget));
         assertEquals(List.of("1 broken FAILED"), history(url), "the failure row is there before it is deleted");
         execute(url, "DROP TABLE item");
         execute(url, "DELETE FROM " + TABLE + " WHERE installed_rank = 1");
@@ -300,8 +301,13 @@ class VdsmltMigrateH2Test {
             table.create(holder);
             table.lock(holder);
 
-            var e = assertThrows(IllegalStateException.class, () -> new VdsmltSchemaMigrator(Duration.ofMillis(20),
-                    Duration.ofMillis(300)).migrate(target(locked), scripts.lister(), scripts.loader()));
+            MigrationTarget lockedTarget = target(locked);
+            VdsmltSchemaMigrator impatient = new VdsmltSchemaMigrator(Duration.ofMillis(20), Duration.ofMillis(300));
+            var lister = scripts.lister();
+            var loader = scripts.loader();
+
+            var e = assertThrows(IllegalStateException.class,
+                    () -> impatient.migrate(lockedTarget, lister, loader));
 
             assertTrue(e.getMessage().contains("another instance holds the migration lock of " + TABLE
                     + " on datasource default"), e.getMessage());
@@ -314,7 +320,7 @@ class VdsmltMigrateH2Test {
     void aBadScriptNameStopsTheStartBeforeAnythingIsCreated() throws Exception {
         scripts.put("V1_typo.sql", "CREATE TABLE item (id INT PRIMARY KEY);");
 
-        var e = assertThrows(IllegalArgumentException.class, () -> migrate(target(url)));
+        var e = assertThrows(IllegalArgumentException.class, () -> migrate(defaultTarget));
 
         assertTrue(e.getMessage().contains("V1_typo.sql"), e.getMessage());
         assertEquals(0, scalar(url, "SELECT COUNT(*) FROM information_schema.tables WHERE table_name = '"
@@ -336,7 +342,7 @@ class VdsmltMigrateH2Test {
     void aScriptThatChangesTheSessionSchemaThenFailsLeavesItsFailureRowInTheHistorySchema() throws Exception {
         scripts.put("V1__elsewhere.sql", "CREATE SCHEMA app;\nSET SCHEMA app;\nINSERT INTO nowhere VALUES (1);");
 
-        assertThrows(IllegalStateException.class, () -> migrate(target(url)));
+        assertThrows(IllegalStateException.class, () -> migrate(defaultTarget));
 
         assertEquals(1, scalar(url, "SELECT COUNT(*) FROM " + TABLE + " WHERE success = 0"));
     }
@@ -357,7 +363,7 @@ class VdsmltMigrateH2Test {
         assertEquals(1, failure.getCause().getSuppressed().length, "the broken connection's own error: "
                 + List.of(failure.getCause().getSuppressed()));
         assertEquals(List.of("1 broken FAILED"), history(url));
-        var next = assertThrows(IllegalStateException.class, () -> migrate(target(url)));
+        var next = assertThrows(IllegalStateException.class, () -> migrate(defaultTarget));
         assertTrue(next.getMessage().contains("V1 failed on "), next.getMessage());
     }
 
@@ -391,7 +397,7 @@ class VdsmltMigrateH2Test {
         scripts.put("V1__ok.sql", "CREATE TABLE item (id INT PRIMARY KEY);")
                 .put("V2__open.sql", "/* src/*.sql */\nCREATE TABLE other (id INT);");
 
-        var e = assertThrows(IllegalArgumentException.class, () -> migrate(target(url)));
+        var e = assertThrows(IllegalArgumentException.class, () -> migrate(defaultTarget));
 
         assertTrue(e.getMessage().contains("V2__open.sql"), e.getMessage());
         assertEquals(0, scalar(url, "SELECT COUNT(*) FROM information_schema.tables WHERE table_name IN ('"
