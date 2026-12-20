@@ -19,15 +19,18 @@
   work on an object whose monitor another thread holds never returned (a request of the session, the expiry pass, a
   creation at the session limit, an id change, `complete()`, `dispatch()`, the lazy component factory); the login that
   ends the oldest session and the invalidation or logout of that session by the application deadlocked.
+  `SessionMutexTest` (`foy-cdi-vauban`): a session-scoped bean whose creation waits stalled the other requests of its
+  session.
 - Cause: `HttpSessionImpl`, `AsyncContextImpl` and `VidocqServletContext` used `this` as their monitor, and the
   application receives those very objects (`request.getSession()`, `getAsyncContext()`, `getServletContext()`: they are
-  not wrapped). `HttpSessionStore.mutex()` returns the session itself, so Vauban's creation work runs under the
+  not wrapped). `HttpSessionStore.mutex()` returned the session itself, so Vauban's creation work ran under the
   container's monitor.
 - Fix: each class keeps its state under a private monitor, never reachable by the application (`SessionManager`'s id
   change takes the session's through `HttpSessionImpl.underMonitor`). The login index lock and a session's monitor are
-  now taken in one order only, inside the container: the lock first.
-- Status: Open: `HttpSessionStore.mutex()` still returns the session itself, so the lock that Vauban takes around the
-  creation of a session-scoped bean is still the session, though it no longer stalls the container.
+  now taken in one order only, inside the container: the lock first. `HttpSessionStore.mutex()`, the lock Vauban takes
+  around the creation of a session-scoped bean, is an object private to the session (`SessionMutex`, implemented by
+  `HttpSessionImpl`), neither the session nor an attribute nor a note, so it is never exported.
+- Status: Fixed.
 
 ## BUG-20261219-49 — A logout between the WebSocket handshake and `onOpen` leaves the WebSocket open with its principal
 

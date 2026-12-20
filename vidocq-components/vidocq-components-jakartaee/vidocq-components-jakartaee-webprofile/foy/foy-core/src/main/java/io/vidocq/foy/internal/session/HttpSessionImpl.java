@@ -20,6 +20,7 @@
 package io.vidocq.foy.internal.session;
 
 import io.vidocq.foy.internal.listener.ListenerFailures;
+import io.vidocq.foy.spi.session.SessionMutex;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpSession;
 import jakarta.servlet.http.HttpSessionBindingEvent;
@@ -48,7 +49,7 @@ import java.util.function.Supplier;
  * still valid, so that listeners can read its attributes, then unbinds every attribute
  * ({@code valueUnbound} and {@code attributeRemoved}) and removes the session from its store.</p>
  */
-public final class HttpSessionImpl implements HttpSession {
+public final class HttpSessionImpl implements HttpSession, SessionMutex {
 
     private static final System.Logger LOG = System.getLogger(HttpSessionImpl.class.getName());
 
@@ -84,6 +85,12 @@ public final class HttpSessionImpl implements HttpSession {
      * application code under it.
      */
     private final Object lock = new Object();
+    /**
+     * What a CDI container locks to create a session-scoped bean once ({@link #mutex()}): another object than
+     * {@link #lock}, so that the creation, which runs application code, never holds the container's monitor. Not an
+     * attribute nor a note: it is never exported, and a session imported at a swap has one of its own.
+     */
+    private final Object mutex = new Object();
     private volatile String id;
     private final ServletContext servletContext;
     private final SessionManager manager;
@@ -140,6 +147,9 @@ public final class HttpSessionImpl implements HttpSession {
      * for none; written under that index's lock (BUG-20261214-16).
      */
     volatile String loginCaller;
+
+    /** The object a CDI container locks to create the session's beans once; the same for the life of the session. */
+    @Override public Object mutex() { return mutex; }
 
     public Object note(String key) { return notes.get(key); }
     public void setNote(String key, Object value) { notes.put(key, value); }

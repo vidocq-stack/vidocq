@@ -69,6 +69,30 @@ class HttpSessionImplTest {
     }
 
     @Test
+    void theMutexIsOneObjectOfTheSessionAcrossAnIdChangeAndNeverTheSession() {
+        var s = manager.createNew();
+        var other = manager.createNew();
+        Object mutex = s.mutex();
+
+        manager.changeSessionId(s);
+
+        assertNotNull(mutex);
+        assertSame(mutex, s.mutex(), "the same object, whatever the id becomes");
+        assertNotSame(s, mutex, "not the object the application holds");
+        assertNotSame(mutex, other.mutex(), "each session has its own");
+    }
+
+    @Test
+    void theMutexIsNeitherAnAttributeNorANoteNorExported() {
+        var s = manager.createNew();
+        s.setAttribute("user", "alice");
+
+        assertEquals(java.util.Set.of("user"), s.attributeSnapshot().keySet());
+        assertTrue(s.noteSnapshot().isEmpty());
+        assertFalse(s.attributeSnapshot().containsValue(s.mutex()));
+    }
+
+    @Test
     void newSessionFlagsAsNew() {
         var s = manager.createNew();
         assertTrue(s.isNew());

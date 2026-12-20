@@ -19,6 +19,7 @@
  */
 package io.vidocq.foy.cdi.vauban;
 
+import io.vidocq.foy.spi.session.SessionMutex;
 import io.vidocq.vauban.webcontexts.SessionStore;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -80,13 +81,17 @@ final class HttpSessionStore implements SessionStore {
     }
 
     /**
-     * The session itself, the same object for every request of that session; before the session
-     * exists, the request, since no other request can share a session not yet created.
+     * The object the session hands out for the purpose ({@link SessionMutex}), the same one for every request of
+     * that session: never the session itself, which the application holds and the container takes locks on, so that
+     * the creation of a bean, which runs application code, stalls no other work on the session. A session that hands
+     * out none is its own. Before the session exists, the request, since no other request can share a session not yet
+     * created.
      */
     @Override
     public Object mutex() {
         HttpSession s = existing();
-        return s != null ? s : request;
+        if (s == null) return request;
+        return s instanceof SessionMutex m ? m.mutex() : s;
     }
 
     /**

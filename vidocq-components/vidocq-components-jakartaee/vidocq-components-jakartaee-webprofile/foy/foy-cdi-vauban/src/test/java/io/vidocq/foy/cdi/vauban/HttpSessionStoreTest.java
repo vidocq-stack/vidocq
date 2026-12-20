@@ -20,7 +20,11 @@
 package io.vidocq.foy.cdi.vauban;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.vidocq.foy.spi.session.SessionMutex;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -60,6 +64,37 @@ class HttpSessionStoreTest {
 
         assertFalse(store.isSession(null));
         assertFalse(store.isSession(request));
+    }
+
+    @Test
+    void theMutexOfASessionIsTheOneObjectItHandsOut() {
+        var mutex = new Object();
+        HttpSession session = sessionWithMutex(mutex);
+
+        assertSame(mutex, HttpSessionStore.of(session).mutex());
+        assertSame(mutex, HttpSessionStore.of(requestWith(session)).mutex(), "the same one through a request");
+        assertSame(mutex, HttpSessionStore.of(session).mutex(), "and from one store to the next");
+        assertNotSame(session, HttpSessionStore.of(session).mutex(), "never the session the application holds");
+    }
+
+    @Test
+    void beforeTheSessionExistsTheMutexIsTheRequest() {
+        HttpServletRequest request = requestWith(null);
+
+        assertSame(request, HttpSessionStore.of(request).mutex());
+    }
+
+    @Test
+    void aSessionThatHandsOutNoMutexIsItsOwn() {
+        HttpSession session = session();
+
+        assertSame(session, HttpSessionStore.of(session).mutex());
+    }
+
+    private static HttpSession sessionWithMutex(Object mutex) {
+        return (HttpSession) Proxy.newProxyInstance(HttpSessionStoreTest.class.getClassLoader(),
+                new Class<?>[] {HttpSession.class, SessionMutex.class},
+                (proxy, method, args) -> "mutex".equals(method.getName()) ? mutex : null);
     }
 
     private static HttpSession session() {
