@@ -129,12 +129,23 @@ public final class FlywaySchemaMigrator implements SchemaMigrator {
                 .failOnMissingLocations(t.failOnMissingLocations())
                 .cleanDisabled(t.cleanDisabled());
         if (t.historyTable() != null) {
+            if (t.historyTable().indexOf('.') >= 0) {
+                // Flyway quotes the value as one identifier: "app.history" would be a table of that name
+                throw new IllegalStateException(tableKey(t) + "=" + t.historyTable() + ": with Flyway the key takes a"
+                        + " table name without a schema; Flyway keeps its history in the schema of the connection");
+            }
             configuration.table(t.historyTable());
         }
         if (lister != null) {
             listFromTheApplicationLayer(configuration, lister, t);
         }
         return configuration.load();
+    }
+
+    /** The key that named the history table of {@code t}, as the migration extension reads it. */
+    private static String tableKey(MigrationTarget t) {
+        return "default".equals(t.dataSourceName()) ? "vidocq.migration.table"
+                : "vidocq.migration." + t.dataSourceName() + ".table";
     }
 
     /**

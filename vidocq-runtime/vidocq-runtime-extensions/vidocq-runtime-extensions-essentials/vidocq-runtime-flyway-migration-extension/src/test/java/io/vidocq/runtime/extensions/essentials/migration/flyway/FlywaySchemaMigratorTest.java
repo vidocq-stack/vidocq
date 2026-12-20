@@ -67,8 +67,33 @@ class FlywaySchemaMigratorTest {
                 List.of("classpath:db/testmigration"), false, true, "custom_history"));
         assertEquals(1, r.applied());
         // Flyway quotes the names of its history table, so they keep their case
-        assertEquals(1, count(url, "\"custom_history\" WHERE \"version\" = '1'"), "Flyway recorded its migration in the table named");
+        assertEquals(1, count(url, "\"custom_history\" WHERE \"version\" = '1'"),
+                "Flyway recorded its migration in the table named");
         assertThrows(SQLException.class, () -> count(url, "\"flyway_schema_history\""), "and in no other");
+    }
+
+    /** Flyway quotes the value as one identifier: {@code app.history} would be a table of that name, not a schema. */
+    @Test
+    void aHistoryTableWithASchemaIsRefusedNamingTheKey() {
+        String url = url();
+        MigrationTarget target = new MigrationTarget("default", url, "sa", "",
+                List.of("classpath:db/testmigration"), false, true, "app.history");
+
+        var e = assertThrows(IllegalStateException.class, () -> new FlywaySchemaMigrator().migrate(target));
+
+        assertTrue(e.getMessage().contains("vidocq.migration.table"), e.getMessage());
+        assertTrue(e.getMessage().contains("app.history"), e.getMessage());
+        assertTrue(e.getMessage().contains("without a schema"), e.getMessage());
+    }
+
+    @Test
+    void aHistoryTableWithASchemaOfANamedDatasourceNamesItsOwnKey() {
+        MigrationTarget target = new MigrationTarget("audit", url(), "sa", "",
+                List.of("classpath:db/testmigration"), false, true, "app.history");
+
+        var e = assertThrows(IllegalStateException.class, () -> new FlywaySchemaMigrator().info(target));
+
+        assertTrue(e.getMessage().contains("vidocq.migration.audit.table"), e.getMessage());
     }
 
     // ── vidocq#96 ─────────────────────────────────────────────────────────────
