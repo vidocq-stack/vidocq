@@ -199,6 +199,7 @@ class ArchitectureRulesSelfTest {
 
     @SuppressWarnings("serial")
     static final class ServletLockingItself extends jakarta.servlet.http.HttpServlet {
+        @SuppressWarnings("UnusedVariable") // the fixture exists for its monitor: the field only gives the block something to guard
         private int state;
 
         void touch() {
@@ -224,6 +225,7 @@ class ArchitectureRulesSelfTest {
     @SuppressWarnings("serial")
     static final class ServletLockingAPrivateObject extends jakarta.servlet.http.HttpServlet {
         private final Object lock = new Object();
+        @SuppressWarnings("UnusedVariable") // the fixture exists for its monitor: the field only gives the block something to guard
         private int state;
 
         void touch() {
@@ -235,6 +237,7 @@ class ArchitectureRulesSelfTest {
 
     @SuppressWarnings("serial")
     static final class ServletLockingAnotherObject extends jakarta.servlet.http.HttpServlet {
+        @SuppressWarnings("UnusedVariable") // the fixture exists for its monitor: the field only gives the block something to guard
         private int state;
 
         void touch(Object other) {
