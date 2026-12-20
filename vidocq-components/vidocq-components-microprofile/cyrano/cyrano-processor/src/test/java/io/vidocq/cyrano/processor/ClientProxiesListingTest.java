@@ -88,6 +88,30 @@ class ClientProxiesListingTest {
         assertTrue(listed(compilation).isEmpty());
     }
 
+    private File moduleInfo(String requires) throws Exception {
+        return ProcessorTestHarness.writeSource(tempDir, "module-info.java", """
+                module app {
+                    requires io.vidocq.cyrano.api;
+                    %s
+                    exports t;
+                }
+                """.formatted(requires));
+    }
+
+    @Test
+    void aNamedModuleThatRequiresVaubanApiListsItsClient() throws Exception {
+        var compilation = ProcessorTestHarness.compileModuleWithProcessor(tempDir,
+                moduleInfo("requires static io.vidocq.vauban.api;"), client("public "));
+        assertEquals(List.of("Lt/Api;"), listed(compilation));
+    }
+
+    @Test
+    void aNamedModuleThatDoesNotReadVaubanApiListsNothing() throws Exception {
+        // vauban-api is on the module path, but the module does not read it: the annotation would not compile.
+        var compilation = ProcessorTestHarness.compileModuleWithProcessor(tempDir, moduleInfo(""), client("public "));
+        assertTrue(listed(compilation).isEmpty());
+    }
+
     @Test
     void aPackagePrivateClientInterfaceIsNotListed() throws Exception {
         // Vauban's processor refuses it: the proxy implements the interface from another package.

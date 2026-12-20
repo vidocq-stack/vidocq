@@ -66,21 +66,34 @@ final class ProcessorTestHarness {
     }
 
     static Compilation compileWithProcessor(Path tempDir, File... sources) throws Exception {
-        return compile(tempDir, "-proc:full", entry -> true, sources);
+        return compile(tempDir, "-proc:full", entry -> true, false, sources);
     }
 
     /** Compiles {@code sources} with the processor, on a class path without the entries {@code excluded} names. */
     static Compilation compileWithProcessorWithout(Path tempDir, String excluded, File... sources) throws Exception {
-        return compile(tempDir, "-proc:full", entry -> !entry.getPath().contains(excluded), sources);
+        return compile(tempDir, "-proc:full", entry -> !entry.getPath().contains(excluded), false, sources);
+    }
+
+    /**
+     * Compiles {@code sources}, a {@code module-info.java} among them, as a named module with the processor: the
+     * modules of the test's paths on the module path, the other entries left out.
+     */
+    static Compilation compileModuleWithProcessor(Path tempDir, File... sources) throws Exception {
+        return compile(tempDir, "-proc:full", ProcessorTestHarness::isModule, true, sources);
+    }
+
+    /** A jar, or a directory holding a {@code module-info.class}: a directory without one is no module. */
+    private static boolean isModule(File entry) {
+        return entry.isFile() || new File(entry, "module-info.class").isFile();
     }
 
     /** Compiles {@code sources} without the processor: the runtime generator serves their clients. */
     static Compilation compileWithoutProcessor(Path tempDir, File... sources) throws Exception {
-        return compile(tempDir, "-proc:none", entry -> true, sources);
+        return compile(tempDir, "-proc:none", entry -> true, false, sources);
     }
 
     private static Compilation compile(Path tempDir, String proc, java.util.function.Predicate<File> kept,
-            File... sources) throws Exception {
+            boolean modular, File... sources) throws Exception {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         assertNotNull(compiler, "javax.tools.JavaCompiler not available in this JDK");
 
@@ -112,7 +125,7 @@ final class ProcessorTestHarness {
         DiagnosticCollector<JavaFileObject> diags = new DiagnosticCollector<>();
         StandardJavaFileManager fm = compiler.getStandardFileManager(diags, Locale.ROOT, null);
         fm.setLocation(StandardLocation.CLASS_OUTPUT, List.of(outputDir));
-        fm.setLocation(StandardLocation.CLASS_PATH, dedupCp);
+        fm.setLocation(modular ? StandardLocation.MODULE_PATH : StandardLocation.CLASS_PATH, dedupCp);
         fm.setLocation(StandardLocation.ANNOTATION_PROCESSOR_PATH, dedupCp);
 
         boolean success = compiler.getTask(null, fm, diags,

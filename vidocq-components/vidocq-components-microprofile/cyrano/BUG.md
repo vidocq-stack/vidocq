@@ -948,5 +948,6 @@ listed in `@io.vidocq.vauban.api.ClientProxies`, which the brick cannot do: the 
 package, so Vauban's processor writes the client proxy next to it, whatever the scope at compile. Only for a public
 `@RegisterRestClient` interface (Vauban's processor refuses another), and only when the module reads `vauban-api`
 (another container has no use for it, and the annotation would not compile). Tests: `ClientProxiesListingTest`
-(listed, not listed without `vauban-api`, not listed for a package-private interface) and `ClientScopeFromConfigTest`.
+(listed; not listed without `vauban-api`; in a named module, listed when it requires `vauban-api`, not
+listed when it does not read it; not listed for a package-private interface) and `ClientScopeFromConfigTest`.
 
