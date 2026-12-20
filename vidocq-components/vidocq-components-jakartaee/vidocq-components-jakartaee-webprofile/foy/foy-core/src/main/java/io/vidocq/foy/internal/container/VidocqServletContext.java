@@ -455,6 +455,12 @@ public final class VidocqServletContext implements ServletContext {
     }
 
     private volatile io.vidocq.foy.internal.boot.ComponentFactory componentFactory;
+    /**
+     * The monitor of the lazy creation of the {@linkplain #componentFactory() component factory}. A private object,
+     * never {@code this}: the application receives this very context ({@code getServletContext()}), and a
+     * {@code synchronized} block of its own on it must not stall the container.
+     */
+    private final Object factoryLock = new Object();
 
     /** Sets the factory behind {@code createServlet/createFilter/createListener/addListener}. */
     public void setComponentFactory(io.vidocq.foy.internal.boot.ComponentFactory factory) {
@@ -468,7 +474,7 @@ public final class VidocqServletContext implements ServletContext {
     public io.vidocq.foy.internal.boot.ComponentFactory componentFactory() {
         var f = componentFactory;
         if (f == null) {
-            synchronized (this) {
+            synchronized (factoryLock) {
                 f = componentFactory;
                 if (f == null) {
                     f = io.vidocq.foy.internal.gen.RegistryComponentFactory.forClassLoader(getClassLoader());

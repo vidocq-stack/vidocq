@@ -1,5 +1,34 @@
 # BUG.md — foy
 
+## BUG-20261220-04 — The container's own locks were the session, the async context and the servlet context the application holds
+
+- Date: 2026-12-20.
+- Module: `foy-core` (`HttpSessionImpl`, `AsyncContextImpl`, `VidocqServletContext`, `SessionManager`),
+  `foy-cdi-vauban` (`HttpSessionStore`).
+- Symptom: a `synchronized (session)` block of the application, or of a CDI container, stalled the container itself. Vauban
+  takes one around the creation of every `@SessionScoped` bean (its constructor, producers, `@PostConstruct` and
+  interceptors run inside it), so a slow bean held the monitor that every other request of that session needs to
+  begin and end its access, that the single session-reaper thread needs to expire sessions (and so every session it
+  had not reached yet), and that the search for the least recently used session takes on every session. The same held
+  for `synchronized (asyncContext)` (`complete()`, `dispatch()`, `fail()` and the end of the cycle) and for
+  `synchronized (servletContext)`. It also turned a lock order of the container into a deadlock: the bound on the
+  sessions per caller (`maxSessionsPerPrincipal`, 10 by default) takes the login index lock and then the monitor of
+  each session it ends, while a thread that holds a session monitor and then invalidates the session, logs out or
+  logs in takes the login index lock: each waits for what the other holds.
+- Repro: `ApplicationMonitorTest`, `AsyncContextMonitorTest`, `ServletContextMonitorTest` (`foy-core`): the container's
+  work on an object whose monitor another thread holds never returned (a request of the session, the expiry pass, a
+  creation at the session limit, an id change, `complete()`, `dispatch()`, the lazy component factory); the login that
+  ends the oldest session and the invalidation or logout of that session by the application deadlocked.
+- Cause: `HttpSessionImpl`, `AsyncContextImpl` and `VidocqServletContext` used `this` as their monitor, and the
+  application receives those very objects (`request.getSession()`, `getAsyncContext()`, `getServletContext()`: they are
+  not wrapped). `HttpSessionStore.mutex()` returns the session itself, so Vauban's creation work runs under the
+  container's monitor.
+- Fix: each class keeps its state under a private monitor, never reachable by the application (`SessionManager`'s id
+  change takes the session's through `HttpSessionImpl.underMonitor`). The login index lock and a session's monitor are
+  now taken in one order only, inside the container: the lock first.
+- Status: Open: `HttpSessionStore.mutex()` still returns the session itself, so the lock that Vauban takes around the
+  creation of a session-scoped bean is still the session, though it no longer stalls the container.
+
 ## BUG-20261219-49 — A logout between the WebSocket handshake and `onOpen` leaves the WebSocket open with its principal
 
 - Date: 2026-12-19.

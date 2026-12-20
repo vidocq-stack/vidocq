@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
 /**
  * Thread-safe in-memory implementation of {@link HttpSession}.
@@ -75,6 +76,14 @@ public final class HttpSessionImpl implements HttpSession {
         KEPT
     }
 
+    /**
+     * The monitor of the session's access and invalidation state. It is a private object, never {@code this}: the
+     * application receives this very session ({@code request.getSession()}), and a {@code synchronized} block of its
+     * own on it, which a CDI container takes for the beans of the session scope too, must stall neither the other
+     * requests of the session (access tracking) nor the reaper. Short blocks only: no I/O, no listener, no
+     * application code under it.
+     */
+    private final Object lock = new Object();
     private volatile String id;
     private final ServletContext servletContext;
     private final SessionManager manager;
@@ -85,14 +94,14 @@ public final class HttpSessionImpl implements HttpSession {
     private volatile long thisAccessedTime;
     private volatile int maxInactiveInterval;
     private volatile boolean newSession = true;
-    /** Set once an invalidation started; guarded by {@code this}. */
+    /** Set once an invalidation started; guarded by {@link #lock}. */
     private boolean invalidating;
     private volatile boolean invalidated;
-    /** Requests currently using the session; guarded by {@code this}. */
+    /** Requests currently using the session; guarded by {@link #lock}. */
     private int accessCount;
     /**
      * A request with an authenticated caller uses the session ({@link #useByCaller()}): until no request uses it, it
-     * never makes room while in use, even before the end of that request marks its login; guarded by {@code this}
+     * never makes room while in use, even before the end of that request marks its login; guarded by {@link #lock}
      * (BUG-20261219-53).
      */
     private boolean callerInUse;
@@ -100,14 +109,14 @@ public final class HttpSessionImpl implements HttpSession {
     private volatile boolean endedInUse;
     /**
      * The thread that claimed an end while a request used the session, until it completed it: only its
-     * {@code sessionDestroyed} listeners may still change the attributes; guarded by {@code this}.
+     * {@code sessionDestroyed} listeners may still change the attributes; guarded by {@link #lock}.
      */
     private Thread endingThread;
     /** Orders the uses of every session: the least recently used one has the smallest {@link #lastUse}. */
     private static final AtomicLong USES = new AtomicLong();
     /**
      * The position of this session's latest use (creation, begin or end of an access) in {@link #USES}: it orders
-     * the sessions from the least recently used, and tells a session used since a scan; guarded by {@code this}.
+     * the sessions from the least recently used, and tells a session used since a pass over the sessions; guarded by {@link #lock}.
      */
     private long lastUse = USES.incrementAndGet();
     /**
@@ -115,9 +124,9 @@ public final class HttpSessionImpl implements HttpSession {
      * import): before that, it never makes room for another.
      */
     private volatile boolean announced;
-    /** {@code sessionIdChanged} notifications in progress; guarded by {@code this}. */
+    /** {@code sessionIdChanged} notifications in progress; guarded by {@link #lock}. */
     private int idChanges;
-    /** An invalidation was claimed during an id change and completes when it ends; guarded by {@code this}. */
+    /** An invalidation was claimed during an id change and completes when it ends; guarded by {@link #lock}. */
     private boolean destructionDeferred;
     private final ConcurrentMap<String, Object> attributes = new ConcurrentHashMap<>();
     /**
@@ -192,14 +201,16 @@ public final class HttpSessionImpl implements HttpSession {
      * Begins an access by a request that found the session by its id. Returns {@code false},
      * leaving the session untouched, when it is invalidated or has expired while unused.
      */
-    synchronized boolean tryAccess(long now) {
-        if (invalidating || invalidated) return false;
-        if (accessCount == 0 && isIdleExpired(now)) return false;
-        accessCount++;
-        lastUse = USES.incrementAndGet();
-        thisAccessedTime = now;
-        newSession = false;
-        return true;
+    boolean tryAccess(long now) {
+        synchronized (lock) {
+            if (invalidating || invalidated) return false;
+            if (accessCount == 0 && isIdleExpired(now)) return false;
+            accessCount++;
+            lastUse = USES.incrementAndGet();
+            thisAccessedTime = now;
+            newSession = false;
+            return true;
+        }
     }
 
     /** Begins an access by the request that created the session, a request without an authenticated caller. */
@@ -212,11 +223,13 @@ public final class HttpSessionImpl implements HttpSession {
      *
      * @param byCaller the request has an authenticated caller: the session never makes room while it runs
      */
-    synchronized void beginAccess(boolean byCaller) {
-        accessCount++;
-        if (byCaller) callerInUse = true;
-        lastUse = USES.incrementAndGet();
-        thisAccessedTime = System.currentTimeMillis();
+    void beginAccess(boolean byCaller) {
+        synchronized (lock) {
+            accessCount++;
+            if (byCaller) callerInUse = true;
+            lastUse = USES.incrementAndGet();
+            thisAccessedTime = System.currentTimeMillis();
+        }
     }
 
     /**
@@ -224,10 +237,12 @@ public final class HttpSessionImpl implements HttpSession {
      * and never makes room while in use (BUG-20261219-53). Returns {@code false}, changing nothing, when its end was
      * claimed already: the request then finds no session ({@link #isGone()}).
      */
-    public synchronized boolean useByCaller() {
-        if (invalidating || invalidated) return false;
-        callerInUse = true;
-        return true;
+    public boolean useByCaller() {
+        synchronized (lock) {
+            if (invalidating || invalidated) return false;
+            callerInUse = true;
+            return true;
+        }
     }
 
     /**
@@ -235,19 +250,21 @@ public final class HttpSessionImpl implements HttpSession {
      * {@code isNew} flag is left alone: only a request that finds the session by the id the
      * client sent ({@link #tryAccess}) shows that the client joined it.
      */
-    public synchronized void endAccess() {
-        if (accessCount > 0) accessCount--;
-        if (accessCount == 0) callerInUse = false;
-        lastUse = USES.incrementAndGet();
-        long now = System.currentTimeMillis();
-        thisAccessedTime = now;
-        lastAccessedTime = now;
-        if (accessCount == 0 && isSecondChoice()) signalSecondChoice();
+    public void endAccess() {
+        synchronized (lock) {
+            if (accessCount > 0) accessCount--;
+            if (accessCount == 0) callerInUse = false;
+            lastUse = USES.incrementAndGet();
+            long now = System.currentTimeMillis();
+            thisAccessedTime = now;
+            lastAccessedTime = now;
+            if (accessCount == 0 && isSecondChoice()) signalSecondChoice();
+        }
     }
 
     /**
      * Whether the session may make room as the least recently used one now: announced, idle, not ending, holding
-     * no login. Guarded by {@code this}.
+     * no login. Guarded by {@link #lock}.
      */
     private boolean isSecondChoice() {
         return announced && !invalidating && !invalidated && accessCount == 0 && idChanges == 0 && !holdsLogin();
@@ -256,7 +273,7 @@ public final class HttpSessionImpl implements HttpSession {
     /**
      * Whether the session may make room while a request uses it, as an anonymous one (BUG-20261219-53): announced, in
      * use, not ending, no id change running, holding no login, counted for no caller, and used by no authenticated
-     * request. Guarded by {@code this}.
+     * request. Guarded by {@link #lock}.
      */
     private boolean isAnonymousInUse() {
         return announced && !invalidating && !invalidated && accessCount > 0 && idChanges == 0 && !callerInUse
@@ -271,7 +288,7 @@ public final class HttpSessionImpl implements HttpSession {
      */
     void signalIfSecondChoice() {
         boolean candidate;
-        synchronized (this) {
+        synchronized (lock) {
             candidate = isSecondChoice() || isAnonymousInUse();
         }
         if (candidate) signalSecondChoice();
@@ -291,8 +308,10 @@ public final class HttpSessionImpl implements HttpSession {
      * {@code now} while a request still uses the session. A session in use never expires on this side, however
      * long the request runs (a server-sent event stream), so its idle time starts with the export.
      */
-    synchronized long idleSince(long now) {
-        return accessCount > 0 ? now : Math.max(lastAccessedTime, thisAccessedTime);
+    long idleSince(long now) {
+        synchronized (lock) {
+            return accessCount > 0 ? now : Math.max(lastAccessedTime, thisAccessedTime);
+        }
     }
 
     /** {@code true} when the session is idle beyond its maximum inactive interval. */
@@ -310,10 +329,12 @@ public final class HttpSessionImpl implements HttpSession {
      * beyond its maximum inactive interval and no invalidation started. The caller then
      * {@linkplain #completeInvalidation() completes} the invalidation.
      */
-    synchronized boolean claimExpired(long now) {
-        if (invalidating || invalidated || accessCount > 0 || !isIdleExpired(now)) return false;
-        invalidating = true;
-        return true;
+    boolean claimExpired(long now) {
+        synchronized (lock) {
+            if (invalidating || invalidated || accessCount > 0 || !isIdleExpired(now)) return false;
+            invalidating = true;
+            return true;
+        }
     }
 
     /**
@@ -366,11 +387,13 @@ public final class HttpSessionImpl implements HttpSession {
      * by its client (no request sent its id back). Losing it costs no client a state it came back to. Claimed, the
      * caller {@linkplain #completeInvalidation() completes} the invalidation, with the listeners of an expiry.
      */
-    synchronized Eviction claimEviction() {
-        if (!isFirstChoice()) return Eviction.KEPT;
-        if (accessCount > 0 || idChanges > 0) return Eviction.IN_USE;
-        invalidating = true;
-        return Eviction.CLAIMED;
+    Eviction claimEviction() {
+        synchronized (lock) {
+            if (!isFirstChoice()) return Eviction.KEPT;
+            if (accessCount > 0 || idChanges > 0) return Eviction.IN_USE;
+            invalidating = true;
+            return Eviction.CLAIMED;
+        }
     }
 
     /**
@@ -378,8 +401,10 @@ public final class HttpSessionImpl implements HttpSession {
      * joined it while it holds attributes. The manager then stops tracking it as a first choice for good, even if
      * it empties later; it may still make room as the least recently used session ({@link #claimLeastRecentlyUsed}).
      */
-    synchronized boolean mayMakeRoom() {
-        return isFirstChoice();
+    boolean mayMakeRoom() {
+        synchronized (lock) {
+            return isFirstChoice();
+        }
     }
 
     private boolean isFirstChoice() {
@@ -395,8 +420,10 @@ public final class HttpSessionImpl implements HttpSession {
      * When the session may make room as the least recently used one (announced, idle, not ending, holding no
      * login), the position of its latest use ({@link #lastUse}); {@code -1} otherwise.
      */
-    synchronized long idleSince() {
-        return isSecondChoice() ? lastUse : -1;
+    long idleSince() {
+        synchronized (lock) {
+            return isSecondChoice() ? lastUse : -1;
+        }
     }
 
     /**
@@ -404,19 +431,23 @@ public final class HttpSessionImpl implements HttpSession {
      * login, no request uses it, and no request used it since {@link #idleSince()} answered {@code seen}. Its
      * attributes are lost: the price of serving a new client when every session that holds nothing is gone.
      */
-    synchronized Eviction claimLeastRecentlyUsed(long seen) {
-        if (invalidating || invalidated || holdsLogin() || lastUse != seen) return Eviction.KEPT;
-        if (accessCount > 0 || idChanges > 0) return Eviction.KEPT;
-        invalidating = true;
-        return Eviction.CLAIMED;
+    Eviction claimLeastRecentlyUsed(long seen) {
+        synchronized (lock) {
+            if (invalidating || invalidated || holdsLogin() || lastUse != seen) return Eviction.KEPT;
+            if (accessCount > 0 || idChanges > 0) return Eviction.KEPT;
+            invalidating = true;
+            return Eviction.CLAIMED;
+        }
     }
 
     /**
      * When the session may make room while a request uses it, as an anonymous one, the position of its latest use
      * ({@link #lastUse}, the start of its latest access); {@code -1} otherwise (BUG-20261219-53).
      */
-    synchronized long inUseSince() {
-        return isAnonymousInUse() ? lastUse : -1;
+    long inUseSince() {
+        synchronized (lock) {
+            return isAnonymousInUse() ? lastUse : -1;
+        }
     }
 
     /**
@@ -425,12 +456,14 @@ public final class HttpSessionImpl implements HttpSession {
      * {@link #inUseSince()} answered {@code seen}. The request that uses it keeps running: from now on it finds no
      * session ({@link #isGone()}), and the caller {@linkplain #completeInvalidation() completes} the invalidation.
      */
-    synchronized Eviction claimAnonymousInUse(long seen) {
-        if (lastUse != seen || !isAnonymousInUse()) return Eviction.KEPT;
-        invalidating = true;
-        endedInUse = true;
-        endingThread = Thread.currentThread();
-        return Eviction.CLAIMED;
+    Eviction claimAnonymousInUse(long seen) {
+        synchronized (lock) {
+            if (lastUse != seen || !isAnonymousInUse()) return Eviction.KEPT;
+            invalidating = true;
+            endedInUse = true;
+            endingThread = Thread.currentThread();
+            return Eviction.CLAIMED;
+        }
     }
 
     /**
@@ -438,18 +471,22 @@ public final class HttpSessionImpl implements HttpSession {
      * request and no id change uses it, so that the bound never ends a session under a request. {@code KEPT}: it
      * ended, or its end was claimed already.
      */
-    synchronized Eviction claimIfIdle() {
-        if (invalidating || invalidated) return Eviction.KEPT;
-        if (accessCount > 0 || idChanges > 0) return Eviction.IN_USE;
-        invalidating = true;
-        return Eviction.CLAIMED;
+    Eviction claimIfIdle() {
+        synchronized (lock) {
+            if (invalidating || invalidated) return Eviction.KEPT;
+            if (accessCount > 0 || idChanges > 0) return Eviction.IN_USE;
+            invalidating = true;
+            return Eviction.CLAIMED;
+        }
     }
 
     /** Claims the session for an invalidation that does not depend on idleness (undeploy). */
-    synchronized boolean claimInvalidation() {
-        if (invalidating || invalidated) return false;
-        invalidating = true;
-        return true;
+    boolean claimInvalidation() {
+        synchronized (lock) {
+            if (invalidating || invalidated) return false;
+            invalidating = true;
+            return true;
+        }
     }
 
     /**
@@ -459,7 +496,7 @@ public final class HttpSessionImpl implements HttpSession {
      * invalidation.
      */
     void completeInvalidation() {
-        synchronized (this) {
+        synchronized (lock) {
             // An id-change listener is running: it must not see a destroyed session, and the
             // invalidating thread must not wait for it. The id change completes the invalidation.
             if (idChanges > 0) {
@@ -489,7 +526,7 @@ public final class HttpSessionImpl implements HttpSession {
             }
         }
         manager.onInvalidated(this);
-        synchronized (this) {
+        synchronized (lock) {
             endingThread = null;
         }
     }
@@ -522,21 +559,40 @@ public final class HttpSessionImpl implements HttpSession {
      * while holding this session's monitor, which every invalidation claim also takes, so that an
      * id change and an invalidation never interleave.
      */
-    synchronized boolean isLive() { return !invalidating && !invalidated; }
+    boolean isLive() {
+        synchronized (lock) {
+            return !invalidating && !invalidated;
+        }
+    }
 
     /** An id change claimed under this session's monitor is about to notify its listeners. */
-    synchronized void beginIdChange() { idChanges++; }
+    void beginIdChange() {
+        synchronized (lock) {
+            idChanges++;
+        }
+    }
 
     /** The id-change listeners returned: completes an invalidation claimed meanwhile, if any. */
     void endIdChange() {
         boolean complete;
-        synchronized (this) {
+        synchronized (lock) {
             idChanges--;
             complete = idChanges == 0 && destructionDeferred;
             if (complete) destructionDeferred = false;
         }
         if (complete) completeInvalidation();
         else signalIfSecondChoice();
+    }
+
+    /**
+     * Runs {@code action} under this session's monitor, the one every claim and every access takes: the monitor is
+     * private to the session and never reaches the application, so a block run here is the only way for the manager to
+     * make several steps atomic with them. The monitor is reentrant.
+     */
+    <T> T underMonitor(Supplier<T> action) {
+        synchronized (lock) {
+            return action.get();
+        }
     }
 
     /** Re-keys the session ({@link SessionManager#changeSessionId}, under this session's monitor). */
@@ -560,7 +616,7 @@ public final class HttpSessionImpl implements HttpSession {
         checkValid();
         if (value == null) { removeAttribute(name); return; }
         Object previous;
-        synchronized (this) {
+        synchronized (lock) {
             checkWritable();
             previous = attributes.put(name, value);
         }
@@ -583,7 +639,7 @@ public final class HttpSessionImpl implements HttpSession {
     @Override public void removeAttribute(String name) {
         checkValid();
         Object previous;
-        synchronized (this) {
+        synchronized (lock) {
             checkWritable();
             previous = attributes.remove(name);
         }
@@ -620,7 +676,7 @@ public final class HttpSessionImpl implements HttpSession {
     /**
      * Refuses a change of the attributes once an end was claimed while a request used the session, from any thread
      * but the one that ends it (its {@code sessionDestroyed} listeners): a value set after the unbinding started would
-     * never be unbound (BUG-20261219-53). Called under {@code this}, which the claim takes too, around the change.
+     * never be unbound (BUG-20261219-53). Called under {@link #lock}, which the claim takes too, around the change.
      */
     private void checkWritable() {
         checkValid();

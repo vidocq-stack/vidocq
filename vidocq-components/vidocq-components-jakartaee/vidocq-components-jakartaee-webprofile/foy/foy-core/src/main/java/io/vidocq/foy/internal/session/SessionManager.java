@@ -623,6 +623,9 @@ public final class SessionManager implements AutoCloseable {
         }
     }
 
+    /** The ids of a session before and after {@link #changeSessionId}. */
+    private record IdChange(String oldId, String newId) {}
+
     /**
      * {@code HttpServletRequest.changeSessionId} (section 7.3): gives {@code session} a fresh id,
      * re-keys it in the store (attributes, creation and access times are kept) and fires
@@ -649,14 +652,13 @@ public final class SessionManager implements AutoCloseable {
      * never obtains (nor sends its client) the id the first one made (BUG-20261206-106).
      */
     public String changeSessionId(HttpSessionImpl session, String expectedId) {
-        String oldId;
-        String newId;
-        synchronized (session) {
+        IdChange change = session.underMonitor(() -> {
             if (!session.isLive()) throw new IllegalStateException("session invalidated");
             if (expectedId != null && !expectedId.equals(session.getId())) {
                 throw new IllegalStateException("the session id changed on another request");
             }
-            oldId = session.getId();
+            String oldId = session.getId();
+            String newId;
             synchronized (renameLock) {
                 do {
                     newId = generateId();
@@ -665,7 +667,10 @@ public final class SessionManager implements AutoCloseable {
                 store.rename(oldId, session);
             }
             session.beginIdChange();
-        }
+            return new IdChange(oldId, newId);
+        });
+        String oldId = change.oldId();
+        String newId = change.newId();
         try {
             listenerRegistry.fireSessionIdChanged(session, oldId);
         } finally {

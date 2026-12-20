@@ -86,6 +86,13 @@ public final class AsyncContextImpl implements AsyncContext {
         ERROR
     }
 
+    /**
+     * The monitor of the cycle's state. It is a private object, never {@code this}: the application receives this
+     * very context ({@code getAsyncContext()}, {@code startAsync()}), and a {@code synchronized} block of its own on
+     * it must not stall {@code complete()}, {@code dispatch()} or the end of the cycle. Short blocks only: no I/O,
+     * no listener, no application code under it.
+     */
+    private final Object lock = new Object();
     private final ServletRequest request;
     private final ServletResponse response;
     private final ServletContext servletContext;
@@ -98,12 +105,12 @@ public final class AsyncContextImpl implements AsyncContext {
     /** The query string of the dispatch, kept apart from its path. */
     private volatile String dispatchQuery;
     private volatile ServletContext dispatchContext;
-    /** complete() or dispatch() called, or the container completed the cycle. Guarded by {@code this}. */
+    /** complete() or dispatch() called, or the container completed the cycle. Guarded by {@link #lock}. */
     private volatile boolean completed;
     private volatile boolean timedOut;
-    /** The failure reported by {@link #fail}. Guarded by {@code this}. */
+    /** The failure reported by {@link #fail}. Guarded by {@link #lock}. */
     private Throwable error;
-    /** onComplete fired, or the listeners were handed over to a new cycle. Guarded by {@code this}. */
+    /** onComplete fired, or the listeners were handed over to a new cycle. Guarded by {@link #lock}. */
     private boolean ended;
     /** The container completed the cycle (timeout or error, no listener completed or dispatched). */
     private volatile boolean containerCompleted;
@@ -167,7 +174,7 @@ public final class AsyncContextImpl implements AsyncContext {
     }
 
     private void dispatch(ServletContext ctx, String path, String query) {
-        synchronized (this) {
+        synchronized (lock) {
             if (completed) throw new IllegalStateException("async already completed");
             this.dispatchPath = path;
             this.dispatchQuery = query;
@@ -178,7 +185,7 @@ public final class AsyncContextImpl implements AsyncContext {
     }
 
     @Override public void complete() {
-        synchronized (this) {
+        synchronized (lock) {
             if (completed) return;
             completed = true;
         }
@@ -190,7 +197,7 @@ public final class AsyncContextImpl implements AsyncContext {
      * the client is gone. Ignored once the cycle is completed or already failed.
      */
     public void fail(Throwable cause) {
-        synchronized (this) {
+        synchronized (lock) {
             if (completed || error != null) return;
             error = cause;
         }
@@ -274,13 +281,13 @@ public final class AsyncContextImpl implements AsyncContext {
         // A complete() or dispatch() that won the race against the timeout or the failure ends the
         // cycle as the application asked: no onTimeout / onError then.
         Throwable failure;
-        synchronized (this) {
+        synchronized (lock) {
             if (!signalled && !completed) timedOut = true;
             failure = completed ? null : error;
         }
         if (timedOut) fireOnTimeout();
         else if (failure != null) fireOnError(failure);
-        synchronized (this) {
+        synchronized (lock) {
             if (dispatchPath != null) return CycleEnd.DISPATCH;
             if (completed) return CycleEnd.COMPLETE;
             completed = true; // the container completes the cycle
@@ -309,14 +316,18 @@ public final class AsyncContextImpl implements AsyncContext {
     }
 
     /** The failure reported by {@link #fail}, or {@code null}. */
-    public synchronized Throwable error() { return error; }
+    public Throwable error() {
+        synchronized (lock) {
+            return error;
+        }
+    }
 
     /**
      * The end of the whole async processing of the request: {@code onComplete} on every listener
      * of this cycle, once. No-op when the listeners were handed over to a new cycle.
      */
     public void endCycle() {
-        synchronized (this) {
+        synchronized (lock) {
             if (ended) return;
             ended = true;
         }
@@ -343,7 +354,7 @@ public final class AsyncContextImpl implements AsyncContext {
      */
     public void handOverTo(AsyncContextImpl next) {
         List<ListenerRegistration> previous;
-        synchronized (this) {
+        synchronized (lock) {
             if (ended) return;
             ended = true;
             previous = List.copyOf(listeners);
