@@ -187,6 +187,7 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
                 "vidocq.http.max-connections",
                 "vidocq.http.max-connections-per-address",
                 "vidocq.http.stream-idle-timeout",
+                "vidocq.http.h2c",
                 "vidocq.http.proxy.*");
     }
 

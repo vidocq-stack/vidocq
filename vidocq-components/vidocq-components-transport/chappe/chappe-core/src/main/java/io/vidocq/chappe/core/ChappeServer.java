@@ -121,14 +121,28 @@ final class ChappeServer implements Server {
      */
     private final ConnectionSlots connectionSlots;
 
+    /**
+     * Whether a plain connection that opens with the HTTP/2 preface is served as HTTP/2 (h2c with prior knowledge);
+     * {@code false} closes it (BUG-20261221-41).
+     */
+    private final boolean http2Cleartext;
+
     ChappeServer(ServerConfig config, Handler handler) {
-        this(config, handler, ConnectionSlots.NO_EXEMPTION);
+        this(config, handler, ConnectionSlots.NO_EXEMPTION, true);
     }
 
-    /** @param exemptFromAddressLimit the client addresses {@code maxConnectionsPerAddress} does not apply to */
-    ChappeServer(ServerConfig config, Handler handler, Predicate<InetAddress> exemptFromAddressLimit) {
+    /**
+     * @param exemptFromAddressLimit the client addresses {@code maxConnectionsPerAddress} does not apply to
+     * @param http2Cleartext whether a plain connection that opens with the HTTP/2 preface is served as HTTP/2
+     */
+    ChappeServer(
+            ServerConfig config,
+            Handler handler,
+            Predicate<InetAddress> exemptFromAddressLimit,
+            boolean http2Cleartext) {
         this.config = config;
         this.handler = handler;
+        this.http2Cleartext = http2Cleartext;
         this.connectionSlots =
                 new ConnectionSlots(config.maxConnections(), config.maxConnectionsPerAddress(), exemptFromAddressLimit);
     }
@@ -690,6 +704,15 @@ final class ChappeServer implements Server {
         readBuffer.flip();
 
         if (isHttp2Preface(readBuffer)) {
+            if (!http2Cleartext) {
+                // HTTP/2 over plain HTTP is off: no frame of it is read, and the HTTP/1.1 parser is not handed a
+                // preface it would answer with a version error (BUG-20261221-41).
+                LOG.log(
+                        System.Logger.Level.DEBUG,
+                        "Closing a plain connection that opened with the HTTP/2 preface: HTTP/2 over plain HTTP is off");
+                channel.close();
+                return true;
+            }
             runHttp2(new Http2Connection(
                     channel, channel, ConnectionInfo.of(channel, null), handler, config, readBuffer, http2Resources));
             return true;

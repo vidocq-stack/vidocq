@@ -64,6 +64,13 @@ class ServerBuilderDefaultsTest {
         assertEquals("exemptFromAddressLimit is not supported by " + OlderBuilder.class.getName(), e.getMessage());
     }
 
+    @Test
+    void anOlderBuilderRefusesToTurnHttp2OverPlainHttpOff() {
+        var e = assertThrows(UnsupportedOperationException.class, () -> older.http2Cleartext(false));
+
+        assertEquals("http2Cleartext is not supported by " + OlderBuilder.class.getName(), e.getMessage());
+    }
+
     /** A {@link Server.Builder} that implements only the abstract methods. */
     private static final class OlderBuilder implements Server.Builder {
         @Override

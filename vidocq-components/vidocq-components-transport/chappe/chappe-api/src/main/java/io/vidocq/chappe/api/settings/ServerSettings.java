@@ -57,6 +57,7 @@ import io.vidocq.chappe.api.WebSocketOrigins;
  *   <tr><td>{@code http.max-connections}, {@code http.max-connections-per-address},
  *       {@code http.stream-idle-timeout}, {@code http.http2-connection-window},
  *       {@code http.http2-stream-window}</td><td>the limits of every listener</td></tr>
+ *   <tr><td>{@code http.h2c}</td><td>whether the plain listeners serve HTTP/2 with prior knowledge ({@code true})</td></tr>
  *   <tr><td>{@code websocket.allowed-origins}, {@code websocket.require-same-scheme}</td><td>the origins a
  *       WebSocket handshake may come from</td></tr>
  *   <tr><td>{@code http.mount.<name>.*}</td><td>the mounts ({@link MountSettings})</td></tr>
@@ -86,6 +87,14 @@ public final class ServerSettings {
     private final ListenerSettings https;
     private final InsecureRequests insecureRequests;
     private final ServerLimits limits;
+    /** {@value #HTTP2_CLEARTEXT_KEY}: whether the plain listeners serve HTTP/2 with prior knowledge. */
+    private final boolean http2Cleartext;
+
+    /**
+     * Whether the plain listeners serve a client that opens with the HTTP/2 preface (h2c with prior knowledge):
+     * {@code true}, the default, or {@code false}. TLS, where ALPN negotiates {@code h2}, is not affected.
+     */
+    static final String HTTP2_CLEARTEXT_KEY = "http.h2c";
 
     private ServerSettings(ChappeSettings settings) {
         this.settings = settings;
@@ -113,6 +122,7 @@ public final class ServerSettings {
         // http.insecure-requests says something once there is an HTTPS listener, which it needs.
         this.insecureRequests = ofHttps == null ? InsecureRequests.ENABLED : InsecureRequests.from(settings);
         this.limits = ServerLimits.from(settings);
+        this.http2Cleartext = Hsts.flag(settings, HTTP2_CLEARTEXT_KEY, true);
     }
 
     /**
@@ -170,10 +180,13 @@ public final class ServerSettings {
     /**
      * Sets on {@code builder} the limits every listener applies: {@code http.max-connections},
      * {@code http.max-connections-per-address}, {@code http.stream-idle-timeout}, {@code http.http2-connection-window}
-     * and {@code http.http2-stream-window}, Chappe's defaults for those that are not set.
+     * and {@code http.http2-stream-window}, Chappe's defaults for those that are not set; and
+     * {@code http.h2c=false}, when set, as {@link Server.Builder#http2Cleartext(boolean)}.
      */
     public Server.Builder applyLimits(Server.Builder builder) {
-        return limits.applyTo(builder);
+        Server.Builder limited = limits.applyTo(builder);
+        // Only when it changes something: a builder that predates the setting serves HTTP/2 over plain HTTP anyway.
+        return http2Cleartext ? limited : limited.http2Cleartext(false);
     }
 
     /**

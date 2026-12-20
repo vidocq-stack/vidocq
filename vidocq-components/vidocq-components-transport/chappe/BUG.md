@@ -5,6 +5,26 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261221-41 — HTTP/2 over plain HTTP (h2c with prior knowledge) could not be turned off
+
+- **Date**: 2026-12-21
+- **Status**: FIXED on `fix/chappe-listener-hardening`
+- **Module**: `chappe-api` (`Server.Builder`, `ServerSettings`), `chappe-core` (`ChappeServer`,
+  `ChappeServerBuilder`), `vidocq-runtime-chappe-webserver-extension`
+- **Symptom**: every plain HTTP listener handed a connection whose first six bytes are `PRI * ` to the HTTP/2
+  implementation (frame reader, HPACK decoder, streams), before any request was routed. No builder option and no key
+  turned that off while keeping the listener: an application whose clients all speak HTTP/1.1 over plain HTTP, or
+  HTTP/2 over TLS only, still exposed the whole HTTP/2 code to any client of the network.
+- **Minimal repro**: `Http2CleartextSwitchTest.http2CleartextOffClosesAConnectionThatOpensWithThePreface`: there
+  was no `http2Cleartext` to call; a raw socket sending the preface and an empty `SETTINGS` got the server's
+  `SETTINGS` back.
+- **Cause**: `ChappeServer.handleCleartextConnection` switched to `Http2Connection` on the preface unconditionally.
+- **Fix**: `Server.Builder.http2Cleartext(boolean)`, `true` by default (nothing changes by default), and the key
+  `http.h2c` (`vidocq.http.h2c` in a Vidocq application), applied by `ServerSettings.applyLimits` to every listener.
+  Off, a plain connection that opens with the preface is closed before anything is written; HTTP/1.1 is served as
+  before, and TLS with ALPN `h2` is not affected. A value other than `true` or `false` fails the start, naming the
+  key. Documented in Configuration, "HTTP/2 over plain HTTP", with a hardening note.
+
 ## BUG-20261219-20 — gRPC: the gzip inflate budget was per HTTP/2 connection only, so many connections multiplied the heap it bounds
 
 - **Date**: 2026-12-19

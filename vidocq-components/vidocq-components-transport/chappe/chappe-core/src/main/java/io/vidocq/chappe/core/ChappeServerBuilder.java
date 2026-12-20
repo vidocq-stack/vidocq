@@ -58,6 +58,7 @@ final class ChappeServerBuilder implements Server.Builder {
     private int http2ConnectionWindow = ServerConfig.DEFAULT.http2ConnectionWindow();
     private int http2StreamWindow = ServerConfig.DEFAULT.http2StreamWindow();
     private Duration streamIdleTimeout = ServerConfig.DEFAULT.streamIdleTimeout();
+    private boolean http2Cleartext = true;
     private Handler handler;
 
     @Override
@@ -201,6 +202,12 @@ final class ChappeServerBuilder implements Server.Builder {
     }
 
     @Override
+    public Server.Builder http2Cleartext(boolean enabled) {
+        this.http2Cleartext = enabled;
+        return this;
+    }
+
+    @Override
     public Server build() {
         if (handler == null) {
             throw new IllegalStateException("Handler is required — call handler(Handler) before build()");
@@ -225,6 +232,6 @@ final class ChappeServerBuilder implements Server.Builder {
                 maxConnectionsPerAddress,
                 http2ConnectionWindow,
                 http2StreamWindow);
-        return new ChappeServer(config, handler, exemptFromAddressLimit);
+        return new ChappeServer(config, handler, exemptFromAddressLimit, http2Cleartext);
     }
 }

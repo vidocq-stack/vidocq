@@ -602,7 +602,21 @@ Five limits have a key [.tag-new]#NEW#, which applies to every listener, each on
 
 What each of them covers exactly: xref:reference.adoc#timeouts[Timeouts] and xref:reference.adoc#request-body-limits[Request body limits]. To accept larger uploads, send them in parts, or run <<standalone,Chappe from a `main`>>, where each value is a method.
 
-Nothing turns HTTP/2 on or off, apart from the windows above: the server speaks it to a client that asks for it, over HTTPS (negotiated during the handshake) and over plain HTTP (when the client starts with it).
+[#h2c]
+=== HTTP/2 over plain HTTP
+
+The server speaks HTTP/2 to a client that asks for it: over HTTPS, negotiated during the handshake, and over plain HTTP when the client starts the connection with the HTTP/2 preface (h2c with prior knowledge, as a gRPC client or `curl --http2-prior-knowledge` does). One key turns the second off [.tag-new]#NEW#:
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.http.h2c`
+| `true`
+| Whether the plain HTTP listeners serve a connection that opens with the HTTP/2 preface. `false` closes such a connection before anything is written; every other plain connection is served as HTTP/1.1, and HTTPS still negotiates HTTP/2. A value other than `true` or `false` fails the start.
+|===
+
+TIP: Hardening. When no client of a plain listener speaks HTTP/2 with prior knowledge (a browser never does: it speaks HTTP/2 over HTTPS only), set `vidocq.http.h2c=false`. The HTTP/2 framing and header compression code is then out of reach of a client that has not completed a TLS handshake, which leaves less code to a client of the network. Keep it `true` for cleartext gRPC, `Router.grpc` and `Router.grpcWeb` over plain HTTP included, or behind a proxy that forwards HTTP/2 in cleartext.
 
 [#http-filters]
 === Compression and access log
@@ -731,6 +745,10 @@ http.insecure-requests = redirect
 | `http.max-connections`, `http.max-connections-per-address`, `http.stream-idle-timeout`
 | the limits of every listener
 | `vidocq.http.*`
+
+| `http.h2c`
+| whether the plain listeners serve HTTP/2 with prior knowledge: `true` (default) or `false` (<<h2c>>)
+| `vidocq.http.h2c`
 
 | `websocket.allowed-origins`, `websocket.require-same-scheme`
 | the origins a WebSocket handshake may come from

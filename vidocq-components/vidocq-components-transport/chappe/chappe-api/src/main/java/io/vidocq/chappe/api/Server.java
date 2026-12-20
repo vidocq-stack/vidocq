@@ -257,6 +257,21 @@ public interface Server extends AutoCloseable {
                     "streamIdleTimeout is not supported by " + getClass().getName());
         }
 
+        /**
+         * Whether a plain HTTP connection that opens with the HTTP/2 connection preface ({@code PRI * HTTP/2.0}, h2c
+         * with prior knowledge) is served as HTTP/2 (default: {@code true}). {@code false} closes such a connection
+         * before anything is written, and serves every other plain connection as HTTP/1.x: the HTTP/2 code is then
+         * reachable over TLS only. It does not touch TLS, where {@link ServerConfig#alpnProtocols()} decides. Not part
+         * of {@link ServerConfig}.
+         *
+         * <p>The default implementation throws {@link UnsupportedOperationException}: a builder of another provider
+         * that predates the setting does not support it.
+         */
+        default Builder http2Cleartext(boolean enabled) {
+            throw new UnsupportedOperationException(
+                    "http2Cleartext is not supported by " + getClass().getName());
+        }
+
         Server build();
     }
 }
