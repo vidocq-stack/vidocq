@@ -1095,6 +1095,10 @@ A newer Vidocq CLI is available: 0.4.1. Run 'vidocq update' to install it (VIDOC
 * A repository that does not answer within a second of the command's end is not waited for, and is asked again
   next time; a failure says nothing.
 * The last check is recorded in `~/.vidocq/cache/update-check`.
+* The version is printed only when it is shaped like a version: digits and dots, optionally followed by `-` and a
+  qualifier of letters, digits and dots, 64 characters at most (`0.4.1`, `0.5.0-SNAPSHOT`). Any other text the
+  repository returns is not printed, and the notice says nothing [.tag-new]#NEW#. A SNAPSHOT build that is not shaped
+  like `0.4.0-20261025.071500-12` is left out of the line.
 * `VIDOCQ_NO_UPDATE_CHECK=1` turns it off.
 
 [#cli-and-plugin]

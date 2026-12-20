@@ -5,6 +5,27 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261221-47 — The update notice printed the repository's version on the terminal as it came
+
+- **Date**: 2026-12-21
+- **Status**: FIXED (`fix/runtime-config-and-cli-update`, commit `fix(cli): print the update notice's version only
+  when it is shaped like one`).
+- **Module**: `vidocq-runtime-cli` (`UpdateNotice`)
+- **Symptom**: the once-a-day update notice wrote the `<release>` (or snapshot `<version>` and build) text of the
+  repository's `maven-metadata.xml` to the error stream unchanged. `UpdatePlan` takes any run of characters other
+  than `<` and white space, and ranks it only by the digits before its first `-`, so a version such as
+  one with an escape sequence after the `-` reached the terminal, which ran it (title change, screen clear,
+  spoofed lines).
+- **Minimal repro**: a mirror named by `VIDOCQ_CENTRAL` whose metadata says `<release>9.9.9-ESC[2J</release>`, with
+  a raw ESC byte (the metadata is read with a regular expression, not an XML parser);
+  run any command on a terminal of a CLI installed by `install.sh`: the screen is cleared after it. In the code:
+  `UpdateNoticeTest.aVersionThatIsNotShapedLikeOneIsNotPrinted`.
+- **Cause**: `UpdateNotice.message` concatenated `Update.version()` and `Update.build()` into the line without
+  checking their characters.
+- **Fix**: the version is printed only when it matches `\d+(\.\d+)*(-[A-Za-z0-9.]+)?`, 64 characters at most;
+  otherwise the notice says nothing and a DEBUG log line says why. The snapshot build is printed only when it is shaped
+  like `0.4.0-20261025.071500-12`, else it is left out of the line.
+
 ## BUG-20261221-46 — The runtime read `conf/vidocq.properties` of the JDK, above the application's own files
 
 - **Date**: 2026-12-21
