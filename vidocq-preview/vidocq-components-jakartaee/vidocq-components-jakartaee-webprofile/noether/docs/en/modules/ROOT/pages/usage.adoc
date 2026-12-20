@@ -315,7 +315,7 @@ xref:reference.adoc#boundaries[Mapping and loading boundaries]:
 
 The standard `jakarta.persistence.schema-generation.*` properties create, drop or script the schema from the
 mapping, a script, or both. `drop-and-create` suits tests; production databases are usually managed by migration
-scripts, with `none` (the default). Each property, and what happens next to Flyway:
+scripts, with `none` (the default). Each property, and what happens next to a schema migration:
 xref:configuration.adoc#schema[Configuration, The schema].
 
 [source,xml]

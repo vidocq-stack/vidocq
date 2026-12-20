@@ -566,7 +566,7 @@ Where the spans go is the `otel.*` configuration of xref:{page-component-version
 | You want to change | Key | Where it is explained
 
 | the creation of the tables
-| `vidocq.migration.*`, Flyway
+| `vidocq.migration.*`, VDSMLT
 | xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#schema-migration[Schema migration]
 
 | the database of `vidocq dev` and of the tests
@@ -773,11 +773,11 @@ With `mansart-transactions-cdi`, the container builds the transaction manager: u
 
 | `-Amansart.migrationCheck`
 | on
-| `off`: the compiler no longer warns when no Flyway script creates the table of an entity. xref:reference.adoc#migration-check[The warning it turns off]
+| `off`: the compiler no longer warns when no migration script creates the table of an entity. xref:reference.adoc#migration-check[The warning it turns off]
 
 | `-Amansart.migrations`
 | `db/migration`
-| The folders of the Flyway scripts that check reads, separated by commas.
+| The folders of the migration scripts that check reads, separated by commas.
 |===
 
 [#maven-plugin]

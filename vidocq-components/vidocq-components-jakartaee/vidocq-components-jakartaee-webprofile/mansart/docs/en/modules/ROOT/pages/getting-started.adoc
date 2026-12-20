@@ -11,7 +11,7 @@ The Vidocq runtime wires the pool, the transactions, the repositories, CDI, REST
 
 [source,bash]
 ----
-vidocq create --name shop --group-id com.acme --extension rest-cassini,data-mansart,transactions-mansart,migration-flyway
+vidocq create --name shop --group-id com.acme --extension rest-cassini,data-mansart,transactions-mansart,migration-vdsmlt
 cd shop
 ----
 
@@ -35,7 +35,7 @@ vidocq.pool.url=jdbc:h2:mem:shop;DB_CLOSE_DELAY=-1
 vidocq.pool.username=sa
 ----
 
-The table, in `src/main/resources/db/migration/V1__books.sql`. Flyway runs it at start:
+The table, in `src/main/resources/db/migration/V1__books.sql`. VDSMLT runs it at start:
 
 [source,sql]
 ----

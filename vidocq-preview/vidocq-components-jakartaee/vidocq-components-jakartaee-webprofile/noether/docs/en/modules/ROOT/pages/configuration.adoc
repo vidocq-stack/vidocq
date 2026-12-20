@@ -354,7 +354,7 @@ The persistence units differ from those the beans were built from: persistence u
 | Key | Where it is explained
 
 | `vidocq.migration.*`
-| xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#schema-migration[Schema migration] with Flyway. With it, leave the schema action of the unit to `none`: <<migration-explained>>
+| xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#schema-migration[Schema migration] with VDSMLT. With it, leave the schema action of the unit to `none`: <<migration-explained>>
 
 | `vidocq.startup.report=detailed`
 | One line per unit in xref:vidocq-extension.adoc#noether-persistence-report[the startup report]: its pool, its schema action, its entities
@@ -555,7 +555,7 @@ Nothing is created by default: the tables must be there. All the names below sta
 
 | `schema-generation.database.action`
 | `none`
-| What the start does to the tables: `none`, `create`, `drop`, `drop-and-create`. <<schema-action-explained,Which one?>> <<migration-explained,With Flyway>>
+| What the start does to the tables: `none`, `create`, `drop`, `drop-and-create`. <<schema-action-explained,Which one?>> <<migration-explained,With a migration>>
 
 | `sql-load-script-source`
 | none
@@ -609,11 +609,11 @@ Nothing is created by default: the tables must be there. All the names below sta
 ====
 
 [#migration-explained%collapsible]
-.schema-generation and Flyway: who creates my tables?
+.schema-generation and a schema migration: who creates my tables?
 ====
 *Choose one.* The migration scripts in production, and `none` here. Schema generation for tests and prototypes.
 
-*What you observe on Vidocq with both*, here with Flyway. The migration runs first, then Noether:
+*What you observe on Vidocq with both*, here with VDSMLT. The migration runs first, then Noether:
 
 * with `none`, Noether uses the tables the scripts made;
 * with `create`, the start stops: _Schema generation failed: Table "BOOK" already exists_;

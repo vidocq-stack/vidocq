@@ -91,7 +91,7 @@ This extraction does not change delivered Data, Pool or Transactions semantics.
 ## Cross-cutting technical backlog
 
 - [ ] Additional dialects: MySQL, Oracle, SQL Server, MariaDB (as needed)
-- [ ] DDL migrations: Flyway integration or minimal homegrown implementation
+- [ ] DDL migrations: migration-vdsmlt extension of the Vidocq runtime
 - [ ] Observability: integration with Humboldt (JDBC spans, pool metrics)
 
 ## Out of scope (explicit — see PLAN.md)

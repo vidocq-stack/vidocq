@@ -31,7 +31,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * MANSART-037: when the application ships Flyway SQL migrations, the processor warns, at build time, about an entity
+ * MANSART-037: when the application ships SQL migrations (V<n>__*.sql), the processor warns, at build time, about an entity
  * whose table no migration creates — the usual cause being a table made after the class name ({@code book}) while
  * Mansart looks for {@code books}. A warning, not an error: the database may be managed elsewhere.
  */

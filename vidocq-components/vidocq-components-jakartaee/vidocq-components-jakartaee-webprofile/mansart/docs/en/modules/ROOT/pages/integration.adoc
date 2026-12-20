@@ -51,11 +51,11 @@ Two databases have a SQL dialect: H2 and PostgreSQL. With another one, only the 
 [#vidocq-cli]
 === With the Vidocq CLI
 
-A new application, with REST, repositories, transactions and the Flyway scripts that create the tables:
+A new application, with REST, repositories, transactions and the migration scripts that create the tables:
 
 [source,bash]
 ----
-vidocq create --name shop --group-id com.acme --extension rest-cassini,data-mansart,transactions-mansart,migration-flyway
+vidocq create --name shop --group-id com.acme --extension rest-cassini,data-mansart,transactions-mansart,migration-vdsmlt
 cd shop
 vidocq dev
 ----
@@ -128,7 +128,7 @@ vidocq dev
 #vidocq.pool.password=shop
 ----
 
-Nothing creates the tables: add `migration-flyway` for that (xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#schema-migration[Schema migration]). For a second database, one more line in the `pom.xml` is needed: xref:configuration.adoc#several-data-sources[Several databases].
+Nothing creates the tables: add `migration-vdsmlt` for that (xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#schema-migration[Schema migration]). For a second database, one more line in the `pom.xml` is needed: xref:configuration.adoc#several-data-sources[Several databases].
 
 [#vidocq-existing-maven]
 === Make a Vidocq application of an existing Maven project

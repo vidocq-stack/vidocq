@@ -36,9 +36,9 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 /**
- * The tables an application's Flyway SQL migrations create (MANSART-037), read once per compilation so the processor
+ * The tables an application's SQL migrations (V<n>__*.sql scripts) create (MANSART-037), read once per compilation so the processor
  * can warn about an entity whose table none of them creates. Maven copies {@code src/main/resources} to the class
- * output before compiling, so the default location, Flyway's {@code classpath:db/migration}, is
+ * output before compiling, so the default location, {@code classpath:db/migration}, is
  * {@code <class output>/db/migration}; {@code -Amansart.migrations=<dir>[,<dir>…]} names others.
  *
  * <p>Only {@code CREATE TABLE}, {@code CREATE VIEW} and {@code ALTER TABLE … RENAME TO} are read, comments and string

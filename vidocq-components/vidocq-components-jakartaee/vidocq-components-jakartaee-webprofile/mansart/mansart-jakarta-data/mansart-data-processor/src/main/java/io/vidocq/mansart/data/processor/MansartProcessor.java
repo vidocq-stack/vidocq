@@ -51,7 +51,7 @@ public final class MansartProcessor extends AbstractProcessor {
     static final String UNRESOLVED_METHODS = "mansart.unresolvedMethods";
 
     /**
-     * {@code off} turns off the warning about an entity whose table no Flyway SQL migration creates (MANSART-037); any
+     * {@code off} turns off the warning about an entity whose table no SQL migration creates (MANSART-037); any
      * other value, or none, keeps it.
      */
     static final String MIGRATION_CHECK = "mansart.migrationCheck";

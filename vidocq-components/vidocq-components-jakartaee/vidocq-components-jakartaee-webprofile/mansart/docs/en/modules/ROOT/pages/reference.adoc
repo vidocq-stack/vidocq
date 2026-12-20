@@ -157,14 +157,14 @@ When the table does not exist, the repository's first statement fails with a `Ma
 ----
 The table books of entity com.example.shelf.book.Book does not exist. Mansart names an entity's table after its
 class, in snake_case and plural (Book → books), not after the entity name as Jakarta Persistence does by default;
-@Entity(name = …) does not change it. Create the table (with Flyway, a migration in src/main/resources/db/migration),
+@Entity(name = …) does not change it. Create the table (with a migration tool, a V<n>__name.sql script in src/main/resources/db/migration),
 or give the existing one with @Table(name = "…") on Book.
 ----
 
 [#migration-check]
 ==== Checked at build time
 
-When the application ships Flyway SQL migrations, the annotation processor reads them and warns, while compiling, about an entity whose table none of them creates — the usual case being a table made after the class name:
+When the application ships SQL migrations (`V<n>__*.sql` scripts, as VDSMLT reads them), the annotation processor reads them and warns, while compiling, about an entity whose table none of them creates — the usual case being a table made after the class name:
 
 ----
 [WARNING] [mansart-data] No migration in db/migration creates the table "books" of entity com.example.shelf.book.Book:
@@ -173,7 +173,7 @@ Mansart names a table after its class, in snake_case and plural (Book → books)
 check off with -Amansart.migrationCheck=off.
 ----
 
-* It reads `db/migration` in the class output, where Maven copies `src/main/resources/db/migration` before compiling (Flyway's default location). `-Amansart.migrations=<dir>[,<dir>…]` names other directories.
+* It reads `db/migration` in the class output, where Maven copies `src/main/resources/db/migration` before compiling (the default location of the migration scripts). `-Amansart.migrations=<dir>[,<dir>…]` names other directories.
 * It understands `CREATE TABLE` and `CREATE VIEW` (with `IF NOT EXISTS`, a schema prefix, quoted names) and `ALTER TABLE … RENAME TO`, comments aside. A quoted name must match a mapped name written with quotes exactly; in every other case the comparison ignores case, as the database folds an unquoted name.
 * It is a warning, not an error: the database may be created elsewhere (another service, a script, Java migrations). With no SQL migration at all, there is nothing to check and nothing is said. `-Amansart.migrationCheck=off` turns it off.
 

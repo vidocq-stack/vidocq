@@ -45,11 +45,11 @@ final class MissingTable {
                     .append(simple).append(" → ").append(table)
                     .append("), not after the entity name as Jakarta Persistence does by default;")
                     .append(" @Entity(name = …) does not change it.")
-                    .append(" Create the table (with Flyway, a migration in src/main/resources/db/migration),")
+                    .append(" Create the table (with a migration tool, a V<n>__name.sql script in src/main/resources/db/migration),")
                     .append(" or give the existing one with @Table(name = \"…\") on ").append(simple).append('.');
         } else {
             message.append(" It is the table named by its @Table annotation.")
-                    .append(" Create it (with Flyway, a migration in src/main/resources/db/migration),")
+                    .append(" Create it (with a migration tool, a V<n>__name.sql script in src/main/resources/db/migration),")
                     .append(" or correct @Table(name = \"…\") on ").append(simple).append('.');
         }
         if (hint != null) {

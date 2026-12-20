@@ -67,6 +67,6 @@ See `mansart-jakarta-data/PLAN.md` for the detailed plan of the first module.
 
 - Multi-tenancy.
 - Second-level cache (belongs to external Noether Persistence).
-- Schema migrations (Flyway to be integrated on the application side).
+- Schema migrations (the migration-vdsmlt extension of the Vidocq runtime, on the application side).
 - NoSQL (Jakarta Data accepts other backends but that is not a Mansart goal).
 - Reactive / R2DBC (Jakarta Data 1.0 is synchronous; Virtual Threads cover the need).
