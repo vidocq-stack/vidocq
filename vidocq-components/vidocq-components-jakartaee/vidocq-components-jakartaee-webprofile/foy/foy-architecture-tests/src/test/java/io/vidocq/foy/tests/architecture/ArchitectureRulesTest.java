@@ -60,7 +60,8 @@ class ArchitectureRulesTest {
                 named("LAYERS", ArchitectureRules.LAYERS),
                 named("NO_REFLECTION", ArchitectureRules.NO_REFLECTION),
                 named("NO_PLATFORM_THREADS", ArchitectureRules.NO_PLATFORM_THREADS),
-                named("NO_THREAD_LOCAL", ArchitectureRules.NO_THREAD_LOCAL));
+                named("NO_THREAD_LOCAL", ArchitectureRules.NO_THREAD_LOCAL),
+                named("NO_MONITOR_ON_AN_APPLICATION_OBJECT", ArchitectureRules.NO_MONITOR_ON_AN_APPLICATION_OBJECT));
     }
 
     @ParameterizedTest(name = "{0}")

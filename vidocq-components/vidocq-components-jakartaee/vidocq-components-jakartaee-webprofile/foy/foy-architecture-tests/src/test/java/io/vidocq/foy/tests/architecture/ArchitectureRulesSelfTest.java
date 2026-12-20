@@ -107,7 +107,19 @@ class ArchitectureRulesSelfTest {
                 ruleWith("NO_PLATFORM_THREADS", ArchitectureRules.NO_PLATFORM_THREADS, BuildsAThreadPoolExecutor.class),
                 ruleWith("NO_PLATFORM_THREADS", ArchitectureRules.NO_PLATFORM_THREADS, StartsAPlatformThread.class),
                 ruleWith("NO_PLATFORM_THREADS", ArchitectureRules.NO_PLATFORM_THREADS, CreatesAThread.class),
-                ruleWith("NO_THREAD_LOCAL", ArchitectureRules.NO_THREAD_LOCAL, KeepsAThreadLocal.class));
+                ruleWith("NO_THREAD_LOCAL", ArchitectureRules.NO_THREAD_LOCAL, KeepsAThreadLocal.class),
+                ruleWith(
+                        "NO_MONITOR_ON_AN_APPLICATION_OBJECT",
+                        ArchitectureRules.NO_MONITOR_ON_AN_APPLICATION_OBJECT,
+                        ServletWithASynchronizedMethod.class),
+                ruleWith(
+                        "NO_MONITOR_ON_AN_APPLICATION_OBJECT",
+                        ArchitectureRules.NO_MONITOR_ON_AN_APPLICATION_OBJECT,
+                        ServletLockingItself.class),
+                ruleWith(
+                        "NO_MONITOR_ON_AN_APPLICATION_OBJECT",
+                        ArchitectureRules.NO_MONITOR_ON_AN_APPLICATION_OBJECT,
+                        ListenerLockingItselfInALambda.class));
     }
 
     @ParameterizedTest(name = "{0} catches {1}")
@@ -122,7 +134,15 @@ class ArchitectureRulesSelfTest {
                 ruleWith("NO_REFLECTION", ArchitectureRules.NO_REFLECTION, LooksUpACharsetByName.class),
                 ruleWith("NO_PLATFORM_THREADS", ArchitectureRules.NO_PLATFORM_THREADS, UsesVirtualThreads.class),
                 ruleWith("NO_PLATFORM_THREADS", ArchitectureRules.NO_PLATFORM_THREADS, SchedulesOnAVirtualThread.class),
-                ruleWith("NO_THREAD_LOCAL", ArchitectureRules.NO_THREAD_LOCAL, UsesVirtualThreads.class));
+                ruleWith("NO_THREAD_LOCAL", ArchitectureRules.NO_THREAD_LOCAL, UsesVirtualThreads.class),
+                ruleWith(
+                        "NO_MONITOR_ON_AN_APPLICATION_OBJECT",
+                        ArchitectureRules.NO_MONITOR_ON_AN_APPLICATION_OBJECT,
+                        ServletLockingAPrivateObject.class),
+                ruleWith(
+                        "NO_MONITOR_ON_AN_APPLICATION_OBJECT",
+                        ArchitectureRules.NO_MONITOR_ON_AN_APPLICATION_OBJECT,
+                        ServletLockingAnotherObject.class));
     }
 
     @ParameterizedTest(name = "{0} keeps {1}")
@@ -167,6 +187,60 @@ class ArchitectureRulesSelfTest {
     static final class ReadsAnAnnotationReflectively {
         boolean deprecated(Class<?> type) {
             return type.isAnnotationPresent(Deprecated.class);
+        }
+    }
+
+    @SuppressWarnings("serial")
+    static final class ServletWithASynchronizedMethod extends jakarta.servlet.http.HttpServlet {
+        synchronized void touch() {
+            // the monitor of the servlet the application holds
+        }
+    }
+
+    @SuppressWarnings("serial")
+    static final class ServletLockingItself extends jakarta.servlet.http.HttpServlet {
+        private int state;
+
+        void touch() {
+            synchronized (this) {
+                state++;
+            }
+        }
+    }
+
+    /** The block is in a lambda, which javac compiles to an instance method of the class. */
+    static final class ListenerLockingItselfInALambda implements jakarta.servlet.ServletContextListener {
+        private int state;
+
+        Runnable task() {
+            return () -> {
+                synchronized (this) {
+                    state++;
+                }
+            };
+        }
+    }
+
+    @SuppressWarnings("serial")
+    static final class ServletLockingAPrivateObject extends jakarta.servlet.http.HttpServlet {
+        private final Object lock = new Object();
+        private int state;
+
+        void touch() {
+            synchronized (lock) {
+                state++;
+            }
+        }
+    }
+
+    @SuppressWarnings("serial")
+    static final class ServletLockingAnotherObject extends jakarta.servlet.http.HttpServlet {
+        private int state;
+
+        void touch(Object other) {
+            synchronized (other) {
+                state++;
+            }
         }
     }
 

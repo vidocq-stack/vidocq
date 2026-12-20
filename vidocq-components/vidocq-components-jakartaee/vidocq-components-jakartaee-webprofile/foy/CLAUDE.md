@@ -74,6 +74,23 @@ reason, and into the list of `internals.adoc`.
 
 > Keep this section the same in `AGENTS.md` and `CLAUDE.md`.
 
+## Locks
+
+`synchronized` stays for short blocks that do no I/O and call no application code: on Java 25 (JEP 491) a virtual thread
+that waits for a monitor does not pin its carrier thread, so a `ReentrantLock` buys nothing there. Use a
+`ReentrantLock` only where the code under the lock blocks or runs a listener.
+
+**Never on an object the application can reach.** The application receives the very object of the session
+(`HttpSessionImpl`), the `AsyncContext`, the `ServletContext` and the other types of the Servlet and WebSocket APIs
+Foy implements, and a CDI container locks the session around the creation of each session-scoped bean (its
+constructor, producers, `@PostConstruct` and interceptors run inside). A `synchronized` method, or a
+`synchronized (this)` block, in such a class makes the application's lock the container's own: a slow bean then stalls
+the other requests of its session, the session reaper and the session limits, and a lock order of the container turns
+into a deadlock with the application's code. So such a class keeps its state under a private `final Object` (and a
+CDI container is given another private object, `SessionMutex`, not the session). `ArchitectureRules`
+(`NO_MONITOR_ON_AN_APPLICATION_OBJECT`, in `foy-architecture-tests`) enforces it on every class that implements a
+`jakarta.servlet` or `jakarta.websocket` type.
+
 ## Build compatible extensions work at build only
 
 A CDI build compatible extension works at build, and only there. `vidocq:generate` runs the extensions of an

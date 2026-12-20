@@ -27,7 +27,9 @@ import io.vidocq.archrules.Packages;
 import io.vidocq.archrules.PlatformThreads;
 import io.vidocq.archrules.VidocqArchRules;
 
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.lang.syntax.ArchRuleDefinition;
 
 /**
  * Foy's own rules, which no scanner knows, as ArchUnit rules (Vidocq/vidocq#289). They come from the shared
@@ -197,6 +199,23 @@ final class ArchitectureRules {
     static final ArchRule NO_THREAD_LOCAL = VidocqArchRules.noThreadLocal(
             "a request moves across virtual threads, so a ThreadLocal neither follows it nor caches anything",
             "migration.adoc; usage.adoc");
+
+    /**
+     * Foy's AGENTS.md, "Locks": {@code synchronized} is allowed for short blocks without I/O or application code, never
+     * on an object the application can reach. The application receives the very object of every class that implements
+     * a Servlet or WebSocket API type (the session, the {@code AsyncContext}, the {@code ServletContext}, the request),
+     * and a CDI container takes {@code synchronized (session)} around the creation of a session-scoped bean: a monitor
+     * the container took on {@code this} is then the application's, and its own work waits for the application's code.
+     * Such a class keeps its state under a private object.
+     */
+    static final ArchRule NO_MONITOR_ON_AN_APPLICATION_OBJECT = ArchRuleDefinition.classes()
+            .that()
+            .areAssignableTo(JavaClass.Predicates.resideInAnyPackage("jakarta.servlet..", "jakarta.websocket.."))
+            .and()
+            .resideOutsideOfPackage("jakarta..")
+            .should(new TakesNoMonitorOnItself())
+            .because("an application holds the very object of a Servlet or WebSocket API type, and a CDI container locks"
+                    + " the session around the creation of its beans; Foy's AGENTS.md, Locks");
 
     private ArchitectureRules() {
         // Rules only.
