@@ -2147,3 +2147,25 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 - **Fix**: both generators fall back to `support.param` (`ParamValueConverter`, which maps a refused value to the
   `404` or `400` of its parameter) when the member they would inline declares a checked exception. The SPI is
   unchanged.
+
+## BUG-20261220-01 — The run-time generator emitted invalid bytecode for a list of an enum or of a String-constructor type
+
+- **Date**: 2026-12-20
+- **Status**: FIXED (fix/cassini-list-param-verifyerror)
+- **Severity**: medium (every request to a resource, or a bean parameter, that has such a field failed)
+- **Symptom**: a resource with a field `@QueryParam("c") List<Color> colors` (or `Set<Color>`, `SortedSet<Color>`; the
+  same for `@HeaderParam`, `@CookieParam`, `@MatrixParam`, `@FormParam`), where `Color` is a public enum without
+  `fromString`, or a public type that only has a `(String)` constructor, got an adapter that failed verification:
+  `java.lang.VerifyError: Bad local variable type ... Type top (current frame, locals[8]) is not assignable to
+  integer`. A `VerifyError` is an `Error`: the adapter registry caught `Exception` only, so it escaped the lookup, and
+  every request to that resource failed with it (the reflective fallback was never reached). Methods that take such a
+  list as a parameter are converted by the invoker, not by the adapter, but sit in the same class, so they failed too.
+- **Minimal repro**: `ListParameterConversionTest` (any of its fields, before the fix).
+- **Cause**: the conversion of an element parked its String in local slot 8 (`Enum.valueOf`, `new E(String)`), the slot
+  the collection loop holds the list size in as an `int`; the verifier merged both types at the loop head.
+- **Fix**: the scalar conversion takes the scratch slot as a parameter: slot 8 for a scalar field, slot 12 (after the
+  five slots the collection loop holds) for an element. The registry now also treats a `LinkageError` of a
+  pre-generated or generated adapter like any other failure: one warning naming the resource, then the reflective path
+  (`BrokenAdapterFallbackTest`).
+- **Open**: an unknown enum constant in a `SortedSet<Enum>` field is a `null` element (as in a list, as for a scalar
+  field), which the `TreeSet` refuses: the request answers 500, where the same parameter of a method answers 404.

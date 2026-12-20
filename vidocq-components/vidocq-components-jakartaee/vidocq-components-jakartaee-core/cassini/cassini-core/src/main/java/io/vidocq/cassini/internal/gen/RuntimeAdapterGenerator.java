@@ -96,6 +96,15 @@ public final class RuntimeAdapterGenerator {
     private static final String ADD_READS = "addReads";
     private static final String METHOD_FROM_STRING = "fromString";
     private static final String METHOD_VALUE_OF = "valueOf";
+
+    /** The slot where the scalar conversion of a scalar field parks the String it converts (slot 7 holds the error). */
+    private static final int SCALAR_SCRATCH_SLOT = 8;
+
+    /**
+     * The slot where the scalar conversion of a collection element parks the String it converts. Slots 7 to 11 hold the
+     * collection, its size, the index, the element text and the error: the scratch slot follows them.
+     */
+    private static final int ELEMENT_SCRATCH_SLOT = 12;
     private static final String RUNTIME_EXCEPTION = "java.lang.RuntimeException";
 
     /** Suffix appended to the resource class name to form the adapter class name. */
@@ -725,7 +734,9 @@ public final class RuntimeAdapterGenerator {
     /**
      * Emits inline typed conversion bytecode for a PARAM field.
      *
-     * <p>Slot allocations: 5=effective List&lt;String&gt;, 6=raw String (scalar), 7+=temporaries.
+     * <p>Slot allocations: 5=effective List&lt;String&gt;, 6=raw String (scalar), 7+=temporaries. A slot keeps one
+     * type for the whole method: the scalar conversion of an element takes a scratch slot of its own
+     * ({@link #SCALAR_SCRATCH_SLOT}, {@link #ELEMENT_SCRATCH_SLOT}), never one the collection loop holds.
      * On entry: support is on stack (caller did aload(2)).
      * On exit: the converted value (Object, boxed for primitives) is on the stack.
      *
@@ -819,7 +830,7 @@ public final class RuntimeAdapterGenerator {
         // Emit the conversion code — this may register inner exception handlers (e.g. ENUM_PLAIN IAE).
         // Those inner registrations happen BEFORE the outer ones below, giving them table priority.
         cob.aload(6);
-        emitScalarConversion(cob, strategy, typeCD);
+        emitScalarConversion(cob, strategy, typeCD, SCALAR_SCRATCH_SLOT);
 
         // Register outer catches AFTER inner ones so inner handlers take priority.
         cob.exceptionCatch(tryStart, tryEnd, catchWAE, CD_WebAppException);
@@ -849,8 +860,12 @@ public final class RuntimeAdapterGenerator {
     /**
      * Emits scalar conversion from a String (on stack) to the target type.
      * Stack before: String. Stack after: Object (boxed for primitives).
+     *
+     * @param scratchSlot the local slot a strategy that needs the String again may store it in; it holds a String
+     *                    only, and no other value of the method
      */
-    private static void emitScalarConversion(CodeBuilder cob, InlineStrategy strategy, ClassDesc typeCD) {
+    private static void emitScalarConversion(CodeBuilder cob, InlineStrategy strategy, ClassDesc typeCD,
+                                             int scratchSlot) {
         switch (strategy) {
             case STRING -> { /* pass-through */ }
             case BOOLEAN -> {
@@ -912,16 +927,16 @@ public final class RuntimeAdapterGenerator {
                 cob.invokestatic(typeCD, METHOD_FROM_STRING, MethodTypeDesc.of(typeCD, CD_String));
             case ENUM_PLAIN -> {
                 // Enum.valueOf(Type.class, raw); on IAE → null (matches coerceSingle)
-                // Need: save raw in slot 8, push Class, reload raw for Enum.valueOf(Class, String)
+                // Need: save raw in the scratch slot, push Class, reload raw for Enum.valueOf(Class, String)
                 Label iaeStart = cob.newBoundLabel();
                 Label iaeEnd   = cob.newLabel();
                 Label iaeCatch = cob.newLabel();
                 Label iaeAfter = cob.newLabel();
                 cob.exceptionCatch(iaeStart, iaeEnd, iaeCatch,
                         CD_IllegalArgument);
-                cob.astore(8); // save raw String
+                cob.astore(scratchSlot); // save raw String
                 cob.ldc(typeCD);
-                cob.aload(8);
+                cob.aload(scratchSlot);
                 cob.invokestatic(ClassDesc.of("java.lang.Enum"), METHOD_VALUE_OF,
                         MethodTypeDesc.of(ClassDesc.of("java.lang.Enum"),
                                 ClassDesc.of("java.lang.Class"), CD_String));
@@ -937,10 +952,10 @@ public final class RuntimeAdapterGenerator {
             case FROM_STRING ->
                 cob.invokestatic(typeCD, METHOD_FROM_STRING, MethodTypeDesc.of(typeCD, CD_String));
             case STRING_CTOR -> {
-                cob.astore(8);
+                cob.astore(scratchSlot);
                 cob.new_(typeCD);
                 cob.dup();
-                cob.aload(8);
+                cob.aload(scratchSlot);
                 cob.invokespecial(typeCD, ConstantDescs.INIT_NAME, MethodTypeDesc.of(CD_void, CD_String));
             }
             default -> throw new IllegalStateException("Unexpected strategy: " + strategy);
@@ -1006,7 +1021,7 @@ public final class RuntimeAdapterGenerator {
             // Emit inner conversion FIRST so any inner catches (e.g. ENUM_PLAIN IAE) are
             // registered before the outer RE catch — preserving inner-catch priority.
             cob.aload(10);
-            emitScalarConversion(cob, elemStrategy, elemCD);
+            emitScalarConversion(cob, elemStrategy, elemCD, ELEMENT_SCRATCH_SLOT);
             cob.exceptionCatch(eTryStart, eTryEnd, eCatchWAE, CD_WebAppException);
             cob.exceptionCatch(eTryStart, eTryEnd, eCatchRE, ClassDesc.of(RUNTIME_EXCEPTION));
             cob.goto_(eAfterTry);
