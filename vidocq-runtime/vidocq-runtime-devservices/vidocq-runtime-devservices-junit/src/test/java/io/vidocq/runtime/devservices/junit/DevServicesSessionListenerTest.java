@@ -26,6 +26,8 @@ import io.vidocq.runtime.devservices.spi.DevServiceContext;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
@@ -34,6 +36,7 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -62,6 +65,8 @@ class DevServicesSessionListenerTest {
     void restoreSystemProperties() {
         System.clearProperty("a.url");
         System.clearProperty("vidocq.dev.provided.a.url");
+        System.clearProperty("a.password");
+        System.clearProperty("vidocq.dev.provided.a.password");
         System.clearProperty(StateFile.PROPERTY);
         System.clearProperty("vidocq.dev.devServices");
         System.clearProperty("basedir");
@@ -102,6 +107,40 @@ class DevServicesSessionListenerTest {
         listener.launcherSessionClosed(null);
 
         assertEquals(1, fake.stops, "stopped exactly once");
+    }
+
+    /**
+     * BUG-20261219-54: Surefire copies the system properties of the test JVM, a dev service's password among them,
+     * into each {@code TEST-*.xml}, with the default permissions of new files. When the session hands over a secret,
+     * the directory of the reports is closed to the other accounts; without one, it is left as it is.
+     */
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void aSecretOfTheDevServicesClosesTheReportsToOtherAccounts(@TempDir Path basedir) throws Exception {
+        Path reports = openWithReports(basedir, new Fake("a", false, "s3cret"));
+
+        assertEquals("s3cret", System.getProperty("a.password"));
+        assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(reports)));
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void withoutASecretTheReportsKeepTheirPermissions(@TempDir Path basedir) throws Exception {
+        Path reports = openWithReports(basedir, new Fake("a", false));
+
+        assertEquals("rwxr-xr-x", PosixFilePermissions.toString(Files.getPosixFilePermissions(reports)));
+    }
+
+    /** Opens, then closes, a session of {@code fake} in {@code basedir}, whose reports all may read. */
+    private static Path openWithReports(Path basedir, Fake fake) throws IOException {
+        System.setProperty("basedir", basedir.toString());
+        Path reports = Files.createDirectories(basedir.resolve("target/surefire-reports"));
+        Files.setPosixFilePermissions(reports, PosixFilePermissions.fromString("rwxr-xr-x"));
+        DevServicesSessionListener listener = new DevServicesSessionListener((dir, classes) -> forTesting(dir, fake));
+
+        listener.launcherSessionOpened(null);
+        listener.launcherSessionClosed(null);
+        return reports;
     }
 
     @Test
@@ -346,11 +385,18 @@ class DevServicesSessionListenerTest {
     private static final class Fake implements DevService {
         final String id;
         final boolean fail;
+        final String password;
         int stops;
 
         Fake(String id, boolean fail) {
+            this(id, fail, null);
+        }
+
+        /** A service that also hands over {@code <id>.password}, unless {@code password} is {@code null}. */
+        Fake(String id, boolean fail, String password) {
             this.id = id;
             this.fail = fail;
+            this.password = password;
         }
 
         @Override
@@ -368,7 +414,9 @@ class DevServicesSessionListenerTest {
             if (fail) {
                 throw new IllegalStateException("no docker");
             }
-            return Map.of(id + ".url", "jdbc:x://h:1/" + id);
+            return password == null
+                    ? Map.of(id + ".url", "jdbc:x://h:1/" + id)
+                    : Map.of(id + ".url", "jdbc:x://h:1/" + id, id + ".password", password);
         }
 
         @Override

@@ -141,7 +141,8 @@ final class SecretsRoute {
                     + " the tests through Surefire's systemPropertiesFile, and Surefire copies them into"
                     + " target/surefire/ with the default permissions of new files, which other accounts of this"
                     + " machine may read. Add io.vidocq.runtime:vidocq-runtime-junit as a test dependency to keep them"
-                    + " in a file only you read.");
+                    + " in a file only you read. Surefire also copies them into the reports of"
+                    + " target/surefire-reports/, which each run with secrets closes to the other accounts.");
         }
     }
 }

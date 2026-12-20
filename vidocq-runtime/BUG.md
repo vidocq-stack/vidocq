@@ -5,6 +5,56 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261219-54 — Surefire reports carry the dev services' passwords, readable by other local accounts
+
+- **Date**: 2026-12-19
+- **Status**: FIXED (`fix/runtime-surefire-secret-properties`), option 4 below, which the maintainer chose on
+  2026-12-20.
+- **Module**: `vidocq-runtime-devservices-host` (`TestReports`, `SecretMasking.holdsSecret`);
+  `vidocq-runtime-devservices-junit` (`DevServicesSessionListener`); `vidocq-runtime-junit` (`DevSecrets`);
+  `vidocq-runtime-maven-plugin` (`TestRunner`, `SecretsRoute`)
+- **Symptom**: the tests of a project get the dev services' secrets (`vidocq.pool.password`, a URL with credentials)
+  as system properties of the forked test JVM: from `DevServicesSessionListener` under a plain `mvn test`, from the
+  file `VidocqTestSessionListener` loads under continuous testing (BUG-20261219-42), or from a `-D` of the build.
+  Surefire copies every system property of that JVM into the `<properties>` element of each `TEST-*.xml` of
+  `target/surefire-reports/`, and writes the reports with the process's umask: usually `rw-r--r--` in a
+  `rwxr-xr-x` directory, which every other account of a shared machine reads, long after the run.
+- **Minimal repro**: a Maven project with Surefire 3.5.5, a `LauncherSessionListener` that sets
+  `vidocq.datasource.password=listener-s3cret` at session open, and `mvn test -Dvidocq.old.password=minusD-s3cret`:
+  `TEST-*.xml` holds both values in clear, `644` in a `755` directory, umask `022`. Surefire's JUnit Platform
+  provider takes `ManagementFactory.getRuntimeMXBean().getSystemProperties()` at the end of each class
+  (`RunListenerAdapter.executionFinished`), after the session listener set the secrets, and `StatelessXmlReporter`
+  writes them. `-DenablePropertiesElement=false` (Surefire 3.3.1+) leaves the element out of the report of a class
+  whose tests pass, but a class with a failure keeps it, secrets included. In the code:
+  `DevServicesSessionListenerTest.aSecretOfTheDevServicesClosesTheReportsToOtherAccounts`,
+  `DevSecretsTest.loadingSecretsClosesTheReportsToOtherAccounts` and
+  `TestRunnerTest.aRunWithSecretsClosesTheReportsToOtherAccounts` found the directory `rwxr-xr-x`;
+  `TestRunnerTest.allTestsRunWithoutDevServicesOfTheirOwn` found no `-DenablePropertiesElement=false`.
+- **Cause**: BUG-20261219-42 kept the secrets off the command lines and out of `target/surefire/`, but they still had
+  to be system properties of the test JVM, which the application and `@VidocqIntegrationTest` read; nothing kept
+  Surefire's reports of them from other accounts.
+- **Options weighed**: (1) `-DenablePropertiesElement=false` alone: partial, a failing class keeps the properties;
+  (2) the directory of the reports `rwx------` when secrets are loaded; (3) secrets out of the system properties, a
+  channel of their own: complete, but a test that reads `System.getProperty` of a password breaks, and several
+  modules change; (4) 1 and 2 together, with the warning and the documentation saying what stays uncovered.
+- **Fix** (option 4): `TestReports.restrict` makes a directory `rwx------` where the file system has POSIX
+  permissions, and does nothing elsewhere, nor when the permissions cannot be changed; the reports in it keep their own
+  permissions, but no other account can open them. `DevServicesSessionListener` closes
+  `<basedir>/target/surefire-reports` when a dev service handed over a secret (`SecretMasking.holdsSecret`: a key
+  that names a secret, or a value that holds credentials, the rule `TestRunner` already applied); `DevSecrets` does
+  it once it loaded a file of secrets. `TestRunner` creates and closes its reports directory before the Maven of a run
+  with secrets starts, and passes `-DenablePropertiesElement=false` to every run. The warning of the
+  `systemPropertiesFile` route also names `target/surefire-reports/`. `testing.adoc` and `continuous-testing.adoc`
+  say what is covered and what is not.
+- **Behaviour change**: the `target/surefire-reports/` of a run with dev service secrets is `rwx------`, and stays so
+  until a `chmod` or a `clean`; a report published by another account (a CI agent of another user) cannot be read
+  there. The reports of continuous testing runs have no `<properties>` for the classes whose tests pass.
+- **Not done**: a `<reportsDirectory>` configured elsewhere and `target/failsafe-reports/` are left as they are; a
+  secret given by hand (`-D`, `systemPropertyVariables`, `systemPropertiesFile`) that no dev service handed over
+  does not close the directory; a project whose Surefire sets `<enablePropertiesElement>true</enablePropertiesElement>`
+  wins over the `-D` of continuous testing. The documentation gives `-DenablePropertiesElement=false` as the
+  workaround for `mvn test`.
+
 ## BUG-20261219-60 — Under the in-process `@VidocqTest` each provider of the application module is found twice, and Vaadin does not start
 
 - **Date**: 2026-12-19

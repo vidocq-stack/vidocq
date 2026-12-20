@@ -21,6 +21,7 @@ package io.vidocq.runtime.maven.dev;
 
 import io.vidocq.runtime.devservices.host.DevServicesFlag;
 import io.vidocq.runtime.devservices.host.SecretMasking;
+import io.vidocq.runtime.devservices.host.TestReports;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -33,7 +34,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -49,7 +49,10 @@ import java.util.stream.Stream;
  * {@code rw-------} where the file system has POSIX permissions and deleted once the run ended, and the command line
  * names that file the way {@link SecretsRoute} says; on the command line, any local user would read them with
  * {@code ps} (BUG-20261219-42). A Maven killed outright leaves the file there. The command line is still never
- * logged.
+ * logged. Surefire copies every system property of the test JVM, the secrets among them, into the reports it writes
+ * with the default permissions of new files: a run with secrets first makes the directory of the reports
+ * {@code rwx------}, and every run asks Surefire for reports without their {@code <properties>}, which it still
+ * writes for a test that fails (BUG-20261219-54).
  *
  * <p>A run that misses an artifact offline runs again online, once, with the same tests: {@code vidocq:dev} resolves
  * only the runtime dependencies, so on a new project, or after a test dependency was added, the test-scope jars and
@@ -103,13 +106,13 @@ final class TestRunner implements ContinuousTesting.Launcher {
             cmd.add("-o");
         }
         cmd.addAll(List.of("-q", "process-test-classes", "surefire:test",
-                "-DfailIfNoTests=false", "-Dsurefire.failIfNoSpecifiedTests=false"));
+                "-DfailIfNoTests=false", "-Dsurefire.failIfNoSpecifiedTests=false", "-DenablePropertiesElement=false"));
         cmd.addAll(outputs.skips());
         if (!tests.isEmpty()) {
             cmd.add("-Dtest=" + String.join(",", tests));
         }
         properties.forEach((key, value) -> {
-            if (!DevServicesFlag.KEY.equals(key) && !secret(key, value)) {
+            if (!DevServicesFlag.KEY.equals(key) && !SecretMasking.holdsSecret(key, value)) {
                 cmd.add("-D" + key + "=" + value);
             }
         });
@@ -124,15 +127,11 @@ final class TestRunner implements ContinuousTesting.Launcher {
     static Map<String, String> secrets(Map<String, String> properties) {
         Map<String, String> secrets = new LinkedHashMap<>();
         properties.forEach((key, value) -> {
-            if (secret(key, value)) {
+            if (SecretMasking.holdsSecret(key, value)) {
                 secrets.put(key, value);
             }
         });
         return secrets;
-    }
-
-    private static boolean secret(String key, String value) {
-        return SecretMasking.isSecret(key) || !Objects.equals(SecretMasking.withoutCredentials(value), value);
     }
 
     /** Readies the dev services of the run: under {@code vidocq:dev}, the tests' own, at the first run. */
@@ -153,6 +152,9 @@ final class TestRunner implements ContinuousTesting.Launcher {
         Path buildDir = Files.createDirectories(logFile.toAbsolutePath().getParent());
         Map<String, String> keys = services.keys();
         Map<String, String> secrets = secrets(keys);
+        if (!secrets.isEmpty()) {
+            TestReports.restrict(Files.createDirectories(reportsDir));
+        }
         Path secretsFile = secrets.isEmpty() ? null : OwnerOnlyFile.properties(buildDir, secrets);
         String option = secretsFile == null ? null : services.secretsRoute().option(secretsFile);
         if (secretsFile != null) {

@@ -400,6 +400,26 @@ JVM, where any local user reads them with `ps`: they go to a Java argument file 
 command line names as `@<file>` and which is deleted with the port file when the application stops
 (BUG-20261219-42). Where the file system has POSIX permissions the file is created `rw-------`, so other accounts
 cannot read it; a test JVM killed outright leaves it in the temporary directory.
++
+[[surefire-reports]]
+The test JVM holds these keys as system properties, and Surefire copies every system property of the test JVM into the
+`<properties>` element of each `TEST-*.xml` it writes, a dev service's password among them, with the default
+permissions of new files, which other accounts of the machine usually read (BUG-20261219-54). When the
+`vidocq-runtime-devservices-junit` listener hands the tests a secret, a key that names a password, a token or another
+secret, or a URL that holds credentials, or when `vidocq-runtime-junit` loads the secrets of a `vidocq:test` or
+`vidocq:dev` run, `target/surefire-reports/` becomes `rwx------` as the session opens, where the file system has
+POSIX permissions: the reports keep their own permissions, but no other account can open them. The directory stays
+so; a `chmod` gives it back to other accounts. That covers neither a `<reportsDirectory>` the project's Surefire sets
+elsewhere, nor Failsafe's `target/failsafe-reports/`, nor a secret given by hand, as `mvn test -D<key>=<value>` or in
+Surefire's `systemPropertyVariables` or `systemPropertiesFile`, which no dev service handed over: the reports of such
+a run keep their permissions.
++
+For those, run `mvn test -DenablePropertiesElement=false`, or set
+`<enablePropertiesElement>false</enablePropertiesElement>` in the project's Surefire: Surefire then leaves
+`<properties>` out of the report of a class whose tests pass, though it still writes it for a class with a failure or
+an error. Close the directory of the reports as well, or build in a directory other accounts cannot enter.
+`vidocq:test` and `vidocq:dev` pass `-DenablePropertiesElement=false` to every run (see
+xref:continuous-testing.adoc[Continuous testing]).
 * [[http-port]]**Its HTTP listener** is the `default` Chappe listener, on `127.0.0.1` and port `0`
   (`vidocq.chappe.listener.default.host` and `.port`, which win over `vidocq.properties`): the system
   picks a free port as the listener binds it, so no other process can take it first. A port that

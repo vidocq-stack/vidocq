@@ -23,7 +23,9 @@ import io.vidocq.runtime.devservices.host.ApplicationFiles;
 import io.vidocq.runtime.devservices.host.DevServicesException;
 import io.vidocq.runtime.devservices.host.DevServicesFlag;
 import io.vidocq.runtime.devservices.host.DevServicesSession;
+import io.vidocq.runtime.devservices.host.SecretMasking;
 import io.vidocq.runtime.devservices.host.StateFile;
+import io.vidocq.runtime.devservices.host.TestReports;
 
 import org.junit.platform.launcher.LauncherSession;
 import org.junit.platform.launcher.LauncherSessionListener;
@@ -46,6 +48,10 @@ import java.util.regex.Pattern;
  * annotation needed in the tests themselves. One set of containers is started in
  * {@link #launcherSessionOpened(LauncherSession)}, shared by every {@code VidocqBootstrap} in the run, and
  * stopped in {@link #launcherSessionClosed(LauncherSession)}.
+ *
+ * <p>When the services hand over a secret, a password or a URL that holds credentials, the directory of the
+ * project's Surefire reports is closed to the other accounts ({@link TestReports}): Surefire copies every system
+ * property of the test JVM into each {@code TEST-*.xml} (BUG-20261219-54).</p>
  *
  * <p><b>Must stay its own jar.</b> Spec §7.1's spike proved that a {@code LauncherSessionListener} compiled
  * into an application's own test sources is folded by Surefire's module-path {@code --patch-module} into the
@@ -158,6 +164,10 @@ public final class DevServicesSessionListener implements LauncherSessionListener
         session = opener.apply(basedir, classes);
         session.foldInto(System.getProperties());
         System.setProperty(StateFile.PROPERTY, session.stateFile().toAbsolutePath().toString());
+        if (session.injected().entrySet().stream().anyMatch(e -> SecretMasking.holdsSecret(e.getKey(), e.getValue()))) {
+            // Surefire copies the system properties, these secrets among them, into each TEST-*.xml (BUG-20261219-54).
+            TestReports.restrict(TestReports.of(basedir));
+        }
     }
 
     @Override

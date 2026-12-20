@@ -45,6 +45,15 @@ class SecretMaskingTest {
         assertFalse(SecretMasking.isSecret(key));
     }
 
+    /** A property holds a secret when its key names one, or when its value carries credentials (BUG-20261219-54). */
+    @Test
+    void aPropertyHoldsASecretByItsKeyOrByTheCredentialsOfItsValue() {
+        assertTrue(SecretMasking.holdsSecret("vidocq.pool.password", "s3cret"));
+        assertTrue(SecretMasking.holdsSecret("vidocq.pool.url", "jdbc:postgresql://bob:hunter2@localhost:5432/dev"));
+        assertFalse(SecretMasking.holdsSecret("vidocq.pool.url", "jdbc:postgresql://localhost:5432/dev"));
+        assertFalse(SecretMasking.holdsSecret("vidocq.pool.url", null));
+    }
+
     @Test
     void aUrlLosesItsCredentials() {
         assertEquals("jdbc:postgresql://***@localhost:5432/app",

@@ -23,6 +23,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Properties;
 
 /**
@@ -65,5 +67,28 @@ final class DevSecrets {
                 system.setProperty(key, secrets.getProperty(key));
             }
         });
+        closeReports(Path.of(system.getProperty("basedir", system.getProperty("user.dir", "."))));
+    }
+
+    /**
+     * Makes {@code <basedir>/target/surefire-reports} {@code rwx------} where the file system has POSIX permissions:
+     * Surefire copies every system property of the test JVM, these secrets among them, into each {@code TEST-*.xml},
+     * created with the default permissions of new files (BUG-20261219-54). The plugin closes it before the run too;
+     * this covers a run the plugin did not start. Nothing elsewhere, nor when the permissions cannot be changed.
+     */
+    private static void closeReports(Path basedir) {
+        Path reports = basedir.resolve("target").resolve("surefire-reports");
+        closeReports(reports, Files.getFileAttributeView(reports, PosixFileAttributeView.class));
+    }
+
+    /** {@link #closeReports(Path)} through {@code view}, the POSIX view of {@code reports}, or {@code null}. */
+    static void closeReports(Path reports, PosixFileAttributeView view) {
+        try {
+            if (view != null && Files.isDirectory(reports)) {
+                view.setPermissions(PosixFilePermissions.fromString("rwx------"));
+            }
+        } catch (IOException _) {
+            // the reports keep their permissions
+        }
     }
 }

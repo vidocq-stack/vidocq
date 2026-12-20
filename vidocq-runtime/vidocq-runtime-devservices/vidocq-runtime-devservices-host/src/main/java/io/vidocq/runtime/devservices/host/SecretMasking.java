@@ -23,6 +23,7 @@ import io.vidocq.runtime.spi.SecretValues;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 /**
  * Whether a configuration key names a secret, and how to strip credentials out of a value — the rule the
@@ -43,6 +44,14 @@ public final class SecretMasking {
     public static boolean isSecret(String key) {
         String last = key.substring(key.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
         return SECRET_ENDINGS.stream().anyMatch(last::endsWith) || SecretValues.isHeadersKey(key);
+    }
+
+    /**
+     * Whether the property {@code key}={@code value} holds a secret: its key names one ({@link #isSecret(String)}), or
+     * its value carries credentials, which {@link #withoutCredentials(String)} removes.
+     */
+    public static boolean holdsSecret(String key, String value) {
+        return isSecret(key) || !Objects.equals(withoutCredentials(value), value);
     }
 
     /**

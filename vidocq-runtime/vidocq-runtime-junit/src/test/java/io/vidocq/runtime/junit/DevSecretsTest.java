@@ -20,12 +20,19 @@
 package io.vidocq.runtime.junit;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.lang.reflect.Proxy;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Properties;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -56,6 +63,61 @@ class DevSecretsTest {
         assertEquals("postgres", system.getProperty("vidocq.dev.provided.vidocq.pool.password"));
         assertEquals("set-by-the-project", system.getProperty("vidocq.pool.other.password"));
         assertTrue(Files.exists(file), "the plugin deletes it, once every forked JVM of the run read it");
+    }
+
+    /**
+     * BUG-20261219-54: Surefire copies the system properties of the test JVM, the secrets just loaded among them, into
+     * each {@code TEST-*.xml}, with the default permissions of new files: the directory of the reports is closed to
+     * the other accounts. A file that cannot be read loads nothing, and leaves the reports as they are.
+     */
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void loadingSecretsClosesTheReportsToOtherAccounts() throws Exception {
+        Path reports = Files.createDirectories(dir.resolve("target/surefire-reports"));
+        Files.setPosixFilePermissions(reports, PosixFilePermissions.fromString("rwxr-xr-x"));
+        Properties missing = new Properties();
+        missing.setProperty("basedir", dir.toString());
+        missing.setProperty(DevSecrets.FILE_PROPERTY, dir.resolve("gone.properties").toString());
+        DevSecrets.load(missing);
+        assertEquals("rwxr-xr-x", PosixFilePermissions.toString(Files.getPosixFilePermissions(reports)));
+
+        Properties system = new Properties();
+        system.setProperty("basedir", dir.toString());
+        system.setProperty(DevSecrets.FILE_PROPERTY,
+                Files.writeString(dir.resolve("secrets.properties"), "vidocq.pool.password=s3cret\n").toString());
+        DevSecrets.load(system);
+
+        assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(reports)));
+    }
+
+    /** A JVM started without {@code basedir}, by an IDE for one, runs in the project: its reports are closed too. */
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void withoutABasedirTheReportsOfTheWorkingDirectoryAreClosed() throws Exception {
+        Path reports = Files.createDirectories(dir.resolve("target/surefire-reports"));
+        Properties system = new Properties();
+        system.setProperty("user.dir", dir.toString());
+        system.setProperty(DevSecrets.FILE_PROPERTY,
+                Files.writeString(dir.resolve("secrets.properties"), "vidocq.pool.password=s3cret\n").toString());
+
+        DevSecrets.load(system);
+
+        assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(reports)));
+    }
+
+    /** Without POSIX permissions (Windows), or when they cannot be changed, the reports are left, and nothing fails. */
+    @Test
+    void reportsThatCannotBeClosedAreLeftAlone() throws Exception {
+        Path reports = Files.createDirectories(dir.resolve("target/surefire-reports"));
+        PosixFileAttributeView refusing = (PosixFileAttributeView) Proxy.newProxyInstance(
+                DevSecretsTest.class.getClassLoader(), new Class<?>[] {PosixFileAttributeView.class},
+                (_, _, _) -> {
+                    throw new AccessDeniedException(reports.toString());
+                });
+
+        assertDoesNotThrow(() -> DevSecrets.closeReports(reports, null));
+        assertDoesNotThrow(() -> DevSecrets.closeReports(reports, refusing));
+        assertDoesNotThrow(() -> DevSecrets.closeReports(dir.resolve("gone"), refusing));
     }
 
     /** Outside such a run, nothing is read; a file that cannot be read leaves the properties as they are. */

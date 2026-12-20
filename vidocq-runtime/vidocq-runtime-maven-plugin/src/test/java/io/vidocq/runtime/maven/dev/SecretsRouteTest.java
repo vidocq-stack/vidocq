@@ -79,6 +79,7 @@ class SecretsRouteTest {
         assertEquals(1, warnings.size(), warnings.toString());
         assertTrue(warnings.getFirst().contains("vidocq-runtime-junit is not on the test class path"),
                 warnings.getFirst());
+        assertTrue(warnings.getFirst().contains("target/surefire-reports/"), "BUG-20261219-54: " + warnings.getFirst());
     }
 
     /**

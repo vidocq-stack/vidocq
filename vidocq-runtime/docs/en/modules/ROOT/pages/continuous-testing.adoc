@@ -348,6 +348,18 @@ the tests run. The first run that does so says it, once. A `<systemPropertiesFil
 the file, and its tests then get no secret; `vidocq:dev` and `vidocq:test` warn at start of such a setting, and of a
 `systemPropertyVariables` key that names a secret.
 
+Surefire copies every system property of the test JVM, the secrets among them, into the `<properties>` element of each
+`TEST-*.xml` of `target/surefire-reports/`, with the default permissions of new files (BUG-20261219-54). So every run
+gets `-DenablePropertiesElement=false`, and Surefire leaves `<properties>` out of the report of a class whose tests
+pass; it still writes it for a class with a failure or an error. A run with secrets also makes
+`target/surefire-reports/` `rwx------` before its Maven starts, where the file system has POSIX permissions: the
+reports keep their own permissions, but no other account can open them. The directory stays so after the session; a
+`chmod` gives it back to other accounts. Neither covers:
+
+* a `<reportsDirectory>` the project's Surefire sets elsewhere, nor `target/failsafe-reports/`: give such a directory
+  the same permissions, or run the tests from a directory other accounts cannot enter;
+* an `<enablePropertiesElement>true</enablePropertiesElement>` of the project's Surefire, which wins over the `-D`.
+
 Running `vidocq:dev` with its tests started costs a second set of containers while it runs. Until BUG-20261114-08, the tests
 used the application's containers, and a test that emptied a table emptied it in your dev database.
 

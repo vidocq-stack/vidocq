@@ -29,6 +29,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -59,6 +60,7 @@ class TestRunnerTest {
     void allTestsRunWithoutDevServicesOfTheirOwn() {
         assertEquals(List.of("mvn", "-ntp", "-o", "-q", "process-test-classes", "surefire:test",
                         "-DfailIfNoTests=false", "-Dsurefire.failIfNoSpecifiedTests=false",
+                        "-DenablePropertiesElement=false",
                         "-Dvidocq.dev.devServices=false"),
                 TestRunner.command("mvn", BOTH, List.of(), Map.of(), null, true));
     }
@@ -73,6 +75,7 @@ class TestRunnerTest {
     void underVidocqDevARunLeavesTheMainOutputToTheRecompile() {
         assertEquals(List.of("mvn", "-ntp", "-o", "-q", "process-test-classes", "surefire:test",
                         "-DfailIfNoTests=false", "-Dsurefire.failIfNoSpecifiedTests=false",
+                        "-DenablePropertiesElement=false",
                         "-Dmaven.main.skip=true", "-Dmaven.resources.skip=true", "-Dvidocq.generate.skip=true",
                         "-Dtest=com.acme.ATest#x", "-Dvidocq.dev.devServices=false"),
                 TestRunner.command("mvn",
@@ -139,6 +142,7 @@ class TestRunnerTest {
     void anOnlineRunHasNoOfflineSwitch() {
         assertEquals(List.of("mvn", "-ntp", "-q", "process-test-classes", "surefire:test",
                         "-DfailIfNoTests=false", "-Dsurefire.failIfNoSpecifiedTests=false",
+                        "-DenablePropertiesElement=false",
                         "-Dvidocq.dev.devServices=false"),
                 TestRunner.command("mvn", BOTH, List.of(), Map.of(), null, false));
     }
@@ -152,6 +156,7 @@ class TestRunnerTest {
 
         assertEquals(List.of("/w/mvnw", "-ntp", "-o", "-q", "process-test-classes", "surefire:test",
                         "-DfailIfNoTests=false", "-Dsurefire.failIfNoSpecifiedTests=false",
+                        "-DenablePropertiesElement=false",
                         "-Dtest=com.acme.ATest#x,com.acme.BTest#y",
                         "-Dvidocq.pool.url=jdbc:postgresql://localhost:5432/dev",
                         "-Dvidocq.dev.provided.vidocq.pool.url=postgres",
@@ -178,6 +183,7 @@ class TestRunnerTest {
 
         assertEquals(List.of("mvn", "-ntp", "-o", "-q", "process-test-classes", "surefire:test",
                 "-DfailIfNoTests=false", "-Dsurefire.failIfNoSpecifiedTests=false",
+                "-DenablePropertiesElement=false",
                 "-Dvidocq.pool.url=jdbc:postgresql://localhost:5432/dev",
                 "-Dvidocq.dev.secrets-file=" + file.toAbsolutePath(),
                 "-Dvidocq.dev.devServices=false"), command);
@@ -223,6 +229,41 @@ class TestRunnerTest {
         Path file = Path.of(lines.stream().filter(l -> l.startsWith("file: ")).findFirst().orElseThrow()
                 .substring("file: ".length()));
         assertFalse(Files.exists(file), "the file outlived the run");
+    }
+
+    /**
+     * BUG-20261219-54: Surefire copies the system properties of the test JVM, the dev services' secrets among them,
+     * into each {@code TEST-*.xml}, with the default permissions of new files. A run that hands secrets over closes the
+     * directory of the reports to the other accounts before its Maven starts, creating it when there is none yet.
+     */
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    @Timeout(30)
+    void aRunWithSecretsClosesTheReportsToOtherAccounts(@TempDir Path dir) throws Exception {
+        Path reports = dir.resolve("target/surefire-reports");
+        Path log = dir.resolve("target/t.log");
+        TestRunner runner = new TestRunner(dir, script(dir, "ls -ld target/surefire-reports\n").toString(),
+                TestServices.fixed(Map.of("vidocq.pool.password", "s3cret")), log, reports, BOTH, List.of());
+
+        assertEquals(0, runner.launch(List.of()).waitFor());
+
+        assertTrue(Files.readString(log).startsWith("drwx------"), Files.readString(log));
+    }
+
+    /** A run without secrets leaves the reports as they are. */
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    @Timeout(30)
+    void aRunWithoutSecretsLeavesTheReportsAlone(@TempDir Path dir) throws Exception {
+        Path reports = Files.createDirectories(dir.resolve("target/surefire-reports"));
+        Files.setPosixFilePermissions(reports, PosixFilePermissions.fromString("rwxr-xr-x"));
+        TestRunner runner = new TestRunner(dir, script(dir, "exit 0\n").toString(),
+                TestServices.fixed(Map.of("vidocq.pool.url", "jdbc:postgresql://localhost:5432/dev")),
+                dir.resolve("target/t.log"), reports, BOTH, List.of());
+
+        assertEquals(0, runner.launch(List.of()).waitFor());
+
+        assertEquals("rwxr-xr-x", PosixFilePermissions.toString(Files.getPosixFilePermissions(reports)));
     }
 
     /**
@@ -383,7 +424,8 @@ class TestRunnerTest {
         assertEquals(0, launched.waitFor());
         assertFalse(launched.cancelled());
         assertEquals(List.of("args: -ntp -q process-test-classes surefire:test -DfailIfNoTests=false"
-                        + " -Dsurefire.failIfNoSpecifiedTests=false -Dtest=com.acme.ATest#x"
+                        + " -Dsurefire.failIfNoSpecifiedTests=false -DenablePropertiesElement=false"
+                        + " -Dtest=com.acme.ATest#x"
                         + " -Dvidocq.dev.devServices=false"),
                 Files.readAllLines(dir.resolve("online.txt")), "one online run, the same tests");
         assertFalse(Files.readString(log).contains("offline mode"), Files.readString(log));
