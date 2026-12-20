@@ -43,6 +43,7 @@ import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -81,12 +82,17 @@ public final class MigrationExtension implements VidocqExtension, StartupReportC
     private static final String STRICT_KEY = PREFIX + "failOnMissingLocations";
     private static final String CLEAN_DISABLED_SUFFIX = "cleanDisabled";
     private static final String DEFAULT_CLEAN_DISABLED_KEY = PREFIX + CLEAN_DISABLED_SUFFIX;
+    private static final String TABLE_SUFFIX = "table";
+    private static final String DEFAULT_TABLE_KEY = PREFIX + TABLE_SUFFIX;
+    /** An identifier, optionally prefixed by a schema of the same form: used unquoted by the backends. */
+    private static final Pattern TABLE_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?");
     /**
-     * The keys read whatever the datasources; each named datasource adds its {@code <name>.locations} and
-     * {@code <name>.cleanDisabled}.
+     * The keys read whatever the datasources; each named datasource adds its {@code <name>.locations},
+     * {@code <name>.cleanDisabled} and {@code <name>.table}.
      */
     private static final Set<String> FIXED_KEYS = Set.of(
-            PREFIX + "enabled", PREFIX + "engine", DEFAULT_LOCATIONS_KEY, STRICT_KEY, DEFAULT_CLEAN_DISABLED_KEY);
+            PREFIX + "enabled", PREFIX + "engine", DEFAULT_LOCATIONS_KEY, STRICT_KEY, DEFAULT_CLEAN_DISABLED_KEY,
+            DEFAULT_TABLE_KEY);
 
     /**
      * What one datasource's migration did: where it looked, what the backend answered, and what ran it.
@@ -462,14 +468,15 @@ public final class MigrationExtension implements VidocqExtension, StartupReportC
     }
 
     /**
-     * {@link #FIXED_KEYS}, and the {@code vidocq.migration.<name>.locations} and {@code .cleanDisabled} of every named
-     * datasource.
+     * {@link #FIXED_KEYS}, and the {@code vidocq.migration.<name>.locations}, {@code .cleanDisabled} and {@code .table}
+     * of every named datasource.
      */
     static Set<String> declaredKeys(VidocqConfig cfg) {
         Set<String> keys = new TreeSet<>(FIXED_KEYS);
         for (String name : namedWithLocations(cfg)) {
             keys.add(PREFIX + name + LOCATIONS_SUFFIX);
             keys.add(cleanDisabledKey(name));
+            keys.add(tableKey(name));
         }
         return Set.copyOf(keys);
     }
@@ -498,7 +505,30 @@ public final class MigrationExtension implements VidocqExtension, StartupReportC
                 cfg.getValue(locKey).map(MigrationExtension::commaSeparated).orElse(List.of()),
                 strict,
                 // anything but false keeps the schema safe from clean
-                cfg.getValue(cleanDisabledKey(name)).map(v -> !"false".equalsIgnoreCase(v.strip())).orElse(true));
+                cfg.getValue(cleanDisabledKey(name)).map(v -> !"false".equalsIgnoreCase(v.strip())).orElse(true),
+                historyTable(cfg, name));
+    }
+
+    /**
+     * The history table of a datasource, or {@code null} for the backend's default.
+     *
+     * @throws IllegalStateException when the key holds more than an identifier and an optional schema
+     */
+    private static String historyTable(VidocqConfig cfg, String name) {
+        String key = tableKey(name);
+        return cfg.getValue(key).map(String::strip).map(table -> {
+            if (!TABLE_NAME.matcher(table).matches()) {
+                throw new IllegalStateException(key + " is not a table name: '" + table + "'. Use letters, digits and"
+                        + " underscores, not starting with a digit, optionally prefixed by a schema and a dot, such as"
+                        + " app.schema_history");
+            }
+            return table;
+        }).orElse(null);
+    }
+
+    /** The key that names the history table of a datasource: {@code vidocq.migration[.<name>].table}. */
+    static String tableKey(String name) {
+        return DEFAULT_DATASOURCE.equals(name) ? DEFAULT_TABLE_KEY : PREFIX + name + "." + TABLE_SUFFIX;
     }
 
     /** The key that lets the schema of a datasource be cleaned: {@code vidocq.migration[.<name>].cleanDisabled}. */

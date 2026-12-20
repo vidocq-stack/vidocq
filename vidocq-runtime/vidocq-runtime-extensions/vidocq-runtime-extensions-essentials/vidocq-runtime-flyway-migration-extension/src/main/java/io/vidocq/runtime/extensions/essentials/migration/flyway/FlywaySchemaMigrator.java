@@ -128,6 +128,9 @@ public final class FlywaySchemaMigrator implements SchemaMigrator {
                 .locations(locations)
                 .failOnMissingLocations(t.failOnMissingLocations())
                 .cleanDisabled(t.cleanDisabled());
+        if (t.historyTable() != null) {
+            configuration.table(t.historyTable());
+        }
         if (lister != null) {
             listFromTheApplicationLayer(configuration, lister, t);
         }

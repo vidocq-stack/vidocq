@@ -60,6 +60,17 @@ class FlywaySchemaMigratorTest {
         assertEquals(0, count(url, "widget"));
     }
 
+    @Test
+    void historyTableNamesFlywaysTable() throws Exception {
+        String url = url();
+        MigrationResult r = new FlywaySchemaMigrator().migrate(new MigrationTarget("default", url, "sa", "",
+                List.of("classpath:db/testmigration"), false, true, "custom_history"));
+        assertEquals(1, r.applied());
+        // Flyway quotes the names of its history table, so they keep their case
+        assertEquals(1, count(url, "\"custom_history\" WHERE \"version\" = '1'"), "Flyway recorded its migration in the table named");
+        assertThrows(SQLException.class, () -> count(url, "\"flyway_schema_history\""), "and in no other");
+    }
+
     // ── vidocq#96 ─────────────────────────────────────────────────────────────
 
     @Test

@@ -51,6 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -196,8 +197,9 @@ class MigrationExtensionTest {
                 "vidocq.migration.audit.locations", "classpath:db/audit",
                 "vidocq.migration.location", "classpath:db/typo")));
         assertEquals(Set.of("vidocq.migration.enabled", "vidocq.migration.engine", "vidocq.migration.locations",
-                "vidocq.migration.failOnMissingLocations", "vidocq.migration.cleanDisabled",
-                "vidocq.migration.audit.locations", "vidocq.migration.audit.cleanDisabled"), ext.configKeys());
+                "vidocq.migration.failOnMissingLocations", "vidocq.migration.cleanDisabled", "vidocq.migration.table",
+                "vidocq.migration.audit.locations", "vidocq.migration.audit.cleanDisabled",
+                "vidocq.migration.audit.table"), ext.configKeys());
         assertEquals(List.of("vidocq.migration.location"), ConfigKeyAudit.unconsumedKeys(List.of(
                 "vidocq.pool.url", "vidocq.migration.audit.locations", "vidocq.migration.location"),
                 ext.configKeys()), "a prefix vidocq.migration.* would consume the typo too, and hide it");
@@ -292,6 +294,60 @@ class MigrationExtensionTest {
         var targets = MigrationExtension.buildTargets(MapConfig.of(pools));
         assertTrue(targets.get(0).cleanDisabled(), "anything but false keeps it disabled");
         assertFalse(targets.get(1).cleanDisabled());
+    }
+
+    // ── VDSMLT: the history table of a datasource ───────────────────────────────
+
+    @Test
+    void tableKeyReachesTheTarget() {
+        var targets = MigrationExtension.buildTargets(MapConfig.of(Map.of(
+                "vidocq.pool.url", "jdbc:h2:mem:def",
+                "vidocq.pool.audit.url", "jdbc:h2:mem:audit",
+                "vidocq.migration.audit.locations", "classpath:db/audit",
+                "vidocq.migration.table", "app.history",
+                "vidocq.migration.audit.table", "audit_history")));
+        assertEquals("app.history", targets.get(0).historyTable());
+        assertEquals("audit_history", targets.get(1).historyTable());
+    }
+
+    @Test
+    void noTableKeyLeavesTheBackendsDefault() {
+        var targets = MigrationExtension.buildTargets(MapConfig.of(Map.of("vidocq.pool.url", "jdbc:h2:mem:def")));
+        assertNull(targets.get(0).historyTable());
+    }
+
+    @Test
+    void anInvalidTableNameStopsTheStart() {
+        MigrationExtension ext = new MigrationExtension(() -> List.of(new FakeMigrator("flyway")));
+        var config = MapConfig.of(Map.of("vidocq.pool.url", "jdbc:h2:mem:def", "vidocq.migration.table", "drop table x;--"));
+
+        var e = assertThrows(IllegalStateException.class, () -> ext.configure(config));
+
+        assertTrue(e.getMessage().contains("vidocq.migration.table"), e.getMessage());
+    }
+
+    @Test
+    void anInvalidTableNameOfANamedDatasourceNamesItsKey() {
+        MigrationExtension ext = new MigrationExtension(() -> List.of(new FakeMigrator("flyway")));
+        var config = MapConfig.of(Map.of("vidocq.pool.audit.url", "jdbc:h2:mem:audit",
+                "vidocq.migration.audit.locations", "classpath:db/audit",
+                "vidocq.migration.audit.table", "a.b.c"));
+
+        var e = assertThrows(IllegalStateException.class, () -> ext.configure(config));
+
+        assertTrue(e.getMessage().contains("vidocq.migration.audit.table"), e.getMessage());
+    }
+
+    @Test
+    void tableNamesAreAnIdentifierOptionallyPrefixedByASchema() {
+        for (String valid : List.of("history", "_h1", "app.history", "A_b.C_d")) {
+            assertDoesNotThrow(() -> MigrationExtension.buildTargets(MapConfig.of(Map.of(
+                    "vidocq.pool.url", "jdbc:h2:mem:def", "vidocq.migration.table", valid))), valid);
+        }
+        for (String invalid : List.of("1history", "a-b", "a b", ".h", "a.", "a.b.c", "a;b", "a\"b")) {
+            assertThrows(IllegalStateException.class, () -> MigrationExtension.buildTargets(MapConfig.of(Map.of(
+                    "vidocq.pool.url", "jdbc:h2:mem:def", "vidocq.migration.table", invalid))), invalid);
+        }
     }
 
     // ── vidocq#143: the panel and its actions moved to -dev; the control and the report stay here ───────────────
