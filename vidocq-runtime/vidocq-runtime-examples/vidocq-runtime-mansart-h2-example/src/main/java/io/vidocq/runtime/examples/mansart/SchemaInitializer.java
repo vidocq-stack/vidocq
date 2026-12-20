@@ -34,7 +34,7 @@ import java.sql.Statement;
  * Demo-only bootstrap schema for the named {@code "audit"} datasource.
  *
  * <p>The {@code @Default} datasource (products table) is now migrated by the
- * {@code vidocq-runtime-flyway-migration-extension} via {@code db/migration/V1__products.sql} —
+ * {@code vidocq-runtime-vdsmlt-migration-extension} via {@code db/migration/V1__products.sql} —
  * no manual DDL needed here.
  *
  * <p>The {@code @Observes @Initialized(ApplicationScoped.class)} trigger fires when the Vauban

@@ -134,7 +134,7 @@
             <artifactId>vauban-indexer</artifactId>
         </dependency>
 
-        <!-- Schema migration extensions — Flyway manages the @Default datasource migrations. -->
+        <!-- Schema migration extensions — VDSMLT manages the @Default datasource migrations. -->
         <dependency>
             <groupId>io.vidocq.runtime.extensions.essentials</groupId>
             <artifactId>vidocq-runtime-migration-extension</artifactId>
@@ -142,7 +142,7 @@
         </dependency>
         <dependency>
             <groupId>io.vidocq.runtime.extensions.essentials</groupId>
-            <artifactId>vidocq-runtime-flyway-migration-extension</artifactId>
+            <artifactId>vidocq-runtime-vdsmlt-migration-extension</artifactId>
             <version>${project.version}</version>
         </dependency>
 
