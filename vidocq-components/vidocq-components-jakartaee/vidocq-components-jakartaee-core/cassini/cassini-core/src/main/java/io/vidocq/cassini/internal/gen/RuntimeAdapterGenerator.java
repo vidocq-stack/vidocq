@@ -926,26 +926,14 @@ public final class RuntimeAdapterGenerator {
             case ENUM_WITH_FROM_STRING ->
                 cob.invokestatic(typeCD, METHOD_FROM_STRING, MethodTypeDesc.of(typeCD, CD_String));
             case ENUM_PLAIN -> {
-                // Enum.valueOf(Type.class, raw); on IAE → null (matches coerceSingle)
-                // Need: save raw in the scratch slot, push Class, reload raw for Enum.valueOf(Class, String)
-                Label iaeStart = cob.newBoundLabel();
-                Label iaeEnd   = cob.newLabel();
-                Label iaeCatch = cob.newLabel();
-                Label iaeAfter = cob.newLabel();
-                cob.exceptionCatch(iaeStart, iaeEnd, iaeCatch,
-                        CD_IllegalArgument);
-                cob.astore(scratchSlot); // save raw String
+                // Enum.valueOf(Type.class, raw): its IllegalArgumentException is a conversion failure, as in
+                // coerceSingle (BUG-20261220-02). Save raw in the scratch slot, push Class, reload raw.
+                cob.astore(scratchSlot);
                 cob.ldc(typeCD);
                 cob.aload(scratchSlot);
                 cob.invokestatic(ClassDesc.of("java.lang.Enum"), METHOD_VALUE_OF,
                         MethodTypeDesc.of(ClassDesc.of("java.lang.Enum"),
                                 ClassDesc.of("java.lang.Class"), CD_String));
-                cob.goto_(iaeAfter);
-                cob.labelBinding(iaeEnd);
-                cob.labelBinding(iaeCatch);
-                cob.pop(); // discard IAE
-                cob.aconst_null();
-                cob.labelBinding(iaeAfter);
             }
             case VALUE_OF ->
                 cob.invokestatic(typeCD, METHOD_VALUE_OF, MethodTypeDesc.of(typeCD, CD_String));

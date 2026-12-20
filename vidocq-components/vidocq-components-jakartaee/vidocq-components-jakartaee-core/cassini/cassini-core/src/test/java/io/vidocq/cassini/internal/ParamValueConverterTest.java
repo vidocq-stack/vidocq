@@ -33,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ParamValueConverterTest {
@@ -71,7 +72,7 @@ class ParamValueConverterTest {
         assertEquals((byte) 3, ParamValueConverter.coerceSingle(Byte.class, "3"));
         assertEquals((short) 4, ParamValueConverter.coerceSingle(short.class, "4"));
         assertEquals(Kind.LARGE, ParamValueConverter.coerceSingle(Kind.class, "LARGE"));
-        assertNull(ParamValueConverter.coerceSingle(Kind.class, "HUGE"));
+        assertThrows(IllegalArgumentException.class, () -> ParamValueConverter.coerceSingle(Kind.class, "HUGE"));
         assertEquals(Size.S, ParamValueConverter.coerceSingle(Size.class, "small"));
         assertEquals("tag", ((Label) ParamValueConverter.coerceSingle(Label.class, "tag")).text);
         assertEquals(UUID.fromString("123e4567-e89b-12d3-a456-426614174000"),
@@ -98,6 +99,15 @@ class ParamValueConverterTest {
     @Test
     void enumByName() {
         assertEquals(Kind.LARGE, ParamValueConverter.coerceSingle(Kind.class, "LARGE"));
+    }
+
+    @Test
+    void anUnknownEnumConstantIsAConversionFailure() {
+        // §3.2: Enum.valueOf refuses it, and the caller answers 404 or 400 (BUG-20261220-02)
+        assertThrows(IllegalArgumentException.class, () -> ParamValueConverter.coerceSingle(Kind.class, "MEDIUM"));
+        List<String> values = List.of("SMALL", "MEDIUM");
+        assertThrows(IllegalArgumentException.class,
+                () -> ParamValueConverter.coerce(java.util.SortedSet.class, Kind.class, values));
     }
 
     @Test

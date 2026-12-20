@@ -239,8 +239,9 @@ class ListParameterConversionTest {
     }
 
     @Test
-    void anUnknownConstantInAListOfAnEnumIsANullElementLikeTheScalarCase() {
-        assertBody("[RED, null]", "/enum/list?c=RED&c=PURPLE");
+    void anUnknownConstantInAListOfAnEnumParameterIsA404() {
+        // §3.2: a conversion failure of a @QueryParam is a 404 (BUG-20261220-02)
+        assertEquals(404, send("/enum/list?c=RED&c=PURPLE").status());
     }
 
     @Test
@@ -258,8 +259,19 @@ class ListParameterConversionTest {
     }
 
     @Test
-    void anUnknownConstantInASetOfAnEnumFieldIsANullElement() {
-        assertBody("[RED]|[BLUE]|[RED, null]|null|null", "/enum/field?fc=RED&fs=RED&fs=PURPLE");
+    void anUnknownConstantInACollectionOfAnEnumFieldIsA404() {
+        // a List, a Set and a SortedSet alike: the SortedSet answered 500, its TreeSet refusing the null
+        // element the others held (BUG-20261220-02)
+        assertEquals(404, send("/enum/field?fc=RED&fc=PURPLE").status());
+        assertEquals(404, send("/enum/field?fs=RED&fs=PURPLE").status());
+        assertEquals(404, send("/enum/field?fo=RED&fo=PURPLE").status());
+    }
+
+    @Test
+    void anUnknownConstantInAHeaderIsA400() {
+        var exchange = InMemoryExchange.request("GET", "/enum/header", null, null).header("X-C", "PURPLE");
+        STACK.adapter().dispatch(exchange).toCompletableFuture().join();
+        assertEquals(400, exchange.status());
     }
 
     @Test

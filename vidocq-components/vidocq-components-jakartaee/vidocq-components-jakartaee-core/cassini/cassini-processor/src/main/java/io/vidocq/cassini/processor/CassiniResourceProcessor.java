@@ -1157,14 +1157,10 @@ public class CassiniResourceProcessor extends AbstractProcessor {
                     w.println(indent + targetVar + " = " + typeName + ".valueOf(" + srcVar + ");");
             case STRING_CTOR ->
                     w.println(indent + targetVar + " = new " + typeName + "(" + srcVar + ");");
-            case ENUM_PLAIN -> {
-                // Enum.valueOf(Type.class, raw); on IllegalArgumentException → null (matches coerceSingle)
-                w.println(indent + "try {");
-                w.println(indent + "    " + targetVar + " = Enum.valueOf(" + typeName + ".class, " + srcVar + ");");
-                w.println(indent + "} catch (IllegalArgumentException _iae) {");
-                w.println(indent + "    " + targetVar + " = null;");
-                w.println(indent + "}");
-            }
+            case ENUM_PLAIN ->
+                // Enum.valueOf(Type.class, raw): its IllegalArgumentException is a conversion failure, as in
+                // coerceSingle (BUG-20261220-02)
+                    w.println(indent + targetVar + " = Enum.valueOf(" + typeName + ".class, " + srcVar + ");");
             default -> throw new IllegalStateException("Unexpected inline strategy: " + strategy);
         }
     }

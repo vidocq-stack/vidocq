@@ -2169,3 +2169,25 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   (`BrokenAdapterFallbackTest`).
 - **Open**: an unknown enum constant in a `SortedSet<Enum>` field is a `null` element (as in a list, as for a scalar
   field), which the `TreeSet` refuses: the request answers 500, where the same parameter of a method answers 404.
+  Tracked and fixed as BUG-20261220-02.
+
+## BUG-20261220-02 — An unknown enum constant was a null value, and a 500 in a SortedSet field
+
+- **Date**: 2026-12-20
+- **Status**: FIXED (fix/cassini-unknown-enum-constant)
+- **Severity**: medium (a request naming a constant the enum does not have was served with a null value, or answered 500)
+- **Symptom**: a `@QueryParam("c")` of a plain enum (no `fromString`), as a field, a method parameter or an element of
+  a `List`, `Set` or `SortedSet`, took `null` for `?c=PURPLE`. In a `SortedSet` field the `TreeSet` refused the null
+  element: the request answered 500. A value a `(String)` constructor refuses was a 404 meanwhile. Found with
+  BUG-20261220-01, left open there.
+- **Minimal repro**: `ListParameterConversionTest.anUnknownConstantInACollectionOfAnEnumFieldIsA404` (`/enum/field?fo=RED&fo=PURPLE`
+  answered 500), `anUnknownConstantInAListOfAnEnumParameterIsA404` and `anUnknownConstantInAHeaderIsA400` (200).
+- **Cause**: the three converters caught the `IllegalArgumentException` of `Enum.valueOf` and gave `null`: the
+  reflective `ParamValueConverter`, the run-time `RuntimeAdapterGenerator` and the code `cassini-processor` writes.
+  Jakarta REST 4.0 §3.2 makes a value the conversion refuses a failure: `NotFoundException` for `@QueryParam`,
+  `@PathParam` and `@MatrixParam`, `BadRequestException` for the others.
+- **Fix**: `Enum.valueOf` throws through the three converters, whose callers already map a conversion failure to 404
+  or 400, as for any other type. Tests at each level: `ParamValueConverterTest`,
+  `RuntimeAdapterGeneratorTest.m6b_enumPlainUnknownValueIsACoercionError`,
+  `CassiniResourceProcessorTest.anUnknownConstantOfAPlainEnumIsACoercionError`, and end to end in
+  `ListParameterConversionTest`.

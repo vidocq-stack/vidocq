@@ -1131,16 +1131,17 @@ class RuntimeAdapterGeneratorTest {
     }
 
     @Test
-    void m6b_enumPlainUnknownValueYieldsNull() throws Exception {
-        // ENUM_PLAIN: IAE from Enum.valueOf → null (matches coerceSingle behavior)
+    void m6b_enumPlainUnknownValueIsACoercionError() throws Exception {
+        // ENUM_PLAIN: the IAE of Enum.valueOf is a conversion failure, as in coerceSingle (BUG-20261220-02)
         ResourceAdapter adapter = m6bAdapter();
         RawValuesSupport support = new RawValuesSupport(
                 Map.of("PATH:color", List.of("PURPLE")), Map.of());
 
         M6bResource target = new M6bResource();
-        adapter.injectFields(target, support, true);
-        assertNull(target.color,
-                "M6b: unknown enum value with ENUM_PLAIN strategy must yield null (not throw)");
+        WebApplicationException failure = assertThrows(WebApplicationException.class,
+                () -> adapter.injectFields(target, support, true));
+        assertTrue(failure.getCause() instanceof IllegalArgumentException, String.valueOf(failure.getCause()));
+        assertNull(target.color);
     }
 
     @Test

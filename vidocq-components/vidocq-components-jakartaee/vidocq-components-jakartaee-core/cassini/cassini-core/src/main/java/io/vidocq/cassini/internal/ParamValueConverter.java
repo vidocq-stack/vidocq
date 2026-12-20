@@ -154,13 +154,9 @@ public final class ParamValueConverter {
         if (fromString != null) return methodFactory(fromString);
         @SuppressWarnings({"unchecked", "rawtypes"})
         Class<Enum> enumType = (Class<Enum>) type.asSubclass(Enum.class);
-        return raw -> {
-            try {
-                return Enum.valueOf(enumType, raw);
-            } catch (IllegalArgumentException _) {
-                return null;
-            }
-        };
+        // An unknown constant is a conversion failure (§3.2): the caller answers 404 or 400. It was a null value, and
+        // a null element a SortedSet refused with a 500 (BUG-20261220-02).
+        return raw -> Enum.valueOf(enumType, raw);
     }
 
     /**

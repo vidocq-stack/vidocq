@@ -1094,6 +1094,27 @@ class CassiniResourceProcessorTest {
                 "underlying cause is the NumberFormatException from Integer.parseInt");
     }
 
+    @Test
+    void anUnknownConstantOfAPlainEnumIsACoercionError() throws Throwable {
+        // §3.2: Enum.valueOf refuses it, a conversion failure as for any other type (BUG-20261220-02)
+        File src = writeSource("io/vidocq/cassini/test/apt/CoerceResource.java", COERCE_RESOURCE);
+        File outDir = tempDir.resolve("out-coerce-enum").toFile();
+        outDir.mkdirs();
+
+        URLClassLoader loader = compileWithProcessor(outDir, src);
+        ResourceAdapter adapter = (ResourceAdapter) loader.loadClass(
+                "io.vidocq.cassini.test.apt.CoerceResource$$CassiniAdapter").getDeclaredConstructor().newInstance();
+        Object resource = loader.loadClass("io.vidocq.cassini.test.apt.CoerceResource")
+                .getDeclaredConstructor().newInstance();
+
+        MapSupport support = new MapSupport(Map.of("ep", List.of("Z")), Map.of());
+        CoercionInvoked invoked = assertThrows(CoercionInvoked.class,
+                () -> adapter.injectFields(resource, support, true));
+        assertEquals(ParamKind.QUERY, invoked.kind);
+        assertEquals("ep", invoked.getMessage());
+        assertTrue(invoked.coercionCause instanceof IllegalArgumentException, String.valueOf(invoked.coercionCause));
+    }
+
     private static final String BIG_NUMBER_RESOURCE = """
             package io.vidocq.cassini.test.apt;
 
