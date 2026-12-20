@@ -161,11 +161,17 @@ nothing: the libraries stay on the class path, and an in-process test fails with
 <module>`. `classpathDependencyExcludes` of your own are kept, and the libraries stay on the class path too, behind
 their module. `surefire.useModulePath=true` brings the module path back, and with it the provider found twice.
 
-[[intellij-twice]]IntelliJ IDEA runs the tests of a module that has a descriptor on the module path itself: there the
-application module is still resolved twice, in the boot layer and in the test layer, and each provider of the
-application comes twice. The start says so: `VIDOCQ-LAY-001` names the modules loaded twice
-(xref:modules/vidocq-runtime-core.adoc#vidocq-lay-001[the anomaly]). Test what needs one provider, a Vaadin view for
-one, from Maven (`mvn test`, `vidocq test`) or with `@VidocqIntegrationTest`.
+[[intellij-twice]]IntelliJ IDEA reads no `useModulePath` of Surefire: on its own, it runs the tests of a module that
+has a descriptor on the module path. There the application module is resolved twice, in the boot layer and in the
+test layer, and each provider of the application comes twice. The start says so: `VIDOCQ-LAY-001` names the modules
+loaded twice (xref:modules/vidocq-runtime-core.adoc#vidocq-lay-001[the anomaly]). Two ways out:
+
+* The https://vidocq.dev/intellij-plugin/[Vidocq IntelliJ plugin], from its build `0.1.0-20261220.1903`, gives such a
+  launch the layout of Maven: it reads the libraries from `target/vidocq-test-runtime-path`, which `vidocq:test-path`
+  writes, and puts them on the module path, the application on the class path. Build with Maven first, and again
+  after you add a dependency.
+* Without the plugin, run what needs one provider, a Vaadin view for one, from Maven (`mvn test`, `vidocq test`) or with
+  `@VidocqIntegrationTest`.
 
 [[settings]]
 === Settings
