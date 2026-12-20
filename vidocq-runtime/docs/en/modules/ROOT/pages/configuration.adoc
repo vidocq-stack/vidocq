@@ -92,7 +92,7 @@ application that `@VidocqIntegrationTest` starts gets its system properties from
 | No: a setting of dev mode
 
 | The keys of <<dev-services>>
-| Read before the application starts, by the build or by the listener of the tests: `-D`, the environment, the packaged files, the external file the application will read, from the directory it is started in: `vidocq.config.file`, `vidocq.config.dir`, `VIDOCQ_CONFIG_DIR`, `${java.home}/conf`, then `conf/` of the project [.tag-new]#NEW#. No `%dev.` key, no `+${...}+` (<<dev-services-values>>)
+| Read before the application starts, by the build or by the listener of the tests: `-D`, the environment, the packaged files, the external file the application will read, from the directory it is started in: `vidocq.config.file`, `vidocq.config.dir`, `VIDOCQ_CONFIG_DIR`, then `conf/` of the project [.tag-new]#NEW#. No `%dev.` key, no `+${...}+` (<<dev-services-values>>)
 | The same: `microprofile-config.properties` is not read for them
 | Yes, read in the JVM of the tests before the first test: not from `@VidocqIntegrationTest(properties)`
   (xref:dev-services.adoc#in-tests[Dev services in tests])
@@ -267,10 +267,18 @@ to be declared: xref:migration.adoc#one-configuration-engine[what changes for an
 . the file the system property `vidocq.config.file` names, of any name, which `vidocq run --config <file>` sets [.tag-new]#NEW#. A file that does not exist stops the start: `vidocq.config.file names /srv/todo/prod.properties, which is not a file that can be read`;
 . the `vidocq.properties` of the directory of the system property `vidocq.config.dir`;
 . the `vidocq.properties` of the directory of the environment variable `VIDOCQ_CONFIG_DIR`;
-. `conf/` in the Java home of the process: in a jlink image, the `conf/` folder of the image, where `vidocq:jlink` puts a copy of your `vidocq.properties`;
-. `conf/` in the directory you start the application from.
+. `conf/vidocq.properties` in the working directory, the directory you start the application from.
+
+The file is read at ordinal 250: its keys win over the files packaged with the application (105 and 100), and lose to
+the environment variables (300) and the system properties (400). Anyone who can write `conf/` of the working directory
+can therefore change any key of the application: start it from a directory only its owner can write.
 
 When a file is read, the log says so: `Loaded external config from /etc/todo/vidocq.properties (3 entries)`. No such line, no such file.
+
+*Changed* [.tag-new]#NEW#. The `conf/` folder of the Java home of the process (`${java.home}/conf`) is no longer read:
+it belongs to the JDK, and a file there would change every application started on that JDK. A jlink image reads its
+own `conf/` when it is started from the image's folder, as the Docker image of `vidocq:docker` does (its working
+directory is the image); started from elsewhere, name the folder: `VIDOCQ_CONFIG_DIR=/opt/todo/conf ./bin/todo`.
 
 *When to change it.* In a container:
 

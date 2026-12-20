@@ -5,6 +5,28 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261221-46 — The runtime read `conf/vidocq.properties` of the JDK, above the application's own files
+
+- **Date**: 2026-12-21
+- **Status**: FIXED (`fix/runtime-config-and-cli-update`, commit `fix(config): stop reading conf/vidocq.properties
+  of the JDK`).
+- **Module**: `vidocq-runtime-core` (`ExternalFileConfigSource`)
+- **Symptom**: an application started with no `vidocq.config.file`, no `vidocq.config.dir` and no
+  `VIDOCQ_CONFIG_DIR` read `${java.home}/conf/vidocq.properties` when it existed, at ordinal 250, above its own
+  `vidocq.properties` (105) and `application.properties` (100). A file in the JDK's `conf/`, a folder that belongs to
+  the JDK and is shared by every application started on it, changed any key of each of them (`vidocq.http.port`, TLS
+  settings, ...).
+- **Minimal repro**: put `vidocq.http.port=9999` in `$JAVA_HOME/conf/vidocq.properties` and start any application
+  with that JDK: it listens on 9999 and logs `Loaded external config from $JAVA_HOME/conf/vidocq.properties`. In the
+  code: `ExternalFileConfigSourceTest.theConfDirectoryOfTheJdkIsNotRead`.
+- **Cause**: the lookup tried `${java.home}/conf` before `./conf`, so that a jlink image would find the copy
+  `vidocq:jlink` puts in `dist/conf/` wherever it is started from. On a shared JDK the same rule reads a file the
+  application does not own.
+- **Fix**: `ExternalFileConfigSource.locate` no longer tries `${java.home}/conf`; `./conf` of the working directory
+  stays. A jlink image reads its `dist/conf/` when started from `dist/` (the Docker image of `vidocq:docker` starts in
+  `/opt/app`, unchanged), or with `VIDOCQ_CONFIG_DIR`. The location and the ordinal are in the configuration
+  reference (`configuration.adoc`, *A file outside the application*) and `JLINK.md`.
+
 ## BUG-20261220-06 — On PostgreSQL, the VDSMLT clean could drop a table named like the history table in another schema
 
 - **Date**: 2026-12-20

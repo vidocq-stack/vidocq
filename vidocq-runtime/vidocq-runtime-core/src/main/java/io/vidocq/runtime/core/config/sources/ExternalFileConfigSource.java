@@ -37,9 +37,11 @@ import java.util.stream.Collectors;
  *
  * <p>It is the file {@code -Dvidocq.config.file} names ({@code vidocq run --config}), which the runtime requires to
  * exist ({@link #requireNamedFile()}), else the {@code vidocq.properties} of a directory. The directory is
- * {@code -Dvidocq.config.dir}, else {@code VIDOCQ_CONFIG_DIR}; when neither is set, {@code ${java.home}/conf} (a jlink
- * image), then {@code ./conf}. A directory that is set and holds no {@code vidocq.properties} gives no file: the next
- * ones are not tried.</p>
+ * {@code -Dvidocq.config.dir}, else {@code VIDOCQ_CONFIG_DIR}, else {@code ./conf} of the working directory. A
+ * directory that is set and holds no {@code vidocq.properties} gives no file: the next ones are not tried. The
+ * {@code conf/} of {@code java.home} is never read: it belongs to the JDK, and whoever can write there would change
+ * every application started on it (BUG-20261221-46). A jlink image started from its own directory reads its
+ * {@code conf/} as the working directory's.</p>
  *
  * <p><b>Ordinal 250</b>: below the system properties (400) and the environment (300), above
  * {@link VidocqPropertiesConfigSource} (105), {@link ApplicationPropertiesConfigSource} and
@@ -100,9 +102,8 @@ public final class ExternalFileConfigSource implements ConfigSource {
         if (named != null && !named.isBlank()) {
             return fileIn(workingDir.resolve(named));
         }
-        String javaHome = system.apply("java.home");
-        Path ofImage = javaHome == null || javaHome.isBlank() ? null : fileIn(Path.of(javaHome, "conf"));
-        return ofImage != null ? ofImage : fileIn(workingDir.resolve("conf"));
+        // Not ${java.home}/conf: that directory belongs to the JDK, not to the application (BUG-20261221-46).
+        return fileIn(workingDir.resolve("conf"));
     }
 
     /**

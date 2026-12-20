@@ -41,7 +41,7 @@ public final class ApplicationConfigFiles {
     /**
      * The entries of the external {@code vidocq.properties} an application started in {@code workingDir} reads, with
      * the system properties {@code system} gives and the environment of this JVM: {@code vidocq.config.file}, else
-     * {@code vidocq.config.dir}, else {@code VIDOCQ_CONFIG_DIR}, else {@code ${java.home}/conf}, else {@code conf/};
+     * {@code vidocq.config.dir}, else {@code VIDOCQ_CONFIG_DIR}, else {@code conf/};
      * a relative path is resolved from {@code workingDir}.
      *
      * @return the entries, empty when there is no external file

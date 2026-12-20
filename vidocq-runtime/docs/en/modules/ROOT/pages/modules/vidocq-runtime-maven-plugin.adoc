@@ -891,7 +891,7 @@ Every one of them is a property as well as a `<configuration>` element of the sa
 
 | `vidocq.includeResources` (`includeResources`)
 | `vidocq.properties` and `logging.properties`, when they exist
-| The resources of `target/classes/` copied to `dist/conf/`, where the application reads them at start.
+| The resources of `target/classes/` copied to `dist/conf/`, which the application reads at start when it is started from `dist/` (`conf/` of the working directory), or with `VIDOCQ_CONFIG_DIR=dist/conf`.
 
 | `vidocq.jlink.addModules` (`addModules`)
 | _(empty)_
@@ -2629,7 +2629,7 @@ has not been tried in Eclipse yet.
 
 == External override (`ExternalFileConfigSource`)
 
-`vidocq.properties` placed in `${java.home}/conf/` (jlink image) or pointed to by `$VIDOCQ_CONFIG_DIR` is read with ordinal 250, with or without the Config extension. Where it is looked for, and the other sources: xref:configuration.adoc#external-file-explained[A file outside the application].
+`vidocq.properties` placed in `conf/` of the working directory (`dist/conf/` of a jlink image started from `dist/`) or pointed to by `$VIDOCQ_CONFIG_DIR` is read with ordinal 250, with or without the Config extension. Where it is looked for, and the other sources: xref:configuration.adoc#external-file-explained[A file outside the application].
 
 == Prerequisites and limitations
 

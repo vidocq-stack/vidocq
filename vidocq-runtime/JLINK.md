@@ -261,24 +261,29 @@ VIDOCQ_CONFIG_DIR=/etc/my-app ./bin/my-app
 #   1. ${vidocq.config.file}                         (system prop: the file itself, any name; must exist)
 #   2. ${vidocq.config.dir}/vidocq.properties        (system prop)
 #   3. ${VIDOCQ_CONFIG_DIR}/vidocq.properties        (env var)
-#   4. ${java.home}/conf/vidocq.properties           (jlink convention)
-#   5. ./conf/vidocq.properties                      (working dir)
+#   4. ./conf/vidocq.properties                      (working dir)
 ```
 
 `vidocq.config.file` is what `vidocq run --config <file>` sets; a file it names that does not exist stops the start.
 The external file is read with the Config extension (Ravel) too, at the same ordinal: up to 0.5.0 it was not.
 
-### `${java.home}/conf/vidocq.properties` convention
+### `dist/conf/vidocq.properties` of the image
 
-In a jlink image, `java.home` points to the runtime image (= `dist/`). The
-`vidocq:jlink` goal copies the `vidocq.properties` from the classpath into
-`dist/conf/`. Therefore:
+The `vidocq:jlink` goal copies the `vidocq.properties` from the classpath into
+`dist/conf/`. The runtime does not read `${java.home}/conf` (BUG-20261221-46):
+that folder belongs to the JDK, and a file there would change every application
+started on it. The image reads `dist/conf/` as `conf/` of the working directory,
+or when it is named:
 
 ```sh
 # On-the-fly edit without recompilation:
 echo "vidocq.chappe.listener.default.port=9090" >> target/dist/conf/vidocq.properties
-./target/dist/bin/my-app   # now runs on 9090
+(cd target/dist && ./bin/my-app)                           # now runs on 9090
+VIDOCQ_CONFIG_DIR=target/dist/conf ./target/dist/bin/my-app  # the same, from anywhere
 ```
+
+The Docker image of `vidocq:docker` starts in the image's folder (`WORKDIR /opt/app`),
+so it reads `/opt/app/conf/vidocq.properties` unchanged.
 
 This is exactly the "ops modify the config of a release without rebuilding" use
 case.
@@ -496,7 +501,7 @@ docker run --rm -p 8080:8080 <tag>
 
 # Override config without recompiling
 echo "vidocq.foo=bar" >> target/dist/conf/vidocq.properties
-./target/dist/bin/<launcher>
+(cd target/dist && ./bin/<launcher>)
 
 # Override via env (Docker/k8s friendly)
 VIDOCQ_CONFIG_DIR=/etc/myapp ./target/dist/bin/<launcher>

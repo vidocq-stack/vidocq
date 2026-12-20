@@ -47,7 +47,7 @@ public final class ApplicationFiles {
 
     /**
      * The {@code vidocq.dev.*} keys of the application's files, as the application will read them: its external
-     * file ({@code vidocq.config.file}, {@code vidocq.config.dir}, {@code VIDOCQ_CONFIG_DIR}, {@code ${java.home}/conf},
+     * file ({@code vidocq.config.file}, {@code vidocq.config.dir}, {@code VIDOCQ_CONFIG_DIR},
      * then {@code conf/}), over {@code vidocq.properties} and {@code application.properties} of {@code classesDir}. Other keys are
      * never answered (spec §5).
      */

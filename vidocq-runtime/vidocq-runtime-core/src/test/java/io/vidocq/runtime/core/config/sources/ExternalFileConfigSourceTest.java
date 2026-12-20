@@ -49,11 +49,9 @@ class ExternalFileConfigSourceTest {
     }
 
     @Test
-    void theSystemPropertyWinsThenTheEnvironmentThenTheImageThenTheWorkingDirectory() throws IOException {
+    void theSystemPropertyWinsThenTheEnvironmentThenTheWorkingDirectory() throws IOException {
         Path working = file("conf");
         assertEquals(working, locate());
-        Path image = file("jdk/conf");
-        assertEquals(image, locate());
         Path fromEnvironment = file("env");
         environment.put("VIDOCQ_CONFIG_DIR", fromEnvironment.getParent().toString());
         assertEquals(fromEnvironment, locate());
@@ -63,6 +61,18 @@ class ExternalFileConfigSourceTest {
         Path named = Files.writeString(root.resolve("staging.properties"), "k=v");
         system.put("vidocq.config.file", named.toString());
         assertEquals(named, locate());
+    }
+
+    /**
+     * The {@code conf/} of the JDK the application runs on is not the application's: whoever can write there would
+     * change every key of every application started on that JDK (BUG-20261221-46).
+     */
+    @Test
+    void theConfDirectoryOfTheJdkIsNotRead() throws IOException {
+        file("jdk/conf");
+        assertNull(locate());
+        Path working = file("conf");
+        assertEquals(working, locate());
     }
 
     /** The runtime refuses to start on it (BUG-20261205-20): the other places are not searched either way. */
