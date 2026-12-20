@@ -98,6 +98,20 @@ class VdsmltSchemaMigratorPostgresIT {
 
     @Test
     @Timeout(240)
+    void aScriptThatChangesTheSearchPathDoesNotRedirectTheHistory() throws Exception {
+        Scripts scripts = new Scripts().put("V1__elsewhere.sql", "CREATE SCHEMA app;\n"
+                + "SELECT set_config('search_path', 'app', false);\nCREATE TABLE t (id INT);");
+
+        assertEquals(new MigrationResult(1, "1", false), migrate(scripts));
+
+        assertEquals(1, scalar("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'app'"
+                + " AND table_name = 't'"));
+        assertEquals(1, scalar("SELECT COUNT(*) FROM public.vdsmlt_schema_history WHERE installed_rank > 0"));
+        assertEquals(new MigrationResult(0, "1", false), migrate(scripts), "a second run applies nothing");
+    }
+
+    @Test
+    @Timeout(240)
     void aFailingScriptLeavesAFailureRowOnAnotherDatabaseToo() throws Exception {
         Scripts scripts = new Scripts()
                 .put("V1__create.sql", "CREATE TABLE item (id INT PRIMARY KEY);")

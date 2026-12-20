@@ -166,8 +166,10 @@ final class MigrationRun {
         List<String> versions = new ArrayList<>();
         rows.forEach(row -> versions.add(row.version()));
         int rank = rows.isEmpty() ? HistoryTable.LOCK_RANK : rows.getLast().rank();
+        // a script may change the session's schema: the history is always written in the one it started in
+        String schema = work.getSchema();
         for (Script script : pending) {
-            apply(work, script, ++rank);
+            apply(work, script, ++rank, schema);
             versions.add(script.version());
         }
         String latest = versions.stream().max(Script.VERSION_ORDER).orElse("(none)");
@@ -231,7 +233,7 @@ final class MigrationRun {
     }
 
     /** Runs a script and records it, in one transaction; on a failure, records the failure in another. */
-    private void apply(Connection work, Script script, int rank) throws SQLException {
+    private void apply(Connection work, Script script, int rank, String schema) throws SQLException {
         long start = System.nanoTime();
         int number = 0;
         String statement = "";
@@ -244,6 +246,7 @@ final class MigrationRun {
                 }
             }
             long millis = (System.nanoTime() - start) / 1_000_000;
+            restoreSchema(work, schema);
             table.record(work, rank, script, millis, true);
             work.commit();
             LOG.log(System.Logger.Level.INFO, "vdsmlt: " + target.dataSourceName() + " applied V" + script.version()
@@ -252,6 +255,7 @@ final class MigrationRun {
             long millis = (System.nanoTime() - start) / 1_000_000;
             try {
                 work.rollback();
+                restoreSchema(work, schema);
                 table.record(work, rank, script, millis, false);
                 work.commit();
             } catch (SQLException again) {
@@ -261,6 +265,13 @@ final class MigrationRun {
                     + " statement " + number + ": " + excerpt(statement) + " -- " + e.getMessage() + ". Fix the"
                     + " schema by hand, delete the row of V" + script.version() + " (installed_rank = " + rank
                     + ") from " + table.name() + ", then start again", e);
+        }
+    }
+
+    /** Puts the session back in the schema the run started in, when the connection knows it. */
+    private static void restoreSchema(Connection work, String schema) throws SQLException {
+        if (schema != null) {
+            work.setSchema(schema);
         }
     }
 

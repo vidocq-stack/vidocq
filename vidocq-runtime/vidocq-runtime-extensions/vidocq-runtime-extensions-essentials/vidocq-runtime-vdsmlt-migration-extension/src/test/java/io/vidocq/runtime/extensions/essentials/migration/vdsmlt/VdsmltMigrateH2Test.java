@@ -321,6 +321,26 @@ class VdsmltMigrateH2Test {
     }
 
     @Test
+    void aScriptThatChangesTheSessionSchemaDoesNotRedirectTheHistory() throws Exception {
+        scripts.put("V1__elsewhere.sql", "CREATE SCHEMA app;\nSET SCHEMA app;\nCREATE TABLE t (id INT);");
+
+        assertEquals(new MigrationResult(1, "1", false), migrate(target(url)));
+
+        assertEquals(0, scalar(url, "SELECT COUNT(*) FROM app.t"), "the table is in the schema the script chose");
+        assertEquals(1, scalar(url, "SELECT COUNT(*) FROM " + TABLE + " WHERE installed_rank > 0"));
+        assertEquals(new MigrationResult(0, "1", false), migrate(target(url)), "a second run applies nothing");
+    }
+
+    @Test
+    void aScriptThatChangesTheSessionSchemaThenFailsLeavesItsFailureRowInTheHistorySchema() throws Exception {
+        scripts.put("V1__elsewhere.sql", "CREATE SCHEMA app;\nSET SCHEMA app;\nINSERT INTO nowhere VALUES (1);");
+
+        assertThrows(IllegalStateException.class, () -> migrate(target(url)));
+
+        assertEquals(1, scalar(url, "SELECT COUNT(*) FROM " + TABLE + " WHERE success = 0"));
+    }
+
+    @Test
     void aScriptWithAByteOrderMarkRuns() throws Exception {
         scripts.put("V1__create.sql", "\uFEFFCREATE TABLE item (id INT PRIMARY KEY);");
 
