@@ -202,6 +202,8 @@ loader is the one `FlywaySchemaMigrator` uses (`MigrationExtension.backendLoader
   otherwise run every script again), create its table with the DDL the page gives, lock row included; copy the successful versioned rows of
   `flyway_schema_history` with one `INSERT ... SELECT` given in the page, with an empty checksum; the next start
   records the checksums.
+- Every page that introduces VDSMLT says that it is a simple tool, made to start a project, and that a more
+  complete migration tool, to complement it, is in development (maintainer's decision; no name, no date).
 - `whats-new.adoc` entry, the extensions table, the CLI id table, `config-user-keys.properties` docs.
 - `BENCH.md` is not concerned.
 

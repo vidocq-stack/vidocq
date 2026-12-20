@@ -236,6 +236,51 @@ class VdsmltMigrateH2Test {
                 text(url, "SELECT checksum FROM " + TABLE + " WHERE installed_rank = 1"));
     }
 
+    /**
+     * The takeover of a database Flyway migrated, with the two statements {@code schema-migration.adoc#vdsmlt-from-flyway}
+     * gives, verbatim: keep them equal. Flyway's history on H2 has quoted lower-case names, as Flyway creates it.
+     */
+    @Test
+    void aDatabaseFlywayMigratedIsTakenOverWithTheStatementsOfTheDocumentation() throws Exception {
+        execute(url, "CREATE TABLE \"flyway_schema_history\" (\"installed_rank\" INT NOT NULL PRIMARY KEY,"
+                + " \"version\" VARCHAR(50), \"description\" VARCHAR(200) NOT NULL, \"type\" VARCHAR(20) NOT NULL,"
+                + " \"script\" VARCHAR(1000) NOT NULL, \"checksum\" INT, \"installed_by\" VARCHAR(100) NOT NULL,"
+                + " \"installed_on\" TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL, \"execution_time\" INT NOT NULL,"
+                + " \"success\" BOOLEAN NOT NULL)");
+        execute(url, "INSERT INTO \"flyway_schema_history\" (\"installed_rank\", \"version\", \"description\","
+                + " \"type\", \"script\", \"checksum\", \"installed_by\", \"execution_time\", \"success\") VALUES"
+                + " (1, '1', 'create', 'SQL', 'V1__create.sql', 123, 'SA', 5, TRUE),"
+                + " (2, NULL, 'views', 'SQL', 'R__views.sql', 456, 'SA', 1, TRUE)");
+        execute(url, "CREATE TABLE item (id INT PRIMARY KEY)");
+        execute(url, """
+                CREATE TABLE vdsmlt_schema_history (
+                    installed_rank INT           NOT NULL PRIMARY KEY,
+                    version        VARCHAR(50)   NOT NULL,
+                    description    VARCHAR(200)  NOT NULL,
+                    script         VARCHAR(1000) NOT NULL,
+                    checksum       VARCHAR(64)   NOT NULL,
+                    installed_by   VARCHAR(100)  NOT NULL,
+                    installed_on   TIMESTAMP     NOT NULL,
+                    execution_time INT           NOT NULL,
+                    success        SMALLINT      NOT NULL
+                )""");
+        execute(url, """
+                INSERT INTO vdsmlt_schema_history (installed_rank, version, description, script, checksum,
+                                                   installed_by, installed_on, execution_time, success)
+                SELECT "installed_rank", "version", "description", "script", '',
+                       "installed_by", "installed_on", "execution_time", 1
+                FROM "flyway_schema_history"
+                WHERE "success" AND "type" = 'SQL' AND "version" IS NOT NULL""");
+        scripts.put("V1__create.sql", "CREATE TABLE item (id INT PRIMARY KEY);")
+                .put("V2__seed.sql", "INSERT INTO item (id) VALUES (1);");
+
+        assertEquals(new MigrationResult(1, "2", false), migrate(target(url)));
+
+        assertEquals(List.of("1 create SUCCESS", "2 seed SUCCESS"), history(url));
+        assertEquals(scripts.script("V1__create.sql").checksum(),
+                text(url, "SELECT checksum FROM " + TABLE + " WHERE installed_rank = 1"));
+    }
+
     @Test
     void aVersionWrittenWithAnUnderscoreIsRecordedWithADotAndMatchedAgain() {
         scripts.put("V1_1__create.sql", "CREATE TABLE item (id INT PRIMARY KEY);");

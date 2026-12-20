@@ -980,7 +980,7 @@ Each component has a page with all its keys. `vidocq extension list` shows the e
 | persistence units
 | xref:{page-component-version}@noether::configuration.adoc#with-vidocq[Noether]
 
-| `migration-flyway`
+| `migration-vdsmlt`, `migration-flyway`
 | the scripts that create the schema
 | xref:schema-migration.adoc#schema-migration-keys[Schema migration]
 
