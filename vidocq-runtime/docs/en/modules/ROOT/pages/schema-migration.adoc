@@ -357,6 +357,7 @@ Up to 0.5.x, the `migration-flyway` extension (`vidocq-runtime-flyway-migration-
 An application that used it, on 0.6.0:
 
 * moves to `migration-vdsmlt` (<<add>>). Its `V<version>__<description>.sql` scripts run unchanged. A database that Flyway migrated has a history VDSMLT does not read: <<vdsmlt-from-flyway,copy it first>>, or the first start runs every script again. VDSMLT has no repeatable (`R__`) scripts, no Java migrations and no undo scripts (<<vdsmlt,what it does not do>>).
+* checks the versions it got through `flyway-core`. Flyway brought Jackson with it: without it, a Vaadin application can resolve an older `jackson-annotations`, and Vaadin's `prepare-frontend` then fails on `JsonSerializeAs`. Declare `com.fasterxml.jackson.core:jackson-annotations` at the version Vaadin needs (2.22 at the time of writing) in the application's `pom.xml`.
 * or keeps Flyway through an extension of its own that implements `SchemaMigrator`, the SPI of the `migration` extension. Flyway is a third-party dependency, so that extension lives outside the Vidocq monorepo, as the extensions of the VidocqCodeUniverse_VCU organisation do. With VDSMLT in the application too, <<engine-explained,`vidocq.migration.engine`>> picks one.
 
 [#liquibase-removed]
