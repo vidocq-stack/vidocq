@@ -22,9 +22,7 @@ package io.vidocq.runtime.extensions.essentials.migration.vdsmlt;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -202,22 +200,5 @@ class ScriptLocationsTest {
     private static void put(JarOutputStream zip, String name, String text) throws IOException {
         zip.putNextEntry(new JarEntry(name));
         zip.write(text.getBytes(StandardCharsets.UTF_8));
-    }
-
-    /** Serves files by name and lists no directory, as the loader of an application layer does. */
-    private static final class ServingLoader extends ClassLoader {
-
-        private final Map<String, String> served;
-
-        ServingLoader(Map<String, String> served) {
-            super(null);
-            this.served = served;
-        }
-
-        @Override
-        public InputStream getResourceAsStream(String name) {
-            String text = served.get(name);
-            return text == null ? null : new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8));
-        }
     }
 }

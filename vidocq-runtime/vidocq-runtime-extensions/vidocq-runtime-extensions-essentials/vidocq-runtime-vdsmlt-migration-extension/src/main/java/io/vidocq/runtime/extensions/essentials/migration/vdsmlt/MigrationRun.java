@@ -1,0 +1,258 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.runtime.extensions.essentials.migration.vdsmlt;
+
+import io.vidocq.runtime.extensions.essentials.migration.MigrationResult;
+import io.vidocq.runtime.extensions.essentials.migration.MigrationTarget;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * One run of {@code migrate} on one datasource: takes the lock on its own connection, then, on a connection of its
+ * own, checks the history against the scripts and applies the pending scripts, each in a transaction.
+ *
+ * <p>The lock is a write to the lock row of the history table, kept in a transaction that is never committed: a
+ * second instance blocks on the same row until this one ends, which works on every database that has row locks.
+ */
+final class MigrationRun {
+
+    private static final System.Logger LOG = System.getLogger(MigrationRun.class.getName());
+    private static final int STATEMENT_EXCERPT = 200;
+
+    private final MigrationTarget target;
+    private final HistoryTable table;
+    private final List<Script> scripts;
+    private final ClassLoader loader;
+    private final Duration retryEvery;
+    private final Duration giveUpAfter;
+
+    /**
+     * @param scripts     the scripts of the target's locations, in version order
+     * @param loader      the loader that sees the JDBC drivers of the application
+     * @param retryEvery  how long to wait before asking again for a lock another instance holds
+     * @param giveUpAfter how long to ask in all
+     */
+    MigrationRun(MigrationTarget target, HistoryTable table, List<Script> scripts, ClassLoader loader,
+                 Duration retryEvery, Duration giveUpAfter) {
+        this.target = target;
+        this.table = table;
+        this.scripts = scripts;
+        this.loader = loader;
+        this.retryEvery = retryEvery;
+        this.giveUpAfter = giveUpAfter;
+    }
+
+    MigrationResult migrate() {
+        try (Connection lock = connect()) {
+            lock.setAutoCommit(false);
+            try {
+                table.create(lock);
+                acquire(lock);
+                try (Connection work = connect()) {
+                    work.setAutoCommit(false);
+                    return migrate(work);
+                }
+            } finally {
+                rollbackQuietly(lock);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(where() + "the migration failed: " + e.getMessage(), e);
+        }
+    }
+
+    private Connection connect() throws SQLException {
+        return ApplicationDrivers.connect(target.jdbcUrl(), target.username(), target.password(), loader);
+    }
+
+    /**
+     * Writes the lock row, asking again every {@link #retryEvery} when the database gives up waiting for another
+     * instance's transaction, as H2's lock timeout does; PostgreSQL waits as long as it takes.
+     */
+    private void acquire(Connection lock) throws SQLException {
+        long deadline = System.nanoTime() + giveUpAfter.toNanos();
+        while (true) {
+            try {
+                table.lock(lock);
+                return;
+            } catch (SQLException e) {
+                lock.rollback();
+                if (!lockWaitFailed(e)) {
+                    throw e;
+                }
+                if (System.nanoTime() - deadline >= 0) {
+                    throw new IllegalStateException(where() + "another instance holds the migration lock of "
+                            + table.name() + " on datasource " + target.dataSourceName() + ": wait for it to finish,"
+                            + " or, if it died, end its transaction", e);
+                }
+                pause();
+            }
+        }
+    }
+
+    private void pause() {
+        try {
+            Thread.sleep(retryEvery);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(where() + "interrupted while waiting for the migration lock", e);
+        }
+    }
+
+    /** Whether the database gave up waiting for a lock, or chose this statement to break a deadlock. */
+    static boolean lockWaitFailed(SQLException failure) {
+        for (SQLException e = failure; e != null; e = e.getNextException()) {
+            String state = e.getSQLState() == null ? "" : e.getSQLState();
+            if (state.equals("50200") || state.equals("90131") || state.equals("55P03") || state.equals("HYT00")
+                    || state.equals("HY008") || state.startsWith("40") || e.getErrorCode() == 1205
+                    || e.getErrorCode() == 1213) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private MigrationResult migrate(Connection work) throws SQLException {
+        List<HistoryTable.Row> rows = table.rows(work);
+        work.commit();
+        List<Script> pending = validate(rows, work);
+        List<String> versions = new ArrayList<>();
+        rows.forEach(row -> versions.add(row.version()));
+        int rank = rows.isEmpty() ? HistoryTable.LOCK_RANK : rows.getLast().rank();
+        for (Script script : pending) {
+            apply(work, script, ++rank);
+            versions.add(script.version());
+        }
+        String latest = versions.stream().max(Script.VERSION_ORDER).orElse("(none)");
+        return new MigrationResult(pending.size(), latest, scripts.isEmpty() && rows.isEmpty());
+    }
+
+    /**
+     * Checks what the history says against the scripts, stopping at the first problem, and writes the checksums
+     * the history did not know yet.
+     *
+     * @return the scripts not applied yet, in version order
+     */
+    private List<Script> validate(List<HistoryTable.Row> rows, Connection work) throws SQLException {
+        for (HistoryTable.Row row : rows) {
+            if (!row.success()) {
+                throw new IllegalStateException(where() + "V" + row.version() + " failed on " + row.installedOn()
+                        + ". Fix the schema by hand, delete its row (installed_rank = " + row.rank() + ") from "
+                        + table.name() + ", then start again");
+            }
+        }
+        String latest = null;
+        List<HistoryTable.Row> unknownChecksum = new ArrayList<>();
+        List<Script> pending = new ArrayList<>(scripts);
+        for (HistoryTable.Row row : rows) {
+            Script script = scriptOf(row.version()).orElseThrow(() -> new IllegalStateException(where() + "V"
+                    + row.version() + " is applied but no script has that version any more: restore it, or, if it"
+                    + " was removed on purpose, delete its row (installed_rank = " + row.rank() + ") from "
+                    + table.name()));
+            pending.remove(script);
+            if (row.checksum().isEmpty()) {
+                unknownChecksum.add(row);
+            } else if (!row.checksum().equals(script.checksum())) {
+                throw new IllegalStateException(where() + "V" + row.version() + " (" + script.path() + ") was"
+                        + " changed after it was applied. Revert it, or, if the change is intended and already in the"
+                        + " database, run: UPDATE " + table.name() + " SET checksum = '" + script.checksum()
+                        + "' WHERE installed_rank = " + row.rank());
+            }
+            if (latest == null || Script.VERSION_ORDER.compare(row.version(), latest) > 0) {
+                latest = row.version();
+            }
+        }
+        for (Script script : pending) {
+            if (latest != null && Script.VERSION_ORDER.compare(script.version(), latest) < 0) {
+                throw new IllegalStateException(where() + "V" + script.version() + " is older than the latest applied"
+                        + " version V" + latest + ": give it a later version");
+            }
+        }
+        for (HistoryTable.Row row : unknownChecksum) {
+            Script script = scriptOf(row.version()).orElseThrow();
+            table.setChecksum(work, row.rank(), script.checksum());
+            work.commit();
+            LOG.log(System.Logger.Level.INFO, "vdsmlt: " + target.dataSourceName() + " recorded the checksum of V"
+                    + row.version() + " (" + script.path() + ")");
+        }
+        return pending;
+    }
+
+    private Optional<Script> scriptOf(String version) {
+        return scripts.stream().filter(script -> Script.VERSION_ORDER.compare(script.version(), version) == 0)
+                .findFirst();
+    }
+
+    /** Runs a script and records it, in one transaction; on a failure, records the failure in another. */
+    private void apply(Connection work, Script script, int rank) throws SQLException {
+        long start = System.nanoTime();
+        int number = 0;
+        String statement = "";
+        try {
+            for (String next : SqlSplitter.split(script.text())) {
+                statement = next;
+                number++;
+                try (Statement execution = work.createStatement()) {
+                    execution.execute(next);
+                }
+            }
+            long millis = (System.nanoTime() - start) / 1_000_000;
+            table.record(work, rank, script, millis, true);
+            work.commit();
+            LOG.log(System.Logger.Level.INFO, "vdsmlt: " + target.dataSourceName() + " applied V" + script.version()
+                    + " (" + script.description() + ") in " + millis + " ms");
+        } catch (SQLException e) {
+            long millis = (System.nanoTime() - start) / 1_000_000;
+            try {
+                work.rollback();
+                table.record(work, rank, script, millis, false);
+                work.commit();
+            } catch (SQLException again) {
+                e.addSuppressed(again);
+            }
+            throw new IllegalStateException(where() + "V" + script.version() + " (" + script.path() + ") failed at"
+                    + " statement " + number + ": " + excerpt(statement) + " -- " + e.getMessage() + ". Fix the"
+                    + " schema by hand, delete the row of V" + script.version() + " (installed_rank = " + rank
+                    + ") from " + table.name() + ", then start again", e);
+        }
+    }
+
+    private static String excerpt(String statement) {
+        return statement.length() <= STATEMENT_EXCERPT ? statement : statement.substring(0, STATEMENT_EXCERPT) + "...";
+    }
+
+    /** What every message starts with: the datasource and the table. */
+    private String where() {
+        return "vdsmlt: datasource " + target.dataSourceName() + ", table " + table.name() + ": ";
+    }
+
+    private static void rollbackQuietly(Connection connection) {
+        try {
+            connection.rollback();
+        } catch (SQLException e) {
+            LOG.log(System.Logger.Level.DEBUG, "vdsmlt: the lock transaction could not be rolled back", e);
+        }
+    }
+}

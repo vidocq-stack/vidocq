@@ -90,7 +90,8 @@ class SqlSplitterTest {
 
     @Test
     void aQuoteInALineCommentDoesNotOpenAString() {
-        assertEquals(List.of("-- it's here\nSELECT 1", "SELECT 2"), SqlSplitter.split("-- it's here\nSELECT 1; SELECT 2;"));
+        assertEquals(List.of("-- it's here\nSELECT 1", "SELECT 2"),
+                SqlSplitter.split("-- it's here\nSELECT 1; SELECT 2;"));
     }
 
     @Test
