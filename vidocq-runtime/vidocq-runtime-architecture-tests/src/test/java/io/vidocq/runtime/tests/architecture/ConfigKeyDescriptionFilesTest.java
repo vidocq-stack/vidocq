@@ -68,6 +68,7 @@ class ConfigKeyDescriptionFilesTest {
             "vidocq-runtime-extensions/vidocq-runtime-extensions-essentials/vidocq-runtime-devconsole-extension",
             "vidocq-runtime-extensions/vidocq-runtime-extensions-essentials/vidocq-runtime-flyway-migration-extension",
             "vidocq-runtime-extensions/vidocq-runtime-extensions-essentials/vidocq-runtime-migration-extension",
+            "vidocq-runtime-extensions/vidocq-runtime-extensions-essentials/vidocq-runtime-vdsmlt-migration-extension",
             "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee-core/vidocq-runtime-cassini-rest-extension",
             "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee-web/vidocq-runtime-foy-servlet-extension",
             "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee-web/vidocq-runtime-foy-websocket-extension",

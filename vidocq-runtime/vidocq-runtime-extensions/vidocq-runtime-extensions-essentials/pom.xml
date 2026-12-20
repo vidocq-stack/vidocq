@@ -22,6 +22,7 @@
         <module>vidocq-runtime-migration-extension</module>
         <module>vidocq-runtime-migration-extension-dev</module>
         <module>vidocq-runtime-flyway-migration-extension</module>
+        <module>vidocq-runtime-vdsmlt-migration-extension</module>
     </modules>
 
     <profiles>
