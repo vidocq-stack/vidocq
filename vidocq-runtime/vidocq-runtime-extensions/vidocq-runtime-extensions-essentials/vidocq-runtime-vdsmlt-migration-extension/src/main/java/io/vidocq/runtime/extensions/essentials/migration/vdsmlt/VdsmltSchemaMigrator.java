@@ -106,11 +106,11 @@ public final class VdsmltSchemaMigrator implements SchemaMigrator {
      */
     @Override
     public void clean(MigrationTarget t) {
-        clean(t, currentLister(), applicationLoader());
+        clean(t, applicationLoader());
     }
 
-    /** {@link #clean(MigrationTarget)} with the application's files and loader given, for the tests. */
-    void clean(MigrationTarget t, Function<String, List<String>> lister, ClassLoader loader) {
+    /** {@link #clean(MigrationTarget)} with the application's loader given, for the tests. */
+    void clean(MigrationTarget t, ClassLoader loader) {
         if (t.cleanDisabled()) {
             throw new IllegalStateException("clean is disabled for datasource " + t.dataSourceName());
         }
@@ -121,24 +121,38 @@ public final class VdsmltSchemaMigrator implements SchemaMigrator {
             // one transaction where the database has transactional DDL (PostgreSQL): a failed CREATE SCHEMA must not
             // leave the DROP SCHEMA done
             c.setAutoCommit(false);
-            try {
-                for (String sql : statements) {
-                    try (Statement statement = c.createStatement()) {
-                        statement.execute(sql);
-                    }
-                }
-                c.commit();
-            } catch (SQLException e) {
-                try {
-                    c.rollback();
-                } catch (SQLException rollbackFailed) {
-                    e.addSuppressed(rollbackFailed);
-                }
-                throw e;
-            }
+            executeAll(c, statements);
         } catch (SQLException e) {
             throw new IllegalStateException("vdsmlt: datasource " + t.dataSourceName()
                     + " could not be cleaned: " + e.getMessage(), e);
+        }
+    }
+
+    /** Runs {@code statements} in the transaction of {@code c} and commits, or rolls back on the first failure. */
+    private static void executeAll(Connection c, List<String> statements) throws SQLException {
+        try {
+            for (String sql : statements) {
+                execute(c, sql);
+            }
+            c.commit();
+        } catch (SQLException e) {
+            rollbackKeeping(c, e);
+            throw e;
+        }
+    }
+
+    private static void execute(Connection c, String sql) throws SQLException {
+        try (Statement statement = c.createStatement()) {
+            statement.execute(sql);
+        }
+    }
+
+    /** Rolls back; a rollback that fails too is kept as suppressed on {@code failure}, which is thrown after. */
+    private static void rollbackKeeping(Connection c, SQLException failure) {
+        try {
+            c.rollback();
+        } catch (SQLException rollbackFailed) {
+            failure.addSuppressed(rollbackFailed);
         }
     }
 

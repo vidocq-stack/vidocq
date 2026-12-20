@@ -44,8 +44,8 @@ record Script(String version, String description, String path, String text) {
     static final int MAX_DESCRIPTION = 200;
     static final int MAX_PATH = 1000;
 
-    private static final Pattern NAME = Pattern.compile("V([0-9]+(?:[._][0-9]+)*)__(.+)\\.[sS][qQ][lL]");
-    private static final char BYTE_ORDER_MARK = '﻿';
+    private static final Pattern NAME = Pattern.compile("V(\\d++(?:[._]\\d++)*+)__(.+)\\.[sS][qQ][lL]");
+    private static final char BYTE_ORDER_MARK = '\uFEFF';
 
     /** Orders versions part by part, numerically; a missing part is zero, so {@code 1} equals {@code 1.0}. */
     static final Comparator<String> VERSION_ORDER = Script::compareVersions;

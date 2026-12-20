@@ -144,7 +144,7 @@ final class HistoryTable {
         }
         if (!hasLockRow(c)) {
             try {
-                insert(c, LOCK_RANK, "0", LOCK_DESCRIPTION, LOCK_SCRIPT, "", 0, true);
+                insert(c, new Entry(LOCK_RANK, "0", LOCK_DESCRIPTION, LOCK_SCRIPT, "", 0, true));
                 c.commit();
             } catch (SQLException e) {
                 c.rollback();
@@ -182,9 +182,14 @@ final class HistoryTable {
     }
 
     /** Records {@code script} as run, or as failed. Does not commit. */
-    void record(Connection c, int rank, Script script, long millis, boolean success) throws SQLException {
-        insert(c, rank, script.version(), script.description(), script.path(), script.checksum(), millis, success);
+    void write(Connection c, int rank, Script script, long millis, boolean success) throws SQLException {
+        insert(c, new Entry(rank, script.version(), script.description(), script.path(), script.checksum(), millis,
+                success));
     }
+
+    /** One row to insert. */
+    private record Entry(int rank, String version, String description, String script, String checksum, long millis,
+                         boolean success) {}
 
     /** Writes the checksum of a row that had none. Does not commit. */
     void setChecksum(Connection c, int rank, String checksum) throws SQLException {
@@ -196,20 +201,19 @@ final class HistoryTable {
         }
     }
 
-    private void insert(Connection c, int rank, String version, String description, String script, String checksum,
-                        long millis, boolean success) throws SQLException {
+    private void insert(Connection c, Entry entry) throws SQLException {
         String user = c.getMetaData().getUserName();
         try (PreparedStatement statement = c.prepareStatement("INSERT INTO " + name + " (installed_rank, version,"
                 + " description, script, checksum, installed_by, installed_on, execution_time, success)"
                 + " VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?)")) {
-            statement.setInt(1, rank);
-            statement.setString(2, version);
-            statement.setString(3, description);
-            statement.setString(4, script);
-            statement.setString(5, checksum);
+            statement.setInt(1, entry.rank());
+            statement.setString(2, entry.version());
+            statement.setString(3, entry.description());
+            statement.setString(4, entry.script());
+            statement.setString(5, entry.checksum());
             statement.setString(6, user == null ? "" : user.substring(0, Math.min(user.length(), 100)));
-            statement.setInt(7, (int) Math.min(millis, Integer.MAX_VALUE));
-            statement.setInt(8, success ? 1 : 0);
+            statement.setInt(7, (int) Math.min(entry.millis(), Integer.MAX_VALUE));
+            statement.setInt(8, entry.success() ? 1 : 0);
             statement.executeUpdate();
         }
     }

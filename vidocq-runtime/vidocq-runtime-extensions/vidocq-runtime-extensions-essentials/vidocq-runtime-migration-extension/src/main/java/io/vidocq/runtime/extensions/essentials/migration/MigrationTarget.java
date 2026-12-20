@@ -46,7 +46,7 @@ public record MigrationTarget(String dataSourceName, String jdbcUrl, String user
                               String historyTable) {
 
     /** An identifier, optionally prefixed by a schema of the same form: what a backend may use unquoted. */
-    private static final Pattern TABLE_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?");
+    private static final Pattern TABLE_NAME = Pattern.compile("[A-Za-z_]\\w*(\\.[A-Za-z_]\\w*)?");
     private static final String JDBC = "jdbc:";
     private static final String ELLIPSIS = "…";
     private static final int MAX_SUB_PROTOCOL_LENGTH = 32;

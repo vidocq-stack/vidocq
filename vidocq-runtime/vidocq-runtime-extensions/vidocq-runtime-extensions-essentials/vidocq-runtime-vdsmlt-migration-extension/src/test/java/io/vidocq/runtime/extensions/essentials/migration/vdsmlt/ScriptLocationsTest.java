@@ -123,8 +123,11 @@ class ScriptLocationsTest {
 
     @Test
     void aLocationOtherThanClasspathStopsTheStart() {
+        List<String> locations = List.of("filesystem:src/main/sql");
+        ClassLoader loader = loader(dir);
+
         var e = assertThrows(IllegalArgumentException.class,
-                () -> ScriptLocations.find(List.of("filesystem:src/main/sql"), false, null, loader(dir)));
+                () -> ScriptLocations.find(locations, false, null, loader));
 
         assertTrue(e.getMessage().contains("filesystem:src/main/sql"), e.getMessage());
         assertTrue(e.getMessage().contains("classpath: locations only"), e.getMessage());
@@ -136,8 +139,10 @@ class ScriptLocationsTest {
                 "db/migration/V1__one.sql", "SELECT 1",
                 "db/migration/v1/V1_0__again.sql", "SELECT 1"));
 
+        ClassLoader loader = loader(root);
+
         var e = assertThrows(IllegalStateException.class,
-                () -> ScriptLocations.find(DEFAULT, false, null, loader(root)));
+                () -> ScriptLocations.find(DEFAULT, false, null, loader));
 
         assertTrue(e.getMessage().contains("V1__one.sql"), e.getMessage());
         assertTrue(e.getMessage().contains("v1/V1_0__again.sql"), e.getMessage());
@@ -147,8 +152,10 @@ class ScriptLocationsTest {
     void aSqlFileWithAnotherNameStopsTheStartNamingIt() throws Exception {
         Path root = files(Map.of("db/migration/V1_init.sql", "SELECT 1"));
 
+        ClassLoader loader = loader(root);
+
         var e = assertThrows(IllegalArgumentException.class,
-                () -> ScriptLocations.find(DEFAULT, false, null, loader(root)));
+                () -> ScriptLocations.find(DEFAULT, false, null, loader));
 
         assertTrue(e.getMessage().contains("V1_init.sql"), e.getMessage());
     }
@@ -157,8 +164,10 @@ class ScriptLocationsTest {
     void aScriptThatCannotBeSplitStopsTheStartNamingItsFile() throws Exception {
         Path root = files(Map.of("db/migration/v1/V1__one.sql", "/* a path: src/*.sql */\nCREATE TABLE a(id INT);"));
 
+        ClassLoader loader = loader(root);
+
         var e = assertThrows(IllegalArgumentException.class,
-                () -> ScriptLocations.find(DEFAULT, false, null, loader(root)));
+                () -> ScriptLocations.find(DEFAULT, false, null, loader));
 
         assertTrue(e.getMessage().contains("v1/V1__one.sql"), e.getMessage());
         assertTrue(e.getMessage().contains("block comment opened at line 1"), e.getMessage());
@@ -177,19 +186,80 @@ class ScriptLocationsTest {
     void anEmptyLocationIsRefusedWhenMissingLocationsFailAndFineOtherwise() throws Exception {
         Path root = files(Map.of("db/migration/README.md", "# nothing to run"));
 
-        assertEquals(List.of(), ScriptLocations.find(DEFAULT, false, null, loader(root)));
+        ClassLoader loader = loader(root);
+
+        assertEquals(List.of(), ScriptLocations.find(DEFAULT, false, null, loader));
         var e = assertThrows(IllegalStateException.class,
-                () -> ScriptLocations.find(DEFAULT, true, null, loader(root)));
+                () -> ScriptLocations.find(DEFAULT, true, null, loader));
         assertTrue(e.getMessage().contains("classpath:db/migration"), e.getMessage());
         assertTrue(e.getMessage().contains("no .sql"), e.getMessage());
     }
 
     @Test
     void aLocationNobodyHasIsRefusedWhenMissingLocationsFailToo() {
-        assertEquals(List.of(), ScriptLocations.find(DEFAULT, false, null, loader(dir)));
-        assertThrows(IllegalStateException.class, () -> ScriptLocations.find(DEFAULT, true, null, loader(dir)));
+        ClassLoader nothing = loader(dir);
+        ClassLoader serving = new ServingLoader(Map.of());
+        Function<String, List<String>> listsNothing = directory -> List.of();
+
+        assertEquals(List.of(), ScriptLocations.find(DEFAULT, false, null, nothing));
+        assertThrows(IllegalStateException.class, () -> ScriptLocations.find(DEFAULT, true, null, nothing));
         assertThrows(IllegalStateException.class,
-                () -> ScriptLocations.find(DEFAULT, true, directory -> List.of(), new ServingLoader(Map.of())));
+                () -> ScriptLocations.find(DEFAULT, true, listsNothing, serving));
+    }
+
+    private static final int CAP = 20;
+    private static final String AT_THE_CAP = "SELECT 1;" + " ".repeat(CAP - 9);
+    private static final String OVER_THE_CAP = AT_THE_CAP + " ";
+
+    @Test
+    void aScriptAtTheSizeCapIsAcceptedAndOneOverItIsRefusedInADirectory() throws Exception {
+        ClassLoader atTheCap = loader(files(Map.of("db/migration/V1__one.sql", AT_THE_CAP)));
+        ClassLoader overTheCap = loader(files(Map.of("db/migration/V1__one.sql", OVER_THE_CAP)));
+
+        assertEquals(1, ScriptLocations.find(DEFAULT, false, null, atTheCap, CAP).size());
+        var e = assertThrows(IllegalStateException.class,
+                () -> ScriptLocations.find(DEFAULT, false, null, overTheCap, CAP));
+
+        assertTrue(e.getMessage().contains("V1__one.sql"), e.getMessage());
+        assertTrue(e.getMessage().contains("limit of " + CAP + " bytes"), e.getMessage());
+    }
+
+    @Test
+    void aScriptAtTheSizeCapIsAcceptedAndOneOverItIsRefusedInAJar() throws Exception {
+        ClassLoader atTheCap = jarLoader("at.jar", AT_THE_CAP);
+        ClassLoader overTheCap = jarLoader("over.jar", OVER_THE_CAP);
+
+        assertEquals(1, ScriptLocations.find(DEFAULT, false, null, atTheCap, CAP).size());
+        var e = assertThrows(IllegalStateException.class,
+                () -> ScriptLocations.find(DEFAULT, false, null, overTheCap, CAP));
+
+        assertTrue(e.getMessage().contains("db/migration/V1__one.sql"), e.getMessage());
+        assertTrue(e.getMessage().contains("limit of " + CAP + " bytes"), e.getMessage());
+    }
+
+    @Test
+    void aScriptAtTheSizeCapIsAcceptedAndOneOverItIsRefusedWhenTheLayerListsIt() {
+        Function<String, List<String>> lister = directory -> List.of("db/migration/V1__one.sql");
+        ClassLoader atTheCap = new ServingLoader(Map.of("db/migration/V1__one.sql", AT_THE_CAP));
+        ClassLoader overTheCap = new ServingLoader(Map.of("db/migration/V1__one.sql", OVER_THE_CAP));
+
+        assertEquals(1, ScriptLocations.find(DEFAULT, false, lister, atTheCap, CAP).size());
+        var e = assertThrows(IllegalStateException.class,
+                () -> ScriptLocations.find(DEFAULT, false, lister, overTheCap, CAP));
+
+        assertTrue(e.getMessage().contains("db/migration/V1__one.sql"), e.getMessage());
+        assertTrue(e.getMessage().contains("limit of " + CAP + " bytes"), e.getMessage());
+    }
+
+    private ClassLoader jarLoader(String name, String text) throws IOException {
+        Path jar = dir.resolve(name);
+        try (OutputStream file = Files.newOutputStream(jar); JarOutputStream zip = new JarOutputStream(file)) {
+            for (String directory : List.of("db/", "db/migration/")) {
+                zip.putNextEntry(new JarEntry(directory));
+            }
+            put(zip, "db/migration/V1__one.sql", text);
+        }
+        return new URLClassLoader(new URL[]{jar.toUri().toURL()}, null);
     }
 
     /** The JDK's own packages are listed through {@code jrt:}: the scan walks them as it walks a directory. */

@@ -82,11 +82,17 @@ class VdsmltSchemaMigratorPostgresIT {
     @Timeout(240)
     void aFunctionBodyHoldingSemicolonsRunsAsOneStatement() throws Exception {
         Scripts scripts = new Scripts()
-                .put("V1__create.sql", "CREATE TABLE item (id INT PRIMARY KEY, price INT);\n"
-                        + "INSERT INTO item VALUES (1, 10);")
-                .put("V2__function.sql", "CREATE FUNCTION add_tax(price INT) RETURNS INT AS $$\n"
-                        + "BEGIN\n  -- a comment; with a semicolon\n  RETURN price + price / 10;\nEND;\n"
-                        + "$$ LANGUAGE plpgsql;\nUPDATE item SET price = add_tax(price);");
+                .put("V1__create.sql", """
+                        CREATE TABLE item (id INT PRIMARY KEY, price INT);
+                        INSERT INTO item VALUES (1, 10);""")
+                .put("V2__function.sql", """
+                        CREATE FUNCTION add_tax(price INT) RETURNS INT AS $$
+                        BEGIN
+                          -- a comment; with a semicolon
+                          RETURN price + price / 10;
+                        END;
+                        $$ LANGUAGE plpgsql;
+                        UPDATE item SET price = add_tax(price);""");
 
         MigrationResult first = migrate(scripts);
 
@@ -99,8 +105,10 @@ class VdsmltSchemaMigratorPostgresIT {
     @Test
     @Timeout(240)
     void aScriptThatChangesTheSearchPathDoesNotRedirectTheHistory() throws Exception {
-        Scripts scripts = new Scripts().put("V1__elsewhere.sql", "CREATE SCHEMA app;\n"
-                + "SELECT set_config('search_path', 'app', false);\nCREATE TABLE t (id INT);");
+        Scripts scripts = new Scripts().put("V1__elsewhere.sql", """
+                CREATE SCHEMA app;
+                SELECT set_config('search_path', 'app', false);
+                CREATE TABLE t (id INT);""");
 
         assertEquals(new MigrationResult(1, "1", false), migrate(scripts));
 
@@ -134,7 +142,7 @@ class VdsmltSchemaMigratorPostgresIT {
         assertEquals(1, info.applied().size());
         assertEquals("Success", info.applied().getFirst().state());
 
-        new VdsmltSchemaMigrator().clean(target(false), scripts.lister(), scripts.loader());
+        new VdsmltSchemaMigrator().clean(target(false), scripts.loader());
 
         assertEquals(0, scalar("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public'"));
         assertEquals(new MigrationResult(1, "1", false), migrate(scripts));
@@ -158,8 +166,10 @@ class VdsmltSchemaMigratorPostgresIT {
             MigrationTarget limited = new MigrationTarget("default", postgres.getJdbcUrl(), "limited", "limited",
                     List.of(), false, false);
 
-            assertThrows(IllegalStateException.class,
-                    () -> new VdsmltSchemaMigrator().clean(limited, new Scripts().lister(), new Scripts().loader()));
+            VdsmltSchemaMigrator migrator = new VdsmltSchemaMigrator();
+            ClassLoader loader = new Scripts().loader();
+
+            assertThrows(IllegalStateException.class, () -> migrator.clean(limited, loader));
 
             assertEquals(1, scalar("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public'"
                     + " AND table_name = 'keep'"), "the schema and its table are still there");

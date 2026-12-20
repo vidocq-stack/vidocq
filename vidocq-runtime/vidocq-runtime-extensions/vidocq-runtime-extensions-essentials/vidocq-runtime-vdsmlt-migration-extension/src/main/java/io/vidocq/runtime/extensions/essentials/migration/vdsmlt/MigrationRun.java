@@ -260,7 +260,7 @@ final class MigrationRun {
             }
             long millis = (System.nanoTime() - start) / 1_000_000;
             restoreSchema(work, schema);
-            table.record(work, rank, script, millis, true);
+            table.write(work, rank, script, millis, true);
             work.commit();
             LOG.log(System.Logger.Level.INFO, "vdsmlt: " + target.dataSourceName() + " applied V" + script.version()
                     + " (" + script.description() + ") in " + millis + " ms");
@@ -269,7 +269,7 @@ final class MigrationRun {
             try {
                 work.rollback();
                 restoreSchema(work, schema);
-                table.record(work, rank, script, millis, false);
+                table.write(work, rank, script, millis, false);
                 work.commit();
             } catch (SQLException again) {
                 // the work connection is gone: the failure row goes in on a connection of its own
@@ -287,7 +287,7 @@ final class MigrationRun {
     private void recordFailureAlone(Script script, int rank, long millis, SQLException failure) {
         try (Connection alone = connect()) {
             alone.setAutoCommit(false);
-            table.record(alone, rank, script, millis, false);
+            table.write(alone, rank, script, millis, false);
             alone.commit();
         } catch (SQLException second) {
             failure.addSuppressed(second);

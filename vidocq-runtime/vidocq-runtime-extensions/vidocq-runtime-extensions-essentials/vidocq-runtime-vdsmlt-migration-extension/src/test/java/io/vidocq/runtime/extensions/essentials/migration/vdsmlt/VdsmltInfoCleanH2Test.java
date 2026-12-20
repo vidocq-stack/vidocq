@@ -88,7 +88,8 @@ class VdsmltInfoCleanH2Test {
     @Test
     void infoShowsAFailedScriptAsFailedAndNoLongerAsPending() {
         scripts.put("V2__seed.sql", "INSERT INTO nowhere (id) VALUES (1);");
-        assertThrows(IllegalStateException.class, () -> migrate(target(false)));
+        MigrationTarget target = target(false);
+        assertThrows(IllegalStateException.class, () -> migrate(target));
 
         MigrationInfo info = info(target(false));
 
@@ -121,10 +122,12 @@ class VdsmltInfoCleanH2Test {
 
     @Test
     void cleanIsRefusedWhileItIsDisabledAndDropsNothing() throws Exception {
-        migrate(target(true));
+        MigrationTarget target = target(true);
+        migrate(target);
+        VdsmltSchemaMigrator migrator = new VdsmltSchemaMigrator();
+        ClassLoader loader = scripts.loader();
 
-        var e = assertThrows(IllegalStateException.class,
-                () -> new VdsmltSchemaMigrator().clean(target(true), scripts.lister(), scripts.loader()));
+        var e = assertThrows(IllegalStateException.class, () -> migrator.clean(target, loader));
 
         assertTrue(e.getMessage().contains("clean is disabled for datasource default"), e.getMessage());
         assertEquals(1, count("SELECT COUNT(*) FROM item WHERE id = 1"));
@@ -134,7 +137,7 @@ class VdsmltInfoCleanH2Test {
     void cleanDropsEveryObjectAndTheNextRunAppliesEveryScriptAgain() throws Exception {
         migrate(target(false));
 
-        new VdsmltSchemaMigrator().clean(target(false), scripts.lister(), scripts.loader());
+        new VdsmltSchemaMigrator().clean(target(false), scripts.loader());
 
         assertEquals(0, count("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'PUBLIC'"));
         assertEquals(new MigrationResult(2, "2", false), migrate(target(false)));
@@ -173,12 +176,13 @@ class VdsmltInfoCleanH2Test {
         MigrationTarget target = new MigrationTarget("default", url, "sa", "", List.of(), false, false,
                 "history; DROP TABLE item");
 
-        var migrate = assertThrows(IllegalArgumentException.class,
-                () -> new VdsmltSchemaMigrator().migrate(target, scripts.lister(), scripts.loader()));
-        var info = assertThrows(IllegalArgumentException.class,
-                () -> new VdsmltSchemaMigrator().info(target, scripts.lister(), scripts.loader()));
-        var clean = assertThrows(IllegalArgumentException.class,
-                () -> new VdsmltSchemaMigrator().clean(target, scripts.lister(), scripts.loader()));
+        VdsmltSchemaMigrator migrator = new VdsmltSchemaMigrator();
+        var lister = scripts.lister();
+        var loader = scripts.loader();
+
+        var migrate = assertThrows(IllegalArgumentException.class, () -> migrator.migrate(target, lister, loader));
+        var info = assertThrows(IllegalArgumentException.class, () -> migrator.info(target, lister, loader));
+        var clean = assertThrows(IllegalArgumentException.class, () -> migrator.clean(target, loader));
 
         assertTrue(migrate.getMessage().contains("history; DROP TABLE item"), migrate.getMessage());
         assertTrue(info.getMessage().contains("not a table name"), info.getMessage());
