@@ -377,11 +377,18 @@ public final class VidocqBootstrap {
 
     /**
      * {@link StartupAnomalies#MODULES_TWICE} when the application layer holds modules the boot layer holds too: a
-     * trampoline launched from the module path (BUG-20261114-10).
+     * trampoline launched from the module path (BUG-20261114-10), or a {@code @VidocqTest} whose JVM has the
+     * application on its module path (BUG-20261219-60).
      */
     static void reportModulesTwice(StartupRecorder recorder) {
         VidocqAppLayer.Installation installation = VidocqAppLayer.installation();
-        if (installation != null && !installation.twice().isEmpty()) {
+        if (installation == null || installation.twice().isEmpty()) {
+            return;
+        }
+        if (VidocqAppLayer.TEST_LAYER_ORIGIN.equals(installation.origin())) {
+            recorder.anomaly(StartupAnomalies.MODULES_TWICE, StartupAnomalies.modulesTwiceInTest(installation.twice()),
+                    StartupAnomalies.MODULES_TWICE_TEST_HINT, StartupRecorder.CORE);
+        } else {
             recorder.anomaly(StartupAnomalies.MODULES_TWICE, StartupAnomalies.modulesTwice(installation.twice()),
                     StartupAnomalies.MODULES_TWICE_HINT, StartupRecorder.CORE);
         }

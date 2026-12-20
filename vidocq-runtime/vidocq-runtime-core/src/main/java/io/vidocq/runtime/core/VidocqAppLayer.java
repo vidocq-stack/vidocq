@@ -180,8 +180,16 @@ public final class VidocqAppLayer {
             PARENT_LOADER_BEFORE_INSTALL.set(Thread.currentThread().getContextClassLoader());
         }
         INSTALLED.set(layer);
+        // The test JVM put the application on its module path, as IntelliJ IDEA does: the layer below holds what the
+        // test layer holds, and the startup warns of it (VIDOCQ-LAY-001, BUG-20261219-60).
+        var names = layer.layer().modules().stream().map(Module::getName).toList();
+        var twice = layer.layer().parents().stream()
+                .flatMap(parent -> twice(names, parent).stream())
+                .distinct()
+                .sorted()
+                .toList();
         INSTALLATION.set(new Installation(TEST_LAYER_ORIGIN, roots.stream().map(Path::toString).toList(), false,
-                java.util.Map.of()));
+                java.util.Map.of(), twice));
         Thread.currentThread().setContextClassLoader(layer.loader());
         CommonPoolThreadFactory.useLoader(layer.loader());
     }

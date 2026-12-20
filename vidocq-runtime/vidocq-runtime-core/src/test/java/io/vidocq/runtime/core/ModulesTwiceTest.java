@@ -69,6 +69,53 @@ class ModulesTwiceTest {
     }
 
     @Test
+    @DisplayName("a test layer whose module the layer below holds records it twice, and the start says the test JVM")
+    void aTestLayerOverTheModulePathIsReported() throws Exception {
+        ModuleLayer resolved = resolvedProbe().getModule().getLayer();
+        var testLayer = io.vidocq.vauban.classloader.VaubanLayerFactory.createAppLayer(
+                List.of(dir.resolve("acme.app")), resolved, ClassLoader.getSystemClassLoader(),
+                VidocqAppLayer.pluginContext());
+        ClassLoader before = Thread.currentThread().getContextClassLoader();
+        try {
+            VidocqAppLayer.installTest(testLayer, List.of(dir.resolve("acme.app")));
+            assertEquals(List.of("acme.app"), VidocqAppLayer.installation().twice());
+
+            StartupRecorder recorder = new StartupRecorder();
+            VidocqBootstrap.reportModulesTwice(recorder);
+            Anomaly anomaly = recorder.anomalies().getFirst();
+            assertEquals(StartupAnomalies.MODULES_TWICE, anomaly.code());
+            assertTrue(anomaly.message().startsWith("1 application module is on the module path of the test JVM and"
+                    + " in the test layer: acme.app."), anomaly.message());
+            assertEquals(StartupAnomalies.MODULES_TWICE_TEST_HINT, anomaly.hint());
+        } finally {
+            VidocqAppLayer.uninstallTest(testLayer);
+            Thread.currentThread().setContextClassLoader(before);
+            testLayer.loader().close();
+        }
+    }
+
+    @Test
+    @DisplayName("a test layer over a layer without its module records nothing twice")
+    void aTestLayerOverTheClassPathIsNotReported() throws Exception {
+        resolvedProbe();
+        var testLayer = io.vidocq.vauban.classloader.VaubanLayerFactory.createAppLayer(
+                List.of(dir.resolve("acme.app")), ModuleLayer.boot(), ClassLoader.getSystemClassLoader(),
+                VidocqAppLayer.pluginContext());
+        ClassLoader before = Thread.currentThread().getContextClassLoader();
+        try {
+            VidocqAppLayer.installTest(testLayer, List.of(dir.resolve("acme.app")));
+            assertEquals(List.of(), VidocqAppLayer.installation().twice());
+            StartupRecorder recorder = new StartupRecorder();
+            VidocqBootstrap.reportModulesTwice(recorder);
+            assertEquals(List.of(), recorder.anomalies());
+        } finally {
+            VidocqAppLayer.uninstallTest(testLayer);
+            Thread.currentThread().setContextClassLoader(before);
+            testLayer.loader().close();
+        }
+    }
+
+    @Test
     @DisplayName("vidocq.app.layer.off leaves the application in the layer the JVM resolved it in")
     void theOffPropertyInstallsNoLayer() throws Exception {
         Class<?> caller = resolvedProbe();
@@ -134,5 +181,9 @@ class ModulesTwiceTest {
                 .startsWith("2 application modules are in the boot layer and in the application layer: acme.app,"
                         + " acme.lib."));
         assertTrue(StartupAnomalies.MODULES_TWICE_HINT.contains("vidocq:dev or vidocq:run"));
+        assertTrue(StartupAnomalies.modulesTwiceInTest(List.of("acme.app", "acme.lib"))
+                .startsWith("2 application modules are on the module path of the test JVM and in the test layer:"
+                        + " acme.app, acme.lib."));
+        assertTrue(StartupAnomalies.MODULES_TWICE_TEST_HINT.contains("mvn test"));
     }
 }

@@ -105,6 +105,25 @@ public final class StartupAnomalies {
                 + " copy of the boot layer.";
     }
 
+    /**
+     * The {@value #MODULES_TWICE} message of a {@code @VidocqTest}: the modules that the layer below the test layer
+     * holds too, because the test JVM has the application on its module path.
+     *
+     * @param modules their names
+     */
+    public static String modulesTwiceInTest(java.util.List<String> modules) {
+        return modules.size() + (modules.size() == 1 ? " application module is" : " application modules are")
+                + " on the module path of the test JVM and in the test layer: " + String.join(", ", modules) + ". The"
+                + " launch put the application on the module path, as IntelliJ IDEA does when it runs the tests of a"
+                + " module, or Surefire with surefire.useModulePath=true, and @VidocqTest loaded it again into the"
+                + " test layer. Each of their classes exists twice: a ServiceLoader finds each of their providers"
+                + " twice, and a library that looks a class up by its name can get the copy of the module path.";
+    }
+
+    /** The hint of {@value #MODULES_TWICE} in a {@code @VidocqTest}: the launches that keep the module path clean. */
+    public static final String MODULES_TWICE_TEST_HINT = "Run the test from Maven (mvn test, vidocq test), where"
+            + " vidocq:test-path keeps the application off the module path, or with @VidocqIntegrationTest.";
+
     /** The hint of {@value #MODULES_TWICE}: the launches that hand the application over without the module path. */
     public static final String MODULES_TWICE_HINT = "Run the application through vidocq:dev or vidocq:run, as the (dev)"
             + " and (run) configurations that vidocq:idea writes do: they hand it to the runtime without the module path.";
