@@ -1,19 +1,21 @@
 # OWASP ZAP against chappe serve, nightly (Vidocq/vidocq#273): the dynamic counterpart of the analysis.
 #
-# The job builds the chappe CLI and serves etc/zap/site with etc/zap/chappe.yml, which sets the security
-# headers an operator would, so that ZAP reports Chappe's own behaviour rather than a header left to the
-# operator. ZAP's automation plan (etc/zap/plan.yaml) crawls the site, runs the passive rules and a bounded
+# The job builds the chappe CLI and serves etc/zap/site with etc/zap/chappe.yml (both in the chappe folder), which
+# sets the security headers an operator would, so that ZAP reports Chappe's own behaviour rather than a header left
+# to the operator. ZAP's automation plan (etc/zap/plan.yaml) crawls the site, runs the passive rules and a bounded
 # active scan (path traversal, injections, hidden files...). etc/zap/check.py then compares the alerts with
 # etc/zap/accepted.tsv: an alert of risk Low or above that is not accepted fails the job. Slack hears of
 # failures only: a nightly that reports every green night is noise nobody reads.
 #
-# ZAP is a pinned release, more than two weeks old when it was chosen, checked by SHA-256.
-name: ZAP nightly
+# ZAP is a pinned release, more than two weeks old when it was chosen, checked by SHA-256. The Foy counterpart is
+# zap-nightly-foy.yml; both are here, at the root, because Forgejo runs no workflow of a component folder.
+name: ZAP nightly (Chappe)
 
 on:
   schedule:
-    # 03:30 UTC, when the shared runners are idle.
-    - cron: '30 3 * * *'
+    # 04:30 UTC: after the nightly build (01:00) and the TCKs (03:00), before the dependency scan (05:30), when the
+    # shared runners are idle. Foy's ZAP nightly follows at 04:50.
+    - cron: '30 4 * * *'
   # So that a maintainer can ask for a scan without waiting for the night.
   workflow_dispatch:
 
@@ -28,8 +30,9 @@ jobs:
 
       - uses: https://codefloe.com/Vidocq/ci/setup-maven@main
 
+      # package, not install: the CLI jar is read from its target/, nothing goes into the runner's repository.
       - name: Build the chappe CLI
-        run: mvn -B -ntp -pl chappe-cli -am package -DskipTests
+        run: ./mvnw -B -ntp -Dgib.disable=true -Dvidocq.build-info.dirty=^none -pl vidocq-components/vidocq-components-transport/chappe/chappe-cli -am package -DskipTests
 
       - name: Fetch ZAP
         run: |
@@ -40,7 +43,9 @@ jobs:
           # Python's zipfile rather than unzip, which the job image may lack; zap.sh then runs through bash.
           python3 -m zipfile -e "$RUNNER_TEMP/zap.zip" "$RUNNER_TEMP"
 
+      # From the chappe folder: etc/zap/chappe.yml names etc/zap/site relative to the working directory.
       - name: Scan chappe serve
+        working-directory: vidocq-components/vidocq-components-transport/chappe
         run: |
           set -uo pipefail
           java --enable-preview -jar chappe-cli/target/chappe-cli-*-shaded.jar serve --config etc/zap/chappe.yml \

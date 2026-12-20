@@ -1,22 +1,24 @@
 # OWASP ZAP against Foy, nightly (Vidocq/vidocq#273): the dynamic counterpart of the analysis, as in Chappe.
 #
-# Foy has no runnable application of its own: the job builds Foy and starts foy-zap-target, a small web
+# Foy has no runnable application of its own: the job builds foy-zap-target and what it needs, a small web
 # application never published, which boots Foy on Chappe with Vauban on the module path. It serves what a
 # Servlet container is responsible for: a page echoing a parameter and a form posting to it, the HTTP session,
 # a redirect, sendError(404/500), an exception thrown by a servlet and a static file. A filter sets the security
 # headers a careful application sets, so that ZAP reports Foy's own behaviour rather than a header left to the
-# application. ZAP's automation plan (etc/zap/plan.yaml) crawls the site, runs the passive rules and a bounded
-# active scan (cross-site scripting, path traversal, injections, hidden files...). etc/zap/check.py then compares
-# the alerts with etc/zap/accepted.tsv: an alert of risk Low or above that is not accepted fails the job. Slack
-# hears of failures only: a nightly that reports every green night is noise nobody reads.
+# application. ZAP's automation plan (etc/zap/plan.yaml, in the foy folder) crawls the site, runs the passive rules
+# and a bounded active scan (cross-site scripting, path traversal, injections, hidden files...). etc/zap/check.py
+# then compares the alerts with etc/zap/accepted.tsv: an alert of risk Low or above that is not accepted fails the
+# job. Slack hears of failures only: a nightly that reports every green night is noise nobody reads.
 #
-# ZAP is a pinned release, more than two weeks old when it was chosen, checked by SHA-256.
-name: ZAP nightly
+# ZAP is a pinned release, more than two weeks old when it was chosen, checked by SHA-256. The Chappe counterpart is
+# zap-nightly-chappe.yml; both are here, at the root, because Forgejo runs no workflow of a component folder.
+name: ZAP nightly (Foy)
 
 on:
   schedule:
-    # 03:30 UTC, when the shared runners are idle.
-    - cron: '30 3 * * *'
+    # 04:50 UTC: after the nightly build (01:00) and the TCKs (03:00), before the dependency scan (05:30), when the
+    # shared runners are idle, and after Chappe's ZAP nightly (04:30), so that the two never share a runner.
+    - cron: '50 4 * * *'
   # So that a maintainer can ask for a scan without waiting for the night.
   workflow_dispatch:
 
@@ -31,9 +33,10 @@ jobs:
 
       - uses: https://codefloe.com/Vidocq/ci/setup-maven@main
 
-      # foy-zap-target copies its runtime dependencies into target/lib at package time.
-      - name: Build Foy and the scan target
-        run: mvn -B -ntp -DskipTests install
+      # foy-zap-target copies its runtime dependencies into target/lib at package time: package, not install, so
+      # nothing goes into the runner's repository.
+      - name: Build the scan target and what it needs
+        run: ./mvnw -B -ntp -Dgib.disable=true -Dvidocq.build-info.dirty=^none -pl vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/foy/foy-zap-target -am package -DskipTests
 
       - name: Fetch ZAP
         run: |
@@ -44,7 +47,9 @@ jobs:
           # Python's zipfile rather than unzip, which the job image may lack; zap.sh then runs through bash.
           python3 -m zipfile -e "$RUNNER_TEMP/zap.zip" "$RUNNER_TEMP"
 
+      # From the foy folder, where etc/zap and foy-zap-target are.
       - name: Scan foy-zap-target
+        working-directory: vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/foy
         run: |
           set -uo pipefail
           # Foy and Vauban are Java Modules: the target runs on the module path, never the class path.

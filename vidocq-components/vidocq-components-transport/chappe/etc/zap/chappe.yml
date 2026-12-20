@@ -1,4 +1,4 @@
-# chappe serve as the nightly ZAP scan runs it (zap-nightly.yml): the site next to this file, with the
+# chappe serve as the nightly ZAP scan runs it (zap-nightly-chappe.yml): the site next to this file, with the
 # security headers an operator sets through headers.always, so that what ZAP reports is Chappe's own
 # behaviour rather than a header left to the operator.
 server:

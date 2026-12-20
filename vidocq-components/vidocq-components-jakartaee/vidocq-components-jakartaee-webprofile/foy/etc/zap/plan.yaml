@@ -1,4 +1,4 @@
-# ZAP automation plan of the nightly scan (zap-nightly.yml): crawl, passive rules, a bounded active scan,
+# ZAP automation plan of the nightly scan (zap-nightly-foy.yml): crawl, passive rules, a bounded active scan,
 # then the JSON report check.py reads. ZAP_TARGET and ZAP_REPORT_DIR come from the environment.
 # Same plan as Chappe's.
 env:

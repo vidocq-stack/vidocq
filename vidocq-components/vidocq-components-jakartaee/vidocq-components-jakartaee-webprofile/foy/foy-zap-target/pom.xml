@@ -127,7 +127,7 @@
                     </dependency>
                 </dependencies>
             </plugin>
-            <!-- The module path of the scan: zap-nightly.yml runs
+            <!-- The module path of the scan: zap-nightly-foy.yml runs
                  java -p target/lib:target/classes -m io.vidocq.foy.zap/io.vidocq.foy.zap.ZapTarget -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
