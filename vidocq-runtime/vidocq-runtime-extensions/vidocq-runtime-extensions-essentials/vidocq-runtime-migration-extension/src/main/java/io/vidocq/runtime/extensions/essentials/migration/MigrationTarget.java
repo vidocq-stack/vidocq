@@ -22,8 +22,8 @@ package io.vidocq.runtime.extensions.essentials.migration;
 import java.util.List;
 
 /**
- * One datasource to migrate. {@code locations} are Flyway locations or, for Liquibase, the changelog
- * path in element 0; an empty list means "use the backend default".
+ * One datasource to migrate. {@code locations} are where the backend reads its migrations (Flyway
+ * locations); an empty list means "use the backend default".
  *
  * <p>It carries the datasource's password for the backend to connect with: {@link #toString()} masks it, and nothing
  * that goes to the log, the startup report or the dev console ever writes it. The JDBC URL may carry credentials too,

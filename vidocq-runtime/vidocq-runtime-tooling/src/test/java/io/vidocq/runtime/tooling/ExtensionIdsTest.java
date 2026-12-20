@@ -52,7 +52,6 @@ class ExtensionIdsTest {
             "metrics-dirac", "dirac-metrics",
             "migration", "migration",
             "migration-flyway", "flyway-migration",
-            "migration-liquibase", "liquibase-migration",
             "naming", "naming",
             "openapi-grimm", "grimm-openapi",
             "openapi-ui-grimm", "grimm-openapi-ui",

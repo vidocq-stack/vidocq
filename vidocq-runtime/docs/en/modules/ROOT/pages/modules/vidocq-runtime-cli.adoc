@@ -688,8 +688,8 @@ $ vidocq extension add mansart-persistence
 `health-knock`, `persistence-noether`. `vidocq extension add rest<TAB>` offers `rest-cassini` and
 `rest-client-cyrano`, and the function alone names an extension when only one id starts with it: `vidocq extension
 add health` adds `health-knock`, while `vidocq extension add rest` lists both. An extension without a codename keeps
-its name (`crac`, `migration`, `naming`, `jdbc-telemetry`), and the Flyway and Liquibase engines follow the
-migration facade: `migration-flyway`, `migration-liquibase`. The Maven artifactIds do not change
+its name (`crac`, `migration`, `naming`, `jdbc-telemetry`), and the Flyway engine follows the
+migration facade: `migration-flyway`. The Maven artifactIds do not change
 (`vidocq-runtime-knock-health-extension`).
 
 The ids up to 0.4.0 still work wherever an id is accepted (`extension add`, `extension remove`, `create -x`, and the
@@ -710,7 +710,6 @@ with the former id. Completion and `extension list` show the new ids only.
 | `jwt-cervantes` | `cervantes-jwt`
 | `metrics-dirac` | `dirac-metrics`
 | `migration-flyway` | `flyway-migration`
-| `migration-liquibase` | `liquibase-migration`
 | `openapi-grimm` | `grimm-openapi`
 | `openapi-ui-grimm` | `grimm-openapi-ui`
 | `pages-ibarra` | `ibarra-pages`
@@ -796,7 +795,7 @@ Only `id` and `description` are required. The `module-info.*` keys are what `add
 what xref:modules/vidocq-runtime-maven-plugin.adoc#goals[`vidocq:check-module-info`] asks of a module that depends on
 the extension: a `requires` when its classes use that module, an `opens` when the folder exists. An extension outside
 the catalog states the same in `META-INF/vidocq/module-requirements.properties` [.tag-new]#NEW#: no first-party
-extension ships that file any more. The `migration` extension, which Flyway and Liquibase both bring, asked there for
+extension ships that file any more. The `migration` extension, which the Flyway backend brings, asked there for
 `opens db.migration` whatever the backend.
 
 `list --installed`, `vidocq info` and `vidocq doctor` resolve the project's runtime dependencies
@@ -946,8 +945,8 @@ A fixable ✘ or ⚠ is followed by `↳ Fix: vidocq doctor --fix`. `--fix` firs
 * it declares what the dev services of the extensions need, as `vidocq extension add` does. The provider it declares on the plugin carries the version the poms give, a parent's included [.tag-new]#NEW#: it had none;
 * it adds the missing `module-info.java` directives, each marked `// vidocq:<id>`, as `vidocq extension add` does,
   and creates the folder of a resource package it opens, such as `src/main/resources/db/migration`. It opens each
-  sub-folder of scripts below such a package too, as `vidocq:check-module-info` asks: `opens db.changelog.changes;`
-  for a Liquibase `includeAll path="db/changelog/changes/"`;
+  sub-folder of scripts below such a package too, as `vidocq:check-module-info` asks: `opens db.migration.v1;`
+  for scripts in `src/main/resources/db/migration/v1`;
 * it opens the packages the runtime reaches by reflection, in the block `vidocq:complete-module-info` writes;
 * it writes a missing Maven wrapper, and moves an older wrapper to the Maven Vidocq is built with.
 

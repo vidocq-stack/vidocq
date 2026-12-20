@@ -63,49 +63,48 @@ class ModuleRequirementsCollectorTest {
     }
 
     /**
-     * Liquibase's {@code includeAll path="db/changelog/changes/"} reads a sub-folder: in a jlink image the module
-     * must open {@code db.changelog.changes} too, or the files are not found (BUG-20261115-06, the tutorial session).
+     * Flyway reads {@code db/migration} and every folder below it: in a jlink image the module must open
+     * {@code db.migration.v2} too, or its scripts are not found (BUG-20261115-06, the tutorial session).
      * An empty folder is no package and needs no {@code opens}.
      */
     @Test
     void opensReachesTheSubPackagesThatHoldAFile(@TempDir Path out) throws Exception {
-        Path changelog = Files.createDirectories(out.resolve("db/changelog"));
-        Files.writeString(changelog.resolve("db.changelog-master.xml"), "<databaseChangeLog/>");
-        Path changes = Files.createDirectories(changelog.resolve("changes"));
-        Files.writeString(changes.resolve("002-first-row.sql"), "select 1;");
-        Files.createDirectories(changelog.resolve("empty"));
+        Path migration = Files.createDirectories(out.resolve("db/migration"));
+        Files.writeString(migration.resolve("V1__init.sql"), "create table t (id int);");
+        Path v2 = Files.createDirectories(migration.resolve("v2"));
+        Files.writeString(v2.resolve("V2__first_row.sql"), "insert into t values (1);");
+        Files.createDirectories(migration.resolve("empty"));
 
         Set<Requirement> applicable = ModuleRequirementsCollector.applicableTo(
-                Set.of(Requirement.opens("db.changelog", "Liquibase reads its changelog there")), out.toFile());
+                Set.of(Requirement.opens("db.migration", "Flyway reads its scripts there")), out.toFile());
 
-        assertEquals(List.of("db.changelog", "db.changelog.changes"),
+        assertEquals(List.of("db.migration", "db.migration.v2"),
                 applicable.stream().map(Requirement::name).sorted().toList());
     }
 
     /** The folder the catalog names for a migration backend is a package the application opens. */
     @Test
     void catalogResourcePackagesAreCollectedAsOpens(@TempDir Path empty) {
-        Artifact liquibase = artifact("io.vidocq.runtime.extensions.essentials",
-                "vidocq-runtime-liquibase-migration-extension", empty);
+        Artifact flyway = artifact("io.vidocq.runtime.extensions.essentials",
+                "vidocq-runtime-flyway-migration-extension", empty);
 
-        Set<Requirement> collected = ModuleRequirementsCollector.collect(Set.of(liquibase), new SystemStreamLog());
+        Set<Requirement> collected = ModuleRequirementsCollector.collect(Set.of(flyway), new SystemStreamLog());
 
         assertTrue(collected.stream().anyMatch(r -> r.kind() == Requirement.Kind.OPENS
-                && "db.changelog".equals(r.name())), collected::toString);
+                && "db.migration".equals(r.name())), collected::toString);
     }
 
     /**
-     * The folder each backend reads is asked for by that backend alone: an application that replaced Flyway by
-     * Liquibase keeps its scripts without opening them (BUG-20261205-24).
+     * The folder a backend reads is asked for by that backend alone, not by the migration extension: an application
+     * whose backend reads another folder keeps its scripts without opening {@code db.migration} (BUG-20261205-24).
      */
     @Test
     void onlyFlywayAsksForTheFolderFlywayReads() {
         Artifact migration = extension("vidocq-runtime-migration-extension");
         Artifact flyway = extension("vidocq-runtime-flyway-migration-extension");
-        Artifact liquibase = extension("vidocq-runtime-liquibase-migration-extension");
 
         assertEquals(List.of("db.migration"), opens(Set.of(migration, flyway)));
-        assertEquals(List.of("db.changelog"), opens(Set.of(migration, liquibase)));
+        assertEquals(List.of(), opens(Set.of(migration)));
     }
 
     private static List<String> opens(Set<Artifact> artifacts) {

@@ -474,27 +474,27 @@ class ProjectDoctorTest {
 
     /**
      * BUG-20261115-10: {@code vidocq:check-module-info} asks for the {@code opens} of a sub-folder of a resource
-     * package (Liquibase's {@code includeAll path="db/changelog/changes/"}, BUG-20261115-06), and its message sends
+     * package (Flyway reads {@code db/migration} and every folder below it, BUG-20261115-06), and its message sends
      * the user to {@code vidocq doctor --fix}. Doctor now asks for it too, and {@code --fix} writes it; a folder
      * holding code is left to the checks that read the classes.
      */
     @Test
     void aClosedSubFolderOfAResourcePackageFailsAndIsOpened(@TempDir Path dir) throws IOException {
-        Path project = create(dir, Set.of("migration-liquibase"), true);
+        Path project = create(dir, Set.of("migration-flyway"), true);
         Path moduleInfo = project.resolve("src/main/java/module-info.java");
-        Path changes = Files.createDirectories(project.resolve("src/main/resources/db/changelog/changes"));
-        Files.writeString(changes.resolve("001-things.sql"), "--liquibase formatted sql\n");
-        Files.createDirectories(project.resolve("src/main/resources/db/changelog/empty"));
+        Path changes = Files.createDirectories(project.resolve("src/main/resources/db/migration/changes"));
+        Files.writeString(changes.resolve("V1__things.sql"), "create table things (id int);\n");
+        Files.createDirectories(project.resolve("src/main/resources/db/migration/empty"));
 
         Diagnostic directives = check(project).get("Module directives");
         assertEquals(Diagnostic.Status.FAIL, directives.status());
-        assertTrue(directives.detail().contains("migration-liquibase: opens db.changelog.changes"),
+        assertTrue(directives.detail().contains("migration-flyway: opens db.migration.changes"),
                 directives.detail());
-        assertFalse(directives.detail().contains("db.changelog.empty"), directives.detail());
+        assertFalse(directives.detail().contains("db.migration.empty"), directives.detail());
 
         ProjectDoctor.fix(project, RUNTIME, new RecordingReporter());
 
-        assertTrue(Files.readString(moduleInfo).contains("opens db.changelog.changes; // vidocq:migration-liquibase"),
+        assertTrue(Files.readString(moduleInfo).contains("opens db.migration.changes; // vidocq:migration-flyway"),
                 Files.readString(moduleInfo));
         assertEquals(Diagnostic.Status.OK, check(project).get("Module directives").status());
     }

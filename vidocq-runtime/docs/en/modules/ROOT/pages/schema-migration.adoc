@@ -1,5 +1,5 @@
 = Schema migration
-:description: Create and update the database schema when a Vidocq application starts, with Flyway or Liquibase: add it, configure it, and read what it did.
+:description: Create and update the database schema when a Vidocq application starts, with Flyway: add it, configure it, and read what it did.
 
 [.lead]
 Your SQL scripts run when the application starts, before the first connection pool opens. The application never serves a request on an old schema: a script that fails stops the start.
@@ -47,7 +47,7 @@ The startup report says what ran. The first start applies the script, the next o
 
 Do not edit a script that ran: Flyway compares it with the one it recorded, and stops the start. The next change of the schema goes in a new one, `V2__add_author.sql`.
 
-For Liquibase, add `migration-liquibase` instead. It creates `src/main/resources/db/changelog`, and the changelog to write there is `db.changelog-master.xml`. Keep one of the two: with both in the application, the start asks for <<engine-explained,`vidocq.migration.engine`>>.
+Flyway is the only backend Vidocq ships. The Liquibase extension, `migration-liquibase`, is removed in 0.6.0 [.tag-new]#NEW#: <<liquibase-removed,what to do instead>>.
 
 [#schema-migration-keys]
 == Configuration
@@ -65,11 +65,11 @@ The keys go in `src/main/resources/vidocq.properties`, or in any other xref:conf
 
 | `vidocq.migration.engine`
 | the one that is there
-| `flyway` or `liquibase`, when the application has both. <<engine-explained,What happens without it>>
+| The backend to run, `flyway` for instance, when the application has more than one. <<engine-explained,What happens without it>>
 
 | `vidocq.migration.locations`
-| `classpath:db/migration` (Flyway), `db/changelog/db.changelog-master.xml` (Liquibase)
-| Where the scripts of the default datasource are, comma-separated. Liquibase takes one changelog, the first.
+| `classpath:db/migration` (Flyway)
+| Where the scripts of the default datasource are, comma-separated.
 
 | `vidocq.migration.<name>.locations`
 | none
@@ -107,13 +107,13 @@ The profile must then be active: `VIDOCQ_PROFILE=prod`. Or set the environment v
 ====
 
 [#engine-explained%collapsible]
-.vidocq.migration.engine: I have Flyway and Liquibase, which one runs?
+.vidocq.migration.engine: I have two migration backends, which one runs?
 ====
-*Why it exists.* An application migrates with one engine. When both are in it, the runtime does not choose for you.
+*Why it exists.* An application migrates with one engine. Vidocq ships one backend, Flyway, and an application can add another: an extension that implements `SchemaMigrator` (<<liquibase-removed>>). When two are in it, the runtime does not choose for you.
 
-*What you observe.* Without the key, the start stops: `vidocq.migration: multiple backends present [flyway, liquibase] — set vidocq.migration.engine to one of them`.
+*What you observe.* Without the key, the start stops: `vidocq.migration: multiple backends present [flyway, ...] — set vidocq.migration.engine to one of them`. The list holds the name each backend gives itself. With no backend at all, the start stops too: `vidocq.migration: migrations configured but no SchemaMigrator backend on the path — add the migration-flyway extension`.
 
-*When to change it.* Only while you move from one to the other. Otherwise remove the extension you do not use: `vidocq extension remove migration-liquibase`. Delete its folder of scripts too: as long as `src/main/resources/db/migration` is there, the build asks `module-info.java` to open it.
+*When to change it.* Only while you move from one to the other. Otherwise remove the backend you do not use. When it is Flyway, delete its folder of scripts too: as long as `src/main/resources/db/migration` is there, the build asks `module-info.java` to open it.
 ====
 
 [#named-explained%collapsible]
@@ -145,7 +145,7 @@ With Flyway, open the new folder in `module-info.java` as well, `opens db.audit;
 
 A folder that holds files but no migration stops the start too [.tag-new]#NEW#, such as `db/migration` with nothing but the `README.md` of `vidocq extension add migration-flyway`: the message names the location and says that it holds no migration (`Unable to resolve location classpath:db/migration: it holds no migration, only ...` in the application layer, `Datasource default: none of the locations [classpath:db/migration] holds a migration` otherwise). A script, a file whose name ends with one of Flyway's suffixes, `.sql` by default, or a Java migration is needed. Up to 0.5.0, the README was enough to pass.
 
-*What it does not cover.* Liquibase does not read this key: it always stops on a missing changelog.
+*What it does not cover.* These checks are Flyway's. A backend of your own gets the key as `MigrationTarget.failOnMissingLocations()`, and checks what it chooses to.
 ====
 
 [#clean-explained%collapsible]
@@ -217,7 +217,7 @@ The dev console shows the section as the `migration` panel, with the boot facts 
 
 | `version`
 | text
-| The version the schema is at after the last run: `2`, `(none)`, or `(liquibase)`, which numbers no version.
+| The version the schema is at after the last run: `2` or `(none)`.
 
 | `last-run`
 | text
@@ -229,7 +229,7 @@ The dev console shows the section as the `migration` panel, with the boot facts 
 
 | `applied`, `pending`
 | table
-| The migrations the schema history records, the latest 100, and those still to run, the first 100: version, description, type, installed on and state, as Flyway's `info` gives them. Liquibase numbers no version: a changeset's id stands in the version column, its author in the description. Absent, `listed in a dev launch only`, outside a `dev` launch.
+| The migrations the schema history records, the latest 100, and those still to run, the first 100: version, description, type, installed on and state, as Flyway's `info` gives them. Absent, `listed in a dev launch only`, outside a `dev` launch.
 |===
 
 The migrations are listed once after the boot's migration, in a `dev` launch only, and again after each action: listing opens a connection, and the page's polls never do.
@@ -237,32 +237,33 @@ The migrations are listed once after the boot's migration, in a `dev` launch onl
 In a `dev` launch the panel offers two actions (xref:dev-console.adoc#security[the console runs them for its own page only]), each on one migrated datasource, picked from a list:
 
 * *Migrate now*, `migrate`, applies the migrations added since the boot, as the boot does, without a restart: `default: 1 migration applied, schema at version 3`. Its outcome replaces the one the panel shows.
-* *Clean and migrate*, `clean-and-migrate`, asks first: _Drop every object in the schema of the chosen datasource, then migrate it again? This cannot be undone._ It then drops every table, view and sequence of the schema, its history included, with Flyway's `clean` or Liquibase's `dropAll`, and migrates it from scratch: `default: schema cleaned, 3 migrations applied, schema at version 3`. It is refused unless the datasource's `cleanDisabled` key is `false`, and then drops nothing: `default: clean refused, nothing dropped; set vidocq.migration.cleanDisabled=false to allow it`. Flyway itself refuses too, since the extension passes it that same setting.
+* *Clean and migrate*, `clean-and-migrate`, asks first: _Drop every object in the schema of the chosen datasource, then migrate it again? This cannot be undone._ It then drops every table, view and sequence of the schema, its history included, with Flyway's `clean`, and migrates it from scratch: `default: schema cleaned, 3 migrations applied, schema at version 3`. It is refused unless the datasource's `cleanDisabled` key is `false`, and then drops nothing: `default: clean refused, nothing dropped; set vidocq.migration.cleanDisabled=false to allow it`. Flyway itself refuses too, since the extension passes it that same setting.
 
 Actions on one datasource run one after the other. An action runs while the application runs: a query on the datasource at the same time may fail, which the developer who clicked accepts. The answer and the log line name the datasource and counts, never its URL or password. A backend written for an older SPI, without `info` or `clean`, shows its tables absent, `flyway cannot list the migrations` for instance, and answers `clean-and-migrate` with `default: flyway cannot clean a schema, nothing dropped`.
 
 [#schema-migration-layer]
 == Where the scripts are read from
 
-`vidocq:dev`, `vidocq:run` and the launcher that `vidocq:package` writes by default boot the application in a module layer of its own. The class loader of a layer serves a script by name, but lists no directory, so an engine that scans a folder itself finds nothing there. The extensions list the `classpath:` locations for it, from the application's own modules (xref:modules/vidocq-runtime-spi.adoc#application-layer[Listing the application's files]), and read each file by name:
-
-* Flyway: SQL scripts, SQL callbacks and Java migrations such as `V3__Backfill.class`, from a directory (`vidocq:dev`) or a jar (the `app/` of a distribution). A script keeps the name Flyway's own scanner gives it, so a schema history written by a flat launch, or through `filesystem:`, stays valid. Flyway instantiates a Java migration itself, so its package must stay open to it, as the `opens db.migration;` that `vidocq:check-module-info` requires.
-* Liquibase: the changelog, every file it includes, and the directories of `includeAll`.
+`vidocq:dev`, `vidocq:run` and the launcher that `vidocq:package` writes by default boot the application in a module layer of its own. The class loader of a layer serves a script by name, but lists no directory, so an engine that scans a folder itself finds nothing there. The Flyway extension lists the `classpath:` locations for it, from the application's own modules (xref:modules/vidocq-runtime-spi.adoc#application-layer[Listing the application's files]), and reads each file by name: SQL scripts, SQL callbacks and Java migrations such as `V3__Backfill.class`, from a directory (`vidocq:dev`) or a jar (the `app/` of a distribution). A script keeps the name Flyway's own scanner gives it, so a schema history written by a flat launch, or through `filesystem:`, stays valid. Flyway instantiates a Java migration itself, so its package must stay open to it, as the `opens db.migration;` that `vidocq:check-module-info` requires.
 
 A `@VidocqMain` trampoline launched from the IDE re-layers the application in `Vidocq.run()`, so this launch takes this path too. A launch that leaves the application module in the JVM's boot layer keeps the backend's own scanning: a jlink image, `-Dvidocq.dev.layer=false` or `vidocq.package.layer=false`, with or without a trampoline (xref:modules/vidocq-runtime-maven-plugin.adoc#layer-off[no application layer]), a class-path launch, and the tests. Flyway locations that mix `classpath:` with `filesystem:` are left to Flyway's scanner, which cannot list the `classpath:` ones in the application layer. The migration logs a warning saying so: keep the locations all `classpath:` or all `filesystem:`.
 
 [#schema-migration-backends]
-== What each backend brings
+== What the backend brings
 
 A backend brings its engine into the application, with the engine's own dependencies:
 
 * `vidocq-runtime-flyway-migration-extension`: Flyway 13.9.0 (`flyway-core`, `flyway-database-postgresql` and `flyway-database-cockroachdb`), Apache 2.0. Of Jackson, only `jackson-annotations` comes with it: since Flyway 13.5, `jackson-databind` serves Flyway's TOML and JSON configuration files only, which the extension does not read.
-* `vidocq-runtime-liquibase-migration-extension`: Liquibase 4.33.0 and its libraries, Apache 2.0, with commons-lang3 3.20.0 in place of the 3.17.0 Liquibase declares (CVE-2025-48924). The backend stays on Liquibase 4: 4.33.0 is the last release under the Apache 2.0 licence, as Liquibase 5 moved to the Functional Source License (FSL-1.1-ALv2).
 
 [#flyway-prefixes-warning]
 NOTE: Under Maven 3.10, the Maven of the wrapper `vidocq create` writes, a build with the Flyway backend prints `[WARNING] Could not transfer metadata /.meta/prefixes.txt from/to flyway-community-db-support (https://maven.pkg.github.com/flyway/flyway-community-db-support): HTTP Status: 401`, and goes on. It is harmless. Maven 3.10 reads the list of prefixes of every repository the resolution meets. `flyway-parent`, up to 13.9.0, declares a GitHub Packages repository that refuses anonymous reads. Nothing is downloaded from it: Maven Central serves every Flyway artifact. Maven 3.9 printed nothing (BUG-20261108-02).
 
-[#schema-migration-liquibase-analytics]
-== Liquibase analytics stay off
+[#liquibase-removed]
+== Liquibase: removed in 0.6.0 [.tag-new]#NEW#
 
-Since 4.30, Liquibase sends usage data to Liquibase by default for open-source users (`liquibase.analytics.enabled`, with its settings fetched from `config.liquibase.com`). The extension runs every migration, listing and clean with that option off, unless a value is configured where Liquibase reads its configuration: `-Dliquibase.analytics.enabled=true`, `LIQUIBASE_ANALYTICS_ENABLED`, or a defaults file. A configured value, `true` or `false`, is kept as it is.
+Up to 0.5.x, the `migration-liquibase` extension (`vidocq-runtime-liquibase-migration-extension`) ran Liquibase changelogs. It is removed in 0.6.0. Liquibase Community moved to the Functional Source License (FSL-1.1-ALv2) with 5.0, which is not an open source licence. The extension stayed on Liquibase 4.33.0, the last release under Apache 2.0, which gets no more fixes. An application on 0.5.x keeps the extension until it moves to 0.6.0.
+
+An application that used it, on 0.6.0:
+
+* moves to `migration-flyway` (<<add>>), and writes its changes as Flyway scripts. A database that Liquibase migrated has tables but no Flyway history: <<existing-database,the first start stops>> until that database has a baseline.
+* or keeps Liquibase through an extension of its own that implements `SchemaMigrator`, the SPI of the `migration` extension. Liquibase is a third-party dependency, so that extension lives outside the Vidocq monorepo, as the extensions of the VidocqCodeUniverse_VCU organisation do. With Flyway in the application too, <<engine-explained,`vidocq.migration.engine`>> picks one.

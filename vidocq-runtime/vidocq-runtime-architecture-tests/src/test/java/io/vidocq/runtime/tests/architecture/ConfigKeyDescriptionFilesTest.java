@@ -67,7 +67,6 @@ class ConfigKeyDescriptionFilesTest {
             "vidocq-runtime-extensions/vidocq-runtime-extensions-essentials/vidocq-runtime-chappe-webserver-extension",
             "vidocq-runtime-extensions/vidocq-runtime-extensions-essentials/vidocq-runtime-devconsole-extension",
             "vidocq-runtime-extensions/vidocq-runtime-extensions-essentials/vidocq-runtime-flyway-migration-extension",
-            "vidocq-runtime-extensions/vidocq-runtime-extensions-essentials/vidocq-runtime-liquibase-migration-extension",
             "vidocq-runtime-extensions/vidocq-runtime-extensions-essentials/vidocq-runtime-migration-extension",
             "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee-core/vidocq-runtime-cassini-rest-extension",
             "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee-web/vidocq-runtime-foy-servlet-extension",
@@ -255,7 +254,7 @@ class ConfigKeyDescriptionFilesTest {
         accepted.put("vidocq.persistence.ledger.properties.jakarta.persistence.lock.timeout", "1000");
         accepted.put("vidocq.naming.comp/env/jdbc/orders", "javax.sql.DataSource @Named(\"orders\")");
         accepted.put("vidocq.servlet.users.chef.roles", "chef,cook");
-        accepted.put("vidocq.migration.engine", "liquibase");
+        accepted.put("vidocq.migration.engine", "flyway");
         accepted.put("vidocq.migration.locations", "classpath:db/migration");
         accepted.put("vidocq.migration.audit.cleanDisabled", "false");
         accepted.put("vidocq.startup.report", "Detailed");

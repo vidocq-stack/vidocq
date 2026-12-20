@@ -35,7 +35,7 @@ import java.sql.Statement;
  * fires when the Vauban CDI container is fully started, after the {@link DataSource} bean published
  * by the mansart-pool extension is available.
  *
- * <p>In a real application you would use a migration tool (Flyway / Liquibase). This is intentionally
+ * <p>In a real application you would use a migration tool (the migration-flyway extension). This is intentionally
  * minimal so the example stays runnable without extra deps. The four flat tables mirror the entities;
  * relations are joined in {@code PetService}, not by the database.
  */

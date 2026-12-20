@@ -150,10 +150,15 @@ changes shape. *None yet* means Vidocq has no equivalent today; the section give
 | Same
 | <<transactions>>
 
-| Flyway, Liquibase
-| `migration-flyway`, `migration-liquibase`
+| Flyway
+| `migration-flyway`
 | Same
 | <<data>>
+
+| Liquibase
+| None in 0.6.0: `migration-flyway`, or a `SchemaMigrator` of your own
+| None yet
+| <<schema-migrations>>
 
 | Actuator health
 | MicroProfile Health (`/health`)
@@ -733,10 +738,13 @@ Hibernate ORM].
 [#schema-migrations]
 === Flyway and Liquibase
 
-`migration-flyway` and `migration-liquibase` run the scripts at start, before the pool opens, as Spring Boot does.
+`migration-flyway` runs the scripts at start, before the pool opens, as Spring Boot does.
 The scripts stay in `src/main/resources/db/migration`. `vidocq extension add migration-flyway` writes the
 `opens db.migration;` line a named module needs. Keys:
 xref:modules/vidocq-runtime-extensions.adoc#schema-migration-keys[Schema migration].
+
+`liquibase-core` has no extension in 0.6.0: move to `migration-flyway`, or write a `SchemaMigrator`
+(xref:schema-migration.adoc#liquibase-removed[Liquibase: removed in 0.6.0]).
 
 [#transactions]
 === Transactions
@@ -1020,7 +1028,8 @@ right-click Run in the IDE; it is then an `@VidocqMain` trampoline that calls `V
 | `spring-boot-starter-security` (form login) | `security-kerckhoffs` (preview)
 | `spring-cloud-starter-openfeign` | `rest-client-cyrano`
 | `springdoc-openapi-starter-webmvc-ui` | `openapi-grimm`, `openapi-ui-grimm`
-| `flyway-core`, `liquibase-core` | `migration-flyway`, `migration-liquibase`
+| `flyway-core` | `migration-flyway`
+| `liquibase-core` | None in 0.6.0: `migration-flyway`, or a `SchemaMigrator` (<<schema-migrations>>)
 | `spring-boot-starter-websocket` | `websocket-foy` (programmatic API only, Vidocq/vidocq#65)
 | `spring-boot-starter-validation` | None yet (Vidocq/vidocq#64)
 | `spring-boot-starter-cache` | None yet

@@ -38,11 +38,7 @@ How to add one: xref:integration.adoc#vidocq-add[Integration, Add an extension].
 
 | `vidocq-runtime-flyway-migration-extension`
 | `essentials`
-| Flyway-based schema migrations. [[flyway-opens-migrations]]`vidocq extension add migration-flyway` and `vidocq create -x migration-flyway`write `opens db.migration;` at once and create `src/main/resources/db/migration` with a `README.md`: the JVM refuses a module that opens a package without a file, and Flyway ignores everything but its scripts. A folder that already holds a script is left as it is. `migration-liquibase` does the same with `db.changelog` and `src/main/resources/db/changelog`, where Liquibase reads its default changelog, `db.changelog-master.xml`. An `opens` does not reach a sub-folder: `vidocq:check-module-info` asks for one per sub-folder of scripts too, such as `opens db.changelog.changes;` for an `includeAll path="db/changelog/changes/"`, and `vidocq doctor --fix` writes them. Without them a jlink image does not find the files.
-
-| `vidocq-runtime-liquibase-migration-extension`
-| `essentials`
-| Liquibase-based schema migrations. Liquibase's usage analytics stay off unless you configure them (<<schema-migration-liquibase-analytics>>).
+| Flyway-based schema migrations. [[flyway-opens-migrations]]`vidocq extension add migration-flyway` and `vidocq create -x migration-flyway`write `opens db.migration;` at once and create `src/main/resources/db/migration` with a `README.md`: the JVM refuses a module that opens a package without a file, and Flyway ignores everything but its scripts. A folder that already holds a script is left as it is. An `opens` does not reach a sub-folder: `vidocq:check-module-info` asks for one per sub-folder of scripts too, such as `opens db.migration.v1;` for scripts in `src/main/resources/db/migration/v1`, and `vidocq doctor --fix` writes them. Without them a jlink image does not find the files. The Liquibase extension, `migration-liquibase`, is removed in 0.6.0 (xref:schema-migration.adoc#liquibase-removed[why, and what to do instead]).
 
 
 | `vidocq-runtime-peano-el-extension`
@@ -554,12 +550,12 @@ The extension that hosts a langchain4j-cdi MCP server on Vidocq, `vidocq-runtime
 [#schema-migration]
 == Schema migration
 
-`migration-flyway` and `migration-liquibase` run your scripts when the application starts, before the pools open. How to add them, their keys and what they report: xref:schema-migration.adoc[Schema migration].
+`migration-flyway` runs your scripts when the application starts, before the pools open. How to add it, its keys and what it reports: xref:schema-migration.adoc[Schema migration].
 
 [#schema-migration-backends]
-=== What each backend brings
+=== What the backend brings
 
-The version and the licence of Flyway and of Liquibase, and what comes with them: xref:schema-migration.adoc#schema-migration-backends[What each backend brings].
+The version and the licence of Flyway, and what comes with it: xref:schema-migration.adoc#schema-migration-backends[What the backend brings].
 
 [#flyway-prefixes-warning]
 The harmless warning `Could not transfer metadata /.meta/prefixes.txt` that Maven 3.10 prints with Flyway: xref:schema-migration.adoc#flyway-prefixes-warning[the note there].
@@ -572,12 +568,7 @@ The keys `vidocq.migration.*`, with their explanations: xref:schema-migration.ad
 [#schema-migration-layer]
 === Scripts in the application layer
 
-How Flyway and Liquibase find the scripts in a packaged application and under `vidocq:dev`: xref:schema-migration.adoc#schema-migration-layer[Where the scripts are read from].
-
-[#schema-migration-liquibase-analytics]
-=== Liquibase analytics stay off
-
-The extension turns the usage data of Liquibase off: xref:schema-migration.adoc#schema-migration-liquibase-analytics[Liquibase analytics stay off].
+How Flyway finds the scripts in a packaged application and under `vidocq:dev`: xref:schema-migration.adoc#schema-migration-layer[Where the scripts are read from].
 
 [#schema-migration-report]
 === In the startup report

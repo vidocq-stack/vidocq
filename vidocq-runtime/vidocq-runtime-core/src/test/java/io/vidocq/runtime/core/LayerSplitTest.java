@@ -74,7 +74,7 @@ class LayerSplitTest {
     @Test
     @DisplayName("an automatic module read by an extension stays, and its own reads are not followed")
     void anAutomaticModuleReadByAnExtensionStays() {
-        var ext = explicit("io.vidocq.runtime.extensions.essentials.migration.liquibase", "liquibase.core");
+        var ext = explicit("io.vidocq.runtime.extensions.sample.migration", "liquibase.core");
         var liquibase = automatic("liquibase.core");
         var other = automatic("acme.other");
         var result = LayerSplit.split(List.of(ext, liquibase, other), Set.of(), List.of(), Map.of());
@@ -165,7 +165,7 @@ class LayerSplitTest {
     @Test
     @DisplayName("a kept automatic module keeps the dependencies the build declares for it")
     void aKeptAutomaticModuleKeepsItsDeclaredDependencies() {
-        var ext = explicit("io.vidocq.runtime.extensions.essentials.migration.liquibase", "liquibase.core");
+        var ext = explicit("io.vidocq.runtime.extensions.sample.migration", "liquibase.core");
         var liquibase = automatic("liquibase.core");
         var snakeyaml = automatic("snakeyaml");
         var opencsv = automatic("opencsv");

@@ -4,7 +4,7 @@ Vidocq is strict about Java Modules: every application is a named module with a 
 Some extensions need the **consumer** module to declare a module directive that nothing forces at
 compile time — it compiles fine on the classpath and in the TCK, and only breaks on the module path
 (a real `docker compose up` / `jlink` boot). The canonical example is schema migration: Flyway
-scans the `db.migration` package for its SQL scripts, and Liquibase reads its changelog in `db.changelog`, so a
+scans the `db.migration` package for its SQL scripts, so a
 named module must open the folder of its backend (`opens db.migration;` for Flyway) or the migration silently
 finds nothing at runtime.
 
@@ -60,9 +60,9 @@ module-info.requires.static = java.compiler
 module-info.opens-resource-package = db.migration
 ```
 
-Each backend names its own folder: `migration-flyway` asks for `opens db.migration`, `migration-liquibase` for
-`opens db.changelog`. The extension they both bring, `migration`, asks for nothing (Vidocq/vidocq#950: it asked for
-`opens db.migration` whatever the backend, and an application that replaced Flyway by Liquibase failed its build).
+Each backend names its own folder: `migration-flyway` asks for `opens db.migration`. The extension it brings,
+`migration`, asks for nothing (Vidocq/vidocq#950: it asked for `opens db.migration` whatever the backend, and an
+application that replaced Flyway by another backend failed its build).
 No first-party extension ships the file below.
 
 **An extension outside the catalog** declares what its consumers must add by shipping

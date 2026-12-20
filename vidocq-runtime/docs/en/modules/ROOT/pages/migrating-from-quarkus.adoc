@@ -142,9 +142,14 @@ code changes shape. *None yet* means Vidocq has no equivalent today; the section
 | Same
 | <<data>>
 
-| Flyway, Liquibase
-| `migration-flyway`, `migration-liquibase`
+| Flyway
+| `migration-flyway`
 | Same
+| <<flyway>>
+
+| Liquibase
+| None in 0.6.0: `migration-flyway`, or a `SchemaMigrator` of your own
+| None yet
 | <<flyway>>
 
 | Quarkus extensions
@@ -661,8 +666,9 @@ collection needs Jakarta Persistence (Noether). The queries are JDQL, where the 
 [#flyway]
 === Flyway
 
-`quarkus-flyway` becomes `migration-flyway`; `quarkus-liquibase` becomes `migration-liquibase`. The scripts stay in
-`src/main/resources/db/migration`. Two differences:
+`quarkus-flyway` becomes `migration-flyway`. `quarkus-liquibase` has no extension in 0.6.0: move to `migration-flyway`,
+or write a `SchemaMigrator` (xref:schema-migration.adoc#liquibase-removed[Liquibase: removed in 0.6.0]). The scripts
+stay in `src/main/resources/db/migration`. Two differences:
 
 * Vidocq migrates the default data source at start, whenever `vidocq.pool.url` is set: `vidocq.migration.enabled=false`
   turns it off. Quarkus waits for `quarkus.flyway.migrate-at-start=true`.
@@ -747,9 +753,13 @@ Each Quarkus extension an application uses maps to a Vidocq runtime extension, o
 | `data-mansart`, or `persistence-noether`
 | <<panache>>.
 
-| `quarkus-flyway`, `quarkus-liquibase`
-| `migration-flyway`, `migration-liquibase`
+| `quarkus-flyway`
+| `migration-flyway`
 | <<flyway>>.
+
+| `quarkus-liquibase`
+| None in 0.6.0
+| Move to `migration-flyway`, or write a `SchemaMigrator` (<<flyway>>).
 
 | `quarkus-undertow`
 | `servlet-foy`

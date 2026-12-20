@@ -141,10 +141,8 @@
         <arquillian.version>1.8.0.Final</arquillian.version>
         <!-- DevServices container providers (build-tooling only — plugin classpath, never runtime) -->
         <testcontainers.version>2.0.5</testcontainers.version>
-        <!-- Schema migration backends (opt-in extension modules) -->
+        <!-- Schema migration backend (opt-in extension module) -->
         <flyway.version>13.9.0</flyway.version>
-        <!-- 4.33.0 is the last Apache 2.0 release: Liquibase 5 moved to the Functional Source License (FSL-1.1-ALv2). -->
-        <liquibase.version>4.33.0</liquibase.version>
         <!-- GraalJS, test scope only: the dev console's EditorCoreTest runs the page's editor-core.js as the ES module
              it is. The community coordinates: org.graalvm.polyglot:js (js-community is its deprecated alias). -->
         <graaljs.version>25.4.4.1.1</graaljs.version>
@@ -257,16 +255,6 @@
                 <groupId>io.vidocq.runtime.extensions.essentials</groupId>
                 <artifactId>vidocq-runtime-flyway-migration-extension</artifactId>
                 <version>0.6.0-SNAPSHOT</version>
-            </dependency>
-            <dependency>
-                <groupId>io.vidocq.runtime.extensions.essentials</groupId>
-                <artifactId>vidocq-runtime-liquibase-migration-extension</artifactId>
-                <version>0.6.0-SNAPSHOT</version>
-            </dependency>
-            <dependency>
-                <groupId>org.liquibase</groupId>
-                <artifactId>liquibase-core</artifactId>
-                <version>${liquibase.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.flywaydb</groupId>

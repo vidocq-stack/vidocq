@@ -27,8 +27,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The packages below a resource package an extension reads, such as the folder of Liquibase's
- * {@code includeAll path="db/changelog/changes/"} below {@code db.changelog}: the tool reads them as it reads the
+ * The packages below a resource package an extension reads, such as {@code db/migration/v1/}, which Flyway reads
+ * below {@code db.migration}: the tool reads them as it reads the
  * package, and an {@code opens} is never inherited by a sub-package (BUG-20261115-06). The build check
  * ({@code vidocq:check-module-info}, on the compiled output) and {@code vidocq doctor} (on {@code src/main/resources})
  * ask for the same ones (BUG-20261115-10).

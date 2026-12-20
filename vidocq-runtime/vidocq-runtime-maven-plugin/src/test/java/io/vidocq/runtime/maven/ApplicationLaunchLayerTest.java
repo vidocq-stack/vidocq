@@ -257,11 +257,11 @@ class ApplicationLaunchLayerTest {
     @Test
     void aDependencyOfAKeptAutomaticModuleStays(@TempDir Path dir) throws Exception {
         Path extension = moduleJar(dir, "liquibase-extension.jar",
-                "io.vidocq.runtime.extensions.essentials.migration.liquibase", true, "liquibase.core");
+                "io.vidocq.runtime.extensions.sample.migration", true, "liquibase.core");
         Path liquibase = moduleJar(dir, "liquibase-core.jar", "liquibase.core", false);
         Path opencsv = moduleJar(dir, "opencsv.jar", "opencsv", false);
         Path flow = moduleJar(dir, "flow-server.jar", "flow.server", false);
-        Artifact extensionArtifact = artifact("vidocq-runtime-liquibase-extension", extension);
+        Artifact extensionArtifact = artifact("liquibase-vidocq-extension", extension);
         Artifact liquibaseArtifact = artifact("liquibase-core", liquibase);
         Artifact opencsvArtifact = artifact("opencsv", opencsv);
         Artifact flowArtifact = artifact("flow-server", flow);

@@ -114,8 +114,8 @@ class MigrationExtensionTest {
     @Test
     void selectThrowsAmbiguousWhenNoEngine() {
         var fly = new FakeMigrator("flyway");
-        var liq = new FakeMigrator("liquibase");
-        List<SchemaMigrator> both = List.of(fly, liq);
+        var other = new FakeMigrator("other");
+        List<SchemaMigrator> both = List.of(fly, other);
         Optional<String> anyEngine = Optional.empty();
         assertThrows(IllegalStateException.class, () -> MigrationExtension.select(both, anyEngine));
     }
@@ -123,8 +123,8 @@ class MigrationExtensionTest {
     @Test
     void selectDisambiguatesByEngineWhenSeveral() {
         var fly = new FakeMigrator("flyway");
-        var liq = new FakeMigrator("liquibase");
-        assertSame(liq, MigrationExtension.select(List.of(fly, liq), Optional.of("liquibase")));
+        var other = new FakeMigrator("other");
+        assertSame(other, MigrationExtension.select(List.of(fly, other), Optional.of("other")));
     }
 
     @Test

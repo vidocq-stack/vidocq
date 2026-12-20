@@ -50,8 +50,8 @@ import java.util.function.Consumer;
  * descriptor (see {@link ModuleRequirementsDescriptor}); this goal unions the descriptors of every
  * resolved dependency and checks them against the compiled {@code module-info.class}.
  *
- * <p>These are the dependency-driven directives — e.g. {@code opens db.migration} (Flyway/Liquibase
- * scan classpath migrations) — that compile fine on the classpath/TCK but break only on the module
+ * <p>These are the dependency-driven directives — e.g. {@code opens db.migration} (Flyway
+ * scans classpath migrations) — that compile fine on the classpath/TCK but break only on the module
  * path (a real {@code docker compose up} / jlink boot). A missing directive fails the build with the
  * exact, copy-pasteable fix. Only {@code opens} is enforced: it is never inherited, whereas a
  * {@code requires} may be satisfied transitively and cannot be checked from declared directives

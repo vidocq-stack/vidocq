@@ -23,10 +23,11 @@ import java.util.List;
 
 /**
  * A schema-migration backend. Discovered via {@link java.util.ServiceLoader}; an application puts
- * exactly one provider (the Flyway or the Liquibase extension) on its path.
+ * exactly one provider on its path: the Flyway extension. Several are told apart by
+ * {@code vidocq.migration.engine}.
  */
 public interface SchemaMigrator {
-    /** Backend id, e.g. {@code "flyway"} or {@code "liquibase"}. */
+    /** Backend id, e.g. {@code "flyway"}. */
     String engine();
 
     /** Runs the migration against {@code target}; throws to abort the boot on failure. */

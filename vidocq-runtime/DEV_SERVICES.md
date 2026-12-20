@@ -534,7 +534,7 @@ nothing changes.
 `MigrationExtension` is a `VidocqExtension` with priority **150** — after the Chappe
 transport (100), before the Mansart pool (200). On startup it reads the
 `vidocq.pool[.<name>].url|username|password` coordinates already present in your
-configuration, constructs a JDBC connection inside the chosen engine (Flyway or Liquibase),
+configuration, constructs a JDBC connection inside the chosen engine (Flyway),
 and applies all pending migrations. No runtime `DataSource` is required — the migration
 extension opens its own short-lived connection and releases it before the pool starts.
 
@@ -543,7 +543,7 @@ database can be reached by a running application.
 
 ### Add a backend module
 
-Add **one** of the two backend modules to your project's `<dependencies>`:
+Add the Flyway backend module to your project's `<dependencies>` (`vidocq extension add migration-flyway`):
 
 ```xml
 <!-- Flyway (Apache 2.0) -->
@@ -551,23 +551,21 @@ Add **one** of the two backend modules to your project's `<dependencies>`:
   <groupId>io.vidocq.runtime.extensions.essentials</groupId>
   <artifactId>vidocq-runtime-flyway-migration-extension</artifactId>
 </dependency>
-
-<!-- — OR — Liquibase (Apache 2.0) -->
-<dependency>
-  <groupId>io.vidocq.runtime.extensions.essentials</groupId>
-  <artifactId>vidocq-runtime-liquibase-migration-extension</artifactId>
-</dependency>
 ```
 
-If both are present, set `vidocq.migration.engine=flyway` or `=liquibase` to
-disambiguate; the extension throws at boot if it finds two backends and no engine selector.
+The Liquibase backend (`migration-liquibase`) is removed in 0.6.0: Liquibase 5 moved to the Functional Source
+License, and 4.33.0, the last Apache 2.0 release, gets no more fixes. Move to Flyway, or keep Liquibase through an
+extension of your own that implements `SchemaMigrator`, outside the monorepo
+(`docs/en/modules/ROOT/pages/schema-migration.adoc`, "Liquibase: removed in 0.6.0").
+
+If the application has another `SchemaMigrator` besides Flyway, set `vidocq.migration.engine=flyway` (or the other
+backend's name) to disambiguate; the extension throws at boot if it finds two backends and no engine selector.
 
 ### Script locations
 
 | Engine | Default location | File naming |
 |--------|------------------|-------------|
 | Flyway | `classpath:db/migration` | `V1__description.sql`, `V2__…` |
-| Liquibase | `classpath:db/changelog/db.changelog-master.xml` | XML / YAML / JSON changelog |
 
 Place your scripts under `src/main/resources/` so Maven packages them into the JAR:
 
@@ -588,15 +586,12 @@ directive for every package that contains migration resources:
 module com.example.app {
     // Flyway reads scripts from this package at runtime
     opens db.migration;
-
-    // Liquibase changelog (adjust to match your package structure)
-    // opens db.changelog;
 }
 ```
 
 Without this directive, in a launch that leaves the application module in the JVM's boot layer
 (`-Dvidocq.dev.layer=false` or `vidocq.package.layer=false`, with or without a `@VidocqMain` trampoline:
-they set `vidocq.app.layer.off`, BUG-20261114-10), Flyway/Liquibase cannot discover
+they set `vidocq.app.layer.off`, BUG-20261114-10), Flyway cannot discover
 the scripts and the migration appears to apply zero changes, silently leaving your schema empty. Flyway
 also needs it to instantiate Java migrations, in every launch.
 
@@ -615,9 +610,9 @@ the matching `vidocq.pool[.<name>].*` keys — you do not repeat them.
 | Key | Default | Description |
 |-----|---------|-------------|
 | `vidocq.migration.enabled` | `true` | Set to `false` to skip all migrations at boot |
-| `vidocq.migration.engine` | _(auto)_ | `flyway` or `liquibase` — required only when both backends are on the classpath |
+| `vidocq.migration.engine` | _(auto)_ | The backend's name, `flyway` for instance — required only when several `SchemaMigrator` backends are on the path |
 | `vidocq.migration.locations` | engine default | Override the `@Default` datasource script location(s), comma-separated. Read from every source (`vidocq.properties`, `-D`, `VIDOCQ_MIGRATION_LOCATIONS`); before Vidocq/vidocq#96 only the environment variable worked, the other two stopped the boot with a `StringIndexOutOfBoundsException` |
-| `vidocq.migration.failOnMissingLocations` | `false` | `true`: a Flyway location that holds no script stops the boot (`Unable to resolve location …`) instead of migrating nothing. Liquibase always stops on a missing changelog |
+| `vidocq.migration.failOnMissingLocations` | `false` | `true`: a Flyway location that holds no script stops the boot (`Unable to resolve location …`) instead of migrating nothing |
 | `vidocq.migration.<name>.locations` | — | Opt-in migration of a **named** datasource; the named datasource is **not** migrated unless this key is set |
 
 ### Default vs named datasources

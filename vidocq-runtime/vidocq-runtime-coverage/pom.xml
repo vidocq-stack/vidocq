@@ -100,11 +100,6 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.essentials</groupId>
-            <artifactId>vidocq-runtime-liquibase-migration-extension</artifactId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
             <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
             <artifactId>vidocq-runtime-peano-el-extension</artifactId>
             <version>${project.version}</version>

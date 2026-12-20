@@ -128,7 +128,7 @@ vidocq dev
 #vidocq.pool.password=shop
 ----
 
-Nothing creates the tables: add `migration-flyway` or `migration-liquibase` for that (xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#schema-migration[Schema migration]). For a second database, one more line in the `pom.xml` is needed: xref:configuration.adoc#several-data-sources[Several databases].
+Nothing creates the tables: add `migration-flyway` for that (xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#schema-migration[Schema migration]). For a second database, one more line in the `pom.xml` is needed: xref:configuration.adoc#several-data-sources[Several databases].
 
 [#vidocq-existing-maven]
 === Make a Vidocq application of an existing Maven project

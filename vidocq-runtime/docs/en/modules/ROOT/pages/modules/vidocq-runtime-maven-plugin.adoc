@@ -749,8 +749,9 @@ on that image; the `jdk` kind ships the `vidocq:package` distribution, which kee
 with `vidocq.app.layer.keep`. A thread that a library leaves running keeps the previous layer in memory; the reload
 warns. The `layer` section of the startup report lists the libraries.
 
-The parent layer also keeps the dependencies that a kept module declares in Maven: the Liquibase extension keeps
-`liquibase.core` and, through Maven's dependency trails, its own dependencies. Maven records one path per
+The parent layer also keeps the dependencies that a kept module declares in Maven: a third-party extension built on a
+library without a `module-info` keeps that automatic module and, through Maven's dependency trails, its own
+dependencies. Maven records one path per
 artifact, so a dependency shared with an application library and reached by a nearer path can land in the
 application layer: pin it with `vidocq.app.layer.keep`.
 

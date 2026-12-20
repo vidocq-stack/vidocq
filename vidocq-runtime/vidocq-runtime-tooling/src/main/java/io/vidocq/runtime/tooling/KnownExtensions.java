@@ -547,7 +547,7 @@ public final class KnownExtensions {
 
     /**
      * The packages of the application's resources that {@code id} reads and that its module must open once they
-     * exist, {@code db.migration} for Flyway and {@code db.changelog} for Liquibase (BUG-20261030-11); empty for an
+     * exist, {@code db.migration} for Flyway (BUG-20261030-11); empty for an
      * id outside the catalog.
      */
     public static List<String> resourcePackagesToOpen(String id) {

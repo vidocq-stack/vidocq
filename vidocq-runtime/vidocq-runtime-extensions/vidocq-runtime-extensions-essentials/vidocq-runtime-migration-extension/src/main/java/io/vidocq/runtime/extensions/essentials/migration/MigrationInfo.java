@@ -40,9 +40,9 @@ public record MigrationInfo(List<Migration> applied, List<Migration> pending) {
     /**
      * One migration, in words the page shows as they are.
      *
-     * @param version     its version, such as {@code 3}, or for a Liquibase changeset, which has none, its id;
+     * @param version     its version, such as {@code 3}, or its id for a backend whose migrations have no version;
      *                    empty for a Flyway repeatable migration
-     * @param description what it does, such as {@code create widget}, with a changeset's author
+     * @param description what it does, such as {@code create widget}
      * @param type        its kind, such as {@code SQL}, {@code JDBC} or {@code changeset}
      * @param installedOn when it was applied, ISO-8601, or empty for one still to run
      * @param state       what the backend says of it, such as {@code Success}, {@code Pending} or {@code Failed}
