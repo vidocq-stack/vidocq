@@ -163,8 +163,9 @@ their module. `surefire.useModulePath=true` brings the module path back, and wit
 
 [[intellij-twice]]IntelliJ IDEA runs the tests of a module that has a descriptor on the module path itself: there the
 application module is still resolved twice, in the boot layer and in the test layer, and each provider of the
-application comes twice. Test what needs one provider, a Vaadin view for one, from Maven (`mvn test`, `vidocq test`)
-or with `@VidocqIntegrationTest`.
+application comes twice. The start says so: `VIDOCQ-LAY-001` names the modules loaded twice
+(xref:modules/vidocq-runtime-core.adoc#vidocq-lay-001[the anomaly]). Test what needs one provider, a Vaadin view for
+one, from Maven (`mvn test`, `vidocq test`) or with `@VidocqIntegrationTest`.
 
 [[settings]]
 === Settings

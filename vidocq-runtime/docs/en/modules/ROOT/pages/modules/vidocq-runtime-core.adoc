@@ -655,6 +655,16 @@ implementations" when the application `provides` an `InstantiatorFactory` (BUG-2
 runtime through `vidocq.app.path`, off the module path, and the launchers without a layer set `vidocq.app.layer.off`:
 none of them loads it twice.
 
+A `@VidocqTest` warns the same way when its JVM has the application on the module path, as IntelliJ IDEA has when it
+runs the tests of a module with a descriptor, or Surefire with `surefire.useModulePath=true`: the test layer loads the
+module again (BUG-20261219-60). Maven runs the tests on the class path, and `vidocq:test-path` keeps the application
+off the module path (xref:testing.adoc#intellij-twice[The test JVM]):
+
+[source,text]
+----
+[VIDOCQ-LAY-001] 1 application module is on the module path of the test JVM and in the test layer: com.example.todo. The launch put the application on the module path, as IntelliJ IDEA does when it runs the tests of a module, or Surefire with surefire.useModulePath=true, and @VidocqTest loaded it again into the test layer. Each of their classes exists twice: a ServiceLoader finds each of their providers twice, and a library that looks a class up by its name can get the copy of the module path. Run the test from Maven (mvn test, vidocq test), where vidocq:test-path keeps the application off the module path, or with @VidocqIntegrationTest.
+----
+
 [#vidocq-gen-003]
 ==== VIDOCQ-GEN-003 — the record of the build compatible extensions refused
 

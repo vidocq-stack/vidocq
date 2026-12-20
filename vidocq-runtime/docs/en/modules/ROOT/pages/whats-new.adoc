@@ -68,7 +68,9 @@ New in the `{project-version}` development line — everything listed here lande
   `vidocq:test-path` gives the test JVM the module path of the libraries, without `target/classes`: under the in-process
   `@VidocqTest`, a `ServiceLoader` through the context class loader found each provider of the application module
   twice, and a Vaadin application did not start (BUG-20261219-60). An `<argLine>` of your own keeps `@{argLine}`; a
-  plain unit test runs in the unnamed module. IntelliJ IDEA still runs the tests on the module path. See
+  plain unit test runs in the unnamed module. IntelliJ IDEA still runs the tests on the module path, and the start of
+  a `@VidocqTest` there warns with
+  xref:modules/vidocq-runtime-core.adoc#vidocq-lay-001[`VIDOCQ-LAY-001`], naming the modules loaded twice. See
   xref:testing.adoc#test-jvm[the test JVM].
 * *`@VidocqIntegrationTest`* is the new name of the annotation that starts the application in a JVM of its own and
   tests it over HTTP: a test that relied on the former `@VidocqTest` (a JVM option, `module`) moves to it. See
