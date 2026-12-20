@@ -30,6 +30,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 
 /**
  * One run of {@code migrate} on one datasource: takes the lock on its own connection, then, on a connection of its
@@ -49,6 +50,8 @@ final class MigrationRun {
     private final ClassLoader loader;
     private final Duration retryEvery;
     private final Duration giveUpAfter;
+    /** What the work connection is opened through; the tests break it to see a failure recorded all the same. */
+    private UnaryOperator<Connection> workConnection = UnaryOperator.identity();
 
     /**
      * @param scripts     the scripts of the target's locations, in version order
@@ -66,13 +69,19 @@ final class MigrationRun {
         this.giveUpAfter = giveUpAfter;
     }
 
+    /** For the tests: the work connection, wrapped. */
+    MigrationRun withWorkConnection(UnaryOperator<Connection> wrapper) {
+        this.workConnection = wrapper;
+        return this;
+    }
+
     MigrationResult migrate() {
         try (Connection lock = connect()) {
             lock.setAutoCommit(false);
             try {
                 table.create(lock);
                 acquire(lock);
-                try (Connection work = connect()) {
+                try (Connection work = workConnection.apply(connect())) {
                     work.setAutoCommit(false);
                     return migrate(work);
                 }
@@ -123,7 +132,11 @@ final class MigrationRun {
                 table.lock(lock);
                 return;
             } catch (SQLException e) {
-                lock.rollback();
+                try {
+                    lock.rollback();
+                } catch (SQLException rollbackFailed) {
+                    e.addSuppressed(rollbackFailed);
+                }
                 if (!lockWaitFailed(e)) {
                     throw e;
                 }
@@ -259,12 +272,25 @@ final class MigrationRun {
                 table.record(work, rank, script, millis, false);
                 work.commit();
             } catch (SQLException again) {
+                // the work connection is gone: the failure row goes in on a connection of its own
                 e.addSuppressed(again);
+                recordFailureAlone(script, rank, millis, e);
             }
             throw new IllegalStateException(where() + "V" + script.version() + " (" + script.path() + ") failed at"
                     + " statement " + number + ": " + excerpt(statement) + " -- " + e.getMessage() + ". Fix the"
                     + " schema by hand, delete the row of V" + script.version() + " (installed_rank = " + rank
                     + ") from " + table.name() + ", then start again", e);
+        }
+    }
+
+    /** Writes the failure row in a transaction of its own; if that fails too, says so in {@code failure}. */
+    private void recordFailureAlone(Script script, int rank, long millis, SQLException failure) {
+        try (Connection alone = connect()) {
+            alone.setAutoCommit(false);
+            table.record(alone, rank, script, millis, false);
+            alone.commit();
+        } catch (SQLException second) {
+            failure.addSuppressed(second);
         }
     }
 

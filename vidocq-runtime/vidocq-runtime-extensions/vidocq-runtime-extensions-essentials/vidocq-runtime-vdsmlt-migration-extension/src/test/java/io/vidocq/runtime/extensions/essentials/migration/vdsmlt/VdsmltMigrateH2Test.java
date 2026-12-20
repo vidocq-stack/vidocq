@@ -193,6 +193,7 @@ class VdsmltMigrateH2Test {
     void afterTheFailureRowIsDeletedTheFixedScriptRuns() throws Exception {
         scripts.put("V1__broken.sql", "CREATE TABLE item (id INT PRIMARY KEY);\nINSERT INTO nowhere (id) VALUES (2);");
         assertThrows(IllegalStateException.class, () -> migrate(target(url)));
+        assertEquals(List.of("1 broken FAILED"), history(url), "the failure row is there before it is deleted");
         execute(url, "DROP TABLE item");
         execute(url, "DELETE FROM " + TABLE + " WHERE installed_rank = 1");
         scripts.put("V1__broken.sql", "CREATE TABLE item (id INT PRIMARY KEY);");
@@ -338,6 +339,43 @@ class VdsmltMigrateH2Test {
         assertThrows(IllegalStateException.class, () -> migrate(target(url)));
 
         assertEquals(1, scalar(url, "SELECT COUNT(*) FROM " + TABLE + " WHERE success = 0"));
+    }
+
+    /** The work connection dies as the failure is recorded: the failure row goes in on a connection of its own. */
+    @Test
+    void aFailureRowIsWrittenOnAFreshConnectionWhenTheWorkConnectionBreaks() throws Exception {
+        scripts.put("V1__broken.sql", "CREATE TABLE item (id INT PRIMARY KEY);\nINSERT INTO nowhere VALUES (1);");
+        MigrationTarget target = target(url);
+        List<Script> found = ScriptLocations.find(List.of("classpath:db/migration"), false, scripts.lister(),
+                scripts.loader());
+        MigrationRun run = new MigrationRun(target, new HistoryTable(null), found, scripts.loader(),
+                Duration.ofMillis(20), Duration.ofSeconds(5)).withWorkConnection(VdsmltMigrateH2Test::breakingOnRollback);
+
+        var failure = assertThrows(IllegalStateException.class, run::migrate);
+
+        assertTrue(failure.getMessage().contains("V1__broken.sql"), failure.getMessage());
+        assertEquals(1, failure.getCause().getSuppressed().length, "the broken connection's own error: "
+                + List.of(failure.getCause().getSuppressed()));
+        assertEquals(List.of("1 broken FAILED"), history(url));
+        var next = assertThrows(IllegalStateException.class, () -> migrate(target(url)));
+        assertTrue(next.getMessage().contains("V1 failed on "), next.getMessage());
+    }
+
+    /** A connection that works until it is rolled back, and is dead from then on. */
+    private static Connection breakingOnRollback(Connection real) {
+        boolean[] dead = {false};
+        return (Connection) java.lang.reflect.Proxy.newProxyInstance(Connection.class.getClassLoader(),
+                new Class<?>[]{Connection.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("rollback") || (dead[0] && !method.getName().equals("close"))) {
+                        dead[0] = true;
+                        throw new SQLException("connection lost");
+                    }
+                    try {
+                        return method.invoke(real, args);
+                    } catch (java.lang.reflect.InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
     }
 
     @Test
