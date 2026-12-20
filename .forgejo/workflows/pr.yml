@@ -4,7 +4,7 @@
 #                      (Vidocq/ci pr-validate-gate, mode state).
 #   governance-checks  CLA, GPG signature, Signed-off-by. Required context
 #                      `pr-validate / governance-checks (pull_request)`.
-#   producer           gitflow-incremental-builder (.mvn/extensions.xml, gib.* in the root pom): the modules the
+#   producer           gitflow-incremental-builder (.mvn/extensions.xml, gib.* in .mvn/maven.config): the modules the
 #                      pull request changes, their upstream without tests and every downstream module with its
 #                      tests, with JaCoCo (-Pquality). Then the SonarQube analysis of the modules holding a
 #                      changed file, from that same build (blocking; it replaces the separate sonar.yml, which

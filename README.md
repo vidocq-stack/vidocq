@@ -97,7 +97,8 @@ of its `maven-compiler-plugin` (type `pom`, every transitive dependency excluded
 (`.forgejo/scripts/check-processor-order.py`).
 The [gitflow-incremental-builder](https://github.com/gitflow-incremental-builder/gitflow-incremental-builder)
 extension, which builds only the modules a branch changes and their dependents, is off by default
-(`-Dgib.disable=false` turns it on; it cannot read a git worktree). In CI, a pull request and a push to `main` build
+(`-Dgib.disable=false` turns it on; it cannot read a git worktree). Its settings are in `.mvn/maven.config`, which
+every Maven run reads, `-pl` or not; a `-D` on the command line overrides them. In CI, a pull request and a push to `main` build
 incrementally; the whole reactor is built, tested and published every night. Official TCK runners stay behind each component's `tck` profile.
 
 ## Documentation

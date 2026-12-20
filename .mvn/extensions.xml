@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Incremental builds of the monorepo: settings in the root pom.xml (gib.*), design in MONOREPO.md §4. -->
+<!-- Incremental builds of the monorepo: settings (gib.*) in .mvn/maven.config, why there in the root pom.xml, design in MONOREPO.md §4. -->
 <extensions>
     <extension>
         <groupId>io.github.gitflow-incremental-builder</groupId>

@@ -10,7 +10,7 @@ push. Exit 1: both sides changed the same module, so the rebased head is validat
 The rule: both sides changed a file of the same module (a file belongs to the nearest folder holding a pom.xml, the
 root's for a file outside every module). A pom.xml that other modules name as their <parent> counts as a change of
 every module that inherits from it, down the whole chain: the root pom or vidocq-parent changed on one side meets any
-module on the other. The files gitflow-incremental-builder ignores (the root pom's gib.excludePathsMatching:
+module on the other. The files gitflow-incremental-builder ignores (gib.excludePathsMatching in .mvn/maven.config:
 documentation and .forgejo/) count for neither side.
 
 Why not every module downstream of each side: the runtime's integration tests and the coverage modules depend on

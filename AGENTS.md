@@ -17,7 +17,8 @@ and tested, never released: tassis), `vidocq-runtime/` (the runtime, its extensi
 - `./mvnw install` builds the whole reactor. `-pl <path> -am` builds one module and what it needs.
   `./fastbuild.sh` cleans and builds it in parallel (`-T 1C`, `--no-clean` keeps `target/`); `--changed` only what the branch
   changed and what depends on it (gitflow-incremental-builder, off by default, `-Dgib.disable=false`; not in a git
-  worktree, which it cannot read); `--tests` runs the tests; `--repo <dir>` builds into a scratch repository.
+  worktree, which it cannot read; its settings are in `.mvn/maven.config`, which a `-D` on the command line
+  overrides); `--tests` runs the tests; `--repo <dir>` builds into a scratch repository.
 - A module that compiles with an annotation processor of the reactor names it in its `<annotationProcessorPaths>`
   and as a dependency of its `maven-compiler-plugin` (type `pom`, every transitive dependency excluded): Maven orders
   the reactor by the latter only. Without it, a parallel build compiles the module before its processor, or with an
