@@ -149,6 +149,18 @@ class MigrationExtensionTest {
         assertDoesNotThrow(() -> ext.beforeStart(null));
     }
 
+    @Test
+    void flywayAndVdsmltTogetherNeedTheEngineKey() {
+        List<SchemaMigrator> both = List.of(new FakeMigrator("flyway"), new FakeMigrator("vdsmlt"));
+
+        var e = assertThrows(IllegalStateException.class, () -> MigrationExtension.select(both, Optional.empty()));
+
+        assertTrue(e.getMessage().contains("multiple backends present [flyway, vdsmlt]"), e.getMessage());
+        assertTrue(e.getMessage().contains("set vidocq.migration.engine to one of them"), e.getMessage());
+        assertEquals("vdsmlt", MigrationExtension.select(both, Optional.of("vdsmlt")).engine());
+        assertEquals("flyway", MigrationExtension.select(both, Optional.of("FLYWAY")).engine());
+    }
+
     // ── vidocq#96 ─────────────────────────────────────────────────────────────
 
     @Test

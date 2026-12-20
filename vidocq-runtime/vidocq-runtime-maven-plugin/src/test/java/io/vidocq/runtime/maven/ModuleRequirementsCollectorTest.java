@@ -107,6 +107,15 @@ class ModuleRequirementsCollectorTest {
         assertEquals(List.of(), opens(Set.of(migration)));
     }
 
+    /** VDSMLT reads the same folder as Flyway, and says so itself: the application opens it for either. */
+    @Test
+    void vdsmltAsksForTheFolderItReads() {
+        Artifact migration = extension("vidocq-runtime-migration-extension");
+        Artifact vdsmlt = extension("vidocq-runtime-vdsmlt-migration-extension");
+
+        assertEquals(List.of("db.migration"), opens(Set.of(migration, vdsmlt)));
+    }
+
     private static List<String> opens(Set<Artifact> artifacts) {
         return ModuleRequirementsCollector.collect(artifacts, new SystemStreamLog()).stream()
                 .filter(r -> r.kind() == Requirement.Kind.OPENS).map(Requirement::name).sorted().toList();
