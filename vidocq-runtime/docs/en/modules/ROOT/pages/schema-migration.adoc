@@ -87,7 +87,7 @@ The keys go in `src/main/resources/vidocq.properties`, or in any other xref:conf
 | `vidocq.migration.table` +
 `vidocq.migration.<name>.table`
 | `vdsmlt_schema_history` (VDSMLT), `flyway_schema_history` (Flyway)
-| The history table of the datasource, `table` or `schema.table`: letters, digits and `_`. Any other value stops the start. [.tag-new]#NEW#
+| The history table of the datasource, `table` or `schema.table`: letters, digits and `_`. Any other value stops the start. With Flyway, which quotes the name, give a table name without a schema, and on PostgreSQL write it in lower case. [.tag-new]#NEW#
 |===
 
 A mistyped key, such as `vidocq.migration.location`, is reported when the application starts: `read by nothing and has no effect` (xref:modules/vidocq-runtime-core.adoc#vidocq-cfg-003[`VIDOCQ-CFG-003`]).
@@ -198,9 +198,15 @@ As with Flyway, the command creates `src/main/resources/db/migration` and opens 
 * It runs each script once, in version order, each in a transaction of its own, statement by statement. A `;` ends a statement, except inside a string, a quoted name, a comment, or a dollar-quoted body (`$$ ... $$`, `$fn$ ... $fn$`).
 * It records each script in its history table, `vdsmlt_schema_history` unless `vidocq.migration[.<name>].table` names another, with its checksum.
 * Two instances that start together do not run a script twice: the second waits for the first, then finds nothing left to do. A database that gives up waiting, as H2 does at its lock timeout, is asked again for 60 seconds.
-* The dev console lists the applied and pending scripts. Its clean action works on H2 and PostgreSQL.
+* The history is written in the schema the run started in, even when a script changes the session's schema (`SET SCHEMA`, a new `search_path`).
+* The dev console lists the applied and pending scripts. Its clean action works on H2 and PostgreSQL: on H2 it drops every object; on PostgreSQL it drops the current schema and creates it again, in one transaction, so a failure leaves it as it was. The new schema belongs to the datasource's user, with the default grants: a grant given to other roles on the old one is gone.
 
-*What it does not do.* No repeatable (`R__`) or undo (`U__`) scripts, no Java migrations, no placeholders, no callbacks, no baseline command, no `filesystem:` locations, UTF-8 scripts only. A procedural block that needs a client-side delimiter (Oracle's `/`, SQL Server's `GO`) does not run. It is tested on H2 and PostgreSQL.
+*What it does not do.* No repeatable (`R__`) or undo (`U__`) scripts, no Java migrations, no placeholders, no callbacks, no baseline command, no `filesystem:` locations, UTF-8 scripts only. A procedural block that needs a client-side delimiter (Oracle's `/`, SQL Server's `GO`) does not run. It is tested on H2 and PostgreSQL. Its known limits:
+
+* On PostgreSQL, a second instance waits as long as it takes when something holds an `ACCESS EXCLUSIVE` lock on the history table, such as a script that locks it: there is no time limit there, unlike on H2.
+* A jar built without directory entries, which a class path scan cannot list, has no scripts to find: build it with its directory entries. An application layer or a jlink image is listed from its modules and is not concerned.
+* On MySQL, which has no schema in the JDBC sense, the check that the history table exists looks in every database the user sees.
+* The history table's name is used unquoted: a reserved word of the database, such as `user`, does not work as a table name.
 
 [#vdsmlt-refusals]
 === When VDSMLT stops the start
@@ -226,11 +232,14 @@ Each message starts with `vdsmlt: datasource <name>, table <table>:` and says wh
 | A pending script older than the latest applied version: `V1.5 is older than the latest applied version V2`
 | Give it a later version.
 
+| A script the splitter cannot read: an unterminated string, quoted name, `/* ... */` comment or dollar-quoted body, named with the line where it opens
+| Close it. A `/*` inside a comment opens a nested comment, as in PostgreSQL, so a comment that holds `src/*.sql` needs a second `*/`. The script is checked before the database is opened, so nothing is created.
+
 | A script that failed, at this start or a previous one: `V3 (V3__x.sql) failed at statement 2: ...`
 | Fix the schema by hand, delete the row of that script from the history table, then start again. A database whose DDL commits on its own (MySQL, Oracle, some H2 statements) may keep part of the script.
 |===
 
-The checksum is the SHA-256 of the script, read with its line ends turned into `\n` and a leading byte-order mark dropped: a checkout with other line ends keeps it. A row whose checksum is empty gets the script's at the next start.
+The checksum is the SHA-256 of the script, read with its line ends turned into `\n` and a leading byte-order mark dropped: a checkout with other line ends keeps it. The byte-order mark is not sent to the database either. A row whose checksum is empty gets the script's at the next start.
 
 [#vdsmlt-from-flyway]
 === From Flyway to VDSMLT
