@@ -120,7 +120,7 @@ class VidocqJlinkMojoStagingTest {
     }
 
     /**
-     * An automatic module, Flyway's or a JDBC driver's, gets its module descriptor before staging: the image no
+     * An automatic module, a JDBC driver's, gets its module descriptor before staging: the image no
      * longer needs a hand-run {@code vauban:modularize} (BUG-20261030-17, item 2).
      */
     @Test

@@ -96,11 +96,6 @@
         </dependency>
         <dependency>
             <groupId>io.vidocq.runtime.extensions.essentials</groupId>
-            <artifactId>vidocq-runtime-flyway-migration-extension</artifactId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>io.vidocq.runtime.extensions.essentials</groupId>
             <artifactId>vidocq-runtime-vdsmlt-migration-extension</artifactId>
             <version>${project.version}</version>
         </dependency>

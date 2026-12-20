@@ -680,7 +680,7 @@
                     <type>boolean</type>
                     <required>false</required>
                     <editable>true</editable>
-                    <description>Give the automatic modules of the dependencies (Flyway, a JDBC driver…) their module descriptor before staging, as vauban:modularize in its all-automatic mode; skipped when the project ran vauban:modularize itself (BUG-20261030-17).</description>
+                    <description>Give the automatic modules of the dependencies (a JDBC driver, a third-party library…) their module descriptor before staging, as vauban:modularize in its all-automatic mode; skipped when the project ran vauban:modularize itself (BUG-20261030-17).</description>
                 </parameter>
                 <parameter>
                     <name>repoSession</name>

@@ -454,33 +454,33 @@ class ProjectDoctorTest {
      */
     @Test
     void aClosedMigrationPackageFailsAndIsOpened(@TempDir Path dir) throws IOException {
-        Path project = create(dir, Set.of("migration-flyway"), true);
+        Path project = create(dir, Set.of("migration-vdsmlt"), true);
         Path moduleInfo = project.resolve("src/main/java/module-info.java");
-        edit(moduleInfo, "    opens db.migration; // vidocq:migration-flyway\n", "");
+        edit(moduleInfo, "    opens db.migration; // vidocq:migration-vdsmlt\n", "");
         Path migration = project.resolve("src/main/resources/db/migration/V1__books.sql");
         Files.writeString(migration, "create table book (id bigint primary key);\n");
 
         Diagnostic directives = check(project).get("Module directives");
         assertEquals(Diagnostic.Status.FAIL, directives.status());
-        assertTrue(directives.detail().contains("migration-flyway: opens db.migration"), directives.detail());
+        assertTrue(directives.detail().contains("migration-vdsmlt: opens db.migration"), directives.detail());
         assertTrue(directives.fixable());
 
         ProjectDoctor.fix(project, RUNTIME, new RecordingReporter());
 
-        assertTrue(Files.readString(moduleInfo).contains("opens db.migration; // vidocq:migration-flyway"),
+        assertTrue(Files.readString(moduleInfo).contains("opens db.migration; // vidocq:migration-vdsmlt"),
                 Files.readString(moduleInfo));
         assertEquals(Diagnostic.Status.OK, check(project).get("Module directives").status());
     }
 
     /**
      * BUG-20261115-10: {@code vidocq:check-module-info} asks for the {@code opens} of a sub-folder of a resource
-     * package (Flyway reads {@code db/migration} and every folder below it, BUG-20261115-06), and its message sends
+     * package (VDSMLT reads {@code db/migration} and every folder below it, BUG-20261115-06), and its message sends
      * the user to {@code vidocq doctor --fix}. Doctor now asks for it too, and {@code --fix} writes it; a folder
      * holding code is left to the checks that read the classes.
      */
     @Test
     void aClosedSubFolderOfAResourcePackageFailsAndIsOpened(@TempDir Path dir) throws IOException {
-        Path project = create(dir, Set.of("migration-flyway"), true);
+        Path project = create(dir, Set.of("migration-vdsmlt"), true);
         Path moduleInfo = project.resolve("src/main/java/module-info.java");
         Path changes = Files.createDirectories(project.resolve("src/main/resources/db/migration/changes"));
         Files.writeString(changes.resolve("V1__things.sql"), "create table things (id int);\n");
@@ -488,13 +488,13 @@ class ProjectDoctorTest {
 
         Diagnostic directives = check(project).get("Module directives");
         assertEquals(Diagnostic.Status.FAIL, directives.status());
-        assertTrue(directives.detail().contains("migration-flyway: opens db.migration.changes"),
+        assertTrue(directives.detail().contains("migration-vdsmlt: opens db.migration.changes"),
                 directives.detail());
         assertFalse(directives.detail().contains("db.migration.empty"), directives.detail());
 
         ProjectDoctor.fix(project, RUNTIME, new RecordingReporter());
 
-        assertTrue(Files.readString(moduleInfo).contains("opens db.migration.changes; // vidocq:migration-flyway"),
+        assertTrue(Files.readString(moduleInfo).contains("opens db.migration.changes; // vidocq:migration-vdsmlt"),
                 Files.readString(moduleInfo));
         assertEquals(Diagnostic.Status.OK, check(project).get("Module directives").status());
     }
@@ -564,11 +564,11 @@ class ProjectDoctorTest {
 
     /** BUG-20261031-03: a created project with a migration extension has its folder, opened, before any script. */
     @Test
-    void aCreatedProjectWithFlywayHasItsMigrationFolderOpened(@TempDir Path dir) throws IOException {
-        Path project = create(dir, Set.of("migration-flyway"), true);
+    void aCreatedProjectWithVDSMLTHasItsMigrationFolderOpened(@TempDir Path dir) throws IOException {
+        Path project = create(dir, Set.of("migration-vdsmlt"), true);
 
         assertTrue(Files.readString(project.resolve("src/main/java/module-info.java"))
-                .contains("opens db.migration; // vidocq:migration-flyway"));
+                .contains("opens db.migration; // vidocq:migration-vdsmlt"));
         assertTrue(Files.isRegularFile(project.resolve("src/main/resources/db/migration/README.md")));
         assertEquals(Diagnostic.Status.OK, check(project).get("Module directives").status());
     }
@@ -751,13 +751,13 @@ class ProjectDoctorTest {
     @Test
     void anOpenModuleIsCreatedWithoutOpensAndPassesTheModuleCheck(@TempDir Path dir) throws IOException {
         ProjectScaffolder.scaffold(new ProjectSpec("demo", "com.acme", "com.acme.demo",
-                Set.of("rest-cassini", "migration-flyway"), null, false, true), dir, RUNTIME, new RecordingReporter());
+                Set.of("rest-cassini", "migration-vdsmlt"), null, false, true), dir, RUNTIME, new RecordingReporter());
         Path project = dir.resolve("demo");
         String moduleInfo = Files.readString(project.resolve("src/main/java/module-info.java"));
 
         assertTrue(moduleInfo.contains("open module com.acme.demo {"), moduleInfo);
         assertFalse(moduleInfo.contains("opens "), moduleInfo);
-        assertTrue(moduleInfo.contains("// vidocq:migration-flyway"), moduleInfo);
+        assertTrue(moduleInfo.contains("// vidocq:migration-vdsmlt"), moduleInfo);
         assertEquals(Diagnostic.Status.OK, check(project).get("Module directives").status());
     }
 

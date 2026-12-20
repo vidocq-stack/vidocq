@@ -100,7 +100,7 @@ class MigrationExtensionTest {
 
     @Test
     void selectReturnsUniqueBackend() {
-        var fake = new FakeMigrator("flyway");
+        var fake = new FakeMigrator("vdsmlt");
         var result = MigrationExtension.select(List.of(fake), Optional.empty());
         assertSame(fake, result);
     }
@@ -114,18 +114,18 @@ class MigrationExtensionTest {
 
     @Test
     void selectThrowsAmbiguousWhenNoEngine() {
-        var fly = new FakeMigrator("flyway");
+        var first = new FakeMigrator("vdsmlt");
         var other = new FakeMigrator("other");
-        List<SchemaMigrator> both = List.of(fly, other);
+        List<SchemaMigrator> both = List.of(first, other);
         Optional<String> anyEngine = Optional.empty();
         assertThrows(IllegalStateException.class, () -> MigrationExtension.select(both, anyEngine));
     }
 
     @Test
     void selectDisambiguatesByEngineWhenSeveral() {
-        var fly = new FakeMigrator("flyway");
+        var first = new FakeMigrator("vdsmlt");
         var other = new FakeMigrator("other");
-        assertSame(other, MigrationExtension.select(List.of(fly, other), Optional.of("other")));
+        assertSame(other, MigrationExtension.select(List.of(first, other), Optional.of("other")));
     }
 
     @Test
@@ -150,17 +150,17 @@ class MigrationExtensionTest {
     }
 
     @Test
-    void flywayAndVdsmltTogetherNeedTheEngineKey() {
-        List<SchemaMigrator> both = List.of(new FakeMigrator("flyway"), new FakeMigrator("vdsmlt"));
+    void twoBackendsTogetherNeedTheEngineKey() {
+        List<SchemaMigrator> both = List.of(new FakeMigrator("other"), new FakeMigrator("vdsmlt"));
 
         Optional<String> noEngine = Optional.empty();
 
         var e = assertThrows(IllegalStateException.class, () -> MigrationExtension.select(both, noEngine));
 
-        assertTrue(e.getMessage().contains("multiple backends present [flyway, vdsmlt]"), e.getMessage());
+        assertTrue(e.getMessage().contains("multiple backends present [other, vdsmlt]"), e.getMessage());
         assertTrue(e.getMessage().contains("set vidocq.migration.engine to one of them"), e.getMessage());
         assertEquals("vdsmlt", MigrationExtension.select(both, Optional.of("vdsmlt")).engine());
-        assertEquals("flyway", MigrationExtension.select(both, Optional.of("FLYWAY")).engine());
+        assertEquals("other", MigrationExtension.select(both, Optional.of("OTHER")).engine());
     }
 
     // ── vidocq#96 ─────────────────────────────────────────────────────────────
@@ -204,7 +204,7 @@ class MigrationExtensionTest {
 
     @Test
     void theDeclaredKeysAreExactSoATypoIsReadByNothing() {
-        MigrationExtension ext = new MigrationExtension(() -> List.of(new FakeMigrator("flyway")));
+        MigrationExtension ext = new MigrationExtension(() -> List.of(new FakeMigrator("vdsmlt")));
         ext.configure(MapConfig.of(Map.of(
                 "vidocq.pool.url", "jdbc:h2:mem:def",
                 "vidocq.pool.audit.url", "jdbc:h2:mem:audit",
@@ -224,14 +224,14 @@ class MigrationExtensionTest {
     @Test
     void aDatasourceThatFoundNothingIsReportedAtEveryLevel() {
         MigrationExtension ext = new MigrationExtension(() -> List.of(
-                new FakeMigrator("flyway", new MigrationResult(0, "(none)", true), List.of("classpath:db/migration"))));
+                new FakeMigrator("vdsmlt", new MigrationResult(0, "(none)", true), List.of("classpath:db/migration"))));
         ext.configure(MapConfig.of(Map.of("vidocq.pool.url", "jdbc:h2:mem:x")));
         ext.beforeStart(null);
         RecordedSection section = new RecordedSection();
 
         ext.contribute(new ReportContext(Verbosity.OFF), section);
 
-        assertEquals("flyway: default not migrated", section.summary);
+        assertEquals("vdsmlt: default not migrated", section.summary);
         assertEquals(List.of(new RecordedSection.Anomaly("VIDOCQ-MIG-001",
                 "datasource default: no migration found in [classpath:db/migration] and none in its schema history;"
                         + " the schema was not migrated",
@@ -241,7 +241,7 @@ class MigrationExtensionTest {
     @Test
     void aNamedDatasourceThatFoundNothingNamesItsOwnKey() {
         MigrationExtension ext = new MigrationExtension(() -> List.of(
-                new FakeMigrator("flyway", new MigrationResult(0, "(none)", true), List.of("classpath:db/migration"))));
+                new FakeMigrator("vdsmlt", new MigrationResult(0, "(none)", true), List.of("classpath:db/migration"))));
         ext.configure(MapConfig.of(Map.of(
                 "vidocq.pool.audit.url", "jdbc:h2:mem:audit",
                 "vidocq.migration.audit.locations", "classpath:db/audit")));
@@ -260,14 +260,14 @@ class MigrationExtensionTest {
     @Test
     void aMigratedDatasourceIsSummarisedThenDetailed() {
         MigrationExtension ext = new MigrationExtension(() -> List.of(
-                new FakeMigrator("flyway", new MigrationResult(2, "2", false), List.of("classpath:db/migration"))));
+                new FakeMigrator("vdsmlt", new MigrationResult(2, "2", false), List.of("classpath:db/migration"))));
         ext.configure(MapConfig.of(Map.of("vidocq.pool.url", "jdbc:h2:mem:x")));
         ext.beforeStart(null);
         RecordedSection section = new RecordedSection();
 
         ext.contribute(new ReportContext(Verbosity.DETAILED), section);
 
-        assertEquals("flyway: default 2 applied, version 2", section.summary);
+        assertEquals("vdsmlt: default 2 applied, version 2", section.summary);
         assertEquals(List.of("default=[2 applied, version 2]", "default locations=[classpath:db/migration]"),
                 section.rows);
         assertTrue(section.anomalies.isEmpty());
@@ -302,7 +302,7 @@ class MigrationExtensionTest {
                 "vidocq.pool.audit.url", "jdbc:h2:mem:audit",
                 "vidocq.migration.audit.locations", "classpath:db/audit"));
         assertTrue(MigrationExtension.buildTargets(MapConfig.of(pools)).stream()
-                .allMatch(MigrationTarget::cleanDisabled), "disabled by default, as Flyway's own");
+                .allMatch(MigrationTarget::cleanDisabled), "disabled by default, as every backend's own");
         pools.put("vidocq.migration.cleanDisabled", "yes");
         pools.put("vidocq.migration.audit.cleanDisabled", " False ");
         var targets = MigrationExtension.buildTargets(MapConfig.of(pools));
@@ -332,7 +332,7 @@ class MigrationExtensionTest {
 
     @Test
     void anInvalidTableNameStopsTheStart() {
-        MigrationExtension ext = new MigrationExtension(() -> List.of(new FakeMigrator("flyway")));
+        MigrationExtension ext = new MigrationExtension(() -> List.of(new FakeMigrator("vdsmlt")));
         var config = MapConfig.of(Map.of("vidocq.pool.url", "jdbc:h2:mem:def", "vidocq.migration.table", "drop table x;--"));
 
         var e = assertThrows(IllegalStateException.class, () -> ext.configure(config));
@@ -342,7 +342,7 @@ class MigrationExtensionTest {
 
     @Test
     void anInvalidTableNameOfANamedDatasourceNamesItsKey() {
-        MigrationExtension ext = new MigrationExtension(() -> List.of(new FakeMigrator("flyway")));
+        MigrationExtension ext = new MigrationExtension(() -> List.of(new FakeMigrator("vdsmlt")));
         var config = MapConfig.of(Map.of("vidocq.pool.audit.url", "jdbc:h2:mem:audit",
                 "vidocq.migration.audit.locations", "classpath:db/audit",
                 "vidocq.migration.audit.table", "a.b.c"));
@@ -489,7 +489,7 @@ class MigrationExtensionTest {
             available.addAll(List.of(versions));
         }
 
-        @Override public String engine() { return "flyway"; }
+        @Override public String engine() { return "vdsmlt"; }
 
         @Override public MigrationResult migrate(MigrationTarget target) {
             lastPassword = target.password();

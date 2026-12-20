@@ -153,9 +153,7 @@
                          enough. vidocq-runtime-devservices-junit and vidocq-runtime-devservice-postgres
                          are test-scope dependencies this module's module-info.java does not `requires`,
                          so they land on the class path (the unnamed module) where ServiceLoader finds the
-                         listener's META-INF/services entry, exactly as the design requires. Contrast
-                         vidocq-runtime-flyway-migration-extension, whose own useModulePath=false is for an
-                         unrelated reason. -->
+                         listener's META-INF/services entry, exactly as the design requires. -->
                     <systemPropertyVariables>
                         <!-- DevServicesTestHostIT boots in a dev launch, dev console on a free port of its
                              own — never 8888, its default. -->

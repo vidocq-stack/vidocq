@@ -41,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class VidocqCheckModuleInfoMojoTest {
 
-    private static final Set<Requirement> FLYWAY = Set.of(Requirement.opens("db.migration", "Flyway"));
+    private static final Set<Requirement> VDSMLT = Set.of(Requirement.opens("db.migration", "VDSMLT"));
 
     @Test
     void aModuleInfoSourceIsFoundInTheCompileSourceRoots(@TempDir Path dir) throws IOException {
@@ -57,7 +57,7 @@ class VidocqCheckModuleInfoMojoTest {
 
     @Test
     void withAModuleInfoSourceButNoClassTheCompilationIsBlamed() {
-        List<String> issues = VidocqCheckModuleInfoMojo.uncompiledIssues(FLYWAY, true);
+        List<String> issues = VidocqCheckModuleInfoMojo.uncompiledIssues(VDSMLT, true);
 
         assertTrue(issues.isEmpty(), issues.toString());
         assertTrue(VidocqCheckModuleInfoMojo.UNCOMPILED.contains("compil"), VidocqCheckModuleInfoMojo.UNCOMPILED);
@@ -67,7 +67,7 @@ class VidocqCheckModuleInfoMojoTest {
 
     @Test
     void withoutAModuleInfoSourceTheDirectivesAreAskedForInPlainWords() {
-        List<String> issues = VidocqCheckModuleInfoMojo.uncompiledIssues(FLYWAY, false);
+        List<String> issues = VidocqCheckModuleInfoMojo.uncompiledIssues(VDSMLT, false);
 
         assertTrue(issues.getFirst().contains("no module-info.java"), issues.toString());
         assertTrue(issues.getFirst().contains("Java module"), issues.toString());

@@ -147,7 +147,7 @@ public class VidocqJlinkMojo extends AbstractMojo {
     /**
      * Give the automatic modules of the dependencies their module descriptor before staging, as
      * {@code vauban:modularize} does in its {@code all-automatic} mode (default: true). jlink refuses an automatic
-     * module, and Flyway or a JDBC driver are one: without it, every image with them needed a hand-run
+     * module, and a JDBC driver is one: without it, every image with them needed a hand-run
      * {@code vauban:modularize} (BUG-20261030-17). Skipped when the project ran {@code vauban:modularize} itself.
      */
     @Parameter(defaultValue = "true", property = "vidocq.jlink.modularize")

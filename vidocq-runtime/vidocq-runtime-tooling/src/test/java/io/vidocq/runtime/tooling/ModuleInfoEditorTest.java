@@ -224,18 +224,18 @@ class ModuleInfoEditorTest {
 
     @Test
     void anExtensionAddsItsRequiresButNoOpensToAnOpenModule() {
-        var result = ModuleInfoEditor.add(OPEN, "migration-flyway",
-                List.of("requires org.flywaydb.core", "opens db.migration"));
+        var result = ModuleInfoEditor.add(OPEN, "migration-vdsmlt",
+                List.of("requires io.vidocq.runtime.extensions.essentials.migration.vdsmlt", "opens db.migration"));
 
         assertTrue(result.changed());
-        assertTrue(result.source().contains("requires org.flywaydb.core; // vidocq:migration-flyway"), result.source());
+        assertTrue(result.source().contains("requires io.vidocq.runtime.extensions.essentials.migration.vdsmlt; // vidocq:migration-vdsmlt"), result.source());
         assertFalse(result.source().contains("opens "), result.source());
     }
 
     @Test
     void anOpenModuleNeedsNoOpensAndIsNeverGivenOne() {
-        assertEquals(List.of("requires org.flywaydb.core"), ModuleInfoEditor.missing(OPEN,
-                List.of("opens db.migration", "requires org.flywaydb.core", "requires jakarta.ws.rs")));
+        assertEquals(List.of("requires io.vidocq.runtime.extensions.essentials.migration.vdsmlt"), ModuleInfoEditor.missing(OPEN,
+                List.of("opens db.migration", "requires io.vidocq.runtime.extensions.essentials.migration.vdsmlt", "requires jakarta.ws.rs")));
         assertEquals(OPEN, ModuleInfoEditor.openForReflection(OPEN, List.of("com.acme.todo.book")));
     }
 

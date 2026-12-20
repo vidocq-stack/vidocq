@@ -37,7 +37,7 @@ class ModuleRequirementsParsingTest {
 
     private static final Set<Requirement> REQUIRED = Set.of(
             Requirement.requires("java.sql", "holder implements javax.sql.DataSource"),
-            Requirement.opens("db.migration", "Flyway scans classpath migrations"));
+            Requirement.opens("db.migration", "a migration tool scans classpath migrations"));
 
     @Test
     void reportsMissingRequiresAgainstCompiledDescriptor() {
@@ -84,14 +84,14 @@ class ModuleRequirementsParsingTest {
         p.setProperty("requires", "java.sql, io.vidocq.runtime.extensions.essentials.migration");
         p.setProperty("opens", "db.migration");
         p.setProperty("reason.java.sql", "holder implements javax.sql.DataSource");
-        p.setProperty("reason.db.migration", "Flyway scans classpath migrations");
+        p.setProperty("reason.db.migration", "a migration tool scans classpath migrations");
 
         Set<Requirement> reqs = ModuleRequirementsDescriptor.parse(p);
 
         assertTrue(reqs.contains(Requirement.requires("java.sql", "holder implements javax.sql.DataSource")));
         assertTrue(reqs.contains(Requirement.requires(
                 "io.vidocq.runtime.extensions.essentials.migration", "")));
-        assertTrue(reqs.contains(Requirement.opens("db.migration", "Flyway scans classpath migrations")));
+        assertTrue(reqs.contains(Requirement.opens("db.migration", "a migration tool scans classpath migrations")));
     }
 
     @Test

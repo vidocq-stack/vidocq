@@ -48,7 +48,7 @@ import java.util.stream.Collectors;
 /**
  * Applies schema migrations at boot. Priority 150 — after the Chappe transport (100), before the
  * Mansart pool (200) — so the schema is ready before anything connects. Migrates from the
- * {@code vidocq.pool[.<name>].url|username|password} coordinates directly (a backend such as Flyway manages
+ * {@code vidocq.pool[.<name>].url|username|password} coordinates directly (a backend manages
  * its own connection), so it needs no runtime {@link javax.sql.DataSource} and is decoupled from
  * mansart-pool. The {@code @Default} datasource is migrated whenever {@code vidocq.pool.url} is set;
  * a named datasource is migrated only when it sets {@code vidocq.migration.<name>.locations}.
@@ -563,7 +563,7 @@ public final class MigrationExtension implements VidocqExtension, StartupReportC
     static SchemaMigrator select(List<SchemaMigrator> found, Optional<String> engine) {
         if (found.isEmpty()) {
             throw new IllegalStateException("vidocq.migration: migrations configured but no SchemaMigrator "
-                    + "backend on the path — add the migration-flyway extension");
+                    + "backend on the path — add the migration-vdsmlt extension");
         }
         if (found.size() == 1) {
             return found.get(0);

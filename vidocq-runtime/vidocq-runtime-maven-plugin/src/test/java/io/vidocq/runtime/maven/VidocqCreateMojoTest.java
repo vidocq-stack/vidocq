@@ -81,7 +81,7 @@ class VidocqCreateMojoTest {
 
     @Test
     void openModuleWritesAnOpenModule() throws Exception {
-        VidocqCreateMojo mojo = create(dir, "demo", "com.acme", null, "migration-flyway", false);
+        VidocqCreateMojo mojo = create(dir, "demo", "com.acme", null, "migration-vdsmlt", false);
         set(mojo, "openModule", true);
         mojo.execute();
 

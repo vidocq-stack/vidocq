@@ -228,11 +228,11 @@ class MigrationLivePanelTest {
 
     @Test
     void aBackendThatCannotCleanOrListSaysSo() {
-        booted(new FakeMigrator("flyway"), Map.of(
+        booted(new FakeMigrator("vdsmlt"), Map.of(
                 "vidocq.pool.url", "jdbc:h2:mem:def", "vidocq.migration.cleanDisabled", "false"));
         RecordingSample group = sampled().groups().get("default");
-        assertEquals("flyway cannot list the migrations", group.text("applied"));
-        assertEquals("default: flyway cannot clean a schema, nothing dropped", run("clean-and-migrate", "default"));
+        assertEquals("vdsmlt cannot list the migrations", group.text("applied"));
+        assertEquals("default: vdsmlt cannot clean a schema, nothing dropped", run("clean-and-migrate", "default"));
     }
 
     @Test
@@ -319,7 +319,7 @@ class MigrationLivePanelTest {
             available.addAll(List.of(versions));
         }
 
-        @Override public String engine() { return "flyway"; }
+        @Override public String engine() { return "vdsmlt"; }
 
         @Override public MigrationResult migrate(MigrationTarget target) {
             lastPassword = target.password();

@@ -39,7 +39,7 @@ class VidocqCompleteModuleInfoMojoTest {
     @Test
     void injectsMissingOpensBeforeClosingBrace() {
         List<String> add = VidocqCompleteModuleInfoMojo.directivesToAdd(
-                MODULE_INFO, List.of(Requirement.opens("db.migration", "Flyway")));
+                MODULE_INFO, List.of(Requirement.opens("db.migration", "VDSMLT")));
         assertEquals(List.of("opens db.migration;"), add);
 
         String updated = VidocqCompleteModuleInfoMojo.inject(MODULE_INFO, add);
@@ -56,12 +56,12 @@ class VidocqCompleteModuleInfoMojoTest {
     @Test
     void isIdempotent() {
         List<String> add = VidocqCompleteModuleInfoMojo.directivesToAdd(
-                MODULE_INFO, List.of(Requirement.opens("db.migration", "Flyway")));
+                MODULE_INFO, List.of(Requirement.opens("db.migration", "VDSMLT")));
         String once = VidocqCompleteModuleInfoMojo.inject(MODULE_INFO, add);
 
         // second pass: the directive is now declared, so nothing more to add
         List<String> again = VidocqCompleteModuleInfoMojo.directivesToAdd(
-                once, List.of(Requirement.opens("db.migration", "Flyway")));
+                once, List.of(Requirement.opens("db.migration", "VDSMLT")));
         assertTrue(again.isEmpty(), "already-declared opens must not be re-added:\n" + once);
     }
 

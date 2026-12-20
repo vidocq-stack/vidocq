@@ -456,20 +456,20 @@ class ExtensionEditorTest {
     }
 
     /**
-     * Flyway reads its migrations from the {@code db.migration} package: once the project has one, adding the
+     * VDSMLT reads its migrations from the {@code db.migration} package: once the project has one, adding the
      * extension opens it, which {@code vidocq:check-module-info} asks for (BUG-20261030-11).
      */
     @Test
-    void addingFlywayOpensTheMigrationPackageWhenItHoldsAMigration() throws IOException {
+    void addingVDSMLTOpensTheMigrationPackageWhenItHoldsAMigration() throws IOException {
         writePom("");
         writeModuleInfo();
         Path migration = project.resolve("src/main/resources/db/migration/V1__init.sql");
         Files.createDirectories(migration.getParent());
         Files.writeString(migration, "create table book (id bigint primary key);\n");
 
-        edit(List.of("migration-flyway"), true);
+        edit(List.of("migration-vdsmlt"), true);
 
-        assertTrue(Files.readString(moduleInfo()).contains("opens db.migration; // vidocq:migration-flyway"),
+        assertTrue(Files.readString(moduleInfo()).contains("opens db.migration; // vidocq:migration-vdsmlt"),
                 Files.readString(moduleInfo()));
     }
 
@@ -479,13 +479,13 @@ class ExtensionEditorTest {
      * second {@code extension add} once the first script is written (BUG-20261031-03).
      */
     @Test
-    void addingFlywayWithoutMigrationCreatesTheFolderAndOpensIt() throws IOException {
+    void addingVDSMLTWithoutMigrationCreatesTheFolderAndOpensIt() throws IOException {
         writePom("");
         writeModuleInfo();
 
-        edit(List.of("migration-flyway"), true);
+        edit(List.of("migration-vdsmlt"), true);
 
-        assertTrue(Files.readString(moduleInfo()).contains("opens db.migration; // vidocq:migration-flyway"),
+        assertTrue(Files.readString(moduleInfo()).contains("opens db.migration; // vidocq:migration-vdsmlt"),
                 Files.readString(moduleInfo()));
         assertTrue(Files.isRegularFile(project.resolve("src/main/resources/db/migration/README.md")));
         assertFalse(reporter.lines.stream().anyMatch(l -> l.startsWith("warning: ")), reporter.lines.toString());
@@ -602,17 +602,17 @@ class ExtensionEditorTest {
                 reporter.lines.toString());
     }
 
-    /** An open module opens every package: Flyway's folder is created, and nothing claims an opens line. */
+    /** An open module opens every package: VDSMLT's folder is created, and nothing claims an opens line. */
     @Test
-    void addingFlywayToAnOpenModuleWritesNoOpensAndSaysNone() throws IOException {
+    void addingVDSMLTToAnOpenModuleWritesNoOpensAndSaysNone() throws IOException {
         writePom("");
         Files.createDirectories(moduleInfo().getParent());
         Files.writeString(moduleInfo(), "open module com.acme.demo {\n}\n");
 
-        edit(List.of("migration-flyway"), true);
+        edit(List.of("migration-vdsmlt"), true);
 
         String source = Files.readString(moduleInfo());
-        assertTrue(source.contains("// vidocq:migration-flyway"), source);
+        assertTrue(source.contains("// vidocq:migration-vdsmlt"), source);
         assertFalse(source.contains("opens "), source);
         assertTrue(Files.isRegularFile(project.resolve("src/main/resources/db/migration/README.md")));
         assertFalse(Files.readString(project.resolve("src/main/resources/db/migration/README.md")).contains("opens"));
@@ -622,57 +622,42 @@ class ExtensionEditorTest {
 
     /** A folder that already holds a migration keeps it as it is: no README is added next to the scripts. */
     @Test
-    void addingFlywayLeavesAFolderWithMigrationsAsItIs() throws IOException {
+    void addingVDSMLTLeavesAFolderWithMigrationsAsItIs() throws IOException {
         writePom("");
         writeModuleInfo();
         Path migration = project.resolve("src/main/resources/db/migration/V1__init.sql");
         Files.createDirectories(migration.getParent());
         Files.writeString(migration, "create table book (id bigint primary key);\n");
 
-        edit(List.of("migration-flyway"), true);
+        edit(List.of("migration-vdsmlt"), true);
 
         assertFalse(Files.exists(migration.resolveSibling("README.md")));
     }
 
-    /** What adding Flyway made goes with it: the README nobody changed, and the folders it leaves empty. */
+    /** What adding VDSMLT made goes with it: the README nobody changed, and the folders it leaves empty. */
     @Test
-    void removingFlywayRemovesTheFolderItMade() throws IOException {
+    void removingVDSMLTRemovesTheFolderItMade() throws IOException {
         writePom("");
         writeModuleInfo();
-        edit(List.of("migration-flyway"), true);
+        edit(List.of("migration-vdsmlt"), true);
 
-        edit(List.of("migration-flyway"), false);
+        edit(List.of("migration-vdsmlt"), false);
 
         assertFalse(Files.exists(project.resolve("src/main/resources/db")));
         assertTrue(reporter.lines.stream().anyMatch(l -> l.startsWith("success: Removed src/main/resources/db/migration")),
                 reporter.lines.toString());
     }
 
-    /** The README of a project made before the extension had its present id, or whose module is open. */
-    @Test
-    void removingFlywayKnowsEachReadmeItWrote() throws IOException {
-        writePom("");
-        Files.createDirectories(moduleInfo().getParent());
-        Files.writeString(moduleInfo(), "open module com.acme.demo {\n}\n");
-        edit(List.of("migration-flyway"), true);
-        Path readme = project.resolve("src/main/resources/db/migration/README.md");
-        Files.writeString(readme, Files.readString(readme).replace("`migration-flyway`", "`flyway-migration`"));
-
-        edit(List.of("migration-flyway"), false);
-
-        assertFalse(Files.exists(readme.getParent()));
-    }
-
     /** A script is the application's: it stays, and the output says that nothing reads it any more. */
     @Test
-    void removingFlywayKeepsTheMigrationsOfTheApplication() throws IOException {
+    void removingVDSMLTKeepsTheMigrationsOfTheApplication() throws IOException {
         writePom("");
         writeModuleInfo();
-        edit(List.of("migration-flyway"), true);
+        edit(List.of("migration-vdsmlt"), true);
         Path folder = project.resolve("src/main/resources/db/migration");
         Files.writeString(folder.resolve("V1__init.sql"), "create table book (id bigint primary key);\n");
 
-        edit(List.of("migration-flyway"), false);
+        edit(List.of("migration-vdsmlt"), false);
 
         assertTrue(Files.isRegularFile(folder.resolve("V1__init.sql")));
         assertFalse(Files.exists(folder.resolve("README.md")), "the one the extension wrote");
@@ -683,27 +668,27 @@ class ExtensionEditorTest {
     }
 
     @Test
-    void removingFlywayKeepsAReadmeThatWasChanged() throws IOException {
+    void removingVDSMLTKeepsAReadmeThatWasChanged() throws IOException {
         writePom("");
         writeModuleInfo();
-        edit(List.of("migration-flyway"), true);
+        edit(List.of("migration-vdsmlt"), true);
         Path readme = project.resolve("src/main/resources/db/migration/README.md");
         Files.writeString(readme, "# Our conventions\n");
 
-        edit(List.of("migration-flyway"), false);
+        edit(List.of("migration-vdsmlt"), false);
 
         assertEquals("# Our conventions\n", Files.readString(readme));
     }
 
     /** The JVM refuses a module that opens a package without a file: a hand-written {@code opens} keeps the README. */
     @Test
-    void removingFlywayKeepsThePackageTheModuleStillOpens() throws IOException {
+    void removingVDSMLTKeepsThePackageTheModuleStillOpens() throws IOException {
         writePom("");
         Files.createDirectories(moduleInfo().getParent());
         Files.writeString(moduleInfo(), "module com.acme.demo {\n    opens db.migration;\n}\n");
-        edit(List.of("migration-flyway"), true);
+        edit(List.of("migration-vdsmlt"), true);
 
-        edit(List.of("migration-flyway"), false);
+        edit(List.of("migration-vdsmlt"), false);
 
         assertTrue(Files.readString(moduleInfo()).contains("opens db.migration;"), Files.readString(moduleInfo()));
         assertTrue(Files.isRegularFile(project.resolve("src/main/resources/db/migration/README.md")));

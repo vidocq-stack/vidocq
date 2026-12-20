@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /**
- * One datasource to migrate. {@code locations} are where the backend reads its migrations (Flyway
+ * One datasource to migrate. {@code locations} are where the backend reads its migrations (VDSMLT
  * locations); an empty list means "use the backend default".
  *
  * <p>It carries the datasource's password for the backend to connect with: {@link #toString()} masks it, and nothing

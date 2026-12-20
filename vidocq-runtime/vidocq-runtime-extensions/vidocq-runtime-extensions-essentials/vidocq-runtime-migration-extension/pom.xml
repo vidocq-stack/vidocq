@@ -30,7 +30,7 @@
     <artifactId>vidocq-runtime-migration-extension</artifactId>
     <name>Vidocq :: Core Extensions :: Schema Migration SPI</name>
     <description>Zero-dep SchemaMigrator SPI + the runner extension that applies migrations at boot from
-        vidocq.pool[.&lt;name&gt;].* coordinates. Each backend (Flyway) is a separate opt-in module.</description>
+        vidocq.pool[.&lt;name&gt;].* coordinates. The backend (VDSMLT) is a separate opt-in module.</description>
     <dependencies>
         <!-- The tests read real configurations: Ravel's implementation of MicroProfile Config. -->
         <dependency>

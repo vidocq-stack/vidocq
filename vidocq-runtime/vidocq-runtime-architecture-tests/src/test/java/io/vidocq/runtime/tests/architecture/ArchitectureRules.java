@@ -150,10 +150,6 @@ final class ArchitectureRules {
                     + ": the handler class of a mount named by vidocq.http.mount.<name>.*"),
             Map.entry("io.vidocq.runtime.extensions.essentials.devconsole.JvmPanel", BY_NAME
                     + " (com.sun.management, an optional JDK module)"),
-            Map.entry("io.vidocq.runtime.extensions.essentials.migration.flyway.ApplicationLayerMigrations",
-                    "finds the migrations in the application's own module layer, where Flyway's class-path scanner"
-                            + " finds nothing (vidocq#96); it loads each candidate by name to keep the concrete"
-                            + " JavaMigration classes"),
             Map.entry("io.vidocq.runtime.extensions.microprofile.humboldt.HumboldtExtension", OPTIONAL_CLASS
                     + ": MicroProfile Config, read by reflection when it is on the module path"),
             Map.entry("io.vidocq.runtime.extensions.jakartaee.web.mansart.data.RepositoryReader", CONTAINER_TYPES),

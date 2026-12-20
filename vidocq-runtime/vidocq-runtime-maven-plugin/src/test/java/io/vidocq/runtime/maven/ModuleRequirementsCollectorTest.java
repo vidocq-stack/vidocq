@@ -50,12 +50,12 @@ class ModuleRequirementsCollectorTest {
     void opensAppliesOnlyWhenTheModuleContainsThePackage(@TempDir Path out) throws Exception {
         Files.createDirectories(out.resolve("db").resolve("migration"));
         Set<Requirement> required = new LinkedHashSet<>(List.of(
-                Requirement.opens("db.migration", "Flyway"),
+                Requirement.opens("db.migration", "VDSMLT"),
                 Requirement.opens("absent.pkg", "x")));
 
         Set<Requirement> applicable = ModuleRequirementsCollector.applicableTo(required, out.toFile());
 
-        assertTrue(applicable.contains(Requirement.opens("db.migration", "Flyway")),
+        assertTrue(applicable.contains(Requirement.opens("db.migration", "VDSMLT")),
                 "an opens applies when the module has the package");
         assertFalse(applicable.contains(Requirement.opens("absent.pkg", "x")),
                 "an opens for a package the module lacks must be dropped (e.g. an extension that "
@@ -63,7 +63,7 @@ class ModuleRequirementsCollectorTest {
     }
 
     /**
-     * Flyway reads {@code db/migration} and every folder below it: in a jlink image the module must open
+     * VDSMLT reads {@code db/migration} and every folder below it: in a jlink image the module must open
      * {@code db.migration.v2} too, or its scripts are not found (BUG-20261115-06, the tutorial session).
      * An empty folder is no package and needs no {@code opens}.
      */
@@ -76,7 +76,7 @@ class ModuleRequirementsCollectorTest {
         Files.createDirectories(migration.resolve("empty"));
 
         Set<Requirement> applicable = ModuleRequirementsCollector.applicableTo(
-                Set.of(Requirement.opens("db.migration", "Flyway reads its scripts there")), out.toFile());
+                Set.of(Requirement.opens("db.migration", "VDSMLT reads its scripts there")), out.toFile());
 
         assertEquals(List.of("db.migration", "db.migration.v2"),
                 applicable.stream().map(Requirement::name).sorted().toList());
@@ -85,10 +85,10 @@ class ModuleRequirementsCollectorTest {
     /** The folder the catalog names for a migration backend is a package the application opens. */
     @Test
     void catalogResourcePackagesAreCollectedAsOpens(@TempDir Path empty) {
-        Artifact flyway = artifact("io.vidocq.runtime.extensions.essentials",
-                "vidocq-runtime-flyway-migration-extension", empty);
+        Artifact vdsmlt = artifact("io.vidocq.runtime.extensions.essentials",
+                "vidocq-runtime-vdsmlt-migration-extension", empty);
 
-        Set<Requirement> collected = ModuleRequirementsCollector.collect(Set.of(flyway), new SystemStreamLog());
+        Set<Requirement> collected = ModuleRequirementsCollector.collect(Set.of(vdsmlt), new SystemStreamLog());
 
         assertTrue(collected.stream().anyMatch(r -> r.kind() == Requirement.Kind.OPENS
                 && "db.migration".equals(r.name())), collected::toString);
@@ -99,21 +99,12 @@ class ModuleRequirementsCollectorTest {
      * whose backend reads another folder keeps its scripts without opening {@code db.migration} (BUG-20261205-24).
      */
     @Test
-    void onlyFlywayAsksForTheFolderFlywayReads() {
-        Artifact migration = extension("vidocq-runtime-migration-extension");
-        Artifact flyway = extension("vidocq-runtime-flyway-migration-extension");
-
-        assertEquals(List.of("db.migration"), opens(Set.of(migration, flyway)));
-        assertEquals(List.of(), opens(Set.of(migration)));
-    }
-
-    /** VDSMLT reads the same folder as Flyway, and says so itself: the application opens it for either. */
-    @Test
-    void vdsmltAsksForTheFolderItReads() {
+    void onlyVdsmltAsksForTheFolderVdsmltReads() {
         Artifact migration = extension("vidocq-runtime-migration-extension");
         Artifact vdsmlt = extension("vidocq-runtime-vdsmlt-migration-extension");
 
         assertEquals(List.of("db.migration"), opens(Set.of(migration, vdsmlt)));
+        assertEquals(List.of(), opens(Set.of(migration)));
     }
 
     private static List<String> opens(Set<Artifact> artifacts) {

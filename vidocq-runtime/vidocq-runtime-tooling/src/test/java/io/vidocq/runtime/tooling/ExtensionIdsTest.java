@@ -51,7 +51,6 @@ class ExtensionIdsTest {
             "jwt-cervantes", "cervantes-jwt",
             "metrics-dirac", "dirac-metrics",
             "migration", "migration",
-            "migration-flyway", "flyway-migration",
             "migration-vdsmlt", "migration-vdsmlt",
             "naming", "naming",
             "openapi-grimm", "grimm-openapi",

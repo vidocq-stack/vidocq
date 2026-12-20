@@ -38,7 +38,7 @@ public class RequirementCheckTestProcessor extends AbstractProcessor {
 
     static final Set<Requirement> REQUIRED = Set.of(
             Requirement.requires("java.sql", "the generated @Named DataSource holder implements javax.sql.DataSource"),
-            Requirement.opens("db.migration", "Flyway scans classpath migrations"));
+            Requirement.opens("db.migration", "a migration tool scans classpath migrations"));
 
     private boolean done;
 

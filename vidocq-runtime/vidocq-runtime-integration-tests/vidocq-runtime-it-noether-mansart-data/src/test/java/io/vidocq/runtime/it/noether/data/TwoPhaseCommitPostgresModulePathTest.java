@@ -243,7 +243,7 @@ class TwoPhaseCommitPostgresModulePathTest {
     /**
      * Why Docker cannot be used here, or {@code null} when it can. {@code isDockerAvailable()} starts Testcontainers'
      * resource reaper on the way and may throw instead of returning {@code false} (see
-     * {@code FlywaySchemaMigratorPostgresIT}): whatever it throws means no usable Docker.
+     * {@code VdsmltSchemaMigratorPostgresIT}): whatever it throws means no usable Docker.
      */
     private static String dockerProblem() {
         try {

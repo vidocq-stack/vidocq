@@ -252,6 +252,19 @@ class KnownExtensionsTest {
                 e.getMessage());
     }
 
+    /** The Flyway extension was removed: its ids, current and former, name what to add instead. */
+    @Test
+    void theIdsOfTheRemovedFlywayExtensionNameVdsmlt() {
+        for (String removed : List.of("migration-flyway", "flyway-migration")) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                    () -> KnownExtensions.resolve(removed));
+
+            assertTrue(e.getMessage().startsWith("not in the Vidocq catalog. Did you mean: "), e.getMessage());
+            assertTrue(e.getMessage().contains("migration-vdsmlt"), e.getMessage());
+            assertFalse(KnownExtensions.isKnown(removed));
+        }
+    }
+
     @Test
     void aTypoInAShortIdNamesTheIdItWasMeantToBe() {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,

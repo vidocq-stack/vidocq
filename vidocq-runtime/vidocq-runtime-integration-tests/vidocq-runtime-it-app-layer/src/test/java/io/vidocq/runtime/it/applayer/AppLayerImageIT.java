@@ -62,7 +62,7 @@ class AppLayerImageIT {
         // A library finds the application's resource, which no package holds, in the image (Foy#96).
         assertTrue(out.contains("LOOKUP-FOUND jrt:/"), "the library sees the application's resource:\n" + out);
         // An image has no directory entry: a library lists a directory of the application from its modules
-        // (BUG-20261115-02, Flyway found no migration).
+        // (BUG-20261115-02, the migration tool found no migration).
         assertTrue(out.contains("LIST-HOME [META-INF/acme/index.html]"), "a directory of the application:\n" + out);
         assertTrue(out.contains("SQL-OK"), "a JDK module only a library requires is resolved (vidocq#254):\n" + out);
         assertTrue(out.contains("anomalies   none"), out);

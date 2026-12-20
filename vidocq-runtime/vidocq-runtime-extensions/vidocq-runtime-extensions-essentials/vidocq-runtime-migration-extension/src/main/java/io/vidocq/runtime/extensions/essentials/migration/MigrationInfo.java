@@ -41,7 +41,7 @@ public record MigrationInfo(List<Migration> applied, List<Migration> pending) {
      * One migration, in words the page shows as they are.
      *
      * @param version     its version, such as {@code 3}, or its id for a backend whose migrations have no version;
-     *                    empty for a Flyway repeatable migration
+     *                    empty for a migration that has neither
      * @param description what it does, such as {@code create widget}
      * @param type        its kind, such as {@code SQL}, {@code JDBC} or {@code changeset}
      * @param installedOn when it was applied, ISO-8601, or empty for one still to run
