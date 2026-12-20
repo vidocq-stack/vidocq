@@ -35,10 +35,10 @@ class ParsedJwtTest {
 
     private static final String RAW = "aGVhZGVy.cGF5bG9hZA.c2ln";
     private static final JsonObject HEADER = Json.createObjectBuilder().add("alg", "RS256").build();
-    private static final JsonObject CLAIMS = Json.createObjectBuilder().add("sub", "alice").build();
+    private static final String PAYLOAD = "cGF5bG9hZA";
 
     private static ParsedJwt parsed(String signature) {
-        return new ParsedJwt(HEADER, CLAIMS, "aGVhZGVy.cGF5bG9hZA".getBytes(StandardCharsets.US_ASCII),
+        return new ParsedJwt(HEADER, PAYLOAD,"aGVhZGVy.cGF5bG9hZA".getBytes(StandardCharsets.US_ASCII),
                 signature.getBytes(StandardCharsets.US_ASCII), RAW);
     }
 
@@ -56,10 +56,11 @@ class ParsedJwtTest {
         byte[] input = base.signingInput();
         byte[] signature = base.signature();
         assertNotEquals(base, parsed("other"));
-        assertNotEquals(base, new ParsedJwt(CLAIMS, CLAIMS, input, signature, RAW));
-        assertNotEquals(base, new ParsedJwt(HEADER, HEADER, input, signature, RAW));
-        assertNotEquals(base, new ParsedJwt(HEADER, CLAIMS, signature, signature, RAW));
-        assertNotEquals(base, new ParsedJwt(HEADER, CLAIMS, input, signature, "other.raw.token"));
+        JsonObject otherHeader = Json.createObjectBuilder().add("alg", "ES256").build();
+        assertNotEquals(base, new ParsedJwt(otherHeader, PAYLOAD, input, signature, RAW));
+        assertNotEquals(base, new ParsedJwt(HEADER, "b3RoZXI", input, signature, RAW));
+        assertNotEquals(base, new ParsedJwt(HEADER, PAYLOAD, signature, signature, RAW));
+        assertNotEquals(base, new ParsedJwt(HEADER, PAYLOAD, input, signature, "other.raw.token"));
     }
 
     @Test
@@ -67,6 +68,7 @@ class ParsedJwtTest {
         String text = parsed("sig").toString();
         assertTrue(text.contains("signature=3 bytes"), text);
         assertFalse(text.contains(RAW), text);
+        assertFalse(text.contains(PAYLOAD), text);
         assertFalse(text.contains("[B@"), text);
     }
 }

@@ -24,6 +24,7 @@ import io.vidocq.cervantes.api.JwtValidationException;
 import io.vidocq.cervantes.api.JwtValidator;
 import io.vidocq.cervantes.api.KeyResolver;
 import io.vidocq.cervantes.api.SignatureAlgorithm;
+import jakarta.json.JsonObject;
 import jakarta.json.JsonString;
 import jakarta.json.JsonValue;
 import org.eclipse.microprofile.jwt.JsonWebToken;
@@ -34,8 +35,9 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * {@link JwtValidator} Reference Implementation: parsing chain → key resolution →
- * signature check → validation of claims, then build the {@link JsonWebToken}.
+ * {@link JwtValidator} Reference Implementation: header parsing → algorithm allow-list → key resolution →
+ * signature check over the raw segments → payload parsing → validation of claims, then build the
+ * {@link JsonWebToken}. The payload is never parsed under a signature that does not hold.
  *
  * <p>Immutable and thread-safe (employees are unstated). {@link Clock} for injection
  * makes time-based validation testable.</p>
@@ -89,8 +91,10 @@ public final class DefaultJwtValidator implements JwtValidator {
             throw new JwtValidationException("invalid signature");
         }
 
-        claimsValidator.validate(jwt.claims(), config, clock);
-        return new DefaultJsonWebToken(jwt.claims(), jwt.rawToken());
+        // The payload is decoded and parsed only now, under a signature that holds.
+        JsonObject claims = parser.readClaims(jwt);
+        claimsValidator.validate(claims, config, clock);
+        return new DefaultJsonWebToken(claims, jwt.rawToken());
     }
 
     /**

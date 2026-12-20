@@ -107,7 +107,37 @@ class JwtRejectionPathsTest {
         assertTrue(rejection(validator, "a.b").contains("3 dot-separated parts"));
         assertTrue(rejection(validator, header + ".e30.").contains("unsigned"));
         assertTrue(rejection(validator, "@@@.e30.c2ln").contains("base64url in JWT header"));
-        assertTrue(rejection(validator, header + "." + b64("[1") + ".c2ln").contains("JSON in JWT payload"));
+    }
+
+    @Test
+    void aSignedPayloadThatIsNoJsonObject_isRejected() throws Exception {
+        String header = b64("{\"alg\":\"RS256\"}");
+        DefaultJwtValidator validator = rsaValidator();
+        String noJson = TestJwts.signSegments(header, b64("[1"), rsa.getPrivate(), SignatureAlgorithm.RS256);
+        String noBase64 = TestJwts.signSegments(header, "@@@", rsa.getPrivate(), SignatureAlgorithm.RS256);
+        assertEquals("invalid JSON in JWT payload", rejection(validator, noJson));
+        assertEquals("invalid base64url in JWT payload", rejection(validator, noBase64));
+    }
+
+    @Test
+    void aPayloadUnderABadSignature_isNeverParsed() {
+        DefaultJwtValidator validator = rsaValidator();
+        String header = b64("{\"alg\":\"RS256\"}");
+        String signature = B64URL.encodeToString(new byte[256]);
+        // Each payload makes the parser throw its own error: a refusal for the signature shows that it never ran.
+        String noJson = b64("[1");
+        String noBase64 = "@@@";
+        String deep = b64("[".repeat(100_000));
+        String huge = b64("{\"a\":\"" + "x".repeat(1 << 20) + "\"");
+        for (String payload : new String[] {noJson, noBase64, deep, huge}) {
+            assertEquals("invalid signature", rejection(validator, header + '.' + payload + '.' + signature));
+        }
+    }
+
+    @Test
+    void aPayloadUnderAnUnsupportedAlgorithm_isNeverParsed() {
+        String token = b64("{\"alg\":\"none\"}") + ".@@@.c2ln";
+        assertTrue(rejection(rsaValidator(), token).contains("unsupported or missing 'alg' header"));
     }
 
     @Test

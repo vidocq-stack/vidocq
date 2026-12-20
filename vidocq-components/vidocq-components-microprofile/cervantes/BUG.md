@@ -5,6 +5,41 @@ Entry format: `short id · date · symptom · minimal repro · cause hypothesis 
 
 ---
 
+## BUG-20261221-49 — The payload of a bearer token is parsed before its signature is checked
+
+- **Opening date**: 2026-12-21
+- **Status**: fixed 2026-12-21
+
+### Symptom
+
+Once a verification key is configured, `DefaultJwtValidator.validate` decoded the payload segment of any bearer token
+and ran it through the JSON parser before it checked the signature. A token nobody signed thus fed the JSON parser
+with any payload it liked: a payload that is no JSON was refused as `invalid JSON in JWT payload`, not as
+`invalid signature`. The same happened under an unsupported `alg`.
+
+### Minimal repro
+
+`JwtRejectionPathsTest.aPayloadUnderABadSignature_isNeverParsed`: header `{"alg":"RS256"}`, payload `[1` (or `@@@`,
+100 000 `[`, a 1 MiB string), a signature of 256 zero bytes. The refusal read `invalid JSON in JWT payload` (or
+`invalid base64url in JWT payload`), where `invalid signature` was expected.
+`aPayloadUnderAnUnsupportedAlgorithm_isNeverParsed`: `{"alg":"none"}` with payload `@@@` was refused for its
+payload, not for its algorithm.
+
+### Cause
+
+`JwtParser.parse` read the header and the payload JSON in one step, and `ParsedJwt` carried the parsed claims. The
+signature check needs neither: it covers the raw `header.payload` bytes.
+
+### Fix
+
+`JwtParser.parse` reads the header only (it names the algorithm and the key, and Champollion's nesting limit bounds
+it) and keeps the payload segment as it came; `ParsedJwt` holds that segment instead of the claims.
+`DefaultJwtValidator` checks the algorithm against the allow-list, resolves the key, verifies the signature, and only
+then calls `JwtParser.readClaims`, which decodes and parses the payload. Behaviour change: a token under a bad
+signature is refused as `invalid signature` whatever its payload holds.
+
+---
+
 ## BUG-20261212-02 — A JWKS endpoint that stalls its body freezes every validation
 
 - **Opening date**: 2026-12-12

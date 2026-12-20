@@ -52,7 +52,7 @@ class JwtParserTest {
 
         for (int i = 0; i < 5; i++) {
             ParsedJwt jwt = parser.parse(token());
-            assertEquals("alice", jwt.claims().getString("sub"));
+            assertEquals("alice", parser.readClaims(jwt).getString("sub"));
             assertEquals("RS256", jwt.header().getString("alg"));
         }
 
@@ -72,6 +72,20 @@ class JwtParserTest {
 
     @Test
     void theDefaultConstructor_resolvesTheProviderOnDemand() throws Exception {
-        assertEquals("alice", new JwtParser().parse(token()).claims().getString("sub"));
+        var parser = new JwtParser();
+        assertEquals("alice", parser.readClaims(parser.parse(token())).getString("sub"));
+    }
+
+    @Test
+    void parse_readsTheHeaderAndLeavesThePayloadUntouched() throws Exception {
+        String header = B64.encodeToString("{\"alg\":\"RS256\"}".getBytes(StandardCharsets.UTF_8));
+        var parser = new JwtParser();
+
+        ParsedJwt jwt = parser.parse(header + ".@@@.c2ln");
+
+        assertEquals("RS256", jwt.header().getString("alg"));
+        assertEquals("@@@", jwt.payload());
+        var thrown = assertThrows(JwtValidationException.class, () -> parser.readClaims(jwt));
+        assertEquals("invalid base64url in JWT payload", thrown.getMessage());
     }
 }

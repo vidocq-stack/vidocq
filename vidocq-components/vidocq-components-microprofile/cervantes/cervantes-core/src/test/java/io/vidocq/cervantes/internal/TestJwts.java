@@ -60,8 +60,12 @@ final class TestJwts {
 
     /** Forges a signed compact JWT. */
     static String sign(JsonObject header, JsonObject claims, PrivateKey key, SignatureAlgorithm alg) throws Exception {
-        String h = B64URL.encodeToString(toJsonBytes(header));
-        String p = B64URL.encodeToString(toJsonBytes(claims));
+        return signSegments(B64URL.encodeToString(toJsonBytes(header)), B64URL.encodeToString(toJsonBytes(claims)),
+                key, alg);
+    }
+
+    /** Signs the two given segments as they are, even when the payload segment is no base64url or no JSON. */
+    static String signSegments(String h, String p, PrivateKey key, SignatureAlgorithm alg) throws Exception {
         byte[] signingInput = (h + '.' + p).getBytes(StandardCharsets.US_ASCII);
 
         Signature signer = Signature.getInstance(alg.jcaName());

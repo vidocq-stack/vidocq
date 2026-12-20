@@ -33,9 +33,11 @@ import java.util.function.Supplier;
 /**
  * Decode a compact {@code header.payload.signature} JWT in {@link ParsedJwt}.
  *
- * <p>Decodage base64url (RFC 7515 §2, optional padding) then read JSON via JSON-P (Champollion).
- * Check the NI signature for claims — this is the role of {@link JwtSignatureVerifier} and
- * {@link JwtClaimsValidator}.</p>
+ * <p>Decodes base64url (RFC 7515 §2, optional padding) and reads JSON via JSON-P (Champollion), in two steps:
+ * {@link #parse(String)} reads the header only, which names the algorithm and the key, and keeps the payload
+ * segment as it came; {@link #readClaims(ParsedJwt)} reads the payload, once {@link JwtSignatureVerifier} has
+ * checked the signature over the raw segments. A token under a bad signature never reaches the JSON parser with
+ * its payload. The checks of the claims are the role of {@link JwtClaimsValidator}.</p>
  */
 final class JwtParser {
 
@@ -74,10 +76,17 @@ final class JwtParser {
             throw new JwtValidationException("unsigned token (empty signature) is not accepted");
         }
         JsonObject header = readJson(parts[0], "header");
-        JsonObject claims = readJson(parts[1], "payload");
         byte[] signingInput = (parts[0] + '.' + parts[1]).getBytes(StandardCharsets.US_ASCII);
         byte[] signature = decode(parts[2], "signature");
-        return new ParsedJwt(header, claims, signingInput, signature, token);
+        return new ParsedJwt(header, parts[1], signingInput, signature, token);
+    }
+
+    /**
+     * Reads the claims of a token whose signature has been checked: the payload segment is decoded and parsed only
+     * here.
+     */
+    JsonObject readClaims(ParsedJwt jwt) throws JwtValidationException {
+        return readJson(jwt.payload(), "payload");
     }
 
     private JsonObject readJson(String segment, String what) throws JwtValidationException {
