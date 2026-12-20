@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.extensions.essentials.migration.vdsmlt;
 
+import io.vidocq.runtime.extensions.essentials.migration.MigrationInfo;
 import io.vidocq.runtime.extensions.essentials.migration.MigrationResult;
 import io.vidocq.runtime.extensions.essentials.migration.MigrationTarget;
 
@@ -80,6 +81,30 @@ final class MigrationRun {
             }
         } catch (SQLException e) {
             throw new IllegalStateException(where() + "the migration failed: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * The history and the scripts still to run, on one connection, with no lock: nothing is created, and a
+     * database that has no history table yet has no applied migration.
+     */
+    MigrationInfo info() {
+        try (Connection c = connect()) {
+            List<HistoryTable.Row> rows = table.exists(c) ? table.rows(c) : List.of();
+            List<MigrationInfo.Migration> applied = rows.stream()
+                    .map(row -> new MigrationInfo.Migration(row.version(), row.description(), "SQL",
+                            row.installedOn() == null ? "" : row.installedOn().toInstant().toString(),
+                            row.success() ? "Success" : "Failed"))
+                    .toList();
+            List<MigrationInfo.Migration> pending = scripts.stream()
+                    .filter(script -> rows.stream().noneMatch(
+                            row -> Script.VERSION_ORDER.compare(row.version(), script.version()) == 0))
+                    .map(script -> new MigrationInfo.Migration(script.version(), script.description(), "SQL", "",
+                            "Pending"))
+                    .toList();
+            return new MigrationInfo(applied, pending);
+        } catch (SQLException e) {
+            throw new IllegalStateException(where() + "the migrations could not be listed: " + e.getMessage(), e);
         }
     }
 

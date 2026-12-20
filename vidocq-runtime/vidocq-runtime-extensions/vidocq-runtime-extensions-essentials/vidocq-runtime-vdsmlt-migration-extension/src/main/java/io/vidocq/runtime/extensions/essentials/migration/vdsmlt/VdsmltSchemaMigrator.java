@@ -19,11 +19,15 @@
  */
 package io.vidocq.runtime.extensions.essentials.migration.vdsmlt;
 
+import io.vidocq.runtime.extensions.essentials.migration.MigrationInfo;
 import io.vidocq.runtime.extensions.essentials.migration.MigrationResult;
 import io.vidocq.runtime.extensions.essentials.migration.MigrationTarget;
 import io.vidocq.runtime.extensions.essentials.migration.SchemaMigrator;
 import io.vidocq.runtime.spi.ApplicationLayer;
 
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
 import java.util.List;
 import java.util.function.Function;
@@ -78,6 +82,51 @@ public final class VdsmltSchemaMigrator implements SchemaMigrator {
         List<Script> scripts = ScriptLocations.find(locations(t), t.failOnMissingLocations(), lister, loader);
         return new MigrationRun(t, new HistoryTable(t.historyTable()), scripts, loader, lockRetry, lockGiveUp)
                 .migrate();
+    }
+
+    /** The migrations the history records, and the scripts still to run; takes no lock and creates nothing. */
+    @Override
+    public MigrationInfo info(MigrationTarget t) {
+        return info(t, currentLister(), applicationLoader());
+    }
+
+    /** {@link #info(MigrationTarget)} with the application's files and loader given, for the tests. */
+    MigrationInfo info(MigrationTarget t, Function<String, List<String>> lister, ClassLoader loader) {
+        // not strict: a listing never stops on an empty location, the migration did if it was to
+        List<Script> scripts = ScriptLocations.find(locations(t), false, lister, loader);
+        return new MigrationRun(t, new HistoryTable(t.historyTable()), scripts, loader, lockRetry, lockGiveUp).info();
+    }
+
+    /**
+     * Drops every object of the schema, and the history table: {@code DROP ALL OBJECTS} on H2, the current schema
+     * dropped and created again on PostgreSQL.
+     *
+     * @throws IllegalStateException         when the target's {@code cleanDisabled} is {@code true}
+     * @throws UnsupportedOperationException on any other database
+     */
+    @Override
+    public void clean(MigrationTarget t) {
+        clean(t, currentLister(), applicationLoader());
+    }
+
+    /** {@link #clean(MigrationTarget)} with the application's files and loader given, for the tests. */
+    void clean(MigrationTarget t, Function<String, List<String>> lister, ClassLoader loader) {
+        if (t.cleanDisabled()) {
+            throw new IllegalStateException("clean is disabled for datasource " + t.dataSourceName());
+        }
+        HistoryTable table = new HistoryTable(t.historyTable());
+        try (Connection c = ApplicationDrivers.connect(t.jdbcUrl(), t.username(), t.password(), loader)) {
+            List<String> statements = SchemaCleaner.statements(c.getMetaData().getDatabaseProductName(),
+                    c.getSchema(), table.name());
+            for (String sql : statements) {
+                try (Statement statement = c.createStatement()) {
+                    statement.execute(sql);
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("vdsmlt: datasource " + t.dataSourceName()
+                    + " could not be cleaned: " + e.getMessage(), e);
+        }
     }
 
     private static List<String> locations(MigrationTarget t) {
