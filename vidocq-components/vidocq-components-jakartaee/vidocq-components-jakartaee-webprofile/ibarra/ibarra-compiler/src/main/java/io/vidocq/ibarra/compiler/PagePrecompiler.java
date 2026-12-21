@@ -75,9 +75,33 @@ public final class PagePrecompiler {
 
     /** One packaging run: the validated application module and the per-page failures retained so far. */
     private static final class Packaging {
-        private static boolean requiresNonStatic(ModuleDescriptor descriptor, String module) {
-            return descriptor.requires().stream().anyMatch(value -> value.name().equals(module)
-                    && !value.modifiers().contains(ModuleDescriptor.Requires.Modifier.STATIC));
+        /**
+         * Whether the module requires {@code module} at run time: itself, or through a module it requires that
+         * re-exports it with {@code requires transitive} (an extension that brings the APIs of its brick). A
+         * {@code requires static} counts for neither.
+         */
+        private static boolean requiresNonStatic(ModuleDescriptor descriptor, String module, List<Path> modulePath) {
+            var required = new java.util.ArrayDeque<String>();
+            for (var value : descriptor.requires()) {
+                if (!value.modifiers().contains(ModuleDescriptor.Requires.Modifier.STATIC)) required.add(value.name());
+            }
+            if (required.contains(module)) return true;
+            return reExports(ModuleFinder.of(modulePath.toArray(Path[]::new)), required, module);
+        }
+
+        /** Whether a module of {@code pending}, or one it re-exports with {@code requires transitive}, is {@code module}. */
+        private static boolean reExports(ModuleFinder finder, java.util.Deque<String> pending, String module) {
+            var seen = new java.util.HashSet<>(pending);
+            while (!pending.isEmpty()) {
+                var reference = finder.find(pending.pop());
+                if (reference.isEmpty()) continue;
+                var transitive = reference.get().descriptor().requires().stream()
+                        .filter(value -> value.modifiers().contains(ModuleDescriptor.Requires.Modifier.TRANSITIVE))
+                        .map(ModuleDescriptor.Requires::name).toList();
+                if (transitive.contains(module)) return true;
+                transitive.stream().filter(seen::add).forEach(pending::add);
+            }
+            return false;
         }
 
         private static List<Path> classFiles(java.util.stream.Stream<Path> files) {
@@ -111,7 +135,7 @@ public final class PagePrecompiler {
             descriptor = ModuleDescriptor.read(java.nio.ByteBuffer.wrap(originalModule));
             this.packageName = packageName == null ? descriptor.name() + ".ibarra_generated" : packageName;
             if (!SourceVersion.isName(this.packageName)) throw new IllegalArgumentException("Invalid generated package: " + this.packageName);
-            if (!requiresNonStatic(descriptor, "io.vidocq.ibarra.api"))
+            if (!requiresNonStatic(descriptor, "io.vidocq.ibarra.api", modulePath))
                 throw new IllegalArgumentException("Application module must require io.vidocq.ibarra.api");
             var allPaths = new ArrayList<>(modulePath);
             allPaths.add(this.output);
@@ -142,7 +166,7 @@ public final class PagePrecompiler {
             var sources = generate(new PageGenerator(paths, descriptor), configured, resolved, pages);
             String provider = pages.isEmpty() && listeners.isEmpty() ? null : packageName + ".GeneratedPageIndex";
             if (sources.stream().anyMatch(source -> !source.auxiliaryClasses().isEmpty())
-                    && !requiresNonStatic(descriptor, "io.vidocq.peano.api"))
+                    && !requiresNonStatic(descriptor, "io.vidocq.peano.api", modulePath))
                 throw new IllegalArgumentException("Compiled EL pages require io.vidocq.peano.api in the application module");
             if (provider != null) sources.add(index(provider, pages, listeners));
             var originalPackages = originalPackages();

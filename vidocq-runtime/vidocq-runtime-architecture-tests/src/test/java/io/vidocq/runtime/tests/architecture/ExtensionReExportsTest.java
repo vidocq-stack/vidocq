@@ -58,7 +58,13 @@ class ExtensionReExportsTest {
             "vidocq-runtime-extensions-jakartaee-core/vidocq-runtime-cassini-rest-extension",
             Set.of("io.vidocq.cassini.api"),
             "vidocq-runtime-extensions-jakartaee-web/vidocq-runtime-noether-persistence-extension",
-            Set.of("io.vidocq.noether.jpa.core"));
+            Set.of("io.vidocq.noether.jpa.core"),
+            "vidocq-runtime-extensions-jakartaee-core/vidocq-runtime-peano-el-extension",
+            Set.of("io.vidocq.peano.api"),
+            "vidocq-runtime-extensions-jakartaee-web/vidocq-runtime-ibarra-pages-extension",
+            Set.of("io.vidocq.ibarra.api", "io.vidocq.peano.api"),
+            "vidocq-runtime-extensions-jakartaee-web/vidocq-runtime-bodoni-jstl-extension",
+            Set.of("io.vidocq.bodoni.core", "io.vidocq.ibarra.api", "io.vidocq.peano.api"));
 
     private static final Pattern MODULE_NAME = Pattern.compile("[^,\\s]+");
 

@@ -21,7 +21,7 @@
 module io.vidocq.runtime.extensions.jakartaee.core.peano {
     requires transitive jakarta.el;
     requires io.vidocq.peano.core;
-    requires io.vidocq.peano.api;
+    requires transitive io.vidocq.peano.api;
     requires io.vidocq.runtime.spi;
     requires io.vidocq.vauban.api;
 

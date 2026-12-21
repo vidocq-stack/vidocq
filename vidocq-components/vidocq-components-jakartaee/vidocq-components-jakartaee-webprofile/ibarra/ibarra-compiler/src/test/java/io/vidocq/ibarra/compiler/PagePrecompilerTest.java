@@ -345,6 +345,33 @@ class PagePrecompilerTest {
         assertTrue(failure.getMessage().contains("io.vidocq.peano.api"));
     }
 
+    /** Vidocq/vidocq#1241: an extension that re-exports the Ibarra and Peano APIs with `requires transitive` is enough. */
+    @Test
+    void anApplicationThatRequiresAnExtensionReExportingTheApisCompilesItsPages() throws Exception {
+        classes = directory.resolve("classes"); web = directory.resolve("web");
+        Path extension = directory.resolve("extension"), extensionClasses = directory.resolve("extension-classes");
+        Path sources = directory.resolve("original");
+        Files.createDirectories(classes); Files.createDirectories(web); Files.createDirectories(extension);
+        Files.createDirectories(sources.resolve("demo"));
+        Files.writeString(extension.resolve("module-info.java"),
+                "module demo.extension { requires transitive io.vidocq.ibarra.api; requires transitive io.vidocq.peano.api; }");
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "25", "-proc:none",
+                "--module-path", modulePath(), "-d", extensionClasses.toString(), extension.resolve("module-info.java").toString()));
+        String withExtension = extensionClasses + File.pathSeparator + modulePath();
+        Files.writeString(sources.resolve("module-info.java"), "module demo.web { requires demo.extension; }");
+        Files.writeString(sources.resolve("demo/Bean.java"), "package demo; public class Bean { public String getValue() { return \"B\"; } }");
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "25", "-proc:none",
+                "--module-path", withExtension, "-d", classes.toString(), sources.resolve("module-info.java").toString(),
+                sources.resolve("demo/Bean.java").toString()));
+        Files.writeString(web.resolve("index.jsp"), "<%@ page session='false' %>hello ${'x'}");
+        var paths = new ArrayList<>(modulePaths());
+        paths.add(extensionClasses);
+
+        var result = new PagePrecompiler().precompile(web, classes, paths, "demo.generated", GenerationOptions.DEFAULT);
+
+        assertEquals(Set.of("/index.jsp"), result.pagePaths());
+    }
+
     private String deferredPrefix() { return "<%@ page session='false' %><%@ taglib prefix='d' uri='urn:deferred' %>"; }
     private void prepareDeferredTags() throws Exception {
         prepare(false, true);

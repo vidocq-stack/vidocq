@@ -32,7 +32,7 @@ import java.util.Optional;
 import java.util.function.Function;
 
 /**
- * Finds the descriptor of a module among the jars of a project's dependencies, so that a {@code requires} an
+ * Finds the descriptor of a module among the jars of a project's dependencies (or the exploded classes of a module of the reactor), so that a {@code requires} an
  * extension re-exports with {@code requires transitive} counts for the application (Vidocq/vidocq#1241). A file
  * that is not a readable module is skipped: it re-exports nothing.
  */
@@ -45,7 +45,7 @@ final class ProjectModuleFinder {
     static Function<String, Optional<ModuleDescriptor>> of(Collection<Path> jars) {
         Map<String, ModuleDescriptor> byName = new HashMap<>();
         for (Path jar : jars) {
-            if (!Files.isRegularFile(jar)) {
+            if (!Files.exists(jar)) {
                 continue;
             }
             try {

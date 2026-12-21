@@ -146,6 +146,35 @@ class IbarraPagePrecompilationTest {
         assertTrue(providers(descriptor(), PAGE_INDEX).isEmpty());
     }
 
+    /**
+     * Vidocq/vidocq#1241: the application requires the Ibarra extension alone, which re-exports the Ibarra API with
+     * {@code requires transitive}; its pages are compiled all the same.
+     */
+    @Test
+    void pages_are_compiled_when_the_extension_re_exports_the_ibarra_api() throws Exception {
+        Path stub = Files.createDirectories(work.resolve("extension"));
+        Files.writeString(stub.resolve("module-info.java"),
+                "module consumer.extension { requires transitive io.vidocq.ibarra.api; }");
+        var errors = new java.io.ByteArrayOutputStream();
+        assertEquals(0, javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, errors,
+                "--module-path", join(modulePath()), "-d", work.resolve("extension-classes").toString(),
+                stub.resolve("module-info.java").toString()), errors.toString(StandardCharsets.UTF_8));
+        var withExtension = new ArrayList<>(modulePath());
+        withExtension.add(work.resolve("extension-classes"));
+        Path source = Files.createDirectories(work.resolve("src"));
+        Files.writeString(source.resolve("module-info.java"), "module consumer.pages { requires consumer.extension; }");
+        Files.createDirectories(classes());
+        assertEquals(0, javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, errors,
+                "--module-path", join(withExtension), "-d", classes().toString(),
+                source.resolve("module-info.java").toString()), errors.toString(StandardCharsets.UTF_8));
+        resource("META-INF/resources/hello.jsp", "<%= \"hello\" %>");
+
+        assertEquals(1, IbarraPagePrecompilation.apply(classes(), withExtension, warnings::add));
+
+        assertEquals(List.of(), warnings);
+        assertFalse(providers(descriptor(), PAGE_INDEX).isEmpty());
+    }
+
     @Test
     void a_page_that_does_not_translate_fails_the_build() throws Exception {
         module("io.vidocq.ibarra.api");

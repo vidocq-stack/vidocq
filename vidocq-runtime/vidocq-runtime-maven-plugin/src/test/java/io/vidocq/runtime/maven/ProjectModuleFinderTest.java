@@ -74,6 +74,18 @@ class ProjectModuleFinderTest {
     }
 
     @Test
+    void theFinderReadsAnExplodedModuleOfTheReactor(@TempDir Path dir) throws IOException {
+        Path classes = Files.createDirectories(dir.resolve("target/classes"));
+        Files.write(classes.resolve("module-info.class"), ClassFile.of().buildModule(
+                ModuleAttribute.of(ModuleDesc.of("io.ext"), mb -> {
+                    mb.requires(ModuleDesc.of("java.base"), ClassFile.ACC_MANDATED, null);
+                    mb.requires(ModuleDesc.of("io.api"), ClassFile.ACC_TRANSITIVE, null);
+                })));
+
+        assertTrue(ProjectModuleFinder.of(List.of(classes)).apply("io.ext").isPresent());
+    }
+
+    @Test
     void anUnknownModuleHasNoDescriptor(@TempDir Path dir) throws IOException {
         var finder = ProjectModuleFinder.of(List.of(moduleJar(dir, "io.ext", null, false)));
 

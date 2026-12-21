@@ -30,7 +30,7 @@ module io.vidocq.runtime.extensions.jakartaee.web.ibarra {
     requires jakarta.el;
     // The Servlet extension serves the pages; Peano evaluates their expressions.
     requires io.vidocq.runtime.extensions.jakartaee.web.foy;
-    requires io.vidocq.runtime.extensions.jakartaee.core.peano;
+    requires transitive io.vidocq.runtime.extensions.jakartaee.core.peano;
 
     uses io.vidocq.ibarra.spi.PageIndex;
 

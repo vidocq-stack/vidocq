@@ -24,6 +24,9 @@ import io.vidocq.ibarra.compiler.JspConfigurationParser;
 import io.vidocq.ibarra.compiler.JspPropertyGroup;
 import io.vidocq.ibarra.compiler.PagePrecompiler;
 
+import io.vidocq.runtime.codegen.commons.ModuleInfoRequirements;
+import io.vidocq.runtime.codegen.commons.Requirement;
+
 import java.io.IOException;
 import java.lang.module.FindException;
 import java.lang.module.ModuleDescriptor;
@@ -79,8 +82,10 @@ final class IbarraPagePrecompilation {
         try (var in = Files.newInputStream(descriptorFile)) {
             descriptor = ModuleDescriptor.read(in);
         }
-        boolean readsApi = descriptor.requires().stream().anyMatch(r -> r.name().equals(API)
-                && !r.modifiers().contains(ModuleDescriptor.Requires.Modifier.STATIC));
+        // Required by the module, or re-exported with `requires transitive` by a module it requires: the Ibarra
+        // extension brings its API that way (Vidocq/vidocq#1241).
+        boolean readsApi = ModuleInfoRequirements.missing(descriptor, List.of(Requirement.requires(API, "JSP pages")),
+                ProjectModuleFinder.of(modulePath)).isEmpty();
         if (!readsApi) {
             warn.accept(pages.size() + " JSP page(s) are not compiled, and Foy serves no JSP "
                     + "engine for them: add the Ibarra extension and `requires " + API + ";` to module "
