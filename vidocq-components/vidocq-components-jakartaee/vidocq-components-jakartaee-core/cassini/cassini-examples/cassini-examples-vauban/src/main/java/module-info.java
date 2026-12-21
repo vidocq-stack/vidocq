@@ -28,6 +28,7 @@ module io.vidocq.cassini.examples.vauban {
     requires io.vidocq.cassini.chappe;
     requires io.vidocq.cassini.cdi.vauban;
     requires io.vidocq.chappe.api;
+    requires io.vidocq.chappe.files;
 
     // Ravel MicroProfile Config (optional but present in this example)
     requires io.vidocq.ravel.api;

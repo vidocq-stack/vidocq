@@ -19,8 +19,8 @@
  */
 package io.vidocq.runtime.it.foywebsocket;
 
-import io.vidocq.chappe.api.WebSocket;
-import io.vidocq.chappe.api.WebSocketHandler;
+import io.vidocq.chappe.websocket.WebSocket;
+import io.vidocq.chappe.websocket.WebSocketHandler;
 import jakarta.enterprise.context.ApplicationScoped;
 
 /** The handler of a declarative {@code type=websocket} mount: a Chappe native endpoint. */

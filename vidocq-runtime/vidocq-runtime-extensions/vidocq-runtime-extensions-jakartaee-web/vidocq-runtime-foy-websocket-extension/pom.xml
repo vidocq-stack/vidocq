@@ -26,6 +26,10 @@
     </properties>
 
     <dependencies>
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-websocket</artifactId>
+        </dependency>
         <!-- Foy is a brick: it depends on APIs only. This extension brings it, with Jakarta WebSocket. -->
         <dependency>
             <groupId>io.vidocq.foy</groupId>

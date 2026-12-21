@@ -19,13 +19,15 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe;
 
+import io.vidocq.chappe.websocket.WebSocketRoutes;
+
 import io.vidocq.chappe.api.ForwardingRequest;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.Router;
-import io.vidocq.chappe.api.WebSocketHandler;
-import io.vidocq.chappe.api.WebSocketOrigins;
+import io.vidocq.chappe.websocket.WebSocketHandler;
+import io.vidocq.chappe.websocket.WebSocketOrigins;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.ChainableHandler;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.MountOrder;
 
@@ -74,6 +76,13 @@ public final class ChappeMountPoint {
 
     private final Map<String, Router.Builder> routers = new LinkedHashMap<>();
     private WebSocketOrigins webSocketOrigins = WebSocketOrigins.sameOrigin();
+    /**
+     * The WebSocket endpoints of each listener, added to its router by {@link #buildRouter} with the origin policy in
+     * force then: {@link #webSocketOrigins} is set once the extensions registered their endpoints.
+     */
+    private final Map<String, List<PendingWebSocket>> webSockets = new LinkedHashMap<>();
+
+    private record PendingWebSocket(String pattern, WebSocketHandler handler) {}
     /** Mounts by listener, applied to the router longest prefix first when the server starts. */
     private final Map<String, List<PendingMount>> mounts = new LinkedHashMap<>();
     private final Map<String, Declaration> listeners = new LinkedHashMap<>();
@@ -513,7 +522,7 @@ public final class ChappeMountPoint {
 
     /**
      * Registers a WebSocket endpoint (RFC 6455) on a named listener at the given path pattern
-     * (e.g. {@code /ws/rooms/{pin}}). Thin convenience over {@link #router(String)}.webSocket(…);
+     * (e.g. {@code /ws/rooms/{pin}}), added to {@link #router(String)} when it is built, with the configured origins;
      * used by {@code ChappeMountConfigExtension} for declarative {@code type=websocket} mounts.
      */
     public void webSocket(String listenerName, String pattern, WebSocketHandler handler) {
@@ -521,7 +530,8 @@ public final class ChappeMountPoint {
         Objects.requireNonNull(pattern, "pattern");
         Objects.requireNonNull(handler, "handler");
         ensureOpen();
-        routers.computeIfAbsent(listenerName, n -> Router.builder()).webSocket(pattern, handler);
+        routers.computeIfAbsent(listenerName, n -> Router.builder());
+        webSockets.computeIfAbsent(listenerName, n -> new ArrayList<>()).add(new PendingWebSocket(pattern, handler));
     }
 
     /**
@@ -615,7 +625,10 @@ public final class ChappeMountPoint {
             b.mount(entry.getKey(), new MountChain(entry.getKey(), group), false);
         }
         if (!chains.isEmpty()) shared.put(listenerName, java.util.Collections.unmodifiableMap(chains));
-        b.webSocketOrigins(webSocketOrigins);
+        for (PendingWebSocket ws : webSockets.getOrDefault(listenerName, List.of())) {
+            b.add(WebSocketRoutes.webSocket(ws.pattern(), ws.handler(), webSocketOrigins));
+        }
+        webSockets.remove(listenerName);
         return b.build();
     }
 

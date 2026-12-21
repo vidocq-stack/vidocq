@@ -32,6 +32,7 @@ module io.vidocq.runtime.extensions.essentials.devconsole {
     requires io.vidocq.runtime.spi.devconsole;
     // ChappeMountPoint and ListenerOptions; brings io.vidocq.chappe.api (Handler, Response) transitively
     requires io.vidocq.runtime.extensions.essentials.chappe;
+    requires io.vidocq.chappe.files;
     // DotName and TypeInfo: the descriptors the console's own cdi panel reads name their classes with them
     requires io.vidocq.vauban.indexer;
     // the config panel's types and value checks, from the key descriptions the jars ship

@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.web.websocket;
 
-import io.vidocq.chappe.api.WebSocketOrigins;
+import io.vidocq.chappe.websocket.WebSocketOrigins;
 import io.vidocq.runtime.extensions.jakartaee.web.foy.spi.ServletInitParameters;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 

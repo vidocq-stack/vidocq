@@ -19,7 +19,7 @@
  */
 package io.vidocq.foy.internal.bridge;
 
-import io.vidocq.chappe.api.WebSocket;
+import io.vidocq.chappe.websocket.WebSocket;
 import io.vidocq.foy.internal.container.VidocqServletContext;
 import io.vidocq.foy.spi.websocket.WebSocketListener;
 import io.vidocq.foy.spi.websocket.WebSocketUpgradeHandler;

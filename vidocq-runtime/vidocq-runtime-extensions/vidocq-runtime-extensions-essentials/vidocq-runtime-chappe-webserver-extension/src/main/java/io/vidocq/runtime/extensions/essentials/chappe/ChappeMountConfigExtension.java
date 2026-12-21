@@ -19,8 +19,10 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe;
 
+import io.vidocq.chappe.websocket.WebSocketRoutes;
+
 import io.vidocq.chappe.api.Handler;
-import io.vidocq.chappe.api.WebSocketHandler;
+import io.vidocq.chappe.websocket.WebSocketHandler;
 import io.vidocq.chappe.api.settings.MountSettings;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.MountConfig;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.MountHandlerProvider;
@@ -85,7 +87,7 @@ public final class ChappeMountConfigExtension implements VidocqExtension {
 
     /**
      * Built-in mount type handled here (not via a {@link MountHandlerProvider}, since a WebSocket
-     * is registered with {@code router.webSocket(pattern, handler)} rather than mounted as an HTTP
+     * is registered with {@code router.add(WebSocketRoutes.webSocket(pattern, handler))} rather than mounted as an HTTP
      * {@link Handler}). The handler is a CDI bean named by {@code .handler}, resolved from Vauban.
      */
     private static final String TYPE_WEBSOCKET = "websocket";

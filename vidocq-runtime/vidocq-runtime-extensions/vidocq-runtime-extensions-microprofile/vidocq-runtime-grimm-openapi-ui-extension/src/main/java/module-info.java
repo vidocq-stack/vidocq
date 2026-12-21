@@ -26,6 +26,7 @@ module io.vidocq.runtime.extensions.microprofile.grimm.openapi.ui {
     requires io.vidocq.runtime.spi;
     requires io.vidocq.runtime.extensions.essentials.chappe;
     requires io.vidocq.chappe.api;
+    requires io.vidocq.chappe.files;
 
     provides io.vidocq.runtime.spi.VidocqExtension
             with io.vidocq.runtime.extensions.microprofile.grimm.openapi.ui.GrimmOpenApiUiExtension;

@@ -19,7 +19,7 @@
  */
 package io.vidocq.humboldt.exporter.otlp.grpc;
 
-import io.vidocq.chappe.api.GrpcStatus;
+import io.vidocq.chappe.grpc.GrpcStatus;
 import io.vidocq.humboldt.exporter.otlp.http.internal.OtlpProtoSpanEncoder;
 import io.vidocq.humboldt.sdk.common.Clock;
 import io.vidocq.humboldt.sdk.common.CompletableResultCode;

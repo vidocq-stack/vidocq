@@ -19,7 +19,9 @@
  */
 package io.vidocq.humboldt.runtime;
 
-import io.vidocq.chappe.api.GrpcStatus;
+import io.vidocq.chappe.grpc.GrpcRoutes;
+
+import io.vidocq.chappe.grpc.GrpcStatus;
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
 import io.vidocq.humboldt.exporter.otlp.http.OtlpProtocol;
@@ -65,14 +67,14 @@ class HumboldtAutoConfigureGrpcTest {
     void startReceiver() {
         Router.Builder router = Router.builder();
         for (String path : List.of(TRACES, METRICS, LOGS)) {
-            router.grpc(path, call -> {
+            router.add(GrpcRoutes.grpc(path, call -> {
                 call.receive();
                 calls.add(path + " x-team=" + call.metadata().firstOrNull("x-team"));
                 call.deadline().ifPresent(d -> deadlines
                         .computeIfAbsent(path, p -> new CopyOnWriteArrayList<>()).add(d.toMillis()));
                 call.send(new byte[0]);
                 call.complete(GrpcStatus.OK, "");
-            });
+            }));
         }
         receiver = Server.builder().port(0).handler(router.build()).build();
         receiver.start();

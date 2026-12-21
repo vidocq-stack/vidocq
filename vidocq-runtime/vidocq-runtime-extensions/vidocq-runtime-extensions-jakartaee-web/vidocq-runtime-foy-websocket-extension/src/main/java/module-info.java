@@ -30,6 +30,7 @@ module io.vidocq.runtime.extensions.jakartaee.web.websocket {
     requires io.vidocq.foy.websocket;
     // Parses the allowed origins like the native WebSocket upgrade does.
     requires io.vidocq.chappe.api;
+    requires io.vidocq.chappe.websocket;
 
     provides io.vidocq.runtime.spi.VidocqExtension
             with io.vidocq.runtime.extensions.jakartaee.web.websocket.FoyWebSocketExtension;

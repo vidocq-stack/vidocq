@@ -19,6 +19,8 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe;
 
+import io.vidocq.chappe.files.StaticFileHandler;
+
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.HttpMethod;
 import io.vidocq.chappe.api.Request;
@@ -52,12 +54,12 @@ public final class StaticMountHandlerProvider implements MountHandlerProvider {
         return "static";
     }
 
-    /** Chappe builds the handler from the keys of the mount: {@code MountSettings.staticFiles()}. */
+    /** Chappe builds the handler from the keys of the mount: {@code StaticFileHandler.of(MountSettings)}. */
     @Override
     public Handler create(MountConfig cfg) {
         // through the configuration of the mount, which remembers the keys it was asked for
         return passingOnWhatItLacks(
-                MountSettings.of(VidocqChappeSettings.of(cfg.vidocqConfig()), cfg.name()).staticFiles());
+                StaticFileHandler.of(MountSettings.of(VidocqChappeSettings.of(cfg.vidocqConfig()), cfg.name())));
     }
 
     @Override

@@ -18,6 +18,10 @@
     </properties>
 
     <dependencies>
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-files</artifactId>
+        </dependency>
         <!-- Compile-time API: SeBootstrap + CDI + JSON-B -->
         <dependency>
             <groupId>jakarta.ws.rs</groupId>

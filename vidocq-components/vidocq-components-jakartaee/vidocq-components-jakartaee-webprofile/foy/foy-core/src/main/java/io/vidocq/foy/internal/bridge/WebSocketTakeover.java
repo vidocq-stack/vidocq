@@ -22,9 +22,9 @@ package io.vidocq.foy.internal.bridge;
 import io.vidocq.chappe.api.Headers;
 import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Response;
-import io.vidocq.chappe.api.WebSocket;
-import io.vidocq.chappe.api.WebSocketHandler;
-import io.vidocq.chappe.api.WebSocketUpgrade;
+import io.vidocq.chappe.websocket.WebSocket;
+import io.vidocq.chappe.websocket.WebSocketHandler;
+import io.vidocq.chappe.websocket.WebSocketUpgrade;
 import io.vidocq.foy.internal.container.ContextLoaderScope;
 import io.vidocq.foy.internal.container.VidocqServletContext;
 import io.vidocq.foy.spi.websocket.WebSocketListener;
@@ -211,7 +211,7 @@ final class WebSocketTakeover implements WebSocketHandler {
      * @throws IllegalArgumentException when chappe refuses the subprotocol or a header
      */
     Response response(Request handshake, Headers headers) {
-        return new WebSocketUpgrade(this, handler.subprotocol(), handshake, headers);
+        return WebSocketUpgrade.of(this, handler.subprotocol(), handshake, headers);
     }
 
     @Override

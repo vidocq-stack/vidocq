@@ -19,8 +19,10 @@
  */
 package io.vidocq.humboldt.exporter.otlp.grpc;
 
-import io.vidocq.chappe.api.GrpcCall;
-import io.vidocq.chappe.api.GrpcStatus;
+import io.vidocq.chappe.grpc.GrpcRoutes;
+
+import io.vidocq.chappe.grpc.GrpcCall;
+import io.vidocq.chappe.grpc.GrpcStatus;
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
 
@@ -64,7 +66,7 @@ final class OtlpGrpcReceiver implements AutoCloseable {
     private OtlpGrpcReceiver(SSLContext tls) {
         Router.Builder router = Router.builder();
         for (String path : new String[] {TRACES, METRICS, LOGS}) {
-            router.grpc(path, call -> serve(path, call));
+            router.add(GrpcRoutes.grpc(path, call -> serve(path, call)));
         }
         Server.Builder builder = Server.builder().port(0).handler(router.build());
         if (tls != null) builder.tls(tls);

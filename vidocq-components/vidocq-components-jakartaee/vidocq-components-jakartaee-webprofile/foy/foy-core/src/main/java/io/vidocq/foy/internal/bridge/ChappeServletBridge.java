@@ -29,7 +29,8 @@ import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.RequestContext;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.StatusCode;
-import io.vidocq.chappe.api.WebSocketUpgrade;
+import io.vidocq.chappe.api.Takeover;
+import io.vidocq.chappe.websocket.WebSocketUpgrade;
 import io.vidocq.foy.internal.container.ContextLoaderScope;
 import io.vidocq.foy.spi.security.CurrentRequest;
 import io.vidocq.foy.spi.websocket.WebSocketUpgradeHandler;
@@ -463,13 +464,13 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
      * reads the body concurrently with a pump, and a pump still blocked on a read is interrupted
      * (the connection closes) so nothing waits without bound. The same release ends the requests
      * ({@link HttpServletRequestImpl#endExchange()}), once the response and its trailers went out.
-     * An upgrade response ({@link ConnectionUpgrade}, {@link WebSocketUpgrade}) is never wrapped:
+     * A {@link Takeover} (an upgrade: {@link ConnectionUpgrade}, a WebSocket) is never wrapped:
      * chappe recognises it by its type. The wrapper hides a {@code FileBody} from chappe's sendfile
      * path; it is applied to every HTTP/1.x response of a servlet request, committed or buffered,
      * never over HTTP/2, which hands each stream a request of its own and has no pump to hand back.
      */
     private static Response handBack(Response response, List<HttpServletRequestImpl> requests) {
-        if (response instanceof ConnectionUpgrade || response instanceof WebSocketUpgrade) return response;
+        if (response instanceof Takeover) return response;
         return new InputHandBackResponse(response, requests);
     }
 
