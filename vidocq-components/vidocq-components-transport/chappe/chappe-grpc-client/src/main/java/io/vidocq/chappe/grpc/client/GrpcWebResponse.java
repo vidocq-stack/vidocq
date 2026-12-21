@@ -21,6 +21,7 @@ package io.vidocq.chappe.grpc.client;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Result of a {@link GrpcWebClient#unary} call or of the last iteration of a
@@ -44,11 +45,10 @@ public record GrpcWebResponse(List<byte[]> messages, int status, String message,
     /**
      * First message received; convenient for unary calls.
      *
-     * @return the first message, or {@code null} when the server sent none (an empty array is a
+     * @return the first message, or an empty {@link Optional} when the server sent none (an empty array is a
      *     valid, zero-length message, so it cannot stand for "no message")
      */
-    public byte[] firstMessage() {
-        if (messages.isEmpty()) return null; // NOSONAR java:S1168 - an empty array is a message, see above
-        return messages.get(0);
+    public Optional<byte[]> firstMessage() {
+        return messages.isEmpty() ? Optional.empty() : Optional.of(messages.get(0));
     }
 }

@@ -278,9 +278,11 @@ public final class WebSocketConnection implements WebSocket {
                 if (!aborted) safeError(ioe);
                 receivedCloseCode = CloseCodes.ABNORMAL_CLOSURE;
             }
-        } catch (Throwable t) { // NOSONAR java:S1181 - see the comment below
-            // Intentional boundary: an Error from the application's handler must still close the
-            // WebSocket with 1011 (RFC 6455 §7.4.1) and report onError.
+        } catch (Exception | LinkageError | AssertionError | StackOverflowError t) {
+            // The boundary of the application's handler: besides an exception, a class that does not link, a failed
+            // assertion or a recursion too deep still close the WebSocket with 1011 (RFC 6455 §7.4.1) and reach
+            // onError. An error of the virtual machine itself, such as running out of memory, goes on: the finally
+            // block closes the session, as for HttpConnection.
             safeError(t);
             refuse(CloseCodes.INTERNAL_ERROR, "handler error");
         } finally {
@@ -958,8 +960,8 @@ public final class WebSocketConnection implements WebSocket {
         }
         try {
             handler.onError(this, t);
-        } catch (Throwable _) { // NOSONAR java:S1181 - whatever onError throws, the session still closes
-            // Ignore — application raised an error in onError
+        } catch (Exception | LinkageError | AssertionError | StackOverflowError _) {
+            // Ignore: whatever the application raises in onError, the session still closes
         }
     }
 }

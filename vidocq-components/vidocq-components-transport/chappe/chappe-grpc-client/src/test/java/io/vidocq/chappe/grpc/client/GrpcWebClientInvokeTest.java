@@ -97,7 +97,7 @@ class GrpcWebClientInvokeTest {
         var resp = client.unary(PATH, ascii("hi"));
 
         assertTrue(resp.isOk(), "status=" + resp.status() + " msg=" + resp.message());
-        assertArrayEquals(ascii("ab"), resp.firstMessage());
+        assertArrayEquals(ascii("ab"), resp.firstMessage().orElseThrow());
         assertArrayEquals(ascii("cde"), resp.messages().get(1));
         assertArrayEquals(base64(frame(0, "hi")), http.requestBody);
         assertEquals(
@@ -202,7 +202,7 @@ class GrpcWebClientInvokeTest {
             var resp = client.unary(PATH, new byte[0]);
 
             assertTrue(resp.isOk(), timeout + ": status=" + resp.status());
-            assertArrayEquals(ascii("ok"), resp.firstMessage());
+            assertArrayEquals(ascii("ok"), resp.firstMessage().orElseThrow());
         }
     }
 

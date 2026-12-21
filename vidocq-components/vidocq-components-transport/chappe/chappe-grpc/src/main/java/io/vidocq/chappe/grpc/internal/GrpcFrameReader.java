@@ -140,7 +140,9 @@ public final class GrpcFrameReader {
 
     private byte[] readFrame(InputStream in) throws IOException {
         int b0 = in.read();
-        if (b0 == -1) return null; // NOSONAR java:S1168 - the end of the stream between messages, not a message
+        if (b0 == -1)
+            return null; // NOSONAR java:S1168 - null ends the stream, as in GrpcCall#receive; an empty array is a
+        // message
 
         int compressed = b0 & 0xFF;
         if (compressed != 0 && compressed != 1) {

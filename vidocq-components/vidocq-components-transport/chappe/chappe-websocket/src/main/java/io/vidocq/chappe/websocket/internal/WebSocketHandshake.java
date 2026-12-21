@@ -60,7 +60,10 @@ public final class WebSocketHandshake {
     /** Computes {@code Sec-WebSocket-Accept = base64(sha1(key + GUID))}. */
     public static String computeAccept(String secWebSocketKey) {
         try {
-            var sha1 = MessageDigest.getInstance("SHA-1"); // NOSONAR java:S4790 - RFC 6455 section 4.2.2 mandates it
+            // RFC 6455 section 4.2.2 requires SHA-1 for Sec-WebSocket-Accept: it answers the key of the handshake and
+            // protects nothing.
+            @SuppressWarnings("java:S4790")
+            var sha1 = MessageDigest.getInstance("SHA-1");
             sha1.update((secWebSocketKey + GUID).getBytes(StandardCharsets.US_ASCII));
             return Base64.getEncoder().encodeToString(sha1.digest());
         } catch (NoSuchAlgorithmException e) {

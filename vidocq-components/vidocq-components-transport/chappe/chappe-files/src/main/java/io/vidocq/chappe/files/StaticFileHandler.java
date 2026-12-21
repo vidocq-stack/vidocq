@@ -609,8 +609,18 @@ public final class StaticFileHandler implements Handler {
 
     // -- Internal types --
 
-    @SuppressWarnings("ArrayRecordComponent") // internal record, never compared with equals/hashCode
-    private record CachedResource(byte[] data, String contentType, String etag) {} // NOSONAR java:S6218 - see above
+    /** A file held in memory. A class and not a record: its array would give the record an equality it never uses. */
+    private static final class CachedResource {
+        private final byte[] data;
+        private final String contentType;
+        private final String etag;
+
+        private CachedResource(byte[] data, String contentType, String etag) {
+            this.data = data;
+            this.contentType = contentType;
+            this.etag = etag;
+        }
+    }
 
     /** Resolved resource from a source. */
     private record ResolvedResource(

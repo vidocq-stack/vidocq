@@ -101,7 +101,8 @@ class GrpcWebClientBodyTest {
         var resp = client(GrpcWebClient.Mode.TEXT, Duration.ofSeconds(10)).unary("/svc/M", new byte[] {1});
 
         assertTrue(resp.isOk(), "status=" + resp.status() + " msg=" + resp.message());
-        assertArrayEquals("ab".getBytes(StandardCharsets.US_ASCII), resp.firstMessage());
+        assertArrayEquals(
+                "ab".getBytes(StandardCharsets.US_ASCII), resp.firstMessage().orElseThrow());
     }
 
     @Test
@@ -182,7 +183,8 @@ class GrpcWebClientBodyTest {
         var resp = client(GrpcWebClient.Mode.BINARY, bodyTimeout).unary("/svc/M", new byte[] {1});
 
         assertTrue(resp.isOk(), "status=" + resp.status() + " msg=" + resp.message());
-        assertArrayEquals("ok".getBytes(StandardCharsets.US_ASCII), resp.firstMessage());
+        assertArrayEquals(
+                "ok".getBytes(StandardCharsets.US_ASCII), resp.firstMessage().orElseThrow());
     }
 
     @Test

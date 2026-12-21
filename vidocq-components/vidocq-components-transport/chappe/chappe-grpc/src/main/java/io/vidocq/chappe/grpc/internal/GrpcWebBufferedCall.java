@@ -147,7 +147,8 @@ final class GrpcWebBufferedCall implements GrpcCall {
 
     private byte[] readFrame() throws IOException {
         int b0 = bodyStream.read();
-        if (b0 == -1) return null; // NOSONAR java:S1168 - the end of the body, not a message
+        if (b0 == -1)
+            return null; // NOSONAR java:S1168 - null ends the body, as in GrpcCall#receive; an empty array is a message
         int compressed = b0 & 0xFF;
         if (compressed != 0) {
             // Buffered V1: inbound compression not implemented (H1 is only a fallback

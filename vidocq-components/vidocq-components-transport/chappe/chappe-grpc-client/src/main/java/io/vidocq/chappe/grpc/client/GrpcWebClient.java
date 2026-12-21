@@ -66,7 +66,7 @@ import java.util.concurrent.TimeUnit;
  *         .baseUri(URI.create("http://127.0.0.1:8080"))
  *         .build();
  * var resp = client.unary("/echo.EchoService/Echo", "hello".getBytes(UTF_8));
- * if (resp.isOk()) System.out.println(new String(resp.firstMessage(), UTF_8));
+ * if (resp.isOk()) System.out.println(new String(resp.firstMessage().orElseThrow(), UTF_8));
  * }</pre>
  */
 public final class GrpcWebClient {

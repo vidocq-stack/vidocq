@@ -178,6 +178,8 @@ Before, the same filter had to test `WebSocketUpgrade`, `ConnectionUpgrade`, `Gr
 * `Router.Builder#build()` refuses two routes of the same method and pattern (`IllegalStateException` naming both registrations): the second never answered, and `GrpcRoutes.grpc` then `GrpcRoutes.grpcWeb` on one path are such a pair, now `GrpcRoutes.grpcAndGrpcWeb`. See xref:reference.adoc#router-duplicate-routes[Two routes of one method and pattern are refused].
 * `chappe-api` no longer requires `java.net.http`: a module that used the JDK's HTTP client through `chappe-api` requires it itself.
 * `ServerSettings.read(settings)` no longer reads nor checks the `websocket.*` keys: an invalid `websocket.allowed-origins` or `websocket.require-same-scheme` no longer fails it, and a standalone server that serves no WebSocket ignores them. `WebSocketOrigins.read(settings)` reads and checks them, naming the key.
+* `GrpcWebResponse#firstMessage()` returns an `Optional<byte[]>`, empty when the server sent no message: it returned `null`, and an empty array could not stand for it, an empty message being a message. Code that read it as a `byte[]` calls `.orElseThrow()` or tests `isPresent()`.
+* An `AssertionError`, a `StackOverflowError` or a `LinkageError` that a `WebSocketHandler` throws still ends the session with `1011` and reaches `onError`, as an exception does. Another `Error`, such as `OutOfMemoryError`, is no longer reported to `onError`: it goes on, after the session was closed, as it does for an HTTP handler.
 
 [#protocol-modules-vidocq]
 === With Vidocq

@@ -21,7 +21,6 @@ package io.vidocq.chappe.tests;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -76,8 +75,9 @@ class GrpcWebClientSelfLoopTest {
         var resp = client.unary("/echo.EchoService/Echo", "hello".getBytes(StandardCharsets.UTF_8));
 
         assertTrue(resp.isOk(), "expected OK, got status=" + resp.status() + " msg=" + resp.message());
-        assertNotNull(resp.firstMessage());
-        assertArrayEquals("hello".getBytes(StandardCharsets.UTF_8), resp.firstMessage());
+        assertTrue(resp.firstMessage().isPresent());
+        assertArrayEquals(
+                "hello".getBytes(StandardCharsets.UTF_8), resp.firstMessage().orElseThrow());
     }
 
     @Test
@@ -100,7 +100,8 @@ class GrpcWebClientSelfLoopTest {
         var resp = client.unary("/svc/Echo", "bonjour".getBytes(StandardCharsets.UTF_8));
 
         assertTrue(resp.isOk());
-        assertArrayEquals("bonjour".getBytes(StandardCharsets.UTF_8), resp.firstMessage());
+        assertArrayEquals(
+                "bonjour".getBytes(StandardCharsets.UTF_8), resp.firstMessage().orElseThrow());
     }
 
     @Test
@@ -204,7 +205,7 @@ class GrpcWebClientSelfLoopTest {
         var resp = client.unary("/svc/Big", new byte[] {1});
 
         assertTrue(resp.isOk(), "status=" + resp.status() + " msg=" + resp.message());
-        assertArrayEquals(message, resp.firstMessage());
+        assertArrayEquals(message, resp.firstMessage().orElseThrow());
     }
 
     @Test

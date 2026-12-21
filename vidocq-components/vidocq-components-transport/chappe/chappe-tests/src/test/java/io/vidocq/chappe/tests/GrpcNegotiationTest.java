@@ -93,6 +93,6 @@ class GrpcNegotiationTest {
                 .build()
                 .unary(PATH, HELLO);
         assertTrue(web.isOk(), "status=" + web.status() + " message=" + web.message());
-        assertArrayEquals(HELLO, web.firstMessage());
+        assertArrayEquals(HELLO, web.firstMessage().orElseThrow());
     }
 }
