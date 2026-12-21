@@ -19,9 +19,9 @@
  */
 package io.vidocq.chappe.grpc.internal;
 
-import static io.vidocq.chappe.grpc.internal.H2Peer.dataHolding;
-import static io.vidocq.chappe.grpc.internal.H2Peer.endOf;
-import static io.vidocq.chappe.grpc.internal.H2Peer.grpcStatus;
+import static io.vidocq.chappe.testsupport.h2.H2Peer.dataHolding;
+import static io.vidocq.chappe.testsupport.h2.H2Peer.endOf;
+import static io.vidocq.chappe.testsupport.h2.H2Peer.grpcStatus;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -34,6 +34,8 @@ import java.util.function.Predicate;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.ServerConfig;
 import io.vidocq.chappe.grpc.GrpcHandler;
+import io.vidocq.chappe.testsupport.h2.H2Peer;
+import io.vidocq.chappe.testsupport.h2.H2Wire;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;

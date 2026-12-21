@@ -13,6 +13,7 @@ Chappe is a Maven multi-module Java 25 project using the standard Maven layout:
 - `chappe-grpc-client`: gRPC unary client over HTTP/2 (h2c prior knowledge, TLS with ALPN `h2`) on the `chappe-http` framing and HPACK, and `GrpcWebClient`, a gRPC-Web client over the JDK's `HttpClient`.
 - `chappe-cli`: standalone `chappe serve` launcher and mini-YAML configuration.
 - `chappe-tests`: integration tests with real server sockets.
+- `chappe-test-support`: the HTTP/2 test fixtures (`H2Peer`, `H2Wire`) shared by the tests of `chappe-http` and `chappe-grpc`; test scope, never published, no `module-info.java`. `chappe-http` cannot depend on it (it depends on `chappe-http`), so its tests compile the same sources as test sources (build-helper in its `pom.xml`); the other modules take it as a `test` dependency and open the `chappe-http` packages to the class path with `--add-exports …=ALL-UNNAMED` in their surefire `argLine` (the exports of `chappe-http`'s `module-info.java` stay qualified). A new HTTP/2 test helper that several modules need goes there, not in a copy.
 - `chappe-conformance`: protocol conformance tests.
 - `chappe-bench`: JMH benchmarks and Docker benchmark tooling.
 - `chappe-examples`, `chappe-static-index-maven-plugin`, and `docs`: examples, build plugin, and Antora docs.

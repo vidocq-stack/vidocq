@@ -19,12 +19,13 @@
  */
 package io.vidocq.chappe.http.h2;
 
-import static io.vidocq.chappe.http.h2.H2Wire.*;
+import static io.vidocq.chappe.testsupport.h2.H2Wire.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.List;
 
 import io.vidocq.chappe.api.Response;
+import io.vidocq.chappe.testsupport.h2.H2Wire;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;

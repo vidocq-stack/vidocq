@@ -468,6 +468,7 @@ Chappe's goal is a transport that holds under load and over time; no ranking aga
 | `chappe-cli` | Standalone `chappe serve` CLI launcher (mini-YAML, fat jar, jlink) |
 | `chappe-tests` | 114 integration tests |
 | `chappe-conformance` | 45 RFC conformance tests |
+| `chappe-test-support` | HTTP/2 test fixtures shared by the tests of several modules (test scope, not published) |
 | `chappe-bench` | Comparative benchmarks |
 | `chappe-static-index-maven-plugin` | Maven plugin: O(1) index + `.gz` sidecars at build time |
 

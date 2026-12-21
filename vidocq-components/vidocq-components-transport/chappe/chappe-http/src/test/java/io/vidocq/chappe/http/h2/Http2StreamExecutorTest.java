@@ -19,7 +19,7 @@
  */
 package io.vidocq.chappe.http.h2;
 
-import static io.vidocq.chappe.http.h2.H2Wire.*;
+import static io.vidocq.chappe.testsupport.h2.H2Wire.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.concurrent.CountDownLatch;

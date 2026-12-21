@@ -19,14 +19,14 @@
  */
 package io.vidocq.chappe.grpc.internal;
 
-import static io.vidocq.chappe.grpc.internal.H2Peer.CANCEL;
-import static io.vidocq.chappe.grpc.internal.H2Peer.SETTINGS_INITIAL_WINDOW_SIZE;
-import static io.vidocq.chappe.grpc.internal.H2Peer.data;
-import static io.vidocq.chappe.grpc.internal.H2Peer.dataHolding;
-import static io.vidocq.chappe.grpc.internal.H2Peer.endOf;
-import static io.vidocq.chappe.grpc.internal.H2Peer.grpcStatus;
-import static io.vidocq.chappe.grpc.internal.H2Peer.reset;
-import static io.vidocq.chappe.grpc.internal.H2Peer.windowUpdate;
+import static io.vidocq.chappe.testsupport.h2.H2Peer.CANCEL;
+import static io.vidocq.chappe.testsupport.h2.H2Peer.SETTINGS_INITIAL_WINDOW_SIZE;
+import static io.vidocq.chappe.testsupport.h2.H2Peer.data;
+import static io.vidocq.chappe.testsupport.h2.H2Peer.dataHolding;
+import static io.vidocq.chappe.testsupport.h2.H2Peer.endOf;
+import static io.vidocq.chappe.testsupport.h2.H2Peer.grpcStatus;
+import static io.vidocq.chappe.testsupport.h2.H2Peer.reset;
+import static io.vidocq.chappe.testsupport.h2.H2Peer.windowUpdate;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -46,6 +46,8 @@ import io.vidocq.chappe.api.ClientAuth;
 import io.vidocq.chappe.api.ServerConfig;
 import io.vidocq.chappe.grpc.GrpcCall;
 import io.vidocq.chappe.grpc.GrpcHandler;
+import io.vidocq.chappe.testsupport.h2.H2Peer;
+import io.vidocq.chappe.testsupport.h2.H2Wire;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;

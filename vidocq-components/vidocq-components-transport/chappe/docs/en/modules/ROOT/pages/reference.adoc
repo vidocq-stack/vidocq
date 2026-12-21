@@ -40,6 +40,9 @@ The Maven artifacts, the exported Java modules, the major public API, and the ex
 | `io.vidocq.chappe:chappe-conformance:{project-version}`
 | HTTP conformance tests against RFC 9110/9112 (HTTP/1.1), RFC 9113 (HTTP/2) and RFC 6455 (WebSocket). Not published.
 
+| `io.vidocq.chappe:chappe-test-support:{project-version}`
+| HTTP/2 test fixtures shared by the tests of Chappe's modules. Test scope, not published.
+
 | `io.vidocq.chappe:chappe-bench:{project-version}`
 | Comparative benchmarks (Jetty, Helidon, JDK HttpServer). Not published.
 

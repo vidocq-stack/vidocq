@@ -98,6 +98,7 @@
     <modules>
         <module>chappe-api</module>
         <module>chappe-http</module>
+        <module>chappe-test-support</module>
         <module>chappe-core</module>
         <module>chappe-websocket</module>
         <module>chappe-grpc</module>
@@ -148,6 +149,13 @@
                 <groupId>io.vidocq.chappe</groupId>
                 <artifactId>chappe-grpc-client</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <!-- Test fixtures, test scope in the modules that use them, never published. -->
+            <dependency>
+                <groupId>io.vidocq.chappe</groupId>
+                <artifactId>chappe-test-support</artifactId>
+                <version>${project.version}</version>
+                <scope>test</scope>
             </dependency>
         </dependencies>
     </dependencyManagement>

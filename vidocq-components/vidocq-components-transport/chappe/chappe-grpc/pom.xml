@@ -28,6 +28,12 @@
             <groupId>io.vidocq.chappe</groupId>
             <artifactId>chappe-http</artifactId>
         </dependency>
+        <!-- The HTTP/2 test fixtures (H2Peer, H2Wire), shared with chappe-http's tests. -->
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-test-support</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
@@ -36,6 +42,19 @@
     </dependencies>
 
     <build>
+        <plugins>
+            <!-- The fixtures of chappe-test-support are on the class path of the tests (no module-info.java), and they
+                 drive the HTTP/2 connection of chappe-http, whose packages are exported to Chappe's own modules only
+                 (the transport has no public API, #685): the test run alone opens them to the class path. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
+                    <argLine>@{argLine} --add-exports io.vidocq.chappe.http/io.vidocq.chappe.http=ALL-UNNAMED --add-exports io.vidocq.chappe.http/io.vidocq.chappe.http.h2=ALL-UNNAMED --add-exports io.vidocq.chappe.http/io.vidocq.chappe.http.internal=ALL-UNNAMED</argLine>
+                </configuration>
+            </plugin>
+        </plugins>
         <pluginManagement>
             <plugins>
                 <!-- The API compatibility report (quality profile): the package module-info.java exports. -->

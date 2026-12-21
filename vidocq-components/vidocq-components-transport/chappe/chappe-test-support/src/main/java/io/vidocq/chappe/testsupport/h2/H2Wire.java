@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.chappe.grpc.internal;
+package io.vidocq.chappe.testsupport.h2;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
@@ -35,7 +35,9 @@ import java.util.concurrent.TimeUnit;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.ServerConfig;
 import io.vidocq.chappe.http.ConnectionInfo;
-import io.vidocq.chappe.http.h2.*;
+import io.vidocq.chappe.http.h2.HpackDecoder;
+import io.vidocq.chappe.http.h2.Http2Connection;
+import io.vidocq.chappe.http.h2.Http2ConnectionException;
 import io.vidocq.chappe.http.internal.Http2ServerResources;
 import io.vidocq.chappe.http.internal.OrphanedHandlers;
 
@@ -43,17 +45,17 @@ import io.vidocq.chappe.http.internal.OrphanedHandlers;
  * Runs an {@link Http2Connection} over bytes in memory: the client's frames are read, then the end of the stream,
  * once the stream handlers the test expects have ended; what the server wrote is parsed back into frames.
  */
-final class H2Wire {
+public final class H2Wire {
 
-    static final int TYPE_DATA = 0x0;
-    static final int TYPE_HEADERS = 0x1;
-    static final int TYPE_RST_STREAM = 0x3;
-    static final int TYPE_SETTINGS = 0x4;
-    static final int TYPE_PING = 0x6;
-    static final int TYPE_GOAWAY = 0x7;
-    static final int FLAG_END_STREAM = 0x1;
-    static final int FLAG_ACK = 0x1;
-    static final int FLAG_END_HEADERS = 0x4;
+    public static final int TYPE_DATA = 0x0;
+    public static final int TYPE_HEADERS = 0x1;
+    public static final int TYPE_RST_STREAM = 0x3;
+    public static final int TYPE_SETTINGS = 0x4;
+    public static final int TYPE_PING = 0x6;
+    public static final int TYPE_GOAWAY = 0x7;
+    public static final int FLAG_END_STREAM = 0x1;
+    public static final int FLAG_ACK = 0x1;
+    public static final int FLAG_END_HEADERS = 0x4;
 
     private static final byte[] PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
 
@@ -61,7 +63,7 @@ final class H2Wire {
      * A frame the server wrote: {@code errorCode} is the error code of a RST_STREAM or GOAWAY frame, 0 otherwise;
      * {@code headers} is the decoded block of a HEADERS frame, empty otherwise; {@code length} the length of its payload.
      */
-    record Frame(int type, int flags, int streamId, int errorCode, Map<String, String> headers, int length) {}
+    public record Frame(int type, int flags, int streamId, int errorCode, Map<String, String> headers, int length) {}
 
     /** The error code a RST_STREAM or GOAWAY payload carries, 0 for any other frame. */
     private static int errorCode(int type, byte[] payload) {
@@ -80,7 +82,7 @@ final class H2Wire {
      *
      * @return the frames the server wrote
      */
-    static List<Frame> exchange(Handler handler, int handlers, byte[]... frames) {
+    public static List<Frame> exchange(Handler handler, int handlers, byte[]... frames) {
         var ended = new CountDownLatch(handlers);
         Executor streams = task -> Thread.ofVirtual().start(() -> {
             try {
@@ -93,7 +95,7 @@ final class H2Wire {
     }
 
     /** As above, with the executor of the streams given, and the end of the stream once {@code ended} is open. */
-    static List<Frame> exchange(Handler handler, Executor streams, CountDownLatch ended, byte[]... frames) {
+    public static List<Frame> exchange(Handler handler, Executor streams, CountDownLatch ended, byte[]... frames) {
         var wire = new ByteArrayOutputStream();
         new Http2Connection(
                         new HeldChannel(client(frames), ended),
@@ -111,7 +113,7 @@ final class H2Wire {
      * As above, on a connection no server owns (the public constructor): its stream handlers run on threads it starts
      * itself; the end of the stream once {@code ended} is open.
      */
-    static List<Frame> exchangeWithoutServer(Handler handler, CountDownLatch ended, byte[]... frames) {
+    public static List<Frame> exchangeWithoutServer(Handler handler, CountDownLatch ended, byte[]... frames) {
         var wire = new ByteArrayOutputStream();
         new Http2Connection(
                         new HeldChannel(client(frames), ended),
@@ -133,7 +135,7 @@ final class H2Wire {
         return client.toByteArray();
     }
 
-    static byte[] frame(int type, int flags, int streamId, byte[] payload) {
+    public static byte[] frame(int type, int flags, int streamId, byte[] payload) {
         return ByteBuffer.allocate(9 + payload.length)
                 .put((byte) (payload.length >>> 16))
                 .put((byte) (payload.length >>> 8))
@@ -146,12 +148,12 @@ final class H2Wire {
     }
 
     /** A HEADERS frame of one block, END_STREAM when {@code endStream}. */
-    static byte[] headers(int streamId, boolean endStream, byte[] block) {
+    public static byte[] headers(int streamId, boolean endStream, byte[] block) {
         return frame(TYPE_HEADERS, FLAG_END_HEADERS | (endStream ? FLAG_END_STREAM : 0), streamId, block);
     }
 
     /** A GOAWAY frame on {@code streamId}, last stream 0, with {@code errorCode}. */
-    static byte[] goaway(int streamId, int errorCode) {
+    public static byte[] goaway(int streamId, int errorCode) {
         return frame(
                 TYPE_GOAWAY,
                 0,
@@ -160,7 +162,7 @@ final class H2Wire {
     }
 
     /** The fields as literals without indexing and new names (RFC 7541 §6.2.2), short strings only. */
-    static byte[] block(String... namesAndValues) {
+    public static byte[] block(String... namesAndValues) {
         var out = new ByteArrayOutputStream();
         for (int i = 0; i < namesAndValues.length; i += 2) {
             out.write(0);
@@ -171,7 +173,7 @@ final class H2Wire {
     }
 
     /** A GET of {@code /} over {@code http} to {@code localhost}, then {@code extra} name/value pairs. */
-    static byte[] get(String... extra) {
+    public static byte[] get(String... extra) {
         return request("GET", "http", "localhost", extra);
     }
 
@@ -179,7 +181,7 @@ final class H2Wire {
      * A request of {@code /} with this {@code :method}, {@code :scheme} and {@code :authority} ({@code null}: none),
      * then {@code extra} name/value pairs.
      */
-    static byte[] request(String method, String scheme, String authority, String... extra) {
+    public static byte[] request(String method, String scheme, String authority, String... extra) {
         var out = new ByteArrayOutputStream();
         out.writeBytes(block(":method", method, ":scheme", scheme));
         if (authority != null) out.writeBytes(block(":authority", authority));
@@ -189,7 +191,7 @@ final class H2Wire {
     }
 
     /** The {@code :status} of the response on {@code streamId}, or {@code null}. */
-    static String status(List<Frame> frames, int streamId) {
+    public static String status(List<Frame> frames, int streamId) {
         for (Frame f : frames) {
             if (f.type() == TYPE_HEADERS
                     && f.streamId() == streamId
@@ -201,7 +203,7 @@ final class H2Wire {
     }
 
     /** The first frame of {@code type}, or {@code null}. */
-    static Frame first(List<Frame> frames, int type) {
+    public static Frame first(List<Frame> frames, int type) {
         for (Frame f : frames) {
             if (f.type() == type) return f;
         }

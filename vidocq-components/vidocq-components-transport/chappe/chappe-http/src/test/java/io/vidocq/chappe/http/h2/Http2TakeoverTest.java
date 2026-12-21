@@ -19,7 +19,7 @@
  */
 package io.vidocq.chappe.http.h2;
 
-import static io.vidocq.chappe.http.h2.H2Wire.TYPE_DATA;
+import static io.vidocq.chappe.testsupport.h2.H2Wire.TYPE_DATA;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,6 +37,7 @@ import io.vidocq.chappe.http.HttpRequestImpl;
 import io.vidocq.chappe.http.takeover.Http1Handover;
 import io.vidocq.chappe.http.takeover.Http1Takeover;
 import io.vidocq.chappe.http.takeover.Http2Takeover;
+import io.vidocq.chappe.testsupport.h2.H2Wire;
 
 import org.junit.jupiter.api.Test;
 

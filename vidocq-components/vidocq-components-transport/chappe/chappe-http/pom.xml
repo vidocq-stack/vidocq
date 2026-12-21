@@ -15,6 +15,10 @@
     <name>Chappe HTTP</name>
     <description>HTTP/1.1 and HTTP/2 protocol implementation</description>
 
+    <properties>
+        <build-helper.version>3.6.0</build-helper.version>
+    </properties>
+
     <!-- No API compatibility report (japicmp) for this module: the transport has no public API in 1.x (#685), its
          packages are exported to Chappe's own modules only, so there is nothing to freeze. The reactor turns the
          report off by default; a module that has a public API turns it on (japicmp.skip) and names its packages. -->
@@ -31,4 +35,31 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <build>
+        <plugins>
+            <!-- The HTTP/2 test fixtures live in chappe-test-support, which depends on this module: a dependency the
+                 other way would be a cycle. The tests here compile their sources as test sources of their own, so
+                 there is one copy of the source (build-helper-maven-plugin is build tooling: nothing of it ships). -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+                <version>${build-helper.version}</version>
+                <executions>
+                    <execution>
+                        <id>add-shared-test-fixtures</id>
+                        <phase>generate-test-sources</phase>
+                        <goals>
+                            <goal>add-test-source</goal>
+                        </goals>
+                        <configuration>
+                            <sources>
+                                <source>${project.basedir}/../chappe-test-support/src/main/java</source>
+                            </sources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
 </project>

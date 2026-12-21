@@ -19,7 +19,7 @@
  */
 package io.vidocq.chappe.http.h2;
 
-import static io.vidocq.chappe.http.h2.H2Peer.*;
+import static io.vidocq.chappe.testsupport.h2.H2Peer.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.InputStream;
@@ -33,6 +33,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import io.vidocq.chappe.api.Body;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.ServerConfig;
+import io.vidocq.chappe.testsupport.h2.H2Peer;
+import io.vidocq.chappe.testsupport.h2.H2Wire;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;

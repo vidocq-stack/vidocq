@@ -43,6 +43,7 @@ Vauban for component lifecycle. Chappe itself uses `ServiceLoader` (not CDI).
 | `chappe-grpc-client` | gRPC unary client over HTTP/2 (`GrpcClient`) and gRPC-Web client over the JDK's `HttpClient` (`GrpcWebClient`) |
 | `chappe-cli` | Standalone `chappe serve` CLI launcher (mini-YAML, fat jar, jlink) — see `chappe-cli/README.md` |
 | `chappe-tests` | Integration tests |
+| `chappe-test-support` | HTTP/2 test fixtures (`H2Peer`, `H2Wire`) shared by the tests of `chappe-http` and `chappe-grpc`; test scope, not published (see `AGENTS.md`) |
 | `chappe-bench` | Benchmarks: Jetty/Helidon/JDK comparison, throughput/latency |
 | `chappe-conformance` | HTTP/WS conformance suite (RFC 9110/9112/9113/6455); gRPC tests in `chappe-tests/Http2GrpcTransportTest` |
 | `chappe-examples` | Usage examples |

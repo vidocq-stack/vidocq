@@ -54,6 +54,7 @@ jobs:
             io.vidocq=${{ inputs.vidocq_parent_release }}
           excluded-modules: |
             chappe-tests
+            chappe-test-support
             chappe-bench
             chappe-conformance
             chappe-examples
