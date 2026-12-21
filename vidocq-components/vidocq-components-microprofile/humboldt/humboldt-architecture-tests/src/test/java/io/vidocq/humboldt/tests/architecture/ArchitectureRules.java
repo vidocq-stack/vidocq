@@ -97,7 +97,7 @@ final class ArchitectureRules {
 
     /**
      * Module descriptor of humboldt-exporter-otlp-grpc: the JDK, the OpenTelemetry API, the Humboldt SDK, the
-     * protobuf encoders of the OTLP/HTTP exporter, and Chappe's gRPC client with the status codes of Chappe's API.
+     * protobuf encoders of the OTLP/HTTP exporter, and Chappe's gRPC client with the status codes of Chappe's gRPC module.
      * Chappe is the one transport library the gRPC exporter reads; no grpc-java, no Netty (CLAUDE.md, Architectural
      * constraints 2).
      */
@@ -114,6 +114,7 @@ final class ArchitectureRules {
                     EXPORTER,
                     GRPC_EXPORTER,
                     "io.vidocq.chappe.grpc.client..",
+                    "io.vidocq.chappe.grpc",
                     "io.vidocq.chappe.api"),
             "module-info.java of humboldt-exporter-otlp-grpc; CLAUDE.md, Architectural constraints 2");
 

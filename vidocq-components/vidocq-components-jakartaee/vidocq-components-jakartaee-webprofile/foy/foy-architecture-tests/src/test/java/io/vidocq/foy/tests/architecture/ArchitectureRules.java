@@ -67,7 +67,8 @@ final class ArchitectureRules {
     /**
      * Workspace AGENTS.md, "Zero external dependency for what ships", and the module descriptor of foy-core: the
      * Servlet API, the CDI and annotation APIs read statically, foy-api, and chappe-api for the HTTP transport
-     * (README, "transport decoupling"). Never Chappe's engine, never Vauban.
+     * (README, "transport decoupling"), plus chappe-websocket, whose handler and connection Foy's WebSocket
+     * takeover implements. Never Chappe's engine, never Vauban.
      */
     static final ArchRule CORE_DEPENDENCIES = VidocqArchRules.dependOnlyOn(
             new String[] {"io.vidocq.foy.internal.."},
@@ -77,6 +78,7 @@ final class ArchitectureRules {
                     "jakarta.annotation..",
                     "jakarta.enterprise..",
                     "io.vidocq.chappe.api..",
+                    "io.vidocq.chappe.websocket..",
                     "io.vidocq.foy.spi..",
                     "io.vidocq.foy.internal.."),
             "workspace AGENTS.md, zero external dependency; module-info.java of foy-core");
