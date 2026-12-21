@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -95,10 +96,12 @@ class RouterAddRoutesTest {
 
         assertEquals(
                 "first",
-                new String(router.handle(new PathRequest(HttpMethod.GET, "/x"))
-                        .body()
-                        .asInputStream()
-                        .readAllBytes()));
+                new String(
+                        router.handle(new PathRequest(HttpMethod.GET, "/x"))
+                                .body()
+                                .asInputStream()
+                                .readAllBytes(),
+                        StandardCharsets.UTF_8));
     }
 
     private static int status(Router router, HttpMethod method, String path) throws Exception {
