@@ -10,6 +10,19 @@ dependencies per module, layers, no `ThreadLocal`, no platform-thread pool, and 
 `ArchitectureRules.REFLECTIVE_FALLBACKS`. A class that must reflect is added there with its documented reason; never
 loosen a rule. See `CLAUDE.md` and the Reference page.
 
+## A malformed or unknown request value is a 404, never a 500
+
+A value a caller sends that Cassini cannot read (an enum constant the enum does not have, a number that does not
+parse, a value a `valueOf`, `fromString`, `(String)` constructor or `ParamConverter` refuses) is the caller's
+mistake. The request names nothing that exists because it is badly formed, so Cassini answers **404**. It is not an
+internal error: a `500` caused by request input is a bug, and so is a refused value turned silently into `null` or a
+default. Reproduce such a bug with a test that expects the `404` (BUG-20261220-02: an unknown constant in a
+`SortedSet<Enum>` field answered `500`).
+
+Jakarta REST 4.0 §3.2 sets the status by where the value comes from, and the TCK checks it: `404` for
+`@QueryParam`, `@PathParam` and `@MatrixParam`, `400` for `@HeaderParam`, `@CookieParam` and `@FormParam`. Keep the
+`400` there. The rule is the same in both cases: a client error, never a `500`.
+
 ## Documentation (Antora) conventions
 
 The project documentation lives in `docs/en` as an Antora component and is
