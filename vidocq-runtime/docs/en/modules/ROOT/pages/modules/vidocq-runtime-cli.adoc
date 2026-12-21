@@ -755,7 +755,7 @@ description = Jakarta REST (JAX-RS) endpoints
 codegen = vidocq-runtime-cassini-rest-extension-codegen
 # What the application's module-info.java needs besides `requires` of the extension's module
 module-info.requires.static = java.compiler
-module-info.requires = jakarta.cdi, jakarta.inject, jakarta.ws.rs, jakarta.json.bind, io.vidocq.cassini.api
+module-info.requires = jakarta.cdi, jakarta.inject, jakarta.ws.rs, jakarta.json.bind
 # Opens the application package, once it holds a class
 module-info.opens-application-package = true
 ----

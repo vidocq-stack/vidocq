@@ -238,7 +238,6 @@ module com.acme.orders {
     requires jakarta.inject; // vidocq:rest-cassini
     requires jakarta.ws.rs; // vidocq:rest-cassini
     requires jakarta.json.bind; // vidocq:rest-cassini
-    requires io.vidocq.cassini.api; // vidocq:rest-cassini
     opens com.acme.orders; // vidocq:rest-cassini
 }
 ----

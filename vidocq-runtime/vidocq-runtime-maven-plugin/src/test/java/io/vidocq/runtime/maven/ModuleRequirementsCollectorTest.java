@@ -134,8 +134,9 @@ class ModuleRequirementsCollectorTest {
     /**
      * An extension that ships no {@link io.vidocq.runtime.codegen.commons.ModuleRequirementsDescriptor#RESOURCE}
      * descriptor -- which is all of ours -- still states its {@code requires} in the extension catalog,
-     * and the check has to see them: Cassini does not re-export Jakarta REST, so an application that uses it
-     * has to require {@code jakarta.ws.rs} itself.
+     * and the check has to see them: Cassini does not re-export the Jakarta APIs the application's own code
+     * uses, so an application has to require {@code jakarta.ws.rs} itself. It does re-export its own
+     * {@code io.vidocq.cassini.api} (Vidocq/vidocq#1241), which is no longer among them.
      */
     @Test
     void catalogRequiresAreCollectedForAnExtensionWithoutADescriptor(@TempDir Path empty) {
@@ -145,8 +146,7 @@ class ModuleRequirementsCollectorTest {
         Set<Requirement> collected = ModuleRequirementsCollector.collect(Set.of(cassini), new SystemStreamLog());
 
         assertEquals(
-                List.of("io.vidocq.cassini.api", "jakarta.cdi", "jakarta.inject", "jakarta.json.bind",
-                        "jakarta.ws.rs"),
+                List.of("jakarta.cdi", "jakarta.inject", "jakarta.json.bind", "jakarta.ws.rs"),
                 collected.stream().filter(r -> r.kind() == Requirement.Kind.REQUIRES)
                         .map(Requirement::name).sorted().toList(),
                 "the catalog's module-info.requires of rest-cassini must be collected");

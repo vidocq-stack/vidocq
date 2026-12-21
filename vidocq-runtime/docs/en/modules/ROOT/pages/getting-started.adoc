@@ -251,7 +251,6 @@ module com.acme.todo {
     requires jakarta.json.bind;
 
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
-    requires io.vidocq.cassini.api;
 
     // JAX-RS and JSON-B reflect on resource classes and payload types.
     opens com.acme.todo;
