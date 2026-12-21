@@ -74,6 +74,7 @@ module io.vidocq.cassini.core {
     uses io.vidocq.cassini.spi.gen.ResourceAdapter;
     uses io.vidocq.cassini.spi.gen.RouteProvider;
     uses io.vidocq.cassini.spi.gen.ProviderDescriptor;
+    uses io.vidocq.cassini.spi.security.LocatorGuard;
 
     // Jakarta REST 4.0 §4.1.2: the Feature and DynamicFeature service providers of the application, which the stack
     // registers unless its Application sets jakarta.ws.rs.loadServices to false (FeatureServices).

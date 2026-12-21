@@ -307,9 +307,14 @@ public final class ParamExtractor {
 
     /** The security context a request filter set, or the one of the exchange. */
     private static Object securityContext(CassiniHttpExchange request) {
+        return securityContextOf(request);
+    }
+
+    /** The security context of the request: the one a pre-matching filter set, else the transport's. */
+    static SecurityContext securityContextOf(CassiniHttpExchange request) {
         Object filterSc = request.getAttribute(
                 io.vidocq.cassini.internal.filter.CassiniRequestContext.ATTR_SECURITY_CONTEXT);
-        return filterSc != null ? filterSc : new CassiniSecurityContext(request);
+        return filterSc instanceof SecurityContext set ? set : new CassiniSecurityContext(request);
     }
 
     private static Object requestContext(MatchResult match, CassiniHttpExchange request) {

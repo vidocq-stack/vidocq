@@ -56,6 +56,8 @@ module io.vidocq.cervantes.jaxrs {
             with io.vidocq.cervantes.jaxrs.JwtAuthenticationFilter$$CassiniProvider,
                  io.vidocq.cervantes.jaxrs.RolesAllowedDynamicFeature$$CassiniProvider;
 
+    // Cassini asks it before each sub-resource locator (vidocq-security-scans#344); never loaded without Cassini.
+    provides io.vidocq.cassini.spi.security.LocatorGuard with io.vidocq.cervantes.jaxrs.CervantesLocatorGuard;
     exports io.vidocq.cervantes.jaxrs;
     // No `opens … to io.vidocq.vauban.core`: the @Provider beans (auth filter, @RolesAllowed
     // DynamicFeature) are instantiated in-module by the generated _VaubanComponents provider

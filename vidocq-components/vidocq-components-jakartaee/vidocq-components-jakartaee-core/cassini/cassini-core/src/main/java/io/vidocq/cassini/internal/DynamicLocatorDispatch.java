@@ -73,6 +73,15 @@ final class DynamicLocatorDispatch {
      *  locator (Object → Object → final), recurse. */
     CassiniHttpResponse invokeDynamicLocator(MatchResult match, CassiniHttpExchange request) throws Exception {
         ResourceMethod route = match.method();
+        // The first locator is checked with the root class before the root is created (vidocq-security-scans#344).
+        try {
+            if (!route.locatorChain().isEmpty()) {
+                host.guardLocator(route.rootBeanClass(), route.locatorChain().get(0), request);
+            }
+        } catch (WebApplicationException refused) {
+            return host.renderWebAppException(refused, route, MediaType.WILDCARD_TYPE,
+                    host.unmatchedContext(match, request));
+        }
         // 1. Instantiate root + invoke the locator chain
         Object root;
         try {
@@ -85,13 +94,13 @@ final class DynamicLocatorDispatch {
         host.injectResourceFields(route.rootBeanClass(), root, match, request);
         List<Object> matched = new ArrayList<>();
         matched.add(root);
-        return walkThenDispatch(match, request, root, matched);
+        return walkThenDispatch(match, request, root, matched, true);
     }
 
     /** Walks the locator chain of the route from {@code start}, then routes what is left of the
      *  path ({@code {__rest:.*}}) on the last object. */
     private CassiniHttpResponse walkThenDispatch(MatchResult match, CassiniHttpExchange request, Object start,
-                                                 List<Object> matched) throws Exception {
+                                                 List<Object> matched, boolean firstGuarded) throws Exception {
         ResourceMethod route = match.method();
         Invoker.publishCurrent(match, request);
         request.setAttribute(Invoker.ATTR_MATCHED_RESOURCES, matched);
@@ -100,7 +109,10 @@ final class DynamicLocatorDispatch {
         CassiniRequestContext rctx = host.unmatchedContext(match, request);
         Object last;
         try {
-            last = walkLocators(match, request, start, matched, rctx);
+            last = walkLocators(match, request, start, matched, rctx, firstGuarded);
+        } catch (WebApplicationException refused) {
+            // A guard refused a locator before it ran (vidocq-security-scans#344).
+            return host.renderWebAppException(refused, route, MediaType.WILDCARD_TYPE, rctx);
         } catch (InvocationTargetException ite) {
             // §3.3.4: what a sub-resource locator throws is mapped as what a resource method throws (CASSINI-047).
             return host.handleResourceThrowable(ite.getCause(), route, MediaType.WILDCARD_TYPE, rctx);
@@ -112,11 +124,14 @@ final class DynamicLocatorDispatch {
     /** Invokes each locator of the chain on the object the previous one returned, injecting the
      *  fields of each; returns the last object, or the response that ends the request. */
     private Object walkLocators(MatchResult match, CassiniHttpExchange request, Object start, List<Object> matched,
-                                CassiniRequestContext rctx)
+                                CassiniRequestContext rctx, boolean firstGuarded)
             throws IOException, IllegalAccessException, InvocationTargetException {
         ResourceMethod route = match.method();
         Object intermediate = start;
+        boolean guarded = firstGuarded;
         for (Method locStep : route.locatorChain()) {
+            if (!guarded) host.guardLocator(intermediate.getClass(), locStep, request);
+            guarded = false;
             Object[] lArgs = ParamExtractor.resolveConstructorArgs(locStep.getParameters(), match, request);
             intermediate = Invoker.invokeLocator(locStep, intermediate, lArgs);
             if (intermediate == null) {
@@ -187,7 +202,7 @@ final class DynamicLocatorDispatch {
         if (subMatch.method().dynamicLocator()) {
             // Move up one level: invoke the sub-chain on the current instance. Scanning
             // restarted from its class, so the whole sub-chain runs.
-            return walkThenDispatch(subMatch, request, instance, matchedSoFar);
+            return walkThenDispatch(subMatch, request, instance, matchedSoFar, false);
         }
         // The final method runs on the current instance, with its filters (§6.5, CASSINI-050): those the dynamic
         // features bind to it too, which first meet a method of a class returned at run time here (CASSINI-052).

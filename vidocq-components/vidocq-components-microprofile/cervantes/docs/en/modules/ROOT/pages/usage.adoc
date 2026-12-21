@@ -71,6 +71,9 @@ public class OrderResource implements OrderApi {
 }
 ----
 
+[#locator-security]
+*Sub-resource locators* [.tag-new]#NEW# — on Cassini, the constraint of a root resource class and of each sub-resource locator applies before the locator runs, with the same precedence and the same answers: a `@RolesAllowed("admin")` on a root class covers the sub-resources its locators return, even when their methods carry no annotation, and a `@PermitAll` or a `@DenyAll` on a locator wins over its class. A caller with no token gets a `401`, one without the role a `403`, and neither the root resource nor the locator is created or run. Up to 0.5.0 only the final resource method was checked, after the locators had run: a class-level `@RolesAllowed` on a root resource did not cover the sub-resources below it (Cassini BUG-20261221-53). On another Jakarta REST implementation, which knows no locator guard, the server's own rules apply.
+
 A method whose security annotations cannot be read (an annotation that names a class missing at run time, a malformed annotation, for instance) is refused to everyone with a **403**, and the reason is logged at `ERROR` by `io.vidocq.cervantes.jaxrs.RolesAllowedDynamicFeature`.
 
 [.tag-new]#NEW# A superclass or an interface with a method that names a class missing at run time (a method for an optional dependency left out) cannot list its methods by reflection. Cervantes then reads its class file to find the methods it declares and their annotations, and the route is served as those annotations say. Where the class file cannot be read either (a native image, a class generated at run time), what the type declares is unknown, and the route is refused to everyone with a **403**.

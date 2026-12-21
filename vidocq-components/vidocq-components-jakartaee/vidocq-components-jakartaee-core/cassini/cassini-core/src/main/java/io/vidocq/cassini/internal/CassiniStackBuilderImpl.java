@@ -32,6 +32,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -49,6 +50,8 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
     private BeanProvider beanProvider;
     private boolean statistics = true;
     private final List<Object> extraProviders = new ArrayList<>();
+    /** Guards given to the builder, in addition to those {@link ServiceLoader} finds. */
+    private final List<io.vidocq.cassini.spi.security.LocatorGuard> locatorGuards = new ArrayList<>();
 
     @Override
     public CassiniStack.Builder application(Application app) {
@@ -114,6 +117,7 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
         // resource template come from the deployment's Application (CASSINI-028).
         if (application != null) invoker.setApplication(application);
         invoker.setSingletonResources(resourceSingletons.keySet());
+        invoker.setLocatorGuards(locatorGuards());
 
         RequestStatistics counters = statistics ? new RequestStatistics() : null;
         var adapter = new DefaultCassiniHttpAdapter(router, invoker, counters);
@@ -172,6 +176,20 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
     /** The properties of the {@code Application}, or null without one. */
     private Map<String, Object> applicationProperties() {
         return application == null ? null : application.getProperties();
+    }
+
+    /** A guard that checks each sub-resource locator before it runs, in addition to those found as services. */
+    CassiniStackBuilderImpl locatorGuard(io.vidocq.cassini.spi.security.LocatorGuard guard) {
+        locatorGuards.add(guard);
+        return this;
+    }
+
+    /** The guards {@link ServiceLoader} finds (a security brick's), then those given to the builder. */
+    private List<io.vidocq.cassini.spi.security.LocatorGuard> locatorGuards() {
+        List<io.vidocq.cassini.spi.security.LocatorGuard> all = new ArrayList<>();
+        ServiceLoader.load(io.vidocq.cassini.spi.security.LocatorGuard.class).forEach(all::add);
+        all.addAll(locatorGuards);
+        return List.copyOf(all);
     }
 
     /** The registries a provider instance is added to. */

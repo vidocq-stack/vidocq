@@ -112,6 +112,23 @@ public final class Invoker {
     private final Map<Class<?>, Boolean> sharedResources = new java.util.concurrent.ConcurrentHashMap<>();
     // §3.4.1 dynamic sub-resource dispatch (extracted - this class stays the facade)
     private final DynamicLocatorDispatch dynamicDispatch = new DynamicLocatorDispatch(this);
+    /** What checks each sub-resource locator before it runs (vidocq-security-scans#344). */
+    private List<io.vidocq.cassini.spi.security.LocatorGuard> locatorGuards = List.of();
+
+    /** The guards of the sub-resource locators, a security brick's among them. */
+    public void setLocatorGuards(List<io.vidocq.cassini.spi.security.LocatorGuard> guards) {
+        this.locatorGuards = List.copyOf(guards);
+    }
+
+    /**
+     * Asks each guard whether the caller may reach {@code locator} on an object of {@code resourceClass}, before it
+     * runs; a refusal is thrown as the {@link WebApplicationException} the guard threw (vidocq-security-scans#344).
+     */
+    void guardLocator(Class<?> resourceClass, Method locator, CassiniHttpExchange request) {
+        if (locatorGuards.isEmpty()) return;
+        jakarta.ws.rs.core.SecurityContext security = ParamExtractor.securityContextOf(request);
+        for (var guard : locatorGuards) guard.beforeLocator(resourceClass, locator, security);
+    }
     // Entity I/O + response-writing pipeline (extracted - this class stays the facade)
     private final ResponsePipeline pipeline = new ResponsePipeline(this);
 
@@ -746,11 +763,17 @@ public final class Invoker {
     private CassiniHttpResponse walkLocators(Invocation inv, List<Object> matched, CassiniRequestContext rctx)
             throws IOException, IllegalAccessException, InvocationTargetException {
         ResourceMethod route = inv.route;
+        List<Method> chain = route.locatorChain();
+        // The first locator is checked with the root class before the root is created; each next one with the class
+        // of the object it runs on (vidocq-security-scans#344).
+        if (!chain.isEmpty()) guardLocator(route.rootBeanClass(), chain.get(0), inv.request);
         Object root = resolver.apply(route.rootBeanClass());
         injectResourceFields(route.rootBeanClass(), root, inv.match, inv.request);
         matched.add(0, root);
         Object intermediate = root;
-        for (Method locStep : route.locatorChain()) {
+        for (int step = 0; step < chain.size(); step++) {
+            Method locStep = chain.get(step);
+            if (step > 0) guardLocator(intermediate.getClass(), locStep, inv.request);
             Object[] lArgs = ParamExtractor.resolveConstructorArgs(locStep.getParameters(), inv.match, inv.request);
             intermediate = invokeLocator(locStep, intermediate, lArgs);
             if (intermediate == null) {

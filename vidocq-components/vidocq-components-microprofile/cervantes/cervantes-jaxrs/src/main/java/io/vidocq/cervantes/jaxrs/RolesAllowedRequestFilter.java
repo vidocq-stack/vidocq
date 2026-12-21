@@ -72,21 +72,22 @@ public final class RolesAllowedRequestFilter implements ContainerRequestFilter {
 
     @Override
     public void filter(ContainerRequestContext requestContext) {
-        if (denyAll) {
-            requestContext.abortWith(forbidden()); // no token would open it, so none is asked for
-            return;
-        }
-        SecurityContext security = requestContext.getSecurityContext();
+        Response refusal = refusal(requestContext.getSecurityContext());
+        if (refusal != null) requestContext.abortWith(refusal);
+    }
+
+    /**
+     * The response that refuses a caller with {@code security}, or {@code null} when the caller may go on: what this
+     * filter answers, and what {@link CervantesLocatorGuard} answers before a sub-resource locator runs.
+     */
+    Response refusal(SecurityContext security) {
+        if (denyAll) return forbidden(); // no token would open it, so none is asked for
         Principal user = security == null ? null : security.getUserPrincipal();
-        if (user == null) {
-            requestContext.abortWith(BearerChallenge.authenticationRequired());
-            return;
-        }
+        if (user == null) return BearerChallenge.authenticationRequired();
         boolean granted = roleSets.stream().allMatch(roles -> roles.stream().anyMatch(security::isUserInRole));
-        if (!granted) {
-            // authenticated but role missing: another token may do, if the caller came with one
-            requestContext.abortWith(user instanceof JsonWebToken ? BearerChallenge.insufficientScope() : forbidden());
-        }
+        if (granted) return null;
+        // authenticated but role missing: another token may do, if the caller came with one
+        return user instanceof JsonWebToken ? BearerChallenge.insufficientScope() : forbidden();
     }
 
     private static Response forbidden() {

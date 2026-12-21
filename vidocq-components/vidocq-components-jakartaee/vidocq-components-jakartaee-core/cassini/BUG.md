@@ -2191,3 +2191,25 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   `RuntimeAdapterGeneratorTest.m6b_enumPlainUnknownValueIsACoercionError`,
   `CassiniResourceProcessorTest.anUnknownConstantOfAPlainEnumIsACoercionError`, and end to end in
   `ListParameterConversionTest`.
+
+## BUG-20261221-53 — A sub-resource locator and its root class ran for any caller; no security annotation covered them
+
+- **Date**: 2026-12-21
+- **Status**: FIXED (fix/cassini-locator-security)
+- **Severity**: medium (CWE-862: a caller with no token reached a sub-resource of a protected root;
+  vidocq-security-scans#344, F201)
+- **Symptom**: Cassini creates the root resource and runs the sub-resource locators of a route before the post-matching
+  filters, and the dynamic features bind their filters to the final resource method alone. A `@RolesAllowed("admin")`
+  on a root class with a locator, leading to a sub-resource whose `@GET` method carries no annotation, was enforced by
+  nothing: a request with no token ran the root, the locator and the method, and got `200`.
+- **Minimal repro**: `LocatorGuardTest` (no guard was asked; a refusal expected as `403` gave `200`);
+  `CervantesJwtIntegrationTest.aLocatorOfAProtectedRootIsCheckedBeforeItRuns` (`GET /located/sub` with no token).
+- **Cause**: no code read the security annotations of a root class or of a locator; only the final method went through
+  the filters Cervantes's `RolesAllowedDynamicFeature` binds.
+- **Fix** (maintainer decision: check at the locator, as interceptor-based servers do): a new Cassini SPI,
+  `io.vidocq.cassini.spi.security.LocatorGuard`, found by `ServiceLoader` when the stack is built, is asked before each
+  locator runs: the first with the root class, before the root is created; each next one with the class of the object
+  it runs on, on the typed and the `Object` paths. Cervantes provides `CervantesLocatorGuard` (a service, no bean, so
+  `cassini-api` stays a compile-time dependency), which applies `RolesAllowedDynamicFeature.effectiveConstraint` to the
+  locator and answers as `RolesAllowedRequestFilter` does: `401` with the Bearer challenge, `403`. Calls that passed may
+  now get `401` or `403`.

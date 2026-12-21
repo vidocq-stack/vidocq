@@ -102,12 +102,15 @@ class CervantesJwtIntegrationTest {
                 .addClasses(ReportApi.class, ReportResource.class, AdminBase.class, AdminSubResource.class,
                         StatusApi.class, UserStatusResource.class, StaffBase.class, StaffAdminResource.class,
                         ListBase.class, ListApi.class, ThroughResource.class)
+                // A root resource protected at class level, with a locator (vidocq-security-scans#344).
+                .addClasses(LocatedRoot.class, LocatedSub.class)
                 // Cervantes classes to include so Cassini/Vauban can scan them in
                 // the isolated Arquillian deployment (they are on the classpath via Maven deps,
                 // but Vidocq Arquillian scoping requires their explicit presence —
                 // same pattern as vidocq-runtime-it-humboldt-cassini).
                 .addClass(io.vidocq.cervantes.jaxrs.JwtAuthenticationFilter.class)
                 .addClass(io.vidocq.cervantes.jaxrs.RolesAllowedDynamicFeature.class)
+                .addClass(io.vidocq.cervantes.jaxrs.CervantesLocatorGuard.class)
                 .addClass(io.vidocq.cervantes.cdi.JsonWebTokenContext.class)
                 .addClass(io.vidocq.cervantes.cdi.internal.JsonWebTokenProducer.class)
                 .addClass(io.vidocq.cervantes.cdi.internal.JwtAuthConfigProducer.class)
@@ -150,6 +153,20 @@ class CervantesJwtIntegrationTest {
                 "The resource should see the JWT principal (upn=bob): " + resp.body);
         assertTrue(resp.body.contains("admin"),
                 "The resource should see the 'admin' group in the JWT: " + resp.body);
+    }
+
+    // ============================================================
+    //  vidocq-security-scans#344 (F201): the class-level @RolesAllowed of a root resource covers its locator
+    // ============================================================
+    @Test
+    void aLocatorOfAProtectedRootIsCheckedBeforeItRuns() throws Exception {
+        assertEquals(401, httpGet("/located/sub", null).statusCode, "no token");
+        String user = TestJwt.signRs256(PRIVATE_KEY, ISSUER, "alice", List.of("user"));
+        assertEquals(403, httpGet("/located/sub", user).statusCode, "no 'admin' group");
+        String admin = TestJwt.signRs256(PRIVATE_KEY, ISSUER, "bob", List.of("admin"));
+        var resp = httpGet("/located/sub", admin);
+        assertEquals(200, resp.statusCode, resp.body);
+        assertEquals("located", resp.body);
     }
 
     // ============================================================

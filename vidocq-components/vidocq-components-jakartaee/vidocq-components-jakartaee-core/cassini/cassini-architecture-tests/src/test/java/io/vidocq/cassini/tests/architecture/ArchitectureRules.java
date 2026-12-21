@@ -267,6 +267,11 @@ final class ArchitectureRules {
     private static final String API_TYPE = "carries the java.lang.reflect.Type of an entity, a type of the JAX-RS API"
             + " signatures (MessageBodyReader/Writer, interceptor and request contexts); it reads no member";
 
+    /** Reason: the SPI hands a guard the {@code Method} of a locator, as {@code ResourceInfo} hands a feature its method. */
+    private static final String LOCATOR_METHOD = "hands a security brick the java.lang.reflect.Method of a sub-resource"
+            + " locator, as ResourceInfo.getResourceMethod() hands a DynamicFeature its method, so that it reads its"
+            + " security annotations; the SPI itself reads no member (vidocq-security-scans#344)";
+
     /** Reason: the class only reads a {@code java.lang.reflect.Type} the standard CDI API gives for a bean. */
     private static final String CDI_BEAN_TYPE = "reads the java.lang.reflect.Type that the standard CDI API returns"
             + " from Bean.getTypes(), the raw class of a ParameterizedType bean type; it looks up no class and no"
@@ -315,6 +320,8 @@ final class ArchitectureRules {
         }) {
             fallbacks.put(type, API_TYPE);
         }
+        // The locator a guard checks, as ResourceInfo passes a resource method.
+        fallbacks.put("io.vidocq.cassini.spi.security.LocatorGuard", LOCATOR_METHOD);
         // The bean types, as the CDI API passes them.
         fallbacks.put("io.vidocq.cassini.cdi.internal.BeansByClass", CDI_BEAN_TYPE);
         // Generic entity and provider types.

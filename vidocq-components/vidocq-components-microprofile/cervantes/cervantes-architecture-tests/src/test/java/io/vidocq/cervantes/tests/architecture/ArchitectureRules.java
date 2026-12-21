@@ -88,7 +88,8 @@ final class ArchitectureRules {
     /**
      * Module descriptor of cervantes-jaxrs: Jakarta REST, CDI, Inject and Annotation (the security annotations),
      * the MicroProfile Config and JWT APIs, Vauban's API, cervantes-api and cervantes-cdi-vauban; Cassini only
-     * through the dispatch classes cassini-processor generates ({@code io.vidocq.cassini.spi.gen}).
+     * through the dispatch classes cassini-processor generates ({@code io.vidocq.cassini.spi.gen}) and the locator
+     * guard it provides as a Cassini service ({@code io.vidocq.cassini.spi.security}, vidocq-security-scans#344).
      */
     static final ArchRule JAXRS_DEPENDENCIES = VidocqArchRules.dependOnlyOn(
             new String[] {"io.vidocq.cervantes.jaxrs.."},
@@ -102,6 +103,7 @@ final class ArchitectureRules {
                     "jakarta.annotation..",
                     "io.vidocq.vauban.api..",
                     "io.vidocq.cassini.spi.gen..",
+                    "io.vidocq.cassini.spi.security..",
                     "io.vidocq.cervantes.api..",
                     "io.vidocq.cervantes.cdi..",
                     "io.vidocq.cervantes.jaxrs.."),
@@ -133,6 +135,10 @@ final class ArchitectureRules {
             "io.vidocq.cervantes.jaxrs.RolesAllowedDynamicFeature",
             "internals.adoc: introspects the JAX-RS resource method and class once at startup for @RolesAllowed,"
                     + " @PermitAll and @DenyAll, and registers the filter; the decision is static per endpoint",
+            "io.vidocq.cervantes.jaxrs.CervantesLocatorGuard",
+            "internals.adoc: reads, through RolesAllowedDynamicFeature, the security annotations of a sub-resource"
+                    + " locator and of the class it runs on, once per locator and class; the decision is static per"
+                    + " locator (vidocq-security-scans#344)",
             "io.vidocq.cervantes.jaxrs.OverriddenDeclarations",
             "internals.adoc: for RolesAllowedDynamicFeature, once at startup, finds the declarations a resource method"
                     + " overrides or implements in the supertypes of its class, generic ones included",
