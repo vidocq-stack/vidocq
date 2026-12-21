@@ -60,7 +60,7 @@ class ExtensionReExportsTest {
             "vidocq-runtime-extensions-jakartaee-web/vidocq-runtime-noether-persistence-extension",
             Set.of("io.vidocq.noether.jpa.core"));
 
-    private static final Pattern COMMA = Pattern.compile(",");
+    private static final Pattern MODULE_NAME = Pattern.compile("[^,\\s]+");
 
     @Test
     void anExtensionReExportsTheModulesItsApplicationNoLongerRequires() {
@@ -84,11 +84,8 @@ class ExtensionReExportsTest {
                 properties.load(in);
             }
             Set<String> asked = new TreeSet<>();
-            for (String module : COMMA.split(properties.getProperty("module-info.requires", ""))) {
-                if (!module.isBlank()) {
-                    asked.add(module.strip());
-                }
-            }
+            MODULE_NAME.matcher(properties.getProperty("module-info.requires", "")).results()
+                    .forEach(module -> asked.add(module.group()));
             asked.retainAll(entry.getValue());
             assertEquals(Set.of(), asked, entry.getKey() + " asks the application for modules it re-exports");
         }
