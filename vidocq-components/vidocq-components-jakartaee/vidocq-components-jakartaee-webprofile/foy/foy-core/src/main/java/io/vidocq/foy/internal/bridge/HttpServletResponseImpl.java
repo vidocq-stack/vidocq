@@ -64,6 +64,10 @@ public final class HttpServletResponseImpl implements HttpServletResponse {
 
     private int status = 200;
     private final Map<String, List<String>> headers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    /** The separator of the methods an {@code Allow} header lists. */
+    private static final java.util.regex.Pattern METHOD_SEPARATOR = java.util.regex.Pattern.compile(",");
+    /** Whether an {@code Allow} header loses its {@code TRACE} entries ({@link #dropTraceFromAllow()}). */
+    private boolean dropTraceFromAllow;
     private final List<Cookie> cookies = new ArrayList<>();
     private String contentType;
     private String characterEncoding;
@@ -358,15 +362,45 @@ public final class HttpServletResponseImpl implements HttpServletResponse {
 
     private void putHeader(String name, String value) {
         checkHeader(name, value);
+        boolean dropsTrace = dropsTrace(name);
+        String kept = dropsTrace ? withoutTrace(value) : value;
+        if (dropsTrace && kept.isEmpty()) {
+            headers.remove(name);
+            return;
+        }
         List<String> list = new ArrayList<>();
-        list.add(value);
+        list.add(kept);
         headers.put(name, list);
-        interceptSpecialHeader(name, value);
+        interceptSpecialHeader(name, kept);
     }
     private void appendHeader(String name, String value) {
         checkHeader(name, value);
-        headers.computeIfAbsent(name, _ -> new ArrayList<>()).add(value);
-        interceptSpecialHeader(name, value);
+        boolean dropsTrace = dropsTrace(name);
+        String kept = dropsTrace ? withoutTrace(value) : value;
+        if (dropsTrace && kept.isEmpty()) return;
+        headers.computeIfAbsent(name, _ -> new ArrayList<>()).add(kept);
+        interceptSpecialHeader(name, kept);
+    }
+
+    /**
+     * From now on an {@code Allow} header never lists {@code TRACE}: the container refuses that method, and
+     * {@code HttpServlet.doOptions} lists it whatever the container does (BUG-20261221-45).
+     */
+    void dropTraceFromAllow() { this.dropTraceFromAllow = true; }
+
+    private boolean dropsTrace(String name) {
+        return dropTraceFromAllow && "Allow".equalsIgnoreCase(name);
+    }
+
+    /** {@code value}, a comma-separated method list, without its {@code TRACE} entries. */
+    private static String withoutTrace(String value) {
+        if (value == null) return "";
+        var kept = new java.util.StringJoiner(", ");
+        for (String method : METHOD_SEPARATOR.split(value, -1)) {
+            String m = method.strip();
+            if (!m.isEmpty() && !"TRACE".equals(m)) kept.add(m);
+        }
+        return kept.toString();
     }
     /** CHAPPE-008: the name is an RFC 9110 token, checked first so the value message may name it. */
     private static void checkHeader(String name, String value) {

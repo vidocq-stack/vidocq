@@ -1,5 +1,25 @@
 # BUG.md — foy
 
+## BUG-20261221-45 — A TRACE request reached the servlets, whose default `doTrace` echoes the request headers
+
+- Date: 2026-12-21.
+- Module: `foy-core` (`ChappeServletBridge.handle`, `HttpServletResponseImpl`).
+- Symptom: a `TRACE` request on any path an application servlet maps reached its `service`, with no check and no
+  option to turn it off. The default `doTrace` of an `HttpServlet` answers `message/http` with the request line and
+  every header it received, the `Cookie` and `Authorization` headers included, so a client could read back the
+  credentials a browser or a proxy added to its request. `HttpServlet.doOptions` also listed `TRACE` in `Allow`.
+- Repro: `TraceMethodEndToEndTest` (`foy-core`): `TRACE /ctx/plain` with a session cookie and a BASIC
+  `Authorization` header answered `200` from the servlet; `OPTIONS /ctx/plain` answered `Allow: GET, HEAD, TRACE,
+  OPTIONS`.
+- Cause: the bridge dispatched every method to the application; only the container default servlet refused
+  `TRACE`.
+- Fix: the bridge answers `TRACE` with a plain `405` and `Allow: GET, HEAD, POST, PUT, DELETE, OPTIONS`, before any
+  listener, filter, servlet or error page, unless the context parameter `io.vidocq.foy.allowTrace` is `true` (`true`
+  or `false`, ignoring case; another value stops the deployment). While it is refused, an `Allow` header the
+  application sets loses its `TRACE` entries; when allowed, `OPTIONS *` lists `TRACE`. Documented in the
+  configuration page (`trace-explained`), the usage and migration pages.
+- Status: Fixed.
+
 ## BUG-20261221-44 — The session id was read from and written into URLs by default
 
 - Date: 2026-12-21.

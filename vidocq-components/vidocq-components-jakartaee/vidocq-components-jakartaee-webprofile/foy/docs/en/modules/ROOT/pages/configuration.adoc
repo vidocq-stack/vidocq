@@ -57,6 +57,11 @@ The `vidocq.servlet.*`, `vidocq.websocket.*` and `vidocq.http.mount.*` keys are 
 | Yes
 | Yes, with `initParameter(...)` of the builder or a `<context-param>`
 
+| The context parameter `io.vidocq.foy.allowTrace` (<<trace-explained>>) [.tag-new]#NEW#
+| Yes, a `<context-param>` in `web.xml`
+| Yes
+| Yes, with `initParameter(...)` of the builder or a `<context-param>`
+
 | `web.xml` and the annotations (<<servlet-settings>>)
 | Yes, in `src/main/resources/WEB-INF/web.xml`
 | Yes
@@ -517,9 +522,33 @@ These settings are the ones of the Servlet specification. They work the same wit
 | Who may open what
 | everybody
 | `<security-constraint>`, `@ServletSecurity`: xref:usage.adoc#application-security[Application security]
+
+| HTTP `TRACE` [.tag-new]#NEW#
+| refused: `405`
+| `<context-param>` `io.vidocq.foy.allowTrace` set to `true`. <<trace-explained,Why is TRACE refused?>>
 |===
 
 The elements of `web.xml` Foy reads: xref:reference.adoc#web-xml-and-web-fragment-xml-coverage[Reference].
+
+[#trace-explained%collapsible]
+.TRACE: why does it answer 405?
+====
+*What you observe.* A `TRACE` request gets `405 Method Not Allowed` with `Allow: GET, HEAD, POST, PUT, DELETE, OPTIONS`, whatever its path. No listener, filter, servlet or error page of the application sees it. The `Allow` header of an `OPTIONS` answer does not list `TRACE` either, though `HttpServlet.doOptions` adds it: Foy takes it out of every `Allow` header the application sets.
+
+*Why.* The default `doTrace` of an `HttpServlet` sends the request back as it came, headers included: its `Cookie` and `Authorization` headers too. A page that gets a browser to send a `TRACE` request, or a proxy that adds credentials on the way, can then read what it should never see. Tomcat refuses `TRACE` by default for the same reason (`allowTrace="false"` on its connector).
+
+*To let it through.* Set the context parameter to `true` (`true` or `false`, ignoring case; any other value stops the deployment):
+
+[source,xml]
+----
+<context-param>
+  <param-name>io.vidocq.foy.allowTrace</param-name>
+  <param-value>true</param-value>
+</context-param>
+----
+
+Alone, `initParameter("io.vidocq.foy.allowTrace", "true")` on the builder does the same. `TRACE` then reaches the servlets, `OPTIONS *` lists it, and `HttpServlet.doOptions` lists it again.
+====
 
 [#cookie-explained%collapsible]
 .The session cookie: how do I rename it, or share it with another site?

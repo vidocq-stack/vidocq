@@ -334,6 +334,7 @@ These changes of 0.6.0 may need attention:
 ----
 +
 or with `ServletContext.setSessionTrackingModes(EnumSet.of(SessionTrackingMode.COOKIE, SessionTrackingMode.URL))` in a `ServletContainerInitializer` or a declared `ServletContextListener`. `URL` alone reads and writes no session cookie at all.
+* [[trace-refused]]**A `TRACE` request is refused with `405`** (BUG-20261221-45), with `Allow: GET, HEAD, POST, PUT, DELETE, OPTIONS`, before any listener, filter, servlet or error page of the application; an `Allow` header the application sets, such as the one of `HttpServlet.doOptions`, no longer lists `TRACE`. It used to reach the servlets, and the default `doTrace` of an `HttpServlet` sent the request's headers back, its cookies and credentials included. An application that needs `TRACE` sets the context parameter `io.vidocq.foy.allowTrace` to `true` (xref:configuration.adoc#trace-explained[Configuration]); any value but `true` or `false` stops the deployment.
 
 == Common pitfalls
 

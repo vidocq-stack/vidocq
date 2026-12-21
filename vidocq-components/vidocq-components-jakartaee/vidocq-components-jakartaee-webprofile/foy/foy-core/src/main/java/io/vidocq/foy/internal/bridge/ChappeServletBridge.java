@@ -108,6 +108,13 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
      * depend on the application: a servlet may still answer a method left out ({@code PATCH}), or refuse one listed.
      */
     private static final String SERVER_ALLOW = "GET, HEAD, POST, PUT, DELETE, OPTIONS";
+    /**
+     * The context parameter that lets a {@code TRACE} request reach the application: {@code true}. Without it the
+     * container answers {@code 405} itself, before any listener, filter or servlet, as Tomcat does with its connector's
+     * {@code allowTrace} off: the default {@code doTrace} of an {@code HttpServlet} echoes the request headers back,
+     * cookies and credentials included.
+     */
+    public static final String ALLOW_TRACE_PARAMETER = "io.vidocq.foy.allowTrace";
     /** The {@code Retry-After} of a request refused during an undeploy. */
     private static final String RETRY_AFTER_UNDEPLOY = Long.toString(VidocqServletContext.UNDEPLOY_RETRY_AFTER_SECONDS);
     /** Request attribute set once the failure of a request was answered (error page or direct status). */
@@ -118,6 +125,10 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
     private final VidocqServletContext servletContext;
     private final SessionManager sessionManager;
     private final String contextPath;
+    /** Whether a {@code TRACE} request reaches the application ({@value #ALLOW_TRACE_PARAMETER}). */
+    private final boolean allowTrace;
+    /** The {@code Allow} header of the container's own answers: {@link #SERVER_ALLOW}, with {@code TRACE} if allowed. */
+    private final String serverAllow;
     /** Holds back the WARNING lines of a servlet that keeps throwing {@code UnavailableException}. */
     private final WarningLimiter unavailableWarnings = new WarningLimiter();
 
@@ -132,7 +143,26 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         this.sessionManager = sessionManager;
         // The root context path is "" (section 3.5); "/" is accepted as its alias.
         this.contextPath = contextPath == null || "/".equals(contextPath) ? "" : contextPath;
+        this.allowTrace = traceAllowed(servletContext.getInitParameter(ALLOW_TRACE_PARAMETER));
+        this.serverAllow = allowTrace ? SERVER_ALLOW + ", TRACE" : SERVER_ALLOW;
         servletContext.setDispatchInfrastructure(new DispatchResolver(dispatcher), this);
+    }
+
+    /**
+     * Whether {@code value}, the {@value #ALLOW_TRACE_PARAMETER} context parameter ({@code null}: not set), lets
+     * {@code TRACE} through: {@code true} or {@code false}, ignoring case and surrounding blanks; unset or blank is
+     * {@code false}.
+     *
+     * @throws IllegalArgumentException for any other value, which stops the deployment
+     */
+    static boolean traceAllowed(String value) {
+        if (value == null || value.isBlank()) return false;
+        return switch (value.strip().toLowerCase(java.util.Locale.ROOT)) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IllegalArgumentException("the context parameter " + ALLOW_TRACE_PARAMETER
+                    + " must be true or false, got '" + value.strip() + "'");
+        };
     }
 
     /** Construction without sessions. */
@@ -213,6 +243,8 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         var head = new ResponseHead();
         var requests = new ArrayList<HttpServletRequestImpl>(1);
         var res = new HttpServletResponseImpl();
+        // A refused TRACE is never advertised: HttpServlet.doOptions lists it whatever the container does.
+        if (!allowTrace) res.dropTraceFromAllow();
         var pipelineEnded = new CompletableFuture<Void>();
         res.setDefaultCharacterEncoding(servletContext.configuredResponseCharacterEncoding());
         res.bindCommitTarget(r -> commitHead(request, requests, r, head, pipelineEnded));
@@ -552,6 +584,7 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
 
     private Response handle(Request request, List<HttpServletRequestImpl> requests, HttpServletResponseImpl res) {
         if (ASTERISK.equals(request.path())) return asteriskForm(request.method());
+        if (request.method() == HttpMethod.TRACE && !allowTrace) return traceRefused();
         var url = UrlSession.of(request.path());
         String rawPath = url.path();
         Resolution resolution = resolve(rawPath);
@@ -804,15 +837,27 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
     /**
      * The container's answer to the asterisk-form target {@code *} (RFC 9110 section 9.3.7, RFC 9112
      * section 3.2.4), which names the server, not one of the application's resources: {@code OPTIONS}
-     * gets 200 with the fixed {@code Allow} list {@link #SERVER_ALLOW} and no body, any other method a plain 400, as
+     * gets 200 with the fixed {@code Allow} list {@link #SERVER_ALLOW} ({@code TRACE} added when
+     * {@value #ALLOW_TRACE_PARAMETER} is {@code true}) and no body, any other method a plain 400, as
      * Chappe answers it on the wire. No listener, filter, servlet, error page or constraint of the
      * application sees it (BUG-20261209-128).
      */
-    private static Response asteriskForm(HttpMethod method) {
+    private Response asteriskForm(HttpMethod method) {
         if (method != HttpMethod.OPTIONS) {
             return plainText(StatusCode.BAD_REQUEST).body(asciiBody("Bad Request")).build();
         }
-        return Response.builder().status(StatusCode.OK).header("Allow", SERVER_ALLOW).body(Body.empty()).build();
+        return Response.builder().status(StatusCode.OK).header("Allow", serverAllow).body(Body.empty()).build();
+    }
+
+    /**
+     * The container's answer to a {@code TRACE} request while {@value #ALLOW_TRACE_PARAMETER} is not {@code true}: a
+     * plain 405 with the {@code Allow} list {@link #SERVER_ALLOW}, before any listener, filter, servlet, error page or
+     * constraint of the application, so that the default {@code doTrace} of an {@code HttpServlet} never echoes the
+     * request's cookies and credentials (BUG-20261221-45).
+     */
+    private static Response traceRefused() {
+        return plainText(StatusCode.METHOD_NOT_ALLOWED).header("Allow", SERVER_ALLOW)
+                .body(asciiBody("Method Not Allowed")).build();
     }
 
     /**
