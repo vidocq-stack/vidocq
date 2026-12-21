@@ -5,6 +5,27 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261221-55 — A test that starts Vidocq itself gets no `VIDOCQ-GEN-004` nor `VIDOCQ-GEN-002` warning
+
+- **Date**: 2026-12-21
+- **Status**: FIXED (`fix/gen-004-test-launch`, Vidocq/vidocq#1241, commit `fix(runtime): VIDOCQ-GEN-004 also fires
+  when a test starts Vidocq`).
+- **Module**: `vidocq-runtime-core` (`VidocqBootstrap.create`, `reportUndeclaredProviders`, `reportUnindexedBeans`)
+- **Symptom**: the IDE matrix of #1241 ran the petstore copy without `opens` from IntelliJ, whose build had not run
+  `vidocq:module-provides`. The start failed with `module ...petstore does not open ...petstore to module
+  io.vidocq.vauban.core`, and the startup report said `anomalies already logged: none`: the warning made for that
+  case (`VIDOCQ-GEN-004`, BUG-20261221-52) never fired.
+- **Minimal repro**: `BootstrapCallerModuleTest` (`vidocq-runtime-core`): a module `acme.app` whose class calls
+  `VidocqBootstrap.create()` and whose `META-INF/services` lists a generated provider its descriptor does not declare;
+  no `Vidocq.run`, no `vidocq.app.*` property, no `-m`.
+- **Cause**: both checks asked `Vidocq.applicationModule()`, which knows the application only from a `Vidocq.run`
+  caller, `vidocq.app.main`, `vidocq.app.module` or `jdk.module.main`. A JUnit test that calls
+  `VidocqBootstrap.create()...start()` gives none of them, so the checks looked at no module.
+- **Fix**: `create()` records the module of its direct caller when it is named and is neither a runtime module
+  (`io.vidocq.runtime.*`, so `Vidocq.run` and `@VidocqTest` keep their own rules) nor a JDK one; the two checks look at
+  `Vidocq.applicationModule()`, else that module. Nothing else reads it: the banner, the layer and the bean scan keep
+  their behaviour.
+
 ## BUG-20261221-52 — On the module path outside the application layer, an application's generated providers are not found, and the bricks need `opens`
 
 - **Date**: 2026-12-21

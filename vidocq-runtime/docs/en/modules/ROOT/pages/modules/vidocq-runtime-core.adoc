@@ -648,6 +648,10 @@ not, and the bricks then reach its classes by reflection, which fails on a packa
 the compiled descriptor (xref:modules/vidocq-runtime-maven-plugin.adoc#module-provides[the goal]); the warning means
 the classes were compiled by a step that did not run it. The start goes on.
 
+The module checked, here and for `VIDOCQ-GEN-002`, is the application's: the one `Vidocq.run` was called from, or the
+one `vidocq.app.main`, `vidocq.app.module` or `-m` names, else, for a test that starts Vidocq itself with
+`VidocqBootstrap.create()`, the module of the class that called `create()` (BUG-20261221-55).
+
 [source,text]
 ----
 [VIDOCQ-GEN-004] The application module com.example.todo lists in META-INF/services generated providers its module-info.class does not declare (provides io.vidocq.vauban.api.VaubanComponentProvider with com.example.todo._VaubanComponents): on the module path, as in a test or an IDE launch, they are not found. Build the module with Maven, whose vidocq:module-provides (bound by vidocq-runtime-parent at process-classes) declares them in the compiled module-info.class; in Eclipse or VS Code, update the Maven project so that m2e runs that goal after each build. Until then, the bricks reach the classes by reflection, which needs the packages opened.

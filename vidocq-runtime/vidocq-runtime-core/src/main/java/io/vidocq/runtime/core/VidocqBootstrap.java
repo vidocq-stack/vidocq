@@ -190,7 +190,15 @@ public final class VidocqBootstrap {
      */
     private final long startTime = System.nanoTime();
 
-    private VidocqBootstrap() {}
+    /**
+     * The module of the application class that called {@link #create()}, or {@code null}: for the start checks of a
+     * test that starts Vidocq itself, which gives the runtime no other way to know its application (BUG-20261221-55).
+     */
+    private final Module creatorModule;
+
+    private VidocqBootstrap(Module creatorModule) {
+        this.creatorModule = creatorModule;
+    }
 
     /**
      * Creates a new bootstrap instance.
@@ -198,7 +206,29 @@ public final class VidocqBootstrap {
     public static VidocqBootstrap create() {
         // Embedders that skip Vidocq.main get the console logging too, before the first log line.
         ConsoleLogging.installIfDefault();
-        return new VidocqBootstrap();
+        Class<?> caller = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE).getCallerClass();
+        return new VidocqBootstrap(applicationCaller(caller.getModule()));
+    }
+
+    /**
+     * The application module the start checks look at: {@link Vidocq#applicationModule()}, else the module of the
+     * application class that called {@link #create()}; {@code null} when there is neither.
+     */
+    Module checkedApplicationModule() {
+        Module known = Vidocq.applicationModule();
+        return known != null ? known : creatorModule;
+    }
+
+    /** {@code caller} when it can be the application's module: named, and neither the runtime's nor the JDK's. */
+    static Module applicationCaller(Module caller) {
+        if (caller == null || !caller.isNamed()) {
+            return null;
+        }
+        String name = caller.getName();
+        boolean platform = caller.getLayer() == ModuleLayer.boot() && ModuleLayer.boot().configuration()
+                .findModule(name).flatMap(m -> m.reference().location()).map(uri -> "jrt".equals(uri.getScheme()))
+                .orElse(false);
+        return platform || name.startsWith("io.vidocq.runtime.") ? null : caller;
     }
 
     /**
@@ -395,8 +425,8 @@ public final class VidocqBootstrap {
     }
 
     /** {@link StartupAnomalies#UNINDEXED_BEANS} for each application module with bean classes and no Vauban index. */
-    private static void reportUnindexedBeans(StartupRecorder recorder) {
-        for (Module unindexed : GenerateStamp.beanModulesWithoutIndex(Vidocq.applicationModule(),
+    private static void reportUnindexedBeans(StartupRecorder recorder, Module application) {
+        for (Module unindexed : GenerateStamp.beanModulesWithoutIndex(application,
                 VidocqAppLayer.installedLayer())) {
             recorder.anomaly(StartupAnomalies.UNINDEXED_BEANS, "The application module " + unindexed.getName()
                     + " has bean classes but no Vauban index (" + GenerateStamp.INDEX + "): it was compiled"
@@ -411,8 +441,7 @@ public final class VidocqBootstrap {
      * generated providers its descriptor does not declare, as a test or an IDE launch on the module path has it
      * without {@code vidocq:module-provides} (BUG-20261221-52).
      */
-    private static void reportUndeclaredProviders(StartupRecorder recorder) {
-        Module application = Vidocq.applicationModule();
+    static void reportUndeclaredProviders(StartupRecorder recorder, Module application) {
         var missing = UndeclaredProviders.of(application);
         if (!missing.isEmpty()) {
             recorder.anomaly(StartupAnomalies.UNDECLARED_PROVIDERS,
@@ -464,8 +493,9 @@ public final class VidocqBootstrap {
         // Bean classes in a module the processor never indexed, as an IDE without annotation processing builds it:
         // without beans.xml no scan reaches them, and the application starts without its beans (VAU-APT-005).
         if (!embeddedDeployment) {
-            reportUnindexedBeans(recorder);
-            reportUndeclaredProviders(recorder);
+            Module application = checkedApplicationModule();
+            reportUnindexedBeans(recorder, application);
+            reportUndeclaredProviders(recorder, application);
         }
         reportModulesTwice(recorder);
 
