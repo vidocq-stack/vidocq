@@ -50,9 +50,11 @@ import io.vidocq.chappe.api.RequestContext;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.ServerConfig;
 import io.vidocq.chappe.api.StatusCode;
+import io.vidocq.chappe.api.Takeover;
 import io.vidocq.chappe.api.internal.HandlerFailureLog;
 import io.vidocq.chappe.api.internal.HeaderFields;
 import io.vidocq.chappe.api.internal.LogText;
+import io.vidocq.chappe.api.internal.TakeoverRefusalLog;
 import io.vidocq.chappe.http.ConnectionInfo;
 import io.vidocq.chappe.http.HttpRequestImpl;
 import io.vidocq.chappe.http.internal.Causes;
@@ -1613,9 +1615,10 @@ public final class Http2Connection {
             // Released on every exit below (see the finally block), whatever happens to the stream.
             handled = response;
 
-            // RFC 9113 §8.6: HTTP/2 removes the Upgrade mechanism — refuse a connection takeover.
-            if (response instanceof io.vidocq.chappe.api.ConnectionUpgrade) {
-                response = Response.of(StatusCode.HTTP_VERSION_NOT_SUPPORTED);
+            // RFC 9113 §8.6: HTTP/2 removes the Upgrade mechanism — refuse a connection takeover, a WebSocket
+            // upgrade as a generic one. A takeover no protocol of the transport runs is a 500, never a plain response.
+            if (response instanceof Takeover takeover && !runsOnAStream(takeover)) {
+                response = takeoverRefusalOf(takeover, request);
             }
 
             // gRPC switch: router returned a GrpcDispatch marker.
@@ -1683,6 +1686,26 @@ public final class Http2Connection {
             finishStream(stream, hasBody, completed);
             if (handled != null) releaseBody(handled);
         }
+    }
+
+    /** Whether {@code takeover} is one this connection runs on a stream: a gRPC or a gRPC-Web call. */
+    private static boolean runsOnAStream(Takeover takeover) {
+        return takeover instanceof io.vidocq.chappe.api.GrpcDispatch
+                || takeover instanceof io.vidocq.chappe.api.GrpcWebDispatch;
+    }
+
+    /**
+     * What a stream answers instead of {@code takeover}: {@code 505} for a connection takeover (RFC 9113 section
+     * 8.6), a WebSocket upgrade or a generic one; {@code 500}, logged, for a takeover no protocol of the transport
+     * runs.
+     */
+    private static Response takeoverRefusalOf(Takeover takeover, HttpRequestImpl request) {
+        if (takeover instanceof io.vidocq.chappe.api.ConnectionUpgrade
+                || takeover instanceof io.vidocq.chappe.api.WebSocketUpgrade) {
+            return Response.of(StatusCode.HTTP_VERSION_NOT_SUPPORTED);
+        }
+        TakeoverRefusalLog.unrunnable(LOG, takeover.getClass(), request.path());
+        return Response.of(StatusCode.INTERNAL_SERVER_ERROR);
     }
 
     /**

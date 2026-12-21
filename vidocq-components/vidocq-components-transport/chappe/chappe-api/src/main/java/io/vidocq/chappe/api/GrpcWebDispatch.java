@@ -23,7 +23,7 @@ import java.util.Objects;
 
 /**
  * Marker response telling the HTTP/2 transport that a <b>gRPC-Web</b> call must be
- * dispatched to a {@link GrpcHandler}.
+ * dispatched to a {@link GrpcHandler}: a {@link Takeover} of the stream, whose call writes its own response.
  * <p>
  * gRPC-Web (PROTOCOL-WEB.md) is a browser-compatible variant of gRPC: HTTP/2
  * trailers are not exposed to JavaScript, so the "trailers" are serialized
@@ -41,7 +41,7 @@ import java.util.Objects;
  * @param handler the handler the call is dispatched to
  * @param mode the body encoding of the call
  */
-public record GrpcWebDispatch(GrpcHandler handler, Mode mode) implements Response {
+public record GrpcWebDispatch(GrpcHandler handler, Mode mode) implements Takeover {
 
     /** Body encoding mode: binary or Base64. */
     public enum Mode {
@@ -66,8 +66,9 @@ public record GrpcWebDispatch(GrpcHandler handler, Mode mode) implements Respons
         return Headers.empty();
     }
 
+    /** This dispatch itself: the call writes its own headers, there is none to add (BUG-20261213-13). */
     @Override
-    public Body body() {
-        return Body.empty();
+    public GrpcWebDispatch withHeaders(Headers headers) {
+        return this;
     }
 }

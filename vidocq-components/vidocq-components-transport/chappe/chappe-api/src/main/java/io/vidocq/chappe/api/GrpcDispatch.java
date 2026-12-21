@@ -23,7 +23,7 @@ import java.util.Objects;
 
 /**
  * Marker response telling the HTTP/2 transport that a gRPC call must be dispatched
- * to a {@link GrpcHandler}.
+ * to a {@link GrpcHandler}: a {@link Takeover} of the stream, whose call writes its own response.
  * <p>
  * Built by {@link Router.Builder#grpc(String, GrpcHandler)} and recognized by
  * {@code chappe-http} via {@code instanceof}. A normal application does not need
@@ -31,7 +31,7 @@ import java.util.Objects;
  *
  * @param handler the handler the call is dispatched to
  */
-public record GrpcDispatch(GrpcHandler handler) implements Response {
+public record GrpcDispatch(GrpcHandler handler) implements Takeover {
 
     public GrpcDispatch {
         Objects.requireNonNull(handler, "handler");
@@ -47,8 +47,9 @@ public record GrpcDispatch(GrpcHandler handler) implements Response {
         return Headers.empty();
     }
 
+    /** This dispatch itself: the call writes its own headers, there is none to add (BUG-20261213-13). */
     @Override
-    public Body body() {
-        return Body.empty();
+    public GrpcDispatch withHeaders(Headers headers) {
+        return this;
     }
 }

@@ -38,6 +38,7 @@ import java.util.concurrent.TimeUnit;
 import io.vidocq.chappe.api.*;
 import io.vidocq.chappe.api.internal.HandlerFailureLog;
 import io.vidocq.chappe.api.internal.LogText;
+import io.vidocq.chappe.api.internal.TakeoverRefusalLog;
 import io.vidocq.chappe.http.internal.Causes;
 import io.vidocq.chappe.http.internal.HostSyntax;
 import io.vidocq.chappe.http.internal.LingeringClose;
@@ -520,11 +521,7 @@ public final class HttpConnection {
      * @return {@code false} when the connection must close or was taken over
      */
     private boolean respond(Response handled, RequestBodyInputStream bodyStream, boolean keepAlive) throws IOException {
-        // 4a-bis. gRPC requires HTTP/2 — defensive rejection on HTTP/1.1 layer.
-        // In practice router already returns 505 (see DefaultRouterBuilder.grpc()),
-        // this check only acts as guardrail if an extension builds GrpcDispatch elsewhere.
-        Response response =
-                handled instanceof GrpcDispatch ? Response.of(StatusCode.HTTP_VERSION_NOT_SUPPORTED) : handled;
+        Response response = runnableHere(handled);
 
         // An upgrade drains the request body before taking the connection over. After a
         // failed body read (or a closed read channel) the byte stream position is unknown,
@@ -583,6 +580,26 @@ public final class HttpConnection {
             return false;
         }
         return true;
+    }
+
+    /**
+     * {@code handled}, or the refusal of a {@link Takeover} this connection cannot run. A connection takeover, a
+     * WebSocket upgrade or a {@link ConnectionUpgrade}, runs here. A stream takeover, a gRPC or a gRPC-Web call, needs
+     * the streams of HTTP/2: {@code 505}, whoever built it (the router already refuses a gRPC call over HTTP/1.1; this
+     * is the guardrail for a response built elsewhere). A takeover no protocol of the transport runs is {@code 500},
+     * logged, never written as the plain response it pretends to be.
+     */
+    private Response runnableHere(Response handled) {
+        if (!(handled instanceof Takeover)
+                || handled instanceof WebSocketUpgrade
+                || handled instanceof ConnectionUpgrade) {
+            return handled;
+        }
+        if (handled instanceof GrpcDispatch || handled instanceof GrpcWebDispatch) {
+            return Response.of(StatusCode.HTTP_VERSION_NOT_SUPPORTED);
+        }
+        TakeoverRefusalLog.unrunnable(LOG, handled.getClass(), request.path());
+        return Response.of(StatusCode.INTERNAL_SERVER_ERROR);
     }
 
     /**

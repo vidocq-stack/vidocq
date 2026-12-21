@@ -23,9 +23,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.ResourceBundle;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -34,38 +31,8 @@ import org.junit.jupiter.api.Test;
 /** The log of a refused WebSocket handshake: the origin and the path escaped and cut, the WARNING lines rationed. */
 class WebSocketRefusalLogTest {
 
-    private record Entry(System.Logger.Level level, String message) {}
-
-    private static final class Recording implements System.Logger {
-        final List<Entry> entries = new ArrayList<>();
-
-        @Override
-        public String getName() {
-            return "test";
-        }
-
-        @Override
-        public boolean isLoggable(Level level) {
-            return true;
-        }
-
-        @Override
-        public void log(Level level, ResourceBundle bundle, String msg, Throwable thrown) {
-            entries.add(new Entry(level, msg));
-        }
-
-        @Override
-        public void log(Level level, ResourceBundle bundle, String format, Object... params) {
-            entries.add(new Entry(level, java.text.MessageFormat.format(format, params)));
-        }
-
-        List<Entry> at(Level level) {
-            return entries.stream().filter(e -> e.level() == level).toList();
-        }
-    }
-
     private final AtomicLong now = new AtomicLong(1_000L);
-    private final Recording log = new Recording();
+    private final RecordingLogger log = new RecordingLogger();
     private final WebSocketRefusalLog refusals = new WebSocketRefusalLog(now::get);
 
     @Test

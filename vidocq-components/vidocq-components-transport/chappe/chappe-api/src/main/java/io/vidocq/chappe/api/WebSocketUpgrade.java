@@ -26,7 +26,8 @@ import io.vidocq.chappe.api.internal.HeaderFields;
 
 /**
  * Marker response telling the HTTP transport that a connection must be upgraded
- * to WebSocket (RFC 6455 §1.3) after sending the {@code 101 Switching Protocols} response.
+ * to WebSocket (RFC 6455 §1.3) after sending the {@code 101 Switching Protocols} response: a {@link Takeover} of the
+ * connection.
  * <p>
  * Built by {@link Router.Builder#webSocket(String, WebSocketHandler)} and recognized
  * by {@code chappe-http} via {@code instanceof}. A normal application does not need
@@ -36,7 +37,7 @@ import io.vidocq.chappe.api.internal.HeaderFields;
  * the handshake) are written on the {@code 101} after the ones Chappe sets itself. A header Chappe
  * writes itself, or that frames the message, is dropped from them.
  */
-public final class WebSocketUpgrade implements Response {
+public final class WebSocketUpgrade implements Takeover {
 
     private final WebSocketHandler handler;
     private final String subprotocol;
@@ -113,8 +114,13 @@ public final class WebSocketUpgrade implements Response {
         return headers;
     }
 
+    /**
+     * This upgrade with {@code headers} as the extra headers of the {@code 101}, validated and stripped of the ones
+     * Chappe writes itself, as the constructor does, and the same handler, subprotocol and handshake request
+     * (BUG-20261213-11).
+     */
     @Override
-    public Body body() {
-        return Body.empty();
+    public WebSocketUpgrade withHeaders(Headers headers) {
+        return new WebSocketUpgrade(handler, subprotocol, handshakeRequest, headers);
     }
 }

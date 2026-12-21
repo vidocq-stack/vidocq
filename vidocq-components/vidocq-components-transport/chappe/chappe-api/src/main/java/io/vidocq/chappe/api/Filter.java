@@ -60,11 +60,11 @@ import io.vidocq.chappe.api.internal.HeaderFields;
  *   <li>{@link #addHeaderIf(BooleanSupplier, String, String)} — conditional header.</li>
  *   <li>{@link #addHeaderIfEnv(String, String, String, String)} — header based on environment variable.</li>
  * </ul>
- * The header helpers keep a {@link WebSocketUpgrade} or a {@link ConnectionUpgrade} an upgrade: the header reaches its
- * {@code 101}, except one the upgrade drops (for a WebSocket, the ones Chappe writes itself). {@link #gzip()} leaves an
- * upgrade as it is. They leave a {@link GrpcDispatch} or a {@link GrpcWebDispatch} as it is too, without the header:
- * the gRPC call writes its own response. A filter of your own that rebuilds a response must do the same, or the
- * connection is not handed over, nor the call dispatched: the transport recognises these responses by their type.
+ * The header helpers keep a {@link Takeover} a takeover, through {@link Takeover#withHeaders(Headers)}: the header
+ * reaches the {@code 101} of an upgrade, except one the upgrade drops (for a WebSocket, the ones Chappe writes
+ * itself), and a gRPC call, which writes its own response, goes on without it. {@link #gzip()} leaves a takeover as it
+ * is. A filter of your own that rebuilds a response must do the same, or the connection is not handed over, nor the
+ * call dispatched: the transport recognises a takeover by its type.
  */
 @FunctionalInterface
 public interface Filter {
@@ -190,11 +190,11 @@ public interface Filter {
     }
 
     /**
-     * Whether {@code r} hands its connection over once its head is written: an upgrade has no body to compress, and
-     * the transport recognises it by its type.
+     * Whether {@code r} hands the connection or the stream over instead of being written: a takeover has no body to
+     * compress, and the transport recognises it by its type.
      */
     private static boolean isUpgrade(Response r) {
-        return r instanceof WebSocketUpgrade || r instanceof ConnectionUpgrade;
+        return r instanceof Takeover;
     }
 
     /** {@code r} compressed by {@link #gzip(int)}, or its {@code 304} marked as one, when it should be; else {@code r}. */
@@ -594,24 +594,15 @@ public interface Filter {
      * still asked of {@code original}, once the body has been read, so trailers computed from the body
      * survive the filter (CHAPPE-019); rebuilding the response used to drop them.
      * <p>
-     * A {@link WebSocketUpgrade} or a {@link ConnectionUpgrade} stays one, with the new headers and the same handler:
-     * the transport hands the connection over only to a response of that type. Rebuilt as a plain response, it was
-     * answered {@code 101} and the connection went on being read as HTTP (BUG-20261213-11). An upgrade has no body:
-     * {@code body} is not used for it.
-     * <p>
-     * A {@link GrpcDispatch} or a {@link GrpcWebDispatch} is returned as it is, without the new headers: the transport
-     * dispatches the call only to a response of that type, and the call writes its own headers. Rebuilt, the call was
-     * answered an empty {@code 200} and its handler never ran (BUG-20261213-13).
+     * A {@link Takeover} stays one, through {@link Takeover#withHeaders(Headers)}: the transport hands the connection
+     * or the stream over only to a takeover. An upgrade keeps the new headers and its handler; rebuilt as a plain
+     * response, it was answered {@code 101} and the connection went on being read as HTTP (BUG-20261213-11). A gRPC
+     * call returns itself, without them: it writes its own headers; rebuilt, the call was answered an empty {@code 200}
+     * and its handler never ran (BUG-20261213-13). A takeover has no body: {@code body} is not used for it.
      */
     private static Response withHeaders(Response original, Headers headers, Body body) {
-        if (original instanceof GrpcDispatch || original instanceof GrpcWebDispatch) {
-            return original;
-        }
-        if (original instanceof WebSocketUpgrade upgrade) {
-            return new WebSocketUpgrade(upgrade.handler(), upgrade.subprotocol(), upgrade.handshakeRequest(), headers);
-        }
-        if (original instanceof ConnectionUpgrade upgrade) {
-            return new ConnectionUpgrade(upgrade.status(), headers, upgrade.handler());
+        if (original instanceof Takeover takeover) {
+            return takeover.withHeaders(headers);
         }
         return new Response() {
             @Override

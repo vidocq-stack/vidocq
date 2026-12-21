@@ -26,14 +26,11 @@ import java.util.Locale;
 import java.util.Optional;
 
 import io.vidocq.chappe.api.Body;
-import io.vidocq.chappe.api.ConnectionUpgrade;
-import io.vidocq.chappe.api.GrpcDispatch;
-import io.vidocq.chappe.api.GrpcWebDispatch;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Headers;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.StatusCode;
-import io.vidocq.chappe.api.WebSocketUpgrade;
+import io.vidocq.chappe.api.Takeover;
 
 /**
  * HTTP Strict Transport Security (RFC 6797) of a TLS listener: the {@code Strict-Transport-Security} header it adds
@@ -187,10 +184,7 @@ record Hsts(Duration maxAge, boolean includeSubDomains, boolean preload) {
 
     /** Whether the transport hands the connection or the stream over instead of writing the response as such. */
     private static boolean handsOver(Response response) {
-        return response instanceof WebSocketUpgrade
-                || response instanceof ConnectionUpgrade
-                || response instanceof GrpcDispatch
-                || response instanceof GrpcWebDispatch;
+        return response instanceof Takeover;
     }
 
     /**

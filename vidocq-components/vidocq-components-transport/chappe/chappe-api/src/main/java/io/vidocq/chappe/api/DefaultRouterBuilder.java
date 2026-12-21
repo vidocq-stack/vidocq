@@ -215,6 +215,13 @@ final class DefaultRouterBuilder implements Router.Builder {
     }
 
     @Override
+    public Router.Builder add(Routes contributed) {
+        Objects.requireNonNull(contributed, "routes");
+        // A group without a prefix: the routes get this builder's filters, and the filters they add are theirs alone.
+        return group("", contributed::addTo);
+    }
+
+    @Override
     public Router.Builder mount(String mountPrefix, Handler handler) {
         return mount(mountPrefix, handler, true);
     }

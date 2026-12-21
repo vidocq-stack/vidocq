@@ -183,6 +183,25 @@ public interface Router extends Handler {
         Builder grpcWeb(String pattern, GrpcHandler handler);
 
         /**
+         * Adds the routes of a protocol module, or of any module that gives its routes as one unit: how a protocol
+         * plugs into the router. The routes are added to a group of this builder with no prefix of its own
+         * ({@link Routes#addTo}): they are routed as the routes registered directly, get the filters of this builder
+         * (those added before this call and after it), and a filter they add applies to them only. A route that
+         * hands the exchange over to its protocol answers a {@link Takeover}.
+         * <pre>{@code
+         * Router.builder()
+         *     .get("/", _ -> Response.ok("Home"))
+         *     .add(myProtocol.routes("/chat/{room}", chat))
+         *     .build();
+         * }</pre>
+         *
+         * @param routes the routes to add
+         * @return this builder
+         * @throws IllegalStateException if {@code routes} calls {@link #notFound(Handler)}, which a group refuses
+         */
+        Builder add(Routes routes);
+
+        /**
          * Handler for unmatched routes (404 by default). Set on the root builder only: the builder of a group throws
          * {@link IllegalStateException}, as the router has one fallback.
          */
