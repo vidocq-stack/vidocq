@@ -78,6 +78,8 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
 
     private static final System.Logger LOG = System.getLogger(TlsMaterial.class.getName());
 
+    private static final String AND = " and ";
+
     static final String CERT = "cert";
     static final String KEY = "key";
     static final String KEY_PASSWORD = "key-password";
@@ -182,7 +184,7 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
 
     /** How to give the key material of this prefix, for the message of a key that needs it. */
     String keyMaterialHint() {
-        return "set " + name(CERT) + " and " + name(KEY) + ", or " + name(KEY_STORE);
+        return "set " + name(CERT) + AND + name(KEY) + ", or " + name(KEY_STORE);
     }
 
     /**
@@ -212,10 +214,10 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
         }
         if (keyStore.isPresent() && (cert.isPresent() || key.isPresent())) {
             throw new IllegalArgumentException(
-                    "set either " + name(CERT) + " and " + name(KEY) + ", or " + name(KEY_STORE) + ", not both");
+                    "set either " + name(CERT) + AND + name(KEY) + ", or " + name(KEY_STORE) + ", not both");
         }
         if (keyStore.isEmpty() && (cert.isEmpty() || key.isEmpty())) {
-            throw new IllegalArgumentException(name(CERT) + " and " + name(KEY) + " go together: set both, the PEM"
+            throw new IllegalArgumentException(name(CERT) + AND + name(KEY) + " go together: set both, the PEM"
                     + " certificate chain and its private key");
         }
         Optional<String> alias = value(KEY_ALIAS);
@@ -286,7 +288,7 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
         if (value(TRUST_STORE).isPresent()) {
             set.add(name(TRUST_STORE));
         }
-        return String.join(" and ", set);
+        return String.join(AND, set);
     }
 
     /**
@@ -301,7 +303,7 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
                     DEFAULT_PROTOCOLS.stream().filter(enabled::contains).toList();
             if (defaults.isEmpty()) {
                 throw new IllegalArgumentException(
-                        "the JDK's security properties disable " + String.join(" and ", DEFAULT_PROTOCOLS)
+                        "the JDK's security properties disable " + String.join(AND, DEFAULT_PROTOCOLS)
                                 + ": no protocol is left for " + settings.name(prefix) + "*");
             }
             return defaults.toArray(String[]::new);
@@ -530,7 +532,7 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
             if (value(TRUST_STORE_PASSWORD).isPresent()
                     || value(TRUST_STORE_TYPE).isPresent()) {
                 throw new IllegalArgumentException(
-                        name(TRUST_STORE_PASSWORD) + " and " + name(TRUST_STORE_TYPE) + " need " + name(TRUST_STORE));
+                        name(TRUST_STORE_PASSWORD) + AND + name(TRUST_STORE_TYPE) + " need " + name(TRUST_STORE));
             }
             return Optional.empty();
         }

@@ -27,6 +27,7 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.SocketException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -139,7 +140,10 @@ class Http2CleartextSwitchTest {
         return started;
     }
 
-    /** Sends the preface and an empty SETTINGS frame, then reads one byte: {@code -1} when the server closed. */
+    /**
+     * Sends the preface and an empty SETTINGS frame, then reads one byte: {@code -1} when the server closed. A close
+     * with bytes of the client still unread by the server is a reset, which is a close with nothing written too.
+     */
     private static int firstByteAfterThePreface(int port) throws Exception {
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 5_000);
@@ -150,6 +154,8 @@ class Http2CleartextSwitchTest {
             out.flush();
             InputStream in = socket.getInputStream();
             return in.read();
+        } catch (SocketException _) {
+            return -1;
         }
     }
 

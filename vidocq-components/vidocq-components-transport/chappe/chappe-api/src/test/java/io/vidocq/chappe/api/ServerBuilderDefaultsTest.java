@@ -20,13 +20,18 @@
 package io.vidocq.chappe.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.net.InetAddress;
 import java.time.Duration;
+import java.util.Map;
 import java.util.function.Predicate;
 
 import javax.net.ssl.SSLContext;
+
+import io.vidocq.chappe.api.settings.ChappeSettings;
+import io.vidocq.chappe.api.settings.ServerSettings;
 
 import org.junit.jupiter.api.Test;
 
@@ -71,8 +76,59 @@ class ServerBuilderDefaultsTest {
         assertEquals("http2Cleartext is not supported by " + OlderBuilder.class.getName(), e.getMessage());
     }
 
+    @Test
+    void theSettingsTurnHttp2OverPlainHttpOffOnlyWhenTheKeySaysFalse() {
+        var off = new LimitsBuilder();
+        var on = new LimitsBuilder();
+        var unset = new LimitsBuilder();
+
+        ServerSettings.read(ChappeSettings.of(Map.of("http.h2c", "false"))).applyLimits(off);
+        ServerSettings.read(ChappeSettings.of(Map.of("http.h2c", "true"))).applyLimits(on);
+        ServerSettings.read(ChappeSettings.of(Map.of())).applyLimits(unset);
+
+        assertEquals(Boolean.FALSE, off.http2Cleartext);
+        assertNull(on.http2Cleartext, "true is the default: a builder that predates the setting keeps working");
+        assertNull(unset.http2Cleartext);
+    }
+
+    /** A builder that takes the limits of the settings and records {@code http2Cleartext}. */
+    private static final class LimitsBuilder extends OlderBuilder {
+        private Boolean http2Cleartext;
+
+        @Override
+        public Server.Builder maxConnections(int max) {
+            return this;
+        }
+
+        @Override
+        public Server.Builder maxConnectionsPerAddress(int max) {
+            return this;
+        }
+
+        @Override
+        public Server.Builder streamIdleTimeout(Duration timeout) {
+            return this;
+        }
+
+        @Override
+        public Server.Builder http2ConnectionWindow(int bytes) {
+            return this;
+        }
+
+        @Override
+        public Server.Builder http2StreamWindow(int bytes) {
+            return this;
+        }
+
+        @Override
+        public Server.Builder http2Cleartext(boolean enabled) {
+            this.http2Cleartext = enabled;
+            return this;
+        }
+    }
+
     /** A {@link Server.Builder} that implements only the abstract methods. */
-    private static final class OlderBuilder implements Server.Builder {
+    private static class OlderBuilder implements Server.Builder {
         @Override
         public Server.Builder port(int port) {
             return this;

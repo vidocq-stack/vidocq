@@ -430,11 +430,14 @@ class ChappeServerEndToEndTest {
                 "vidocq.http.h2c", "false"));
 
         int port = port(ChappeListener.DEFAULT);
-        try (java.net.Socket socket = new java.net.Socket("127.0.0.1", port)) {
+        try (java.net.Socket socket = new java.net.Socket(java.net.InetAddress.getLoopbackAddress(), port)) {
             socket.setSoTimeout(5_000);
-            socket.getOutputStream().write("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\4\0\0\0\0\0"
+            // The preface alone, which the server reads whole before it closes: bytes it left unread would reset.
+            socket.getOutputStream().write("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
                     .getBytes(java.nio.charset.StandardCharsets.US_ASCII));
             assertEquals(-1, socket.getInputStream().read(), "closed, with nothing written");
+        } catch (java.net.SocketException _) {
+            // a reset is a close with nothing written too
         }
         assertEquals("hi", get("http://127.0.0.1:" + port + "/hello").body(), "HTTP/1.1 is served as before");
         assertTrue(bootstrap.configKeys().contains("vidocq.http.h2c"));

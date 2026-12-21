@@ -230,6 +230,21 @@ class TlsConfigurationTest {
     }
 
     @Test
+    void trustMaterialWithoutClientAuthIsStillAcceptedAndAsksForNoCertificate() {
+        // BUG-20261221-43: a WARNING names the keys (TlsTrustWithoutClientAuthLogTest reads it); the start goes on.
+        Map<String, String> both = Map.of(
+                "vidocq.tls.cert", files.serverCert.toString(),
+                "vidocq.tls.key", files.serverKey.toString(),
+                "vidocq.tls.trust-cert", files.clientCert.toString(),
+                "vidocq.tls.trust-store", files.clientStore.toString(),
+                "vidocq.tls.trust-store-password", TlsFiles.PASSWORD);
+
+        assertEquals(ClientAuth.NONE, resolve(both).orElseThrow().clientAuth());
+        SSLEngine engine = engine(both);
+        assertFalse(engine.getNeedClientAuth() || engine.getWantClientAuth(), "no certificate is asked for");
+    }
+
+    @Test
     void aTrustStoreIsAcceptedAsTrustMaterial() {
         assertEquals(
                 ClientAuth.NEED,
