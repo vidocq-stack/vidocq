@@ -21,7 +21,7 @@ package io.vidocq.chappe.tests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import io.vidocq.chappe.http.grpc.GrpcCallImpl;
+import io.vidocq.chappe.grpc.internal.GrpcCallImpl;
 
 import org.junit.jupiter.api.Test;
 

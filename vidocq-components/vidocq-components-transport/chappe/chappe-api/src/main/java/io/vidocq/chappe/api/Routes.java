@@ -21,7 +21,8 @@ package io.vidocq.chappe.api;
 
 /**
  * Routes added to a {@link Router} as one unit, through {@link Router.Builder#add(Routes)}: the way a protocol plugs
- * into a router, and so may any other module that registers several routes, a mount or a filter together:
+ * into a router (the {@code WebSocketRoutes} of chappe-websocket, the {@code GrpcRoutes} of chappe-grpc), and so may
+ * any other module that registers several routes, a mount or a filter together:
  * <pre>{@code
  * Routes health = router -> router.get("/live", _ -> Response.ok("UP")).get("/ready", _ -> Response.ok("UP"));
  *

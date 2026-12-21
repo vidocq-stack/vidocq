@@ -43,9 +43,9 @@ import io.vidocq.chappe.http.internal.Causes;
 import io.vidocq.chappe.http.internal.HostSyntax;
 import io.vidocq.chappe.http.internal.LingeringClose;
 import io.vidocq.chappe.http.internal.RequestTargets;
-import io.vidocq.chappe.http.ws.WebSocketChannels;
-import io.vidocq.chappe.http.ws.WebSocketConnection;
-import io.vidocq.chappe.http.ws.WebSocketHandshake;
+import io.vidocq.chappe.http.takeover.Http1Handover;
+import io.vidocq.chappe.http.takeover.Http1Takeover;
+import io.vidocq.chappe.http.takeover.Http2Takeover;
 
 /**
  * HTTP/1.1 connection handler — keep-alive loop.
@@ -521,14 +521,19 @@ public final class HttpConnection {
      * @return {@code false} when the connection must close or was taken over
      */
     private boolean respond(Response handled, RequestBodyInputStream bodyStream, boolean keepAlive) throws IOException {
-        Response response = runnableHere(handled);
+        // A takeover this connection cannot run: a stream takeover (gRPC) needs HTTP/2, so 505; one no protocol runs,
+        // 500. Its route answers 505 itself in practice: this guards a takeover built elsewhere.
+        Response response = handled instanceof Takeover takeover ? runnableHere(takeover) : handled;
+        // One interface check for a plain response, the common case (a monomorphic call site folds it).
+        boolean takesOver = response instanceof Takeover
+                && (response instanceof Http1Takeover || response instanceof ConnectionUpgrade);
 
         // An upgrade drains the request body before taking the connection over. After a
         // failed body read (or a closed read channel) the byte stream position is unknown,
         // and a body longer than maxDrainSize is not worth reading: close the connection,
         // no upgrade head (CHAPPE-013, CHAPPE-021), gracefully while the channel is still
         // open (CHAPPE-014).
-        if ((response instanceof WebSocketUpgrade || response instanceof ConnectionUpgrade)
+        if (takesOver
                 && bodyStream != null
                 && (bodyReadFailed(bodyStream) || !readChannel.isOpen() || !drained(bodyStream))) {
             lingerOnClose = readChannel.isOpen();
@@ -536,16 +541,16 @@ public final class HttpConnection {
         }
         // The upgraded connection reads through the read buffer: the drained body lets go of it first
         // (BUG-20261205-105).
-        if ((response instanceof WebSocketUpgrade || response instanceof ConnectionUpgrade)
-                && !detachBody(BODY_DETACH_BOUND_NANOS)) {
+        if (takesOver && !detachBody(BODY_DETACH_BOUND_NANOS)) {
             return false;
         }
 
-        // 6a. WebSocket upgrade: switch to frame mode and end HTTP loop.
-        if (response instanceof WebSocketUpgrade upgrade) {
+        // 6a. A protocol module's upgrade (WebSocket): it writes its head and runs on the connection, then the HTTP
+        // loop ends.
+        if (response instanceof Http1Takeover takeover) {
             ended.countDown(); // taken over: a stopping server closes it, it does not wait for the application
-            runWebSocket(upgrade);
-            return false; // closeable already closed by WebSocketConnection
+            runTakeover(takeover);
+            return false; // run() closes the connection (idempotent)
         }
 
         // 6b. Generic connection upgrade: write the application's head, then hand the
@@ -583,56 +588,94 @@ public final class HttpConnection {
     }
 
     /**
-     * {@code handled}, or the refusal of a {@link Takeover} this connection cannot run. A connection takeover, a
-     * WebSocket upgrade or a {@link ConnectionUpgrade}, runs here. A stream takeover, a gRPC or a gRPC-Web call, needs
-     * the streams of HTTP/2: {@code 505}, whoever built it (the router already refuses a gRPC call over HTTP/1.1; this
-     * is the guardrail for a response built elsewhere). A takeover no protocol of the transport runs is {@code 500},
-     * logged, never written as the plain response it pretends to be.
+     * {@code takeover} if this connection can run it, else the response that refuses it: a connection takeover, a
+     * protocol's ({@link Http1Takeover}) or a {@link ConnectionUpgrade}, runs here. A takeover of HTTP/2 streams alone
+     * ({@link Http2Takeover}, a gRPC call) gets {@code 505}, whoever built it (its route refuses HTTP/1.1 already;
+     * this is the guardrail for a response built elsewhere). A takeover no protocol of the transport runs is
+     * {@code 500}, logged, never written as the plain response it pretends to be.
      */
-    private Response runnableHere(Response handled) {
-        if (!(handled instanceof Takeover)
-                || handled instanceof WebSocketUpgrade
-                || handled instanceof ConnectionUpgrade) {
-            return handled;
-        }
-        if (handled instanceof GrpcDispatch || handled instanceof GrpcWebDispatch) {
-            return Response.of(StatusCode.HTTP_VERSION_NOT_SUPPORTED);
-        }
-        TakeoverRefusalLog.unrunnable(LOG, handled.getClass(), request.path());
+    private Response runnableHere(Takeover takeover) {
+        if (takeover instanceof Http1Takeover || takeover instanceof ConnectionUpgrade) return takeover;
+        if (takeover instanceof Http2Takeover) return Response.of(StatusCode.HTTP_VERSION_NOT_SUPPORTED);
+        TakeoverRefusalLog.unrunnable(LOG, takeover.getClass(), request.path());
         return Response.of(StatusCode.INTERNAL_SERVER_ERROR);
     }
 
     /**
-     * Step 6a: writes the handshake response and runs the WebSocket session on this thread. Every
-     * write of the session, the {@code 101} included, is bounded by {@code writeTimeout} (CHAPPE-055).
-     * Each read inside a frame, once its first byte arrived, is bounded by {@code readTimeout}
-     * (BUG-20261203-20), by a watchdog of its own: the connection's read side bounds the closing handshake, which
-     * another thread may start while a frame is being read. A fragmented message must be complete within {@code
-     * readTimeout} of its first fragment, whatever else the peer sends meanwhile: the session ends with a Close
-     * frame of 1008.
+     * Step 6a: hands the connection over to a protocol module's takeover, on this thread. Every write is bounded by
+     * {@code writeTimeout} (CHAPPE-055); the reads the protocol asks to be bounded are bounded by {@code readTimeout},
+     * by a watchdog of their own (BUG-20261203-20): the connection's read side bounds a closing handshake
+     * ({@link Http1Handover#boundNextRead()}), which another thread may start while a frame is being read.
      */
-    private void runWebSocket(WebSocketUpgrade upgrade) throws IOException {
-        var key = request.headers().firstOrNull("Sec-WebSocket-Key");
-        var timedWriteChannel = TimedWriteChannel.of(writeChannel, watchdog, config.writeTimeout());
-        WebSocketHandshake.writeResponse(
-                timedWriteChannel, key, upgrade.subprotocol(), upgrade.headers(), config.exposeBuildInfo());
-        // Prefer the matched handshake request (carries route pathParams) over the raw one.
-        var handshakeReq = upgrade.handshakeRequest() != null ? upgrade.handshakeRequest() : request;
-        // An abort sends nothing: over TLS it closes the socket under the SslHandler, no close_notify (CHAPPE-060).
-        Closeable abortCloseable = closeable instanceof SslHandler ssl ? ssl::abort : closeable;
-        var frameWatchdog = new ConnectionWatchdog(closeable);
+    private void runTakeover(Http1Takeover takeover) throws IOException {
+        var handover = new Handover(TimedWriteChannel.of(writeChannel, watchdog, config.writeTimeout()));
         try {
-            var wsConn = new WebSocketConnection(
-                    new WebSocketChannels(readChannel, timedWriteChannel, closeable, readBuffer, abortCloseable),
-                    TimedReadChannel.of(readChannel, frameWatchdog, config.readTimeout(), "WebSocket message"),
-                    config.readTimeout(),
-                    upgrade.handler(),
-                    handshakeReq,
-                    upgrade.subprotocol(),
-                    this::boundCloseHandshake);
-            wsConn.run();
+            takeover.takeOver(handover);
         } finally {
-            frameWatchdog.stop();
+            handover.stop();
+        }
+    }
+
+    /** The connection as an {@link Http1Takeover} gets it. */
+    private final class Handover implements Http1Handover {
+
+        private final WritableByteChannel timedWriteChannel;
+        /** The watchdog of the bounded reads, created at the first {@link #boundedReadChannel} call. */
+        private ConnectionWatchdog frameWatchdog;
+
+        Handover(WritableByteChannel timedWriteChannel) {
+            this.timedWriteChannel = timedWriteChannel;
+        }
+
+        @Override
+        public Request request() {
+            return request;
+        }
+
+        @Override
+        public ServerConfig config() {
+            return config;
+        }
+
+        @Override
+        public ReadableByteChannel readChannel() {
+            return readChannel;
+        }
+
+        @Override
+        public ReadableByteChannel boundedReadChannel(String what) {
+            if (frameWatchdog == null) frameWatchdog = new ConnectionWatchdog(closeable);
+            return TimedReadChannel.of(readChannel, frameWatchdog, config.readTimeout(), what);
+        }
+
+        @Override
+        public ByteBuffer readBuffer() {
+            return readBuffer;
+        }
+
+        @Override
+        public WritableByteChannel writeChannel() {
+            return timedWriteChannel;
+        }
+
+        @Override
+        public Closeable closeable() {
+            return closeable;
+        }
+
+        @Override
+        public Closeable abortCloseable() {
+            // An abort sends nothing: over TLS it closes the socket under the SslHandler, no close_notify (CHAPPE-060).
+            return closeable instanceof SslHandler ssl ? ssl::abort : closeable;
+        }
+
+        @Override
+        public void boundNextRead() {
+            boundCloseHandshake();
+        }
+
+        void stop() {
+            if (frameWatchdog != null) frameWatchdog.stop();
         }
     }
 

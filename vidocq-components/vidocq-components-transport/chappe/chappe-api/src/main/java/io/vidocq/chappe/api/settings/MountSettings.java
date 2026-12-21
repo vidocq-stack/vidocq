@@ -19,7 +19,6 @@
  */
 package io.vidocq.chappe.api.settings;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -27,9 +26,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
-
-import io.vidocq.chappe.api.Handler;
-import io.vidocq.chappe.api.StaticFileHandler;
 
 /**
  * One mount of the settings, {@code http.mount.<name>.*}: something served under a path of a listener.
@@ -43,8 +39,8 @@ import io.vidocq.chappe.api.StaticFileHandler;
  * <p>{@code .path} declares the mount ({@code /} for the root); {@code .listener} names its listener
  * ({@value ListenerSettings#DEFAULT} by default); {@code .priority} orders it among the mounts of the listener, the
  * length of its path by default, so that {@code /api} wins over {@code /}; {@code .type} says what serves it. Chappe
- * serves the type {@value #STATIC} itself ({@link #staticFiles()}); who reads the settings serves the other types and
- * reads their keys with {@link #value(String)}.</p>
+ * serves the type {@value #STATIC} with {@code StaticFileHandler.of(MountSettings)} (chappe-files); who reads the
+ * settings serves the other types and reads their keys with {@link #value(String)}.</p>
  */
 public final class MountSettings {
 
@@ -172,35 +168,6 @@ public final class MountSettings {
             default ->
                 throw new IllegalArgumentException(keyName(suffix) + " is true or false, got '" + raw.get() + "'");
         };
-    }
-
-    /**
-     * The handler of a mount of type {@value #STATIC}: the files of {@code .classpath}, a directory of the class
-     * path, or of {@code .filesystem}, a directory, one of the two; {@code .index} (default {@code index.html}),
-     * {@code .clean-urls}, {@code .cache-control} and {@code .cache-in-memory} as {@link StaticFileHandler} takes
-     * them.
-     *
-     * @throws IllegalStateException    when both of {@code .classpath} and {@code .filesystem} are set, or neither
-     * @throws IllegalArgumentException when a flag is neither true nor false
-     */
-    public Handler staticFiles() {
-        StaticFileHandler.Builder files = StaticFileHandler.builder()
-                .indexFile(value("index").orElse("index.html"))
-                .cleanUrls(flag("clean-urls", false));
-        Optional<String> classpath = value("classpath");
-        Optional<String> filesystem = value("filesystem");
-        if (classpath.isPresent() && filesystem.isPresent()) {
-            throw new IllegalStateException(MOUNT + name + "' declares both classpath and filesystem — pick one.");
-        }
-        if (classpath.isEmpty() && filesystem.isEmpty()) {
-            throw new IllegalStateException(
-                    MOUNT + name + "' (type=static) requires either " + keyName("classpath") + " or .filesystem");
-        }
-        classpath.ifPresent(files::addClasspath);
-        filesystem.ifPresent(directory -> files.addPath(Path.of(directory)));
-        value("cache-control").ifPresent(files::cacheControl);
-        files.cacheInMemory(flag("cache-in-memory", false));
-        return files.build();
     }
 
     private static int number(String key, String raw) {

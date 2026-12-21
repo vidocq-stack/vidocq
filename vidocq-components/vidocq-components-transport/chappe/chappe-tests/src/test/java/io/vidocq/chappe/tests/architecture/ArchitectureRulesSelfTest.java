@@ -27,7 +27,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadPoolExecutor;
 
 import io.vidocq.chappe.api.archfixture.ApiReachingIntoCore;
+import io.vidocq.chappe.api.archfixture.WebSocketInTheContract;
 import io.vidocq.chappe.core.ChappeServerProvider;
+import io.vidocq.chappe.grpc.GrpcHandler;
+import io.vidocq.chappe.http.archfixture.TransportReachingIntoAProtocol;
+import io.vidocq.chappe.websocket.archfixture.ProtocolReachingIntoAnother;
 
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.lang.ArchRule;
@@ -69,6 +73,22 @@ class ArchitectureRulesSelfTest {
     @Test
     void theLayerRuleCatchesTheApiReachingIntoTheEngine() {
         assertViolated(ArchitectureRules.LAYERS, ApiReachingIntoCore.class, ChappeServerProvider.class);
+    }
+
+    @Test
+    void theLayerRuleCatchesTheTransportReachingIntoAProtocol() {
+        assertViolated(ArchitectureRules.LAYERS, TransportReachingIntoAProtocol.class, GrpcHandler.class);
+    }
+
+    @Test
+    void theLayerRuleCatchesAProtocolReachingIntoAnother() {
+        assertViolated(ArchitectureRules.LAYERS, ProtocolReachingIntoAnother.class, GrpcHandler.class);
+    }
+
+    @Test
+    void theContractRuleCatchesAProtocolTypeInTheContract() {
+        assertViolated(ArchitectureRules.NO_PROTOCOL_TYPE_IN_THE_CONTRACT, WebSocketInTheContract.class);
+        assertKept(ArchitectureRules.NO_PROTOCOL_TYPE_IN_THE_CONTRACT, ApiReachingIntoCore.class);
     }
 
     private static void assertViolated(ArchRule rule, Class<?>... classes) {

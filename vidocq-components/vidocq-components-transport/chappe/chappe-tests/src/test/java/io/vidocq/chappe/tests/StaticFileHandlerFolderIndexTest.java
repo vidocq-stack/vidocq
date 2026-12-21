@@ -40,7 +40,7 @@ import java.util.jar.JarOutputStream;
 
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
-import io.vidocq.chappe.api.StaticFileHandler;
+import io.vidocq.chappe.files.StaticFileHandler;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.io.TempDir;

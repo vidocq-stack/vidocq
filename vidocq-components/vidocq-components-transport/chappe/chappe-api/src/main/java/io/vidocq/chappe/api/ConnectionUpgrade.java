@@ -29,7 +29,7 @@ import io.vidocq.chappe.api.internal.HeaderFields;
  * Content-Length, no Transfer-Encoding, no body) and then hand the connection to {@code handler}.
  * HTTP/2 answers 505 (RFC 9113 section 8.6 forbids the Upgrade mechanism).
  * <p>
- * Unlike {@link WebSocketUpgrade}, the transport neither checks nor adds any header: the
+ * Unlike a WebSocket upgrade, the transport neither checks nor adds any header: the
  * application chooses the status (normally {@link StatusCode#SWITCHING_PROTOCOLS}) and writes
  * {@code Upgrade} / {@code Connection} itself. No {@code Date}, {@code Server} or framing header
  * is added.

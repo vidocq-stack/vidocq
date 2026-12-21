@@ -26,10 +26,10 @@ import java.util.function.LongSupplier;
  * The ration of the WARNING lines of one kind of log line: {@value #BURST} at once, then one per second. What a client
  * can make the server log at will is written at WARNING within the ration, and at DEBUG only past it. Thread-safe.
  */
-final class LogRation {
+public final class LogRation {
 
     /** The WARNING lines written at once before the ration applies. */
-    static final int BURST = 10;
+    public static final int BURST = 10;
 
     /** The time that earns one more WARNING line, up to {@link #BURST}. */
     private static final long REFILL_NANOS = TimeUnit.SECONDS.toNanos(1);
@@ -39,7 +39,7 @@ final class LogRation {
     private long refilledAt;
     private long unreported;
 
-    LogRation(LongSupplier clock) {
+    public LogRation(LongSupplier clock) {
         this.clock = clock;
         this.refilledAt = clock.getAsLong();
     }
@@ -48,7 +48,7 @@ final class LogRation {
      * Takes one WARNING line from the allowance: the lines logged at DEBUG only since the last one, or {@code -1}
      * when the allowance is spent, and this line is counted instead.
      */
-    synchronized long take() {
+    public synchronized long take() {
         long now = clock.getAsLong();
         long earned = (now - refilledAt) / REFILL_NANOS;
         if (earned > 0) {

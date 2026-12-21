@@ -39,7 +39,7 @@ import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
-import io.vidocq.chappe.api.GrpcStatus;
+import io.vidocq.chappe.grpc.GrpcStatus;
 import io.vidocq.chappe.http.h2.Http2Frame;
 
 import org.junit.jupiter.api.AfterEach;

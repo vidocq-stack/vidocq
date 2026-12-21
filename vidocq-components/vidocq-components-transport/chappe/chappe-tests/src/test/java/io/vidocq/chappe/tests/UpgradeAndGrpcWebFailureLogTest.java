@@ -40,9 +40,11 @@ import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
 import io.vidocq.chappe.api.StatusCode;
-import io.vidocq.chappe.api.WebSocket;
-import io.vidocq.chappe.api.WebSocketHandler;
+import io.vidocq.chappe.grpc.GrpcRoutes;
 import io.vidocq.chappe.tests.log.CapturingLoggerFinder;
+import io.vidocq.chappe.websocket.WebSocket;
+import io.vidocq.chappe.websocket.WebSocketHandler;
+import io.vidocq.chappe.websocket.WebSocketRoutes;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -68,12 +70,12 @@ class UpgradeAndGrpcWebFailureLogTest {
     @BeforeEach
     void setUp() {
         var router = Router.builder()
-                .grpcWeb("/svc/Method", _ -> {
+                .add(GrpcRoutes.grpcWeb("/svc/Method", _ -> {
                     throw new IllegalStateException(FORGED);
-                })
-                .grpc("/svc/Grpc", _ -> {
+                }))
+                .add(GrpcRoutes.grpc("/svc/Grpc", _ -> {
                     throw new IllegalStateException(FORGED);
-                })
+                }))
                 .get(
                         "/upgrade",
                         _ -> new ConnectionUpgrade(
@@ -85,12 +87,12 @@ class UpgradeAndGrpcWebFailureLogTest {
                                 _ -> {
                                     throw new IllegalStateException(FORGED);
                                 }))
-                .webSocket("/ws", new WebSocketHandler() {
+                .add(WebSocketRoutes.webSocket("/ws", new WebSocketHandler() {
                     @Override
                     public void onOpen(WebSocket ws, Request handshake) {
                         throw new IllegalStateException(FORGED);
                     }
-                })
+                }))
                 .build();
         server = Server.builder().port(0).handler(router).build();
         server.start();
@@ -112,7 +114,7 @@ class UpgradeAndGrpcWebFailureLogTest {
                 \r
                 """);
 
-        assertOneLine("io.vidocq.chappe.api.DefaultRouterBuilder", "The gRPC-Web handler of POST /svc/Method failed");
+        assertOneLine("io.vidocq.chappe.grpc.internal.GrpcRoute", "The gRPC-Web handler of POST /svc/Method failed");
     }
 
     @Test
@@ -124,7 +126,7 @@ class UpgradeAndGrpcWebFailureLogTest {
                     H2TestConnection.requestHeaders(
                             "POST", "/svc/Grpc", "content-type", "application/grpc", "te", "trailers"));
             h2.flush();
-            assertOneLine("io.vidocq.chappe.http.grpc.GrpcCallRunner", "The gRPC handler of POST /svc/Grpc failed");
+            assertOneLine("io.vidocq.chappe.grpc.internal.GrpcCallRunner", "The gRPC handler of POST /svc/Grpc failed");
         }
     }
 
@@ -139,7 +141,9 @@ class UpgradeAndGrpcWebFailureLogTest {
     void theFailureOfAWebSocketHandlerIsLoggedInOneEscapedLine() throws IOException {
         try (var ws = RawWebSocket.open(server.port(), "/ws", Map.of(), 0)) {
             assertEquals(101, ws.status());
-            assertOneLine("io.vidocq.chappe.http.ws.WebSocketConnection", "The WebSocket handler of GET /ws failed");
+            assertOneLine(
+                    "io.vidocq.chappe.websocket.internal.WebSocketConnection",
+                    "The WebSocket handler of GET /ws failed");
         }
     }
 

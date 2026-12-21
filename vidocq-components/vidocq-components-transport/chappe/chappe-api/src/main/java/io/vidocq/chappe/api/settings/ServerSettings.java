@@ -30,7 +30,6 @@ import java.util.function.IntSupplier;
 
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Server;
-import io.vidocq.chappe.api.WebSocketOrigins;
 
 /**
  * What {@link ChappeSettings} say of the listeners of an application, read and checked once: a mistake in a key is an
@@ -58,17 +57,10 @@ import io.vidocq.chappe.api.WebSocketOrigins;
  *       {@code http.stream-idle-timeout}, {@code http.http2-connection-window},
  *       {@code http.http2-stream-window}</td><td>the limits of every listener</td></tr>
  *   <tr><td>{@code http.h2c}</td><td>whether the plain listeners serve HTTP/2 with prior knowledge ({@code true})</td></tr>
- *   <tr><td>{@code websocket.allowed-origins}, {@code websocket.require-same-scheme}</td><td>the origins a
- *       WebSocket handshake may come from</td></tr>
  *   <tr><td>{@code http.mount.<name>.*}</td><td>the mounts ({@link MountSettings})</td></tr>
  * </table>
  */
 public final class ServerSettings {
-
-    /** The origins a WebSocket handshake may come from, besides the server's own. */
-    static final String WEBSOCKET_ORIGINS = "websocket.allowed-origins";
-    /** {@code true}, the default, makes the server's own origin match the scheme of the connection. */
-    static final String WEBSOCKET_SAME_SCHEME = "websocket.require-same-scheme";
 
     static final String LISTENERS_KEY = "listeners";
     static final String HTTP_HOST = "http.host";
@@ -82,7 +74,6 @@ public final class ServerSettings {
     private static final int MAX_PORT = 65_535;
 
     private final ChappeSettings settings;
-    private final WebSocketOrigins webSocketOrigins;
     private final List<ListenerSettings> listeners;
     private final ListenerSettings https;
     private final InsecureRequests insecureRequests;
@@ -98,7 +89,6 @@ public final class ServerSettings {
 
     private ServerSettings(ChappeSettings settings) {
         this.settings = settings;
-        this.webSocketOrigins = webSocketOrigins(settings);
         List<TlsConfiguration.Placed> placed = placed(settings);
         // The host of default, read whether listeners names it or not: an https listener next to other listeners
         // only binds where http.host says, not every address (BUG-20261221-42).
@@ -154,11 +144,6 @@ public final class ServerSettings {
      */
     public InsecureRequests insecureRequests() {
         return insecureRequests;
-    }
-
-    /** The origins the WebSocket routes accept, for {@code Router.Builder.webSocketOrigins}. */
-    public WebSocketOrigins webSocketOrigins() {
-        return webSocketOrigins;
     }
 
     /**
@@ -272,21 +257,6 @@ public final class ServerSettings {
         trusted.ifPresent(proxies -> proxies.applyTo(builder));
         listener.tls().ifPresent(tls -> tls.applyTo(builder));
         return builder.build();
-    }
-
-    private static WebSocketOrigins webSocketOrigins(ChappeSettings settings) {
-        String key = settings.name(WEBSOCKET_ORIGINS);
-        WebSocketOrigins origins;
-        try {
-            origins = WebSocketOrigins.parse(settings.value(WEBSOCKET_ORIGINS).orElse(null))
-                    .configuredBy(key);
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException(key + " is invalid: " + e.getMessage(), e);
-        }
-        // true or false, ignoring case; absent or blank is on; anything else is a failure that names the key.
-        return Hsts.flag(settings, WEBSOCKET_SAME_SCHEME, true)
-                ? origins.requireSameScheme(settings.name(WEBSOCKET_SAME_SCHEME))
-                : origins;
     }
 
     /** Where each listener of {@value #LISTENERS_KEY} binds. */

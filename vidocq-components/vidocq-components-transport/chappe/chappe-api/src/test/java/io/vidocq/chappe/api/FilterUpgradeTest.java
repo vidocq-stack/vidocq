@@ -31,10 +31,10 @@ import org.junit.jupiter.api.Test;
 
 /**
  * A header filter keeps a {@link Takeover} a takeover, whatever its protocol (the first four cases use takeovers of
- * no protocol at all), and a connection upgrade an upgrade: the transport recognises a {@link WebSocketUpgrade} or a
- * {@link ConnectionUpgrade} by its type, so a filter that rebuilt it as a plain response made the transport answer
- * {@code 101} and go on reading HTTP on the connection. It keeps a {@link GrpcDispatch} or a {@link GrpcWebDispatch}
- * as it is for the same reason: rebuilt, the call was answered an empty {@code 200} and never dispatched.
+ * no protocol at all), and a {@link ConnectionUpgrade} an upgrade: the transport recognises a takeover by its type, so
+ * a filter that rebuilt it as a plain response made the transport answer {@code 101} and go on reading HTTP on the
+ * connection (BUG-20261213-11), or answer a gRPC call an empty {@code 200} (BUG-20261213-13). The WebSocket and gRPC
+ * cases are in their modules ({@code FilterKeepsWebSocketUpgradeTest}, {@code FilterKeepsGrpcDispatchTest}).
  */
 class FilterUpgradeTest {
 
@@ -121,22 +121,6 @@ class FilterUpgradeTest {
     }
 
     @Test
-    void aHeaderFilterKeepsAWebSocketUpgrade() throws Exception {
-        WebSocketHandler handler = new WebSocketHandler() {};
-        Handler next = request -> new WebSocketUpgrade(handler, "chat", request, Headers.of("X-Trace", "1"));
-
-        Response response =
-                Filter.addHeader("X-Frame-Options", "DENY").apply(next).handle(REQUEST);
-
-        WebSocketUpgrade upgrade = assertInstanceOf(WebSocketUpgrade.class, response);
-        assertSame(handler, upgrade.handler());
-        assertEquals("chat", upgrade.subprotocol());
-        assertSame(REQUEST, upgrade.handshakeRequest());
-        assertEquals("1", upgrade.headers().firstOrNull("X-Trace"));
-        assertEquals("DENY", upgrade.headers().firstOrNull("X-Frame-Options"));
-    }
-
-    @Test
     void aHeaderFilterKeepsAConnectionUpgrade() throws Exception {
         UpgradeHandler handler = connection -> {};
         Handler next = request -> new ConnectionUpgrade(
@@ -164,38 +148,6 @@ class FilterUpgradeTest {
 
         assertSame(original, response);
         assertFalse(response.headers().contains("Content-Encoding"));
-    }
-
-    @Test
-    void aHeaderFilterKeepsAGrpcDispatch() throws Exception {
-        GrpcDispatch original = new GrpcDispatch(call -> {});
-
-        Response response = Filter.addHeader("X-Frame-Options", "DENY")
-                .apply(request -> original)
-                .handle(REQUEST);
-
-        assertSame(original, response);
-    }
-
-    @Test
-    void aHeaderFilterKeepsAGrpcWebDispatch() throws Exception {
-        GrpcWebDispatch original = new GrpcWebDispatch(call -> {}, GrpcWebDispatch.Mode.BINARY);
-
-        Response response = Filter.addHeader("X-Frame-Options", "DENY")
-                .apply(request -> original)
-                .handle(REQUEST);
-
-        assertSame(original, response);
-    }
-
-    @Test
-    void gzipLeavesAGrpcDispatchAlone() throws Exception {
-        GrpcDispatch original = new GrpcDispatch(call -> {});
-        Request gzipRequest = new GetRequest(Headers.of("Accept-Encoding", "gzip"));
-
-        Response response = Filter.gzip(0).apply(request -> original).handle(gzipRequest);
-
-        assertSame(original, response);
     }
 
     private static Headers.Builder upgradeHeaders() {

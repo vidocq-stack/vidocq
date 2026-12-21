@@ -31,7 +31,7 @@ import java.util.concurrent.locks.ReentrantLock;
 
 import javax.net.ssl.SSLContext;
 
-import io.vidocq.chappe.api.GrpcStatus;
+import io.vidocq.chappe.grpc.GrpcStatus;
 
 /**
  * A gRPC client for unary calls, over one HTTP/2 connection it opens on the first call and reopens when the server

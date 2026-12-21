@@ -49,6 +49,18 @@
         </dependency>
         <dependency>
             <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-websocket</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-grpc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-files</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
             <artifactId>chappe-grpc-client</artifactId>
         </dependency>
         <dependency>

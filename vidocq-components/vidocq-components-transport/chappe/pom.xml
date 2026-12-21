@@ -98,6 +98,9 @@
         <module>chappe-api</module>
         <module>chappe-http</module>
         <module>chappe-core</module>
+        <module>chappe-websocket</module>
+        <module>chappe-grpc</module>
+        <module>chappe-files</module>
         <module>chappe-grpc-client</module>
         <module>chappe-tests</module>
         <module>chappe-bench</module>
@@ -123,6 +126,21 @@
             <dependency>
                 <groupId>io.vidocq.chappe</groupId>
                 <artifactId>chappe-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.vidocq.chappe</groupId>
+                <artifactId>chappe-websocket</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.vidocq.chappe</groupId>
+                <artifactId>chappe-grpc</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.vidocq.chappe</groupId>
+                <artifactId>chappe-files</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -207,6 +225,14 @@
                                 <ignoreMissingOldVersion>true</ignoreMissingOldVersion>
                                 <breakBuildOnBinaryIncompatibleModifications>false</breakBuildOnBinaryIncompatibleModifications>
                                 <breakBuildOnSourceIncompatibleModifications>false</breakBuildOnSourceIncompatibleModifications>
+                                <!-- The classes of the last release name the protocol types 0.6.0 moved out of
+                                     chappe-api into chappe-websocket, chappe-grpc, chappe-files and
+                                     chappe-grpc-client (#685): japicmp loads them without failing on those. -->
+                                <ignoreMissingClassesByRegularExpressions>
+                                    <ignoreMissingClassesByRegularExpression>io\.vidocq\.chappe\.api\.(Grpc|WebSocket|CloseCodes|StaticFileHandler).*</ignoreMissingClassesByRegularExpression>
+                                    <ignoreMissingClassesByRegularExpression>io\.vidocq\.chappe\.api\.client\..*</ignoreMissingClassesByRegularExpression>
+                                    <ignoreMissingClassesByRegularExpression>io\.vidocq\.chappe\.api\.internal\.WebSocketRefusalLog</ignoreMissingClassesByRegularExpression>
+                                </ignoreMissingClassesByRegularExpressions>
                             </parameter>
                             <skipDiffReport>true</skipDiffReport>
                         </configuration>

@@ -30,10 +30,11 @@ import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
-import io.vidocq.chappe.api.GrpcStatus;
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
-import io.vidocq.chappe.api.client.GrpcWebClient;
+import io.vidocq.chappe.grpc.GrpcRoutes;
+import io.vidocq.chappe.grpc.GrpcStatus;
+import io.vidocq.chappe.grpc.client.GrpcWebClient;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -59,11 +60,11 @@ class GrpcWebClientSelfLoopTest {
     @Test
     void binaryUnaryEcho() throws Exception {
         var router = Router.builder()
-                .grpcWeb("/echo.EchoService/Echo", call -> {
+                .add(GrpcRoutes.grpcWeb("/echo.EchoService/Echo", call -> {
                     byte[] req = call.receive();
                     call.send(req);
                     call.complete(GrpcStatus.OK, "");
-                })
+                }))
                 .build();
         server = Server.builder().port(0).handler(router).build();
         server.start();
@@ -82,11 +83,11 @@ class GrpcWebClientSelfLoopTest {
     @Test
     void textUnaryEcho() throws Exception {
         var router = Router.builder()
-                .grpcWeb("/svc/Echo", call -> {
+                .add(GrpcRoutes.grpcWeb("/svc/Echo", call -> {
                     byte[] req = call.receive();
                     call.send(req);
                     call.complete(GrpcStatus.OK, "");
-                })
+                }))
                 .build();
         server = Server.builder().port(0).handler(router).build();
         server.start();
@@ -105,13 +106,13 @@ class GrpcWebClientSelfLoopTest {
     @Test
     void serverStreamingCollectsAllMessages() throws Exception {
         var router = Router.builder()
-                .grpcWeb("/svc/Stream", call -> {
+                .add(GrpcRoutes.grpcWeb("/svc/Stream", call -> {
                     call.receive();
                     for (int i = 0; i < 4; i++) {
                         call.send(("chunk-" + i).getBytes(StandardCharsets.UTF_8));
                     }
                     call.complete(GrpcStatus.OK, "");
-                })
+                }))
                 .build();
         server = Server.builder().port(0).handler(router).build();
         server.start();
@@ -134,10 +135,10 @@ class GrpcWebClientSelfLoopTest {
     @Test
     void handlerErrorPropagatesStatusAndMessage() throws Exception {
         var router = Router.builder()
-                .grpcWeb("/svc/Boom", call -> {
+                .add(GrpcRoutes.grpcWeb("/svc/Boom", call -> {
                     call.receive();
                     call.complete(GrpcStatus.PERMISSION_DENIED, "nope");
-                })
+                }))
                 .build();
         server = Server.builder().port(0).handler(router).build();
         server.start();
@@ -157,11 +158,11 @@ class GrpcWebClientSelfLoopTest {
     @EnumSource(GrpcWebClient.Mode.class)
     void aResponseBodyOverTheLimitEndsTheCallWithResourceExhausted(GrpcWebClient.Mode mode) throws Exception {
         var router = Router.builder()
-                .grpcWeb("/svc/Big", call -> {
+                .add(GrpcRoutes.grpcWeb("/svc/Big", call -> {
                     call.receive();
                     call.send(new byte[2 * 1024 * 1024]);
                     call.complete(GrpcStatus.OK, "");
-                })
+                }))
                 .build();
         server = Server.builder().port(0).handler(router).build();
         server.start();
@@ -185,11 +186,11 @@ class GrpcWebClientSelfLoopTest {
         byte[] message = new byte[512 * 1024];
         message[message.length - 1] = 7;
         var router = Router.builder()
-                .grpcWeb("/svc/Big", call -> {
+                .add(GrpcRoutes.grpcWeb("/svc/Big", call -> {
                     call.receive();
                     call.send(message);
                     call.complete(GrpcStatus.OK, "");
-                })
+                }))
                 .build();
         server = Server.builder().port(0).handler(router).build();
         server.start();
@@ -212,12 +213,12 @@ class GrpcWebClientSelfLoopTest {
         byte[] message = new byte[512 * 1024];
         message[message.length - 1] = 9;
         var router = Router.builder()
-                .grpcWeb("/svc/Big", call -> {
+                .add(GrpcRoutes.grpcWeb("/svc/Big", call -> {
                     call.receive();
                     call.send(message);
                     call.send(new byte[] {1});
                     call.complete(GrpcStatus.OK, "");
-                })
+                }))
                 .build();
         server = Server.builder().port(0).handler(router).build();
         server.start();

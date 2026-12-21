@@ -24,7 +24,7 @@ import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
 
-import io.vidocq.chappe.api.WebSocket;
+import io.vidocq.chappe.websocket.WebSocket;
 
 /**
  * A server-side flood of a WebSocket peer: 64 KiB frames sent until a send fails. Against a peer that

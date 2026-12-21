@@ -20,7 +20,6 @@
 package io.vidocq.chappe.tests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -28,15 +27,15 @@ import java.security.KeyStore;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.function.Consumer;
 
 import javax.net.ssl.SSLContext;
 
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
-import io.vidocq.chappe.api.WebSocketHandler;
-import io.vidocq.chappe.api.WebSocketOrigins;
 import io.vidocq.chappe.tests.log.CapturingLoggerFinder;
+import io.vidocq.chappe.websocket.WebSocketHandler;
+import io.vidocq.chappe.websocket.WebSocketOrigins;
+import io.vidocq.chappe.websocket.WebSocketRoutes;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -50,7 +49,7 @@ class WebSocketOriginTest {
 
     private static final WebSocketHandler HANDLER = new WebSocketHandler() {};
 
-    private static final String ROUTER_LOGGER = "io.vidocq.chappe.api.DefaultRouterBuilder";
+    private static final String ROUTER_LOGGER = "io.vidocq.chappe.websocket.WebSocketRoute";
 
     private static SSLContext serverContext;
     private static SSLContext clientContext;
@@ -72,7 +71,9 @@ class WebSocketOriginTest {
 
     @Test
     void anotherOriginGets403AndAWarning() throws Exception {
-        int port = start(Router.builder().webSocket("/warned", HANDLER).build());
+        int port = start(Router.builder()
+                .add(WebSocketRoutes.webSocket("/warned", HANDLER))
+                .build());
 
         // An origin and a path no other test uses: the captured records are shared by every test.
         assertEquals(403, status(port, "/warned", Map.of("Origin", "http://warned.example")));
@@ -87,9 +88,10 @@ class WebSocketOriginTest {
     @Test
     void theWarningNamesTheSettingTheOriginsWereConfiguredBy() throws Exception {
         int port = start(Router.builder()
-                .webSocket("/named", HANDLER)
-                .webSocketOrigins(
-                        WebSocketOrigins.parse("http://localhost:5173").configuredBy("app.ws.origins"))
+                .add(WebSocketRoutes.webSocket(
+                        "/named",
+                        HANDLER,
+                        WebSocketOrigins.parse("http://localhost:5173").configuredBy("app.ws.origins")))
                 .build());
 
         assertEquals(403, status(port, "/named", Map.of("Origin", "http://named.example")));
@@ -100,17 +102,22 @@ class WebSocketOriginTest {
 
     @Test
     void theWarningNamesTheRouterBuilderMethodByDefault() throws Exception {
-        int port = start(Router.builder().webSocket("/defaulted", HANDLER).build());
+        int port = start(Router.builder()
+                .add(WebSocketRoutes.webSocket("/defaulted", HANDLER))
+                .build());
 
         assertEquals(403, status(port, "/defaulted", Map.of("Origin", "http://defaulted.example")));
         assertTrue(
-                warningFor("http://defaulted.example").endsWith("not allowed by Router.Builder.webSocketOrigins"),
+                warningFor("http://defaulted.example")
+                        .endsWith("not allowed by WebSocketRoutes.webSocket(pattern, handler, origins)"),
                 "records=" + CapturingLoggerFinder.RECORDS);
     }
 
     @Test
     void theWarningCutsAndEscapesALongOriginAndPath() throws Exception {
-        int port = start(Router.builder().webSocket("/long/{x}", HANDLER).build());
+        int port = start(Router.builder()
+                .add(WebSocketRoutes.webSocket("/long/{x}", HANDLER))
+                .build());
 
         assertEquals(
                 403,
@@ -140,14 +147,16 @@ class WebSocketOriginTest {
 
     @Test
     void theSameOriginGets101() throws Exception {
-        int port = start(Router.builder().webSocket("/ws", HANDLER).build());
+        int port = start(
+                Router.builder().add(WebSocketRoutes.webSocket("/ws", HANDLER)).build());
 
         assertEquals(101, status(port, "/ws", Map.of("Origin", "http://127.0.0.1:" + port)));
     }
 
     @Test
     void allowsTheOriginOfATlsTerminatingProxy() throws Exception {
-        int port = start(Router.builder().webSocket("/ws", HANDLER).build());
+        int port = start(
+                Router.builder().add(WebSocketRoutes.webSocket("/ws", HANDLER)).build());
 
         var headers = new LinkedHashMap<String, String>();
         headers.put("Host", "app.example.com");
@@ -157,7 +166,8 @@ class WebSocketOriginTest {
 
     @Test
     void anHttpOriginOfTheSameHostGets101OnTlsByDefault() throws Exception {
-        int port = start(Router.builder().webSocket("/ws", HANDLER).build(), serverContext);
+        int port = start(
+                Router.builder().add(WebSocketRoutes.webSocket("/ws", HANDLER)).build(), serverContext);
 
         var headers = Map.of("Origin", "http://127.0.0.1:" + port);
         assertEquals(101, status(clientContext, port, "/ws", headers));
@@ -182,8 +192,10 @@ class WebSocketOriginTest {
     @Test
     void aRefusalForTheSchemeSaysSoAndNamesTheSettingThatTurnsTheCheckOff() throws Exception {
         int port = start(Router.builder()
-                .webSocket("/scheme-named", HANDLER)
-                .webSocketOrigins(WebSocketOrigins.sameOrigin().requireSameScheme("app.ws.same-scheme"))
+                .add(WebSocketRoutes.webSocket(
+                        "/scheme-named",
+                        HANDLER,
+                        WebSocketOrigins.sameOrigin().requireSameScheme("app.ws.same-scheme")))
                 .build());
 
         String origin = "https://127.0.0.1:" + port;
@@ -199,8 +211,10 @@ class WebSocketOriginTest {
     void aRefusalForTheSchemeNamesTheMethodByDefault() throws Exception {
         int port = start(
                 Router.builder()
-                        .webSocket("/scheme-defaulted", HANDLER)
-                        .webSocketOrigins(WebSocketOrigins.sameOrigin().requireSameScheme())
+                        .add(WebSocketRoutes.webSocket(
+                                "/scheme-defaulted",
+                                HANDLER,
+                                WebSocketOrigins.sameOrigin().requireSameScheme()))
                         .build(),
                 serverContext);
 
@@ -214,26 +228,27 @@ class WebSocketOriginTest {
 
     private static Router sameSchemeRouter() {
         return Router.builder()
-                .webSocket("/ws", HANDLER)
-                .webSocketOrigins(WebSocketOrigins.sameOrigin().requireSameScheme())
+                .add(WebSocketRoutes.webSocket(
+                        "/ws", HANDLER, WebSocketOrigins.sameOrigin().requireSameScheme()))
                 .build();
     }
 
     @Test
-    void aListedOriginGets101EvenWhenSetAfterTheRoute() throws Exception {
+    void aListedOriginGets101() throws Exception {
         int port = start(Router.builder()
-                .webSocket("/ws", HANDLER)
-                .webSocketOrigins(WebSocketOrigins.parse("http://localhost:5173"))
+                .add(WebSocketRoutes.webSocket("/ws", HANDLER, WebSocketOrigins.parse("http://localhost:5173")))
                 .build());
 
         assertEquals(101, status(port, "/ws", Map.of("Origin", "http://localhost:5173")));
     }
 
     @Test
-    void aRouteOfAGroupFollowsThePolicyOfTheBuilderThatBuilds() throws Exception {
+    void aRouteOfAGroupFollowsItsOwnPolicy() throws Exception {
         int port = start(Router.builder()
-                .group("/chat", chat -> chat.webSocket("/ws", HANDLER))
-                .webSocketOrigins(WebSocketOrigins.parse("http://localhost:5173"))
+                .group(
+                        "/chat",
+                        chat -> chat.add(WebSocketRoutes.webSocket(
+                                "/ws", HANDLER, WebSocketOrigins.parse("http://localhost:5173"))))
                 .build());
 
         assertEquals(101, status(port, "/chat/ws", Map.of("Origin", "http://localhost:5173")));
@@ -241,28 +256,9 @@ class WebSocketOriginTest {
     }
 
     @Test
-    void aGroupBuilderRefusesWebSocketOrigins() {
-        var builder = Router.builder();
-        var origins = WebSocketOrigins.any();
-        Consumer<Router.Builder> group = chat -> chat.webSocketOrigins(origins);
-
-        var e = assertThrows(IllegalStateException.class, () -> builder.group("/chat", group));
-
-        assertTrue(e.getMessage().contains("root Router.Builder"), e.getMessage());
-    }
-
-    @Test
-    void aPolicySetAfterBuildDoesNotChangeTheBuiltRouter() throws Exception {
-        var builder = Router.builder().webSocket("/ws", HANDLER);
-        int port = start(builder.build());
-        builder.webSocketOrigins(WebSocketOrigins.any());
-
-        assertEquals(403, status(port, "/ws", Map.of("Origin", "http://evil.example")));
-    }
-
-    @Test
     void acceptsAConnectionHeaderListingSeveralTokens() throws Exception {
-        int port = start(Router.builder().webSocket("/ws", HANDLER).build());
+        int port = start(
+                Router.builder().add(WebSocketRoutes.webSocket("/ws", HANDLER)).build());
 
         var headers = new LinkedHashMap<String, String>();
         headers.put("Connection", "keep-alive, Upgrade");
@@ -272,7 +268,8 @@ class WebSocketOriginTest {
 
     @Test
     void aKeyThatIsNot16BytesGets400() throws Exception {
-        int port = start(Router.builder().webSocket("/ws", HANDLER).build());
+        int port = start(
+                Router.builder().add(WebSocketRoutes.webSocket("/ws", HANDLER)).build());
 
         assertEquals(400, status(port, "/ws", Map.of("Sec-WebSocket-Key", "abc")));
         String fifteenBytes = Base64.getEncoder().encodeToString(new byte[15]);

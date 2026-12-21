@@ -48,14 +48,15 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
-import io.vidocq.chappe.api.GrpcCall;
-import io.vidocq.chappe.api.GrpcHandler;
-import io.vidocq.chappe.api.GrpcStatus;
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
-import io.vidocq.chappe.http.grpc.GrpcFrameException;
-import io.vidocq.chappe.http.grpc.GrpcFrameReader;
-import io.vidocq.chappe.http.grpc.GrpcFrameWriter;
+import io.vidocq.chappe.grpc.GrpcCall;
+import io.vidocq.chappe.grpc.GrpcHandler;
+import io.vidocq.chappe.grpc.GrpcRoutes;
+import io.vidocq.chappe.grpc.GrpcStatus;
+import io.vidocq.chappe.grpc.internal.GrpcFrameException;
+import io.vidocq.chappe.grpc.internal.GrpcFrameReader;
+import io.vidocq.chappe.grpc.internal.GrpcFrameWriter;
 import io.vidocq.chappe.http.h2.HpackDecoder;
 
 import org.junit.jupiter.api.AfterEach;
@@ -911,7 +912,7 @@ class Http2GrpcTransportTest {
     // ==================================================================
 
     private void startServer(String path, GrpcHandler handler) {
-        var router = Router.builder().grpc(path, handler).build();
+        var router = Router.builder().add(GrpcRoutes.grpc(path, handler)).build();
         server = Server.builder().port(0).handler(router).build();
         server.start();
         port = server.port();

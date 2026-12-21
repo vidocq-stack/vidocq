@@ -28,7 +28,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import io.vidocq.chappe.api.GrpcDispatch;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Headers;
 import io.vidocq.chappe.api.Request;
@@ -164,14 +163,6 @@ class HstsTest {
                 .build();
 
         assertSame(response, hsts().apply(request -> response).handle(OVER_TLS));
-    }
-
-    @Test
-    void aDispatchIsHandedOverAsIs() throws Exception {
-        Response grpc = new GrpcDispatch(call -> {});
-        Handler next = (Request request) -> grpc;
-
-        assertSame(grpc, hsts().apply(next).handle(OVER_TLS));
     }
 
     @Test

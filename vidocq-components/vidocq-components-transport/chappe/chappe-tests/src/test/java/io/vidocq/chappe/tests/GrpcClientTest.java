@@ -38,10 +38,11 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.net.ssl.SSLContext;
 
 import io.vidocq.chappe.api.Filter;
-import io.vidocq.chappe.api.GrpcHandler;
-import io.vidocq.chappe.api.GrpcStatus;
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
+import io.vidocq.chappe.grpc.GrpcHandler;
+import io.vidocq.chappe.grpc.GrpcRoutes;
+import io.vidocq.chappe.grpc.GrpcStatus;
 import io.vidocq.chappe.grpc.client.GrpcClient;
 import io.vidocq.chappe.grpc.client.GrpcRequest;
 import io.vidocq.chappe.grpc.client.GrpcResponse;
@@ -85,14 +86,14 @@ class GrpcClientTest {
         server = Server.builder()
                 .port(0)
                 .handler(Router.builder()
-                        .grpc("/" + SERVICE + "/" + method, handler)
+                        .add(GrpcRoutes.grpc("/" + SERVICE + "/" + method, handler))
                         .build())
                 .build();
         server.start();
         return URI.create("http://127.0.0.1:" + server.port());
     }
 
-    private static void echo(io.vidocq.chappe.api.GrpcCall call) throws java.io.IOException {
+    private static void echo(io.vidocq.chappe.grpc.GrpcCall call) throws java.io.IOException {
         call.send(call.receive());
         call.complete(GrpcStatus.OK, "");
     }
@@ -117,7 +118,7 @@ class GrpcClientTest {
                 .port(0)
                 .handler(Router.builder()
                         .filter(Filter.addHeader("X-Frame-Options", "DENY"))
-                        .grpc("/" + SERVICE + "/Echo", GrpcClientTest::echo)
+                        .add(GrpcRoutes.grpc("/" + SERVICE + "/Echo", GrpcClientTest::echo))
                         .build())
                 .build();
         server.start();
@@ -319,7 +320,7 @@ class GrpcClientTest {
             server = Server.builder()
                     .port(port)
                     .handler(Router.builder()
-                            .grpc("/" + SERVICE + "/Echo", GrpcClientTest::echo)
+                            .add(GrpcRoutes.grpc("/" + SERVICE + "/Echo", GrpcClientTest::echo))
                             .build())
                     .build();
             server.start();
@@ -334,7 +335,7 @@ class GrpcClientTest {
                 .port(0)
                 .tls(serverContext)
                 .handler(Router.builder()
-                        .grpc("/" + SERVICE + "/Echo", GrpcClientTest::echo)
+                        .add(GrpcRoutes.grpc("/" + SERVICE + "/Echo", GrpcClientTest::echo))
                         .build())
                 .build();
         server.start();
@@ -356,7 +357,7 @@ class GrpcClientTest {
                 .port(0)
                 .tls(serverContext)
                 .handler(Router.builder()
-                        .grpc("/" + SERVICE + "/Echo", GrpcClientTest::echo)
+                        .add(GrpcRoutes.grpc("/" + SERVICE + "/Echo", GrpcClientTest::echo))
                         .build())
                 .build();
         server.start();

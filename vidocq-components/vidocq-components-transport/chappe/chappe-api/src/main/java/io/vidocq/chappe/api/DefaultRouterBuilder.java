@@ -19,30 +19,23 @@
  */
 package io.vidocq.chappe.api;
 
-import java.io.IOException;
-import java.io.OutputStream;
-import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.AbstractMap;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 
-import io.vidocq.chappe.api.internal.HandlerFailureLog;
 import io.vidocq.chappe.api.internal.PathNormalization;
-import io.vidocq.chappe.api.internal.WebSocketRefusalLog;
 
 /**
  * Default implementation of {@link Router.Builder}.
@@ -52,11 +45,6 @@ final class DefaultRouterBuilder implements Router.Builder {
     private record Route(HttpMethod method, String pattern, Handler handler, Scope scope) {}
 
     private record Mount(String prefix, Handler handler, Scope scope, boolean stripPrefix) {}
-
-    private static final String CONTENT_TYPE = "content-type";
-    private static final String GRPC_CONTENT_TYPE = "application/grpc";
-    private static final String GRPC_WEB_CONTENT_TYPE = "application/grpc-web";
-    private static final String GRPC_WEB_TEXT_CONTENT_TYPE = "application/grpc-web-text";
 
     /**
      * What {@link CompiledRouter#matchPath} returns when the path does not match. A match without capture
@@ -71,11 +59,6 @@ final class DefaultRouterBuilder implements Router.Builder {
     }
 
     private static final Map<String, String> NO_MATCH = new NoMatch();
-
-    private static final System.Logger LOG = System.getLogger(DefaultRouterBuilder.class.getName());
-
-    /** The status message of a gRPC-Web call over HTTP/1.1 whose handler threw (BUG-20261210-3). */
-    static final String GRPC_INTERNAL_ERROR_MESSAGE = "internal error";
 
     private final List<Route> routes = new ArrayList<>();
     private final List<Mount> mounts = new ArrayList<>();
@@ -94,7 +77,6 @@ final class DefaultRouterBuilder implements Router.Builder {
     private volatile boolean closed;
 
     private Handler notFoundHandler = _ -> Response.of(StatusCode.NOT_FOUND);
-    private WebSocketOrigins webSocketOrigins = WebSocketOrigins.sameOrigin();
 
     DefaultRouterBuilder() {
         this.prefix = "";
@@ -246,213 +228,6 @@ final class DefaultRouterBuilder implements Router.Builder {
     }
 
     @Override
-    public Router.Builder webSocket(String pattern, WebSocketHandler handler) {
-        // build() binds the route to the origin policy in force then.
-        return route(HttpMethod.GET, pattern, new WebSocketRoute(handler, WebSocketOrigins.sameOrigin()));
-    }
-
-    @Override
-    public Router.Builder webSocketOrigins(WebSocketOrigins origins) {
-        if (!root) {
-            throw new IllegalStateException("WebSocket origins are set on the root Router.Builder, the one whose"
-                    + " build() runs, not on the builder of a group");
-        }
-        this.webSocketOrigins = Objects.requireNonNull(origins, "origins");
-        return this;
-    }
-
-    /**
-     * The handler of a {@link #webSocket} route: checks the handshake (RFC 6455 §4.2.1) and its
-     * origin, then upgrades. {@link #build()} binds it to the builder's origin policy.
-     */
-    private record WebSocketRoute(WebSocketHandler handler, WebSocketOrigins origins) implements Handler {
-
-        /** The length of the nonce a {@code Sec-WebSocket-Key} encodes in base64. */
-        private static final int KEY_BYTES = 16;
-
-        @Override
-        public Response handle(Request request) {
-            if (request.version() != HttpVersion.HTTP_1_1) {
-                return badRequest("WebSocket requires HTTP/1.1");
-            }
-            var headers = request.headers();
-            if (!hasTokenIgnoreCase(headers.firstOrNull("Connection"), "upgrade")
-                    || !"websocket".equalsIgnoreCase(headers.firstOrNull("Upgrade"))) {
-                return badRequest("Missing Upgrade: websocket / Connection: Upgrade");
-            }
-            if (!"13".equals(headers.firstOrNull("Sec-WebSocket-Version"))) {
-                return Response.builder()
-                        .status(StatusCode.of(426, "Upgrade Required"))
-                        .header("Sec-WebSocket-Version", "13")
-                        .build();
-            }
-            var key = headers.firstOrNull("Sec-WebSocket-Key");
-            if (key == null || key.isBlank()) {
-                return badRequest("Missing Sec-WebSocket-Key");
-            }
-            if (!isNonce(key)) {
-                return badRequest("Sec-WebSocket-Key must be the base64 encoding of 16 bytes");
-            }
-            var origin = headers.firstOrNull("Origin");
-            var host = headers.firstOrNull("Host");
-            if (!origins.allows(origin, host, request.isSecure())) {
-                WebSocketRefusalLog.refused(
-                        LOG,
-                        origin,
-                        request.path(),
-                        origins.setting(),
-                        origins.refusesOnlyForTheScheme(origin, host, request.isSecure())
-                                ? ". The origin is the server host and port on another scheme than the connection"
-                                        + " (https on TLS); " + origins.schemeSwitch() + " compares host and port only"
-                                : "");
-                return Response.builder()
-                        .status(StatusCode.FORBIDDEN)
-                        .body("WebSocket origin not allowed")
-                        .build();
-            }
-            // Carry the matched request (with route pathParams) so onOpen sees {param} captures.
-            return new WebSocketUpgrade(handler, null, request);
-        }
-
-        private static boolean isNonce(String key) {
-            try {
-                return Base64.getDecoder().decode(key).length == KEY_BYTES;
-            } catch (IllegalArgumentException _) {
-                return false; // not base64
-            }
-        }
-
-        private static Response badRequest(String reason) {
-            return Response.builder()
-                    .status(StatusCode.BAD_REQUEST)
-                    .body(reason)
-                    .build();
-        }
-    }
-
-    private static boolean hasTokenIgnoreCase(String headerValue, String token) {
-        if (headerValue == null) return false;
-        int start = 0;
-        int len = headerValue.length();
-        while (start < len) {
-            int comma = headerValue.indexOf(',', start);
-            if (comma < 0) comma = len;
-            int s = start;
-            int e = comma;
-            while (s < e && Character.isWhitespace(headerValue.charAt(s))) s++;
-            while (e > s && Character.isWhitespace(headerValue.charAt(e - 1))) e--;
-            if (e - s == token.length() && headerValue.regionMatches(true, s, token, 0, token.length())) {
-                return true;
-            }
-            start = comma + 1;
-        }
-        return false;
-    }
-
-    @Override
-    public Router.Builder grpc(String pattern, GrpcHandler handler) {
-        return route(HttpMethod.POST, pattern, request -> {
-            // gRPC requires HTTP/2.
-            if (request.version() != HttpVersion.HTTP_2) {
-                return Response.of(StatusCode.HTTP_VERSION_NOT_SUPPORTED);
-            }
-            var ct = request.headers().firstOrNull(CONTENT_TYPE);
-            if (ct == null || !isGrpcContentType(ct) || isGrpcWebContentType(ct)) {
-                return Response.of(StatusCode.UNSUPPORTED_MEDIA_TYPE);
-            }
-            return new GrpcDispatch(handler);
-        });
-    }
-
-    @Override
-    public Router.Builder grpcWeb(String pattern, GrpcHandler handler) {
-        return route(HttpMethod.POST, pattern, request -> {
-            var ct = request.headers().firstOrNull(CONTENT_TYPE);
-            if (ct == null) {
-                return Response.of(StatusCode.UNSUPPORTED_MEDIA_TYPE);
-            }
-            String lower = ct.toLowerCase(Locale.ROOT);
-            GrpcWebDispatch.Mode mode;
-            if (lower.startsWith(GRPC_WEB_TEXT_CONTENT_TYPE)) {
-                mode = GrpcWebDispatch.Mode.TEXT;
-            } else if (lower.startsWith(GRPC_WEB_CONTENT_TYPE)) {
-                mode = GrpcWebDispatch.Mode.BINARY;
-            } else {
-                return Response.of(StatusCode.UNSUPPORTED_MEDIA_TYPE);
-            }
-
-            // In HTTP/2: GrpcWebDispatch marker -> streaming dispatch via Http2Connection
-            // (frames emitted progressively through H2 DATA frames).
-            if (request.version() == HttpVersion.HTTP_2) {
-                return new GrpcWebDispatch(handler, mode);
-            }
-
-            // In HTTP/1.1: standard Response with Body.ofOutputStream callback.
-            // Handler runs in callback, frames are written incrementally using chunked
-            // transfer encoding. gRPC-Web over H1 is the typical browser use case
-            // typique (XHR/fetch POST, response chunked).
-            return Response.builder()
-                    .status(StatusCode.OK)
-                    .header(CONTENT_TYPE, GrpcWebBufferedCall.defaultContentType(mode))
-                    .header("grpc-accept-encoding", GrpcWebBufferedCall.acceptEncodingHeader())
-                    .body(Body.ofOutputStream(out -> runGrpcWebBuffered(request, out, mode, handler)))
-                    .build();
-        });
-    }
-
-    private static void runGrpcWebBuffered(
-            Request request, OutputStream out, GrpcWebDispatch.Mode mode, GrpcHandler handler) {
-        GrpcWebBufferedCall call;
-        try {
-            call = new GrpcWebBufferedCall(request, out, mode);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        try {
-            handler.handle(call);
-            if (!call.isCompleted()) {
-                call.complete(GrpcStatus.OK, "");
-            }
-        } catch (Exception | LinkageError | AssertionError | StackOverflowError e) {
-            // A class that does not link fails the call as an exception does, never leaves it open (CHAPPE-054).
-            String message = grpcWebFailureMessage(request, e);
-            if (!call.isCompleted()) {
-                try {
-                    call.complete(GrpcStatus.INTERNAL, message);
-                } catch (IOException _) {
-                    // lost connection
-                }
-            }
-        }
-    }
-
-    /**
-     * The status message of a gRPC-Web call over HTTP/1.1 whose handler threw {@code failure}, which this logs: a
-     * request the call could not read keeps its message, written by Chappe, logged at DEBUG; any other failure is the
-     * application's, logged as the failure of any handler, and the client gets {@link #GRPC_INTERNAL_ERROR_MESSAGE},
-     * not the exception's message, which may name a driver, a file or a class (BUG-20261210-3). That log is one line
-     * at WARNING, the path and the message escaped and cut, the WARNING lines rationed, the stack trace at DEBUG: a
-     * client may make a handler fail once per request (BUG-20261216-16).
-     */
-    static String grpcWebFailureMessage(Request request, Throwable failure) {
-        if (failure instanceof GrpcWebBufferedCall.FrameException) {
-            LOG.log(System.Logger.Level.DEBUG, "gRPC-Web request refused: {0}", failure.getMessage());
-            return failure.getMessage();
-        }
-        HandlerFailureLog.log(
-                LOG, "gRPC-Web handler", request.method(), request.path(), failure, "call ended INTERNAL");
-        return GRPC_INTERNAL_ERROR_MESSAGE;
-    }
-
-    private static boolean isGrpcContentType(String ct) {
-        return ct.regionMatches(true, 0, GRPC_CONTENT_TYPE, 0, GRPC_CONTENT_TYPE.length());
-    }
-
-    private static boolean isGrpcWebContentType(String ct) {
-        return ct.regionMatches(true, 0, GRPC_WEB_CONTENT_TYPE, 0, GRPC_WEB_CONTENT_TYPE.length());
-    }
-
-    @Override
     public Router.Builder notFound(Handler handler) {
         checkOpen();
         if (!root) {
@@ -465,14 +240,10 @@ final class DefaultRouterBuilder implements Router.Builder {
 
     @Override
     public Router build() {
-        var origins = webSocketOrigins;
         // Each route and mount gets the filters of its scope as they stand now, whatever the order of the calls.
         var snapshot = routes.stream()
                 .map(r -> new Route(
-                        r.method(),
-                        r.pattern(),
-                        withWebSocketOrigins(r.handler(), origins),
-                        r.scope().frozen()))
+                        r.method(), r.pattern(), r.handler(), r.scope().frozen()))
                 .toList();
         var mountSnapshot = mounts.stream()
                 .map(m -> new Mount(m.prefix(), m.handler(), m.scope().frozen(), m.stripPrefix()))
@@ -494,11 +265,6 @@ final class DefaultRouterBuilder implements Router.Builder {
             }
         }
         return new CompiledRouter(Map.copyOf(staticByPath), List.copyOf(dynamicRoutes), mountSnapshot, fallback);
-    }
-
-    /** {@code handler} with its WebSocket handshake bound to {@code origins}; any other handler unchanged. */
-    private static Handler withWebSocketOrigins(Handler handler, WebSocketOrigins origins) {
-        return handler instanceof WebSocketRoute ws ? new WebSocketRoute(ws.handler(), origins) : handler;
     }
 
     /**

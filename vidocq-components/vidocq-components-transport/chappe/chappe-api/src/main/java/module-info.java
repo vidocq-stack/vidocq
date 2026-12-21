@@ -24,16 +24,15 @@
  * {@code Request}, {@code Response}, {@code Router}.
  */
 module io.vidocq.chappe.api {
-    requires java.net.http;
-
     exports io.vidocq.chappe.api;
-    exports io.vidocq.chappe.api.client;
     // ChappeSettings and what reads them: listeners, TLS, trusted proxies, limits, mounts.
     exports io.vidocq.chappe.api.settings;
     // Header field syntax shared with the transport (CHAPPE-008); not public API.
     exports io.vidocq.chappe.api.internal to
             io.vidocq.chappe.core,
-            io.vidocq.chappe.http;
+            io.vidocq.chappe.http,
+            io.vidocq.chappe.websocket,
+            io.vidocq.chappe.grpc;
 
     uses io.vidocq.chappe.api.ServerProvider;
 }

@@ -26,8 +26,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 
-import io.vidocq.chappe.api.GrpcStatus;
 import io.vidocq.chappe.api.Headers;
+import io.vidocq.chappe.grpc.GrpcStatus;
 
 import org.junit.jupiter.api.Test;
 

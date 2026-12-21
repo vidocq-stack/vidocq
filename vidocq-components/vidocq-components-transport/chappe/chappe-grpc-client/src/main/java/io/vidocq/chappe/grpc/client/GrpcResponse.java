@@ -21,8 +21,8 @@ package io.vidocq.chappe.grpc.client;
 
 import java.util.Optional;
 
-import io.vidocq.chappe.api.GrpcStatus;
 import io.vidocq.chappe.api.Headers;
+import io.vidocq.chappe.grpc.GrpcStatus;
 
 /**
  * The outcome of a unary gRPC call: a status code from {@link GrpcStatus}, its message, and on success the one

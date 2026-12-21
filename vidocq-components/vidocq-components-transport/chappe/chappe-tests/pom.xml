@@ -35,6 +35,18 @@
             <groupId>io.vidocq.chappe</groupId>
             <artifactId>chappe-core</artifactId>
         </dependency>
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-websocket</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-grpc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-files</artifactId>
+        </dependency>
 
         <!-- The gRPC client (Vidocq/vidocq#837), tested against Chappe's own gRPC server. -->
         <dependency>

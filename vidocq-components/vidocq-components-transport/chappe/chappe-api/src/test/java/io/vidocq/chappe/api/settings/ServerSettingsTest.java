@@ -135,18 +135,6 @@ class ServerSettingsTest {
     }
 
     @Test
-    void theOriginsOfTheWebSocketRoutesAreRead() {
-        ServerSettings server =
-                ServerSettings.read(ChappeSettings.of(Map.of("websocket.allowed-origins", "https://shop.example")));
-        assertTrue(server.webSocketOrigins().toString().contains("shop.example"), server.webSocketOrigins()::toString);
-
-        IllegalArgumentException e = assertThrows(
-                IllegalArgumentException.class,
-                reading(TestConfig.of(Map.of("vidocq.websocket.allowed-origins", "not an origin"))));
-        assertTrue(e.getMessage().startsWith("vidocq.websocket.allowed-origins is invalid: "), e.getMessage());
-    }
-
-    @Test
     void theProxiesOfAListenerAreThoseOfItsKeys() {
         ServerSettings server = ServerSettings.read(ChappeSettings.of(Map.of(
                 "listeners",
@@ -251,21 +239,6 @@ class ServerSettingsTest {
                 "http.mount.ui.d is true or false, got 'maybe'",
                 assertThrows(IllegalArgumentException.class, () -> mount.flag("d", false))
                         .getMessage());
-    }
-
-    @Test
-    void aStaticMountNeedsOneOfItsTwoRoots() {
-        MountSettings neither = MountSettings.of(TestConfig.of(Map.of("vidocq.http.mount.ui.path", "/")), "ui");
-        assertEquals(
-                "Mount 'ui' (type=static) requires either vidocq.http.mount.ui.classpath or .filesystem",
-                assertThrows(IllegalStateException.class, neither::staticFiles).getMessage());
-
-        MountSettings both = MountSettings.of(
-                ChappeSettings.of(Map.of("http.mount.ui.classpath", "static", "http.mount.ui.filesystem", "/var/www")),
-                "ui");
-        assertEquals(
-                "Mount 'ui' declares both classpath and filesystem — pick one.",
-                assertThrows(IllegalStateException.class, both::staticFiles).getMessage());
     }
 
     // ------------------------------------------------------------------------------------ ChappeSettings

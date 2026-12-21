@@ -28,13 +28,14 @@ import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-import io.vidocq.chappe.api.GrpcCall;
-import io.vidocq.chappe.api.GrpcStatus;
 import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
-import io.vidocq.chappe.http.grpc.GrpcFrameWriter;
+import io.vidocq.chappe.grpc.GrpcCall;
+import io.vidocq.chappe.grpc.GrpcRoutes;
+import io.vidocq.chappe.grpc.GrpcStatus;
+import io.vidocq.chappe.grpc.internal.GrpcFrameWriter;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -63,8 +64,8 @@ class Http2RequestFlowControlTest {
     private final CountDownLatch go = new CountDownLatch(1);
     private final CountDownLatch trickled = new CountDownLatch(1);
     private final Router grpcRouter = Router.builder()
-            .grpc(GRPC_PATH, this::collect)
-            .grpcWeb(GRPC_WEB_PATH, this::collect)
+            .add(GrpcRoutes.grpc(GRPC_PATH, this::collect))
+            .add(GrpcRoutes.grpcWeb(GRPC_WEB_PATH, this::collect))
             .build();
     private Server server;
 

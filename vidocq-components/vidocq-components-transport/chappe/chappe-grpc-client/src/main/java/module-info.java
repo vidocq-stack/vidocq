@@ -24,8 +24,10 @@
  * the trailers that carry {@code grpc-status}.
  */
 module io.vidocq.chappe.grpc.client {
-    requires transitive io.vidocq.chappe.api;
+    requires transitive io.vidocq.chappe.grpc;
     requires io.vidocq.chappe.http;
+    // GrpcWebClient, the gRPC-Web client, runs on the JDK's HTTP client.
+    requires transitive java.net.http;
 
     exports io.vidocq.chappe.grpc.client;
 }

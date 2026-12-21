@@ -43,9 +43,7 @@
                         <parameter>
                             <includes>
                                 <include>io.vidocq.chappe.http</include>
-                                <include>io.vidocq.chappe.http.grpc</include>
                                 <include>io.vidocq.chappe.http.h2</include>
-                                <include>io.vidocq.chappe.http.ws</include>
                             </includes>
                         </parameter>
                     </configuration>
