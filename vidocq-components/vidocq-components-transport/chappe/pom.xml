@@ -68,8 +68,9 @@
         <spotless.version>2.46.1</spotless.version>
         <palantir.version>2.84.0</palantir.version>
         <japicmp.version>0.26.3</japicmp.version>
-        <!-- The API compatibility report (quality profile) covers the modules that turn it on: chappe-api,
-             chappe-http and chappe-core, each with the packages its module-info.java exports. -->
+        <!-- The API compatibility report (quality profile) covers the modules that turn it on, each with the
+             packages its module-info.java exports to every module: chappe-api, chappe-core, chappe-websocket,
+             chappe-grpc, chappe-files and chappe-grpc-client. chappe-http, the transport, has no public API (#685). -->
         <japicmp.skip>true</japicmp.skip>
         <sonar.projectKey>vidocq-chappe</sonar.projectKey>
         <sonar.java.source>25</sonar.java.source>

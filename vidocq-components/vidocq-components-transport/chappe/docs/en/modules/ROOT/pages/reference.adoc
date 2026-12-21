@@ -75,8 +75,8 @@ In text mode the body may be a run of Base64 segments, each with its own padding
 
 | `io.vidocq.chappe.http`
 | `requires io.vidocq.chappe.api;` +
-`exports io.vidocq.chappe.http;` +
-`exports io.vidocq.chappe.http.h2;` +
+`exports io.vidocq.chappe.http to io.vidocq.chappe.core, io.vidocq.chappe.grpc;` [.tag-new]#NEW# +
+`exports io.vidocq.chappe.http.h2 to io.vidocq.chappe.core, io.vidocq.chappe.grpc, io.vidocq.chappe.grpc.client;` [.tag-new]#NEW# +
 `exports io.vidocq.chappe.http.internal to io.vidocq.chappe.core, io.vidocq.chappe.grpc, io.vidocq.chappe.grpc.client, io.vidocq.chappe.websocket;` +
 `exports io.vidocq.chappe.http.takeover to io.vidocq.chappe.grpc, io.vidocq.chappe.websocket;`
 
@@ -113,7 +113,7 @@ In text mode the body may be a run of Base64 segments, each with its own padding
 `requires java.net.http;`
 |===
 
-The internal packages, `io.vidocq.chappe.websocket.internal` and `io.vidocq.chappe.grpc.internal`, are not exported. `io.vidocq.chappe.http.takeover`, through which the protocol modules take a connection or a stream over, is exported to them alone: it is not a public API. `chappe-api` no longer `requires java.net.http` [.tag-new]#NEW#: a module that used the JDK's HTTP client through it requires `java.net.http` itself.
+The internal packages, `io.vidocq.chappe.websocket.internal` and `io.vidocq.chappe.grpc.internal`, are not exported. `chappe-http`, the transport, has no public API [.tag-new]#NEW#: none of its packages is exported to every module, `io.vidocq.chappe.http` and `io.vidocq.chappe.http.h2` go to the Chappe modules that read them (the server, the gRPC protocol and the gRPC client, which frames HTTP/2 itself), and `io.vidocq.chappe.http.takeover`, through which the protocol modules take a connection or a stream over, to the two protocol modules alone. An application depends on `chappe-api` and on the protocol modules it uses, and builds a server with `Server.builder()`; the classes of the transport (`HttpConnection`, `HttpRequestImpl`, `Http2Connection`, `Http2Stream`, `SslHandler`, the HPACK codec) can change in any release, and the compatibility report of the build compares none of them. `chappe-api` no longer `requires java.net.http` [.tag-new]#NEW#: a module that used the JDK's HTTP client through it requires `java.net.http` itself.
 
 No Chappe module `opens` anything, and none exposes its internals through reflection: every dependency goes through the `exports` listed above.
 

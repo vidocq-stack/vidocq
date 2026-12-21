@@ -15,9 +15,9 @@
     <name>Chappe HTTP</name>
     <description>HTTP/1.1 and HTTP/2 protocol implementation</description>
 
-    <properties>
-        <japicmp.skip>false</japicmp.skip>
-    </properties>
+    <!-- No API compatibility report (japicmp) for this module: the transport has no public API in 1.x (#685), its
+         packages are exported to Chappe's own modules only, so there is nothing to freeze. The reactor turns the
+         report off by default; a module that has a public API turns it on (japicmp.skip) and names its packages. -->
 
     <dependencies>
         <dependency>
@@ -31,24 +31,4 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
-
-    <build>
-        <pluginManagement>
-            <plugins>
-                <!-- The API compatibility report (quality profile): the packages module-info.java exports. -->
-                <plugin>
-                    <groupId>com.github.siom79.japicmp</groupId>
-                    <artifactId>japicmp-maven-plugin</artifactId>
-                    <configuration>
-                        <parameter>
-                            <includes>
-                                <include>io.vidocq.chappe.http</include>
-                                <include>io.vidocq.chappe.http.h2</include>
-                            </includes>
-                        </parameter>
-                    </configuration>
-                </plugin>
-            </plugins>
-        </pluginManagement>
-    </build>
 </project>

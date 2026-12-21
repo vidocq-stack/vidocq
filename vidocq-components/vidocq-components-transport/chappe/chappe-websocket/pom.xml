@@ -36,6 +36,34 @@
     </dependencies>
 
     <build>
+        <plugins>
+            <!-- The tests of the protocol build the transport's request type by hand (HttpRequestImpl): the package
+                 io.vidocq.chappe.http is not exported to this module (the transport has no public API, #685), so
+                 the test code alone reads it, at compile time and at run time. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>default-testCompile</id>
+                        <configuration>
+                            <compilerArgs combine.children="append">
+                                <arg>--add-exports</arg>
+                                <arg>io.vidocq.chappe.http/io.vidocq.chappe.http=io.vidocq.chappe.websocket</arg>
+                            </compilerArgs>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
+                    <argLine>@{argLine} --add-exports io.vidocq.chappe.http/io.vidocq.chappe.http=io.vidocq.chappe.websocket</argLine>
+                </configuration>
+            </plugin>
+        </plugins>
         <pluginManagement>
             <plugins>
                 <!-- The API compatibility report (quality profile): the package module-info.java exports. -->

@@ -68,7 +68,9 @@
                 <artifactId>maven-compiler-plugin</artifactId>
                 <executions>
                     <!-- ClassFileHandlesTypesScannerTest compiles fixtures in-process (javax.tools),
-                         which the main module does not read. -->
+                         which the main module does not read. AsteriskFormTargetTest decodes HTTP/2 headers with
+                         Chappe's HPACK decoder, a package of the transport that Chappe exports to its own modules
+                         only (the transport has no public API, #685): the test code alone reads it. -->
                     <execution>
                         <id>default-testCompile</id>
                         <configuration>
@@ -77,6 +79,8 @@
                                 <arg>java.compiler</arg>
                                 <arg>--add-reads</arg>
                                 <arg>io.vidocq.foy.core=java.compiler</arg>
+                                <arg>--add-exports</arg>
+                                <arg>io.vidocq.chappe.http/io.vidocq.chappe.http.h2=io.vidocq.foy.core</arg>
                             </compilerArgs>
                         </configuration>
                     </execution>
@@ -86,9 +90,10 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <!-- Keep the module path; only add the modules the tests read: the JDK compiler, and Chappe's
-                         HPACK decoder for the HTTP/2 end-to-end tests (chappe-http, a test-scope transitive). -->
+                         HPACK decoder for the HTTP/2 end-to-end tests (chappe-http, a test-scope transitive), whose
+                         package is exported to the tests alone (AsteriskFormTargetTest). -->
                     <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
-                    <argLine>@{argLine} --add-modules java.compiler --add-reads io.vidocq.foy.core=java.compiler --add-reads io.vidocq.foy.core=io.vidocq.chappe.http</argLine>
+                    <argLine>@{argLine} --add-modules java.compiler --add-reads io.vidocq.foy.core=java.compiler --add-reads io.vidocq.foy.core=io.vidocq.chappe.http --add-exports io.vidocq.chappe.http/io.vidocq.chappe.http.h2=io.vidocq.foy.core</argLine>
                 </configuration>
             </plugin>
         </plugins>

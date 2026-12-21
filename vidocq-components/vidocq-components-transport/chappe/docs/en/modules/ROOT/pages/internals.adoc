@@ -65,9 +65,9 @@ Files --> Api
 ....
 
 * `chappe-api` has no internal dependency — it exposes the interfaces. It names no protocol: a protocol plugs into a router through `Router.Builder#add(Routes)` and answers a `Takeover` [.tag-new]#NEW#.
-* `chappe-http` only depends on `chappe-api`.
+* `chappe-http` only depends on `chappe-api`. It has no public API [.tag-new]#NEW#: its packages are exported to the Chappe modules that read them, never to every module, so its classes can change without a compatibility break.
 * `chappe-core` orchestrates everything and provides the `ServerProvider` implementation through `ServiceLoader`.
-* `chappe-websocket` and `chappe-grpc` [.tag-new]#NEW# give their routes to the router, and run the connection or the stream a route takes over through the package `io.vidocq.chappe.http.takeover` of `chappe-http`, which is exported to them alone (WebSocket over an HTTP/1.1 connection, gRPC and gRPC-Web over an HTTP/2 stream; gRPC-Web over HTTP/1.1 is answered as a plain response). Their internals are in `io.vidocq.chappe.websocket.internal` and `io.vidocq.chappe.grpc.internal`, which are not exported.
+* `chappe-websocket` and `chappe-grpc` [.tag-new]#NEW# give their routes to the router, and run the connection or the stream a route takes over through the package `io.vidocq.chappe.http.takeover` of `chappe-http`, which is exported to them alone, like the rest of the transport (WebSocket over an HTTP/1.1 connection, gRPC and gRPC-Web over an HTTP/2 stream; gRPC-Web over HTTP/1.1 is answered as a plain response). Their internals are in `io.vidocq.chappe.websocket.internal` and `io.vidocq.chappe.grpc.internal`, which are not exported.
 * `chappe-files` [.tag-new]#NEW# depends on `chappe-api` alone: `StaticFileHandler` is a plain `Handler`.
 
 == Accept loop
