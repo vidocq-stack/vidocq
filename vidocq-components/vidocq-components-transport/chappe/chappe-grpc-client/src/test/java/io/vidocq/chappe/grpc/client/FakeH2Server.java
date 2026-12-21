@@ -28,6 +28,8 @@ import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -177,31 +179,59 @@ final class FakeH2Server implements AutoCloseable {
             }
         }
 
-        /** Reads a whole request: its header fields (pseudo-header fields included) and its DATA. */
+        /** The requests whose HEADERS were read and whose DATA has not ended yet, by stream id. */
+        private final Map<Integer, PartialRequest> partial = new LinkedHashMap<>();
+
+        /** The requests read whole and not yet returned by {@link #request()}, in the order they ended. */
+        private final Deque<Request> complete = new ArrayDeque<>();
+
+        /**
+         * Reads a whole request: its header fields (pseudo-header fields included) and its DATA. The frames of
+         * concurrent calls may interleave (the HEADERS of one call between the HEADERS and the DATA of another, as
+         * HTTP/2 allows): each stream is assembled on its own, and the request returned is the next one to end. A
+         * stream reset before its request ended is dropped.
+         */
         Request request() throws IOException {
-            Http2Frame frame = next();
-            while (frame instanceof Http2Frame.RstStreamFrame) {
-                frame = next(); // the reset of an earlier stream
-            }
-            if (!(frame instanceof Http2Frame.HeadersFrame headers)) {
-                throw new IOException("expected HEADERS, got " + frame);
-            }
-            var fields = new LinkedHashMap<String, String>();
-            decoder.decode(headers.headerBlock(), fields::put);
-            var body = new ByteArrayOutputStream();
-            boolean ended = headers.endStream();
-            while (!ended) {
-                Http2Frame more = next();
-                if (more instanceof Http2Frame.DataFrame data) {
-                    byte[] bytes = new byte[data.data().remaining()];
-                    data.data().get(bytes);
-                    body.writeBytes(bytes);
-                    ended = data.endStream();
-                } else {
-                    throw new IOException("expected DATA, got " + more);
+            while (complete.isEmpty()) {
+                switch (next()) {
+                    case Http2Frame.RstStreamFrame reset -> partial.remove(reset.streamId());
+                    case Http2Frame.HeadersFrame headers -> {
+                        if (partial.containsKey(headers.streamId())) {
+                            throw new IOException("unexpected trailers on stream " + headers.streamId());
+                        }
+                        var fields = new LinkedHashMap<String, String>();
+                        decoder.decode(headers.headerBlock(), fields::put);
+                        var request = new PartialRequest(headers.streamId(), fields);
+                        if (headers.endStream()) {
+                            complete.add(request.end());
+                        } else {
+                            partial.put(headers.streamId(), request);
+                        }
+                    }
+                    case Http2Frame.DataFrame data -> {
+                        PartialRequest request = partial.get(data.streamId());
+                        if (request == null) throw new IOException("DATA before HEADERS: " + data);
+                        byte[] bytes = new byte[data.data().remaining()];
+                        data.data().get(bytes);
+                        request.body.writeBytes(bytes);
+                        if (data.endStream())
+                            complete.add(partial.remove(data.streamId()).end());
+                    }
+                    case Http2Frame other -> throw new IOException("expected HEADERS or DATA, got " + other);
                 }
             }
-            return new Request(headers.streamId(), fields, body.toByteArray());
+            return complete.poll();
+        }
+
+        /** A request whose DATA has not ended yet. */
+        private record PartialRequest(int streamId, Map<String, String> fields, ByteArrayOutputStream body) {
+            PartialRequest(int streamId, Map<String, String> fields) {
+                this(streamId, fields, new ByteArrayOutputStream());
+            }
+
+            Request end() {
+                return new Request(streamId, fields, body.toByteArray());
+            }
         }
 
         void headers(int streamId, int status, Headers fields, boolean endStream) throws IOException {

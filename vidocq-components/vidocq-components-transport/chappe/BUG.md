@@ -5,6 +5,33 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261221-51 — gRPC client test: the fake server lost interleaved requests, so the calls "never reached" it
+
+- **Date**: 2026-12-21
+- **Status**: FIXED on `fix/chappe-grpc-cancel-reset-flake` (test code only)
+- **Id**: this id extends the 41–50 range reserved for the fixes of the same day; it was free.
+- **Module**: `chappe-grpc-client` (tests: `FakeH2Server`)
+- **Runner**: Codefloe CI, `pr-validate` producer job (Vidocq/vidocq#1237, commit 81fb0bbe, around 03:05 UTC);
+  intermittently on other branches before.
+- **Symptom**: `GrpcClientCancelResetTest.a_reset_that_cannot_be_written_in_time_closes_the_connection_and_ends_the_other_calls`
+  failed after 10.01 s at line 123, `the calls never reached the server ==> expected: <true> but was: <false>`. The
+  same code passed before and after.
+- **Minimal repro**: run the test 60 times in a row (`@RepeatedTest(60)`) on a laptop with no extra load: 4 failures,
+  all at line 123. Starting three calls on one connection and reading them with `FakeH2Server.Conn.request()`, 200
+  times: 12 failures, each with the server's script ending on `IOException: expected DATA, got HeadersFrame`. With
+  as many busy virtual threads as cores, both versions passed 200 times out of 200: fewer free carriers make the
+  sending threads run one after another, so the frames interleave less.
+- **Cause**: in the test server, not in the client or the server. The client sends the HEADERS of a call under the
+  connection's HEADERS lock and its DATA after releasing it, so the HEADERS of another call may go out between the
+  HEADERS and the DATA of the first one. HTTP/2 allows this. `FakeH2Server.Conn.request()` read one request at a
+  time and expected the DATA of that stream right after its HEADERS. On any other frame it threw, the test's
+  server script took the exception for the end of the connection, and its latch never reached three. The test then
+  waited out its 10 s safety net.
+- **Fix**: `request()` assembles each stream on its own (HEADERS, then its DATA, with the frames of other streams in
+  between) and returns the next request to end. A stream reset before its request ended is dropped. The test waits
+  on the same latch as before, which the server counts down as each whole request arrives. After the fix: 0 failures
+  in 200 runs of the three-call repro and in 60 runs of the test. What the test proves is unchanged.
+
 ## BUG-20261221-43 — Trust material with `tls.client-auth=none` was accepted without a word
 
 - **Date**: 2026-12-21
