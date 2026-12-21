@@ -5,6 +5,29 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261221-26 — The Docker images of `chappe-bench` no longer build since the protocol modules
+
+- **Date**: 2026-12-21
+- **Status**: FIXED on `chore/chappe-protocol-modules-cleanup`
+- **Module**: `chappe-bench` (`docker/Dockerfile`, `docker/shootout/Dockerfile.jvm`, `docker/shootout/Dockerfile.chappe-native`)
+- **Symptom**: `docker build -f chappe-bench/docker/Dockerfile .` from the Chappe folder (and `run-remote.sh`, and the
+  `jvm` and `chappe-native` services of the shootout compose file) stops at the first Maven step with
+  `Child module .../chappe-websocket of .../pom.xml does not exist`, for each module added by #685.
+- **Minimal repro**: copy the files the old Dockerfile copies (the POMs of 8 modules, the `src` of 4) to a new
+  directory and run `./mvnw -pl chappe-bench -am -DskipTests package` there.
+- **Cause**: the Dockerfiles copy the POMs module by module, and the reactor POM lists `chappe-test-support`,
+  `chappe-websocket`, `chappe-grpc`, `chappe-files` and `chappe-grpc-client`, whose folders were not in the image.
+  Besides, the tests of `chappe-http` compile the sources of `chappe-test-support` as test sources, so the build needs
+  its `src` even with `-DskipTests`. A second, older defect: the default entry point of `Dockerfile` named
+  `fr.vidocq.chappe.bench.OptimizationsRunner`, a package that no longer exists.
+- **Fix**: the three Dockerfiles copy the POM of every module the reactor lists, and the `src` of `chappe-api`,
+  `chappe-http`, `chappe-core`, `chappe-bench` and `chappe-test-support`; the entry point is
+  `io.vidocq.chappe.bench.OptimizationsRunner`. Checked without Docker (no access to the daemon here): the files
+  each Dockerfile copies, put in a new directory, build `chappe-bench` and copy its runtime dependencies; the old
+  Dockerfile fails there as above.
+
+---
+
 ## BUG-20261221-51 — gRPC client test: the fake server lost interleaved requests, so the calls "never reached" it
 
 - **Date**: 2026-12-21

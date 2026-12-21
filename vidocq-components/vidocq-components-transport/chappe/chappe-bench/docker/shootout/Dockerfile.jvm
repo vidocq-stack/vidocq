@@ -17,25 +17,35 @@ COPY mvnw ./
 COPY .mvn .mvn
 COPY chappe-bench/docker/maven-settings.xml .bench-settings.xml
 
+# Only the POMs first, for the cache of the dependency resolution: the reactor needs the POM of every module it lists,
+# the ones the bench does not build included (chappe-websocket, chappe-grpc, chappe-files, chappe-grpc-client,
+# chappe-test-support, ...), or Maven stops on a module whose folder is missing.
 COPY pom.xml ./
-COPY chappe-api/pom.xml                         chappe-api/pom.xml
-COPY chappe-http/pom.xml                        chappe-http/pom.xml
-COPY chappe-core/pom.xml                        chappe-core/pom.xml
-COPY chappe-tests/pom.xml                       chappe-tests/pom.xml
-COPY chappe-bench/pom.xml                       chappe-bench/pom.xml
-COPY chappe-conformance/pom.xml                 chappe-conformance/pom.xml
-COPY chappe-examples/pom.xml                    chappe-examples/pom.xml
-COPY chappe-cli/pom.xml                         chappe-cli/pom.xml
-COPY chappe-static-index-maven-plugin/pom.xml   chappe-static-index-maven-plugin/pom.xml
+COPY chappe-api/pom.xml                               chappe-api/pom.xml
+COPY chappe-http/pom.xml                              chappe-http/pom.xml
+COPY chappe-test-support/pom.xml                      chappe-test-support/pom.xml
+COPY chappe-core/pom.xml                              chappe-core/pom.xml
+COPY chappe-websocket/pom.xml                         chappe-websocket/pom.xml
+COPY chappe-grpc/pom.xml                              chappe-grpc/pom.xml
+COPY chappe-files/pom.xml                             chappe-files/pom.xml
+COPY chappe-grpc-client/pom.xml                       chappe-grpc-client/pom.xml
+COPY chappe-tests/pom.xml                             chappe-tests/pom.xml
+COPY chappe-bench/pom.xml                             chappe-bench/pom.xml
+COPY chappe-conformance/pom.xml                       chappe-conformance/pom.xml
+COPY chappe-examples/pom.xml                          chappe-examples/pom.xml
+COPY chappe-cli/pom.xml                               chappe-cli/pom.xml
+COPY chappe-static-index-maven-plugin/pom.xml         chappe-static-index-maven-plugin/pom.xml
 
 RUN --mount=type=cache,target=/root/.m2 \
     ./mvnw -s .bench-settings.xml -pl chappe-bench -am -DskipTests dependency:go-offline -B || true
 
-COPY chappe-api/src                        chappe-api/src
-COPY chappe-http/src                       chappe-http/src
-COPY chappe-core/src                       chappe-core/src
-COPY chappe-bench/src                      chappe-bench/src
-COPY chappe-static-index-maven-plugin/src  chappe-static-index-maven-plugin/src
+# The sources of what chappe-bench builds with -am: chappe-core, chappe-http and chappe-api. The tests of chappe-http
+# compile the HTTP/2 fixtures of chappe-test-support as test sources (build-helper in its POM), even with -DskipTests.
+COPY chappe-api/src                                   chappe-api/src
+COPY chappe-http/src                                  chappe-http/src
+COPY chappe-core/src                                  chappe-core/src
+COPY chappe-bench/src                                 chappe-bench/src
+COPY chappe-test-support/src                              chappe-test-support/src
 
 RUN --mount=type=cache,target=/root/.m2 \
     ./mvnw -s .bench-settings.xml -pl chappe-bench -am -DskipTests package \
