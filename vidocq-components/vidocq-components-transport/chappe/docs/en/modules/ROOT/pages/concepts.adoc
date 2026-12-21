@@ -119,12 +119,12 @@ Helpers shipped on `Filter`:
 
 These helpers keep the handler's trailers: the filtered response asks the original for them once the body has been read, so trailers computed from the body survive.
 
-WARNING: Chappe recognises a connection takeover by the type of the response: a handler returns a
-`WebSocketUpgrade` or a `ConnectionUpgrade`, and the connection checks it with `instanceof`. A
-filter that rebuilds the response (for example with `Response.builder()` to add a header) returns a
-plain `Response`. The upgrade type is then lost and the takeover never happens. A filter must
-return an upgrade response unchanged: test `instanceof WebSocketUpgrade` and
-`instanceof ConnectionUpgrade` first, and pass the response through.
+WARNING: Chappe recognises a takeover by the type of the response: a route returns a `Takeover`
+(a `WebSocketUpgrade`, a `ConnectionUpgrade`, a gRPC call), and the connection checks it with
+`instanceof`. A filter that rebuilds the response (for example with `Response.builder()` to add a
+header) returns a plain `Response`. The takeover is then lost and the protocol never runs. A filter
+must keep a takeover a takeover: test `instanceof Takeover` first, and pass the response through,
+or call `Takeover#withHeaders(Headers)` (xref:reference.adoc#router-add-routes[Reference, `Takeover`]).
 
 == Connection, frame, multiplexing
 

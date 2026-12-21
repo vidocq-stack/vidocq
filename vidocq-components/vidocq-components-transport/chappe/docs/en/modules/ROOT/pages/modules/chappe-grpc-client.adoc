@@ -2,7 +2,7 @@
 :description: A gRPC unary client over HTTP/2, cleartext with prior knowledge or TLS with ALPN h2, with no dependency outside the JDK and Chappe.
 
 [.lead]
-`chappe-grpc-client` calls a unary gRPC method of any gRPC server, over HTTP/2: in cleartext with prior knowledge (`http://`, the way OTLP collectors listen on port 4317), or over TLS with ALPN `h2` (`https://`). It runs on Chappe's own HTTP/2 framing and HPACK codec, because the JDK `HttpClient` does not give access to the trailers, which carry `grpc-status` and `grpc-message`. It depends on `chappe-api` and `chappe-http` only, and on nothing outside the JDK (Vidocq/vidocq#837).
+`chappe-grpc-client` calls a unary gRPC method of any gRPC server, over HTTP/2: in cleartext with prior knowledge (`http://`, the way OTLP collectors listen on port 4317), or over TLS with ALPN `h2` (`https://`). It runs on Chappe's own HTTP/2 framing and HPACK codec, because the JDK `HttpClient` does not give access to the trailers, which carry `grpc-status` and `grpc-message`. It depends on `chappe-grpc` (and so `chappe-api`) and `chappe-http` only, and on nothing outside the JDK (Vidocq/vidocq#837). The module also holds `GrpcWebClient` [.tag-new]#NEW#, a gRPC-Web client over the JDK's `HttpClient` (xref:reference.adoc#grpc-web-client[Reference, gRPC-Web client]), which was `io.vidocq.chappe.api.client.GrpcWebClient` up to 0.5.0.
 
 The messages are opaque bytes: the caller encodes the request and decodes the response (protobuf for OTLP). The client adds and reads the five-byte gRPC prefix, sends the deadline as `grpc-timeout`, and maps everything that can happen to a gRPC status.
 
@@ -20,7 +20,7 @@ The messages are opaque bytes: the caller encodes the request and decodes the re
 [source,java]
 ----
 module my.app {
-    requires io.vidocq.chappe.grpc.client; // requires transitive io.vidocq.chappe.api, for GrpcStatus
+    requires io.vidocq.chappe.grpc.client; // requires transitive io.vidocq.chappe.grpc, for GrpcStatus, and java.net.http
 }
 ----
 

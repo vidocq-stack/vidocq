@@ -29,10 +29,23 @@ package "chappe-http" as http {
 }
 
 package "chappe-api" as api {
-    component "Server · Router · Handler\nRequest · Response · Filter\nStaticFileHandler · MimeTypes" as Api
+    component "Server · Router · Routes · Handler\nRequest · Response · Takeover · Filter\nMimeTypes · settings" as Api
+}
+
+package "chappe-websocket" as websocket {
+    component "WebSocketRoutes · WebSocketHandler\nWebSocketOrigins · WebSocketUpgrade" as Ws
+}
+
+package "chappe-grpc" as grpc {
+    component "GrpcRoutes · GrpcHandler\nGrpcCall · GrpcStatus" as Grpc
+}
+
+package "chappe-files" as files {
+    component "StaticFileHandler" as Files
 }
 
 Cli --> Core
+Cli --> Files
 Core --> Tls
 Core --> H11
 Core --> H2
@@ -43,12 +56,19 @@ H2 --> Api
 Provider ..> Api : provides ServerProvider
 H11 ..> Pool
 H2 ..> Pool
+Ws --> Api
+Ws ..> H11 : takeover
+Grpc --> Api
+Grpc ..> H2 : takeover
+Files --> Api
 @enduml
 ....
 
-* `chappe-api` has no internal dependency — it exposes the interfaces.
+* `chappe-api` has no internal dependency — it exposes the interfaces. It names no protocol: a protocol plugs into a router through `Router.Builder#add(Routes)` and answers a `Takeover` [.tag-new]#NEW#.
 * `chappe-http` only depends on `chappe-api`.
 * `chappe-core` orchestrates everything and provides the `ServerProvider` implementation through `ServiceLoader`.
+* `chappe-websocket` and `chappe-grpc` [.tag-new]#NEW# give their routes to the router, and run the connection or the stream a route takes over through the package `io.vidocq.chappe.http.takeover` of `chappe-http`, which is exported to them alone (WebSocket over an HTTP/1.1 connection, gRPC and gRPC-Web over an HTTP/2 stream; gRPC-Web over HTTP/1.1 is answered as a plain response). Their internals are in `io.vidocq.chappe.websocket.internal` and `io.vidocq.chappe.grpc.internal`, which are not exported.
+* `chappe-files` [.tag-new]#NEW# depends on `chappe-api` alone: `StaticFileHandler` is a plain `Handler`.
 
 == Accept loop
 

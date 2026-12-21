@@ -26,7 +26,7 @@ The metaphor holds in two ways:
 | Implemented specs | HTTP/1.1 (RFC 9110, RFC 9112), HTTP/2 (RFC 9113), WebSocket (RFC 6455), gRPC transport framing over HTTP/2, HTTP/3 (RFC 9114, planned)
 | Repo | {repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-transport/chappe
 | Java | 25 (LTS)
-| Java modules | `io.vidocq.chappe.api`, `io.vidocq.chappe.http`, `io.vidocq.chappe.core`, `io.vidocq.chappe.cli`
+| Java modules | `io.vidocq.chappe.api`, `io.vidocq.chappe.http`, `io.vidocq.chappe.core`, `io.vidocq.chappe.websocket`, `io.vidocq.chappe.grpc`, `io.vidocq.chappe.files`, `io.vidocq.chappe.grpc.client`, `io.vidocq.chappe.cli`
 | Runtime dependencies | none (JDK only)
 | Conformance | `chappe-conformance` checks the wire behaviour against RFC 9110/9112 (HTTP/1.1 request line, headers, bodies, keep-alive, status codes, request smuggling), RFC 9113 (HTTP/2 preface, settings, streams, flow control) and RFC 6455 (WebSocket); `chappe-tests` runs the server end to end (TLS, HTTP/2, gRPC, WebSocket, static files, timeouts, filters)
 | TCK | not applicable (no official HTTP TCK)

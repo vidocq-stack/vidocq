@@ -44,7 +44,7 @@ The `vidocq.http.*`, `vidocq.chappe.*` and `vidocq.websocket.*` keys are read by
 | `vidocq.http.mount.<name>.*`, the keys of <<declarative-mounts>>, and `vidocq.websocket.allowed-origins`
 | Yes
 | No
-| No: `Router.mount(...)`, <<static-file-handler>> and `webSocketOrigins` of <<router-settings>>
+| No: `Router.mount(...)`, <<static-file-handler>> and the origins of a WebSocket route, <<router-settings>>; `WebSocketOrigins.read` reads `websocket.allowed-origins` of <<settings-keys>>
 
 | The limits, timeouts, compression and access log of <<vidocq-limits>> and <<http-filters>>
 | Fixed, or a filter in Java (<<http-filters>>)
@@ -443,7 +443,7 @@ A JavaScript application whose router owns the addresses wants `index.html` for 
 
 [source,java]
 ----
-requires io.vidocq.chappe.api;
+requires io.vidocq.chappe.files;
 requires io.vidocq.runtime.spi;
 requires io.vidocq.runtime.extensions.essentials.chappe;
 
@@ -456,7 +456,7 @@ and in the package `com.acme.shop.boot`:
 ----
 package com.acme.shop.boot;
 
-import io.vidocq.chappe.api.StaticFileHandler;
+import io.vidocq.chappe.files.StaticFileHandler;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeMountPoint;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.VidocqExtension;
@@ -489,7 +489,7 @@ The REST resources may stay on `/`: they are asked first, since a handler mounte
 
 | `vidocq.http.mount.<name>.handler`
 | —
-| *Required.* The class of a CDI bean that implements `io.vidocq.chappe.api.WebSocketHandler`.
+| *Required.* The class of a CDI bean that implements `io.vidocq.chappe.websocket.WebSocketHandler`.
 
 | `vidocq.websocket.allowed-origins`
 | none
@@ -519,7 +519,7 @@ public class Chat implements WebSocketHandler {
 }
 ----
 
-The application module needs `requires io.vidocq.chappe.api;`. A class that is missing, or is not a `WebSocketHandler`, stops the start. Jakarta WebSocket endpoints (`@ServerEndpoint`) need no mount: see xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#foy-websocket[the Servlet extension].
+The application module needs `requires io.vidocq.chappe.websocket;` (`io.vidocq.chappe.api.WebSocketHandler` up to 0.5.0; `chappe-websocket` comes with the Chappe web server extension). A class that is missing, or is not a `WebSocketHandler`, stops the start. Jakarta WebSocket endpoints (`@ServerEndpoint`) need no mount: see xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#foy-websocket[the Servlet extension].
 
 [#websocket-origins-explained%collapsible]
 .vidocq.websocket.allowed-origins: why does my WebSocket get a 403?
@@ -537,7 +537,7 @@ vidocq.websocket.allowed-origins=https://shop.example,http://localhost:5173
 
 An entry without a scheme, `shop.example`, stops the start. `*` allows every site, which turns the protection off.
 
-*What it does not cover.* A reverse proxy that replaces the `Host` header: every page then looks like another site. Make the proxy keep `Host`, or name it in xref:https.adoc#trusted-proxies[`vidocq.http.proxy.trusted`]. *The scheme of a page of the application itself.* The server's own origin must have the scheme of the connection, here and on the Jakarta WebSocket endpoints (`vidocq.websocket.require-same-scheme`, `true` by default; `WebSocketOrigins.requireSameScheme()` on a Chappe router): a page served over `http://` from the same host and port cannot open a WebSocket of the TLS server. Behind a proxy that ends TLS and forwards over plain HTTP, name the proxy in xref:https.adoc#trusted-proxies[`vidocq.http.proxy.trusted`], or every page is refused; the `WARNING` of such a refusal says the origin is on another scheme than the connection and names the key. `vidocq.websocket.require-same-scheme=false` compares host and port only. The exact rule: xref:reference.adoc#websocket-origins[Reference, origin policy].
+*What it does not cover.* A reverse proxy that replaces the `Host` header: every page then looks like another site. Make the proxy keep `Host`, or name it in xref:https.adoc#trusted-proxies[`vidocq.http.proxy.trusted`]. *The scheme of a page of the application itself.* The server's own origin must have the scheme of the connection, here and on the Jakarta WebSocket endpoints (`vidocq.websocket.require-same-scheme`, `true` by default; `WebSocketOrigins.requireSameScheme()` on the policy of a Chappe WebSocket route): a page served over `http://` from the same host and port cannot open a WebSocket of the TLS server. Behind a proxy that ends TLS and forwards over plain HTTP, name the proxy in xref:https.adoc#trusted-proxies[`vidocq.http.proxy.trusted`], or every page is refused; the `WARNING` of such a refusal says the origin is on another scheme than the connection and names the key. `vidocq.websocket.require-same-scheme=false` compares host and port only. The exact rule: xref:reference.adoc#websocket-origins[Reference, origin policy].
 ====
 
 [#vidocq-limits]
@@ -617,7 +617,7 @@ The server speaks HTTP/2 to a client that asks for it: over HTTPS, negotiated du
 | Whether the plain HTTP listeners serve a connection that opens with the HTTP/2 preface. `false` closes such a connection before anything is written; every other plain connection is served as HTTP/1.1, and HTTPS still negotiates HTTP/2. A value other than `true` or `false` fails the start.
 |===
 
-TIP: Hardening. When no client of a plain listener speaks HTTP/2 with prior knowledge (a browser never does: it speaks HTTP/2 over HTTPS only), set `vidocq.http.h2c=false`. The HTTP/2 framing and header compression code is then out of reach of a client that has not completed a TLS handshake, which leaves less code to a client of the network. Keep it `true` for cleartext gRPC, `Router.grpc` and `Router.grpcWeb` over plain HTTP included, or behind a proxy that forwards HTTP/2 in cleartext.
+TIP: Hardening. When no client of a plain listener speaks HTTP/2 with prior knowledge (a browser never does: it speaks HTTP/2 over HTTPS only), set `vidocq.http.h2c=false`. The HTTP/2 framing and header compression code is then out of reach of a client that has not completed a TLS handshake, which leaves less code to a client of the network. Keep it `true` for cleartext gRPC, `GrpcRoutes.grpc` and `GrpcRoutes.grpcWeb` over plain HTTP included, or behind a proxy that forwards HTTP/2 in cleartext.
 
 [#http-filters]
 === Compression and access log
@@ -752,8 +752,9 @@ http.insecure-requests = redirect
 | `vidocq.http.h2c`
 
 | `websocket.allowed-origins`, `websocket.require-same-scheme`
-| the origins a WebSocket handshake may come from
-| `vidocq.websocket.*`
+| the origins a WebSocket handshake may come from. `ServerSettings.read` does not read them [.tag-new]#NEW#:
+  `WebSocketOrigins.read(settings)` of `chappe-websocket` does, and checks them, for the routes you give the policy to
+| `vidocq.websocket.*`, read by the Vidocq runtime
 
 | `http.mount.<name>.path`, `.type`, `.listener`, `.priority`, and for `type=static` `.classpath`, `.filesystem`,
   `.index`, `.clean-urls`, `.cache-control`, `.cache-in-memory`
@@ -766,8 +767,9 @@ The rule of the third column: `vidocq.` followed by Chappe's key, except for the
 xref:https.adoc[HTTPS and reverse proxies]: one parser reads both. A failure names the key as it is written,
 `http.port` here and `vidocq.http.port` there. The API: xref:reference.adoc#settings[Reference, Settings].
 
-`listen(handler)` serves one handler on every listener. Of the mounts, Chappe serves the type `static` itself
-(`MountSettings.staticFiles()`); the types `restful`, `servlet` and `websocket` are the Vidocq runtime's.
+`listen(handler)` serves one handler on every listener. Of the mounts, Chappe gives the handler of the type `static`,
+`StaticFileHandler.of(mount)` of `chappe-files` (`MountSettings.staticFiles()` up to 0.5.0); the types `restful`,
+`servlet` and `websocket` are the Vidocq runtime's.
 
 [#server-builder]
 === `Server.builder()`
@@ -944,6 +946,8 @@ Router router = Router.builder()
         .build();
 ----
 
+`StaticFileHandler` is in the module `chappe-files` [.tag-new]#NEW#, package `io.vidocq.chappe.files`: add the dependency `io.vidocq.chappe:chappe-files` and `requires io.vidocq.chappe.files;`.
+
 [cols="3,2,5"]
 |===
 | Method | Default | Description
@@ -1029,9 +1033,9 @@ Behaviour change:: Up to 0.5.0, with `.mount("/", files)` or `.mount("/files/", 
 | none
 | A header on every response. `addHeaderIf` and `addHeaderIfEnv` put a condition on it.
 
-| `webSocketOrigins(WebSocketOrigins)`
+| `add(WebSocketRoutes.webSocket(pattern, handler, origins))` [.tag-new]#NEW#
 | `sameOrigin()`
-| The sites whose pages may open a WebSocket: `WebSocketOrigins.parse("https://shop.example")`. <<websocket-origins-explained,Why am I getting 403?>>
+| The sites whose pages may open that WebSocket route: `WebSocketOrigins.parse("https://shop.example")`, or `WebSocketOrigins.read(settings)` for the `websocket.*` keys. `chappe-websocket`; up to 0.5.0, `webSocketOrigins(WebSocketOrigins)` of the builder. <<websocket-origins-explained,Why am I getting 403?>>
 
 | `notFound(Handler)`
 | an empty `404`

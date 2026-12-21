@@ -134,6 +134,10 @@ Body.ofOutputStream(out -> {
 ```
 
 ### Static files
+
+`StaticFileHandler` is in the module `chappe-files` (package `io.vidocq.chappe.files`,
+`requires io.vidocq.chappe.files;`).
+
 ```java
 // Simple
 StaticFileHandler.of(Path.of("./public"))
@@ -305,12 +309,16 @@ The mounted handler has access to all connection metadata:
 
 ### WebSocket (RFC 6455)
 
-A WebSocket endpoint is registered like a route. The `Upgrade`/`Sec-WebSocket-Accept`
-handshake is fully handled by Chappe; the `WebSocketHandler` only sees application events.
+A WebSocket endpoint is registered like a route, from the module `chappe-websocket`
+(package `io.vidocq.chappe.websocket`, `requires io.vidocq.chappe.websocket;`), through
+`Router.Builder#add(Routes)`. The `Upgrade`/`Sec-WebSocket-Accept` handshake is fully handled
+by Chappe; the `WebSocketHandler` only sees application events. The route accepts the server's
+own origin only, unless given a `WebSocketOrigins` policy: `WebSocketRoutes.webSocket(pattern,
+handler, origins)`.
 
 ```java
 var router = Router.builder()
-    .webSocket("/echo", new WebSocketHandler() {
+    .add(WebSocketRoutes.webSocket("/echo", new WebSocketHandler() {
         @Override public void onText(WebSocket ws, String message) throws Exception {
             ws.sendText(message);
         }
@@ -320,7 +328,7 @@ var router = Router.builder()
         @Override public void onClose(WebSocket ws, int code, String reason) {
             System.out.println("closed " + code + " " + reason);
         }
-    })
+    }))
     .build();
 ```
 
@@ -354,16 +362,19 @@ Useful constants in `CloseCodes`: `NORMAL_CLOSURE` (1000), `GOING_AWAY` (1001),
 
 Chappe implements the gRPC **transport layer**: core framing (5-byte prefix) over
 HTTP/2 + trailers (RFC 9113 §8.1), without a protobuf dependency. Serialization is the
-handler's responsibility (or that of an extension like `champollion` for protobuf).
+handler's responsibility (or that of an extension like `champollion` for protobuf). It is the
+module `chappe-grpc` (package `io.vidocq.chappe.grpc`, `requires io.vidocq.chappe.grpc;`):
+`GrpcRoutes.grpc` serves gRPC, `grpcWeb` gRPC-Web for browsers, and `grpcAndGrpcWeb` both on
+one path, the `content-type` choosing.
 
 ```java
 var router = Router.builder()
-    .grpc("/myservice.MyService/Echo", call -> {
+    .add(GrpcRoutes.grpc("/myservice.MyService/Echo", call -> {
         byte[] req = call.receive();        // 1 message in (unary / client-stream loop)
         byte[] resp = handleEcho(req);      // application logic
         call.send(resp);                    // 1 or N messages out
         call.complete(GrpcStatus.OK, "");   // emits grpc-status trailers
-    })
+    }))
     .build();
 ```
 
@@ -428,12 +439,15 @@ Chappe's goal is a transport that holds under load and over time; no ranking aga
 │                    chappe-core                        │
 │   (server engine, virtual threads, TLS, pooling)     │
 ├─────────────────────────────────────────────────────┤
+│  chappe-websocket · chappe-grpc · chappe-files       │
+│  (protocols, added with Router.Builder#add(Routes))  │
+├─────────────────────────────────────────────────────┤
 │                    chappe-http                        │
 │     (HTTP/1.1, HTTP/2, HPACK, SslHandler)            │
 ├─────────────────────────────────────────────────────┤
 │                    chappe-api                         │
-│  Server, Router, Handler, Request, Response, Body    │
-│  Filter, StaticFileHandler, AcceptEncoding, MimeTypes │
+│  Server, Router, Routes, Handler, Request, Response  │
+│  Takeover, Body, Filter, AcceptEncoding, MimeTypes   │
 │  RequestContext                                       │
 ├─────────────────────────────────────────────────────┤
 │             Java 25 (Loom, ScopedValue, Java Modules)        │
@@ -444,10 +458,13 @@ Chappe's goal is a transport that holds under load and over time; no ranking aga
 
 | Module | Description |
 |---|---|
-| `chappe-api` | Public API: routing, handling, static files, filters, `Accept-Encoding` negotiation, extension SPI, settings (`ChappeSettings`) |
+| `chappe-api` | Public API: routing, handling, filters, `Accept-Encoding` negotiation, extension point (`Router.Builder#add(Routes)`, `Takeover`), settings (`ChappeSettings`); no protocol |
 | `chappe-http` | HTTP/1.1 and HTTP/2 protocols, TLS, buffer pool |
 | `chappe-core` | Server engine, virtual threads, protocol detection |
-| `chappe-grpc-client` | gRPC unary client over HTTP/2 (h2c prior knowledge or TLS with ALPN `h2`), on `chappe-http` |
+| `chappe-websocket` | WebSocket (RFC 6455): `WebSocketRoutes`, `WebSocketHandler`, `WebSocketOrigins`, `WebSocketUpgrade` |
+| `chappe-grpc` | gRPC and gRPC-Web transport: `GrpcRoutes`, `GrpcHandler`, `GrpcCall`, `GrpcStatus` |
+| `chappe-files` | Static files: `StaticFileHandler` |
+| `chappe-grpc-client` | gRPC unary client over HTTP/2 (h2c prior knowledge or TLS with ALPN `h2`), on `chappe-http`; gRPC-Web client (`GrpcWebClient`) over the JDK's `HttpClient` |
 | `chappe-cli` | Standalone `chappe serve` CLI launcher (mini-YAML, fat jar, jlink) |
 | `chappe-tests` | 114 integration tests |
 | `chappe-conformance` | 45 RFC conformance tests |

@@ -139,7 +139,7 @@ return req -> {
 
 ### 4. Static file serving — Chappe `StaticFileHandler`
 
-Chappe natively provides a `StaticFileHandler` with classpath support, fallback chain, and in-memory cache:
+Chappe natively provides a `StaticFileHandler` (`io.vidocq.chappe.files.StaticFileHandler`, module `chappe-files`) with classpath support, fallback chain, and in-memory cache:
 
 ```java
 StaticFileHandler.builder()

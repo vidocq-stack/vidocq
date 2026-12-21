@@ -4,6 +4,185 @@
 [.lead]
 This page collects the API mappings and the typical pitfalls when migrating an existing HTTP service to Chappe. For measured figures, see link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-transport/chappe/BENCH.md[BENCH.md].
 
+[#protocol-modules]
+== Upgrading to 0.6.0: protocols are modules of their own [.tag-new]#NEW#
+
+Chappe's API used to hold the HTTP contract and the gRPC, WebSocket and static-file features in one package, `io.vidocq.chappe.api`. From 0.6.0 each lives in its own module, and a protocol plugs into a router through one method, `Router.Builder#add(Routes)`. A plain HTTP application changes nothing. An application that uses gRPC, WebSocket or static files changes its imports, its `pom.xml`, its `module-info.java` and the lines that register the routes. Type names, configuration keys and behaviour on the wire do not change, except where this section says so. The removed methods have no deprecated alias: code that calls them no longer compiles (Vidocq/vidocq#685).
+
+[#protocol-modules-add]
+=== What to add
+
+[cols="2,3,3",options="header"]
+|===
+| You use | Add the dependency | Add to `module-info.java`
+
+| WebSocket
+| `io.vidocq.chappe:chappe-websocket`
+| `requires io.vidocq.chappe.websocket;`
+
+| gRPC, gRPC-Web (server)
+| `io.vidocq.chappe:chappe-grpc`
+| `requires io.vidocq.chappe.grpc;`
+
+| `StaticFileHandler`
+| `io.vidocq.chappe:chappe-files`
+| `requires io.vidocq.chappe.files;`
+
+| `GrpcWebClient`
+| `io.vidocq.chappe:chappe-grpc-client`
+| `requires io.vidocq.chappe.grpc.client;`
+|===
+
+Each module requires `io.vidocq.chappe.api` transitively (`chappe-grpc-client` through `io.vidocq.chappe.grpc`), so the `requires io.vidocq.chappe.api;` of an application that uses one of them may go. With the Vidocq runtime, the Chappe web server extension brings the `chappe-websocket` and `chappe-files` jars already, and its module requires `io.vidocq.chappe.websocket` transitively; a module of the application that uses `StaticFileHandler` still adds `requires io.vidocq.chappe.files;`.
+
+[#protocol-modules-routes]
+=== Registering the routes
+
+[source,java]
+----
+// before
+Router.builder()
+        .webSocketOrigins(WebSocketOrigins.parse("https://app.example.com"))
+        .webSocket("/chat/{room}", chat)
+        .grpc("/echo.EchoService/Echo", echo)
+        .grpcWeb("/web/echo.EchoService/Echo", echo)
+        .build();
+
+// after
+var origins = WebSocketOrigins.parse("https://app.example.com");
+Router.builder()
+        .add(WebSocketRoutes.webSocket("/chat/{room}", chat, origins))
+        .add(GrpcRoutes.grpc("/echo.EchoService/Echo", echo))
+        .add(GrpcRoutes.grpcWeb("/web/echo.EchoService/Echo", echo))
+        .build();
+----
+
+* The WebSocket origin policy is given to each route; without it, `WebSocketRoutes.webSocket(pattern, handler)` accepts the server's own origin only, as the router did by default. `WebSocketOrigins.read(settings)` reads `websocket.allowed-origins` and `websocket.require-same-scheme`, which `ServerSettings#webSocketOrigins()` read before: see xref:reference.adoc#websocket-origins[Reference, origin policy].
+* To serve gRPC clients and browsers on the same path, use one route: `GrpcRoutes.grpcAndGrpcWeb(pattern, handler)` [.tag-new]#NEW#, the `content-type` of the request choosing the variant. Two routes of the same pattern never combined: the first answered every `POST`.
+* A route of `Routes` is a route of the builder: the same filters, the same order, the same prefix inside a `group` (xref:reference.adoc#router-add-routes[Reference, `add(Routes)`]).
+
+Static files are mounted as before; only the import and the module change:
+
+[source,java]
+----
+import io.vidocq.chappe.files.StaticFileHandler;     // was io.vidocq.chappe.api.StaticFileHandler
+
+Router.builder().mount("/", StaticFileHandler.builder().addClasspath("static").build()).build();
+----
+
+[#protocol-modules-types]
+=== Old type, new type
+
+[cols="3,3,2",options="header"]
+|===
+| Before (`chappe-api`) | After | Module
+
+| `io.vidocq.chappe.api.WebSocketHandler`
+| `io.vidocq.chappe.websocket.WebSocketHandler`
+| `chappe-websocket`
+
+| `io.vidocq.chappe.api.WebSocket`
+| `io.vidocq.chappe.websocket.WebSocket`
+| `chappe-websocket`
+
+| `io.vidocq.chappe.api.CloseCodes`
+| `io.vidocq.chappe.websocket.CloseCodes`
+| `chappe-websocket`
+
+| `io.vidocq.chappe.api.WebSocketOrigins`
+| `io.vidocq.chappe.websocket.WebSocketOrigins`
+| `chappe-websocket`
+
+| `io.vidocq.chappe.api.WebSocketUpgrade`, `new WebSocketUpgrade(...)`
+| `io.vidocq.chappe.websocket.WebSocketUpgrade`, a sealed interface: `WebSocketUpgrade.of(...)`, with the same arguments
+| `chappe-websocket`
+
+| `Router.Builder#webSocket(pattern, handler)`
+| `add(WebSocketRoutes.webSocket(pattern, handler))`
+| `chappe-websocket`
+
+| `Router.Builder#webSocketOrigins(origins)`
+| the third argument of `WebSocketRoutes.webSocket(pattern, handler, origins)`
+| `chappe-websocket`
+
+| `ServerSettings#webSocketOrigins()`
+| `WebSocketOrigins.read(ChappeSettings)`
+| `chappe-websocket`
+
+| `io.vidocq.chappe.api.GrpcHandler`
+| `io.vidocq.chappe.grpc.GrpcHandler`
+| `chappe-grpc`
+
+| `io.vidocq.chappe.api.GrpcCall`
+| `io.vidocq.chappe.grpc.GrpcCall`
+| `chappe-grpc`
+
+| `io.vidocq.chappe.api.GrpcStatus`
+| `io.vidocq.chappe.grpc.GrpcStatus`
+| `chappe-grpc`
+
+| `Router.Builder#grpc(pattern, handler)`
+| `add(GrpcRoutes.grpc(pattern, handler))`
+| `chappe-grpc`
+
+| `Router.Builder#grpcWeb(pattern, handler)`
+| `add(GrpcRoutes.grpcWeb(pattern, handler))`
+| `chappe-grpc`
+
+| `io.vidocq.chappe.api.GrpcDispatch`, `io.vidocq.chappe.api.GrpcWebDispatch`
+| none: internal to `chappe-grpc`; answer through the routes of `GrpcRoutes`
+|
+
+| `io.vidocq.chappe.api.client.GrpcWebClient`, `io.vidocq.chappe.api.client.GrpcWebResponse`
+| `io.vidocq.chappe.grpc.client.GrpcWebClient`, `io.vidocq.chappe.grpc.client.GrpcWebResponse`
+| `chappe-grpc-client`
+
+| `io.vidocq.chappe.api.StaticFileHandler`
+| `io.vidocq.chappe.files.StaticFileHandler`
+| `chappe-files`
+
+| `MountSettings#staticFiles()`
+| `StaticFileHandler.of(MountSettings)`
+| `chappe-files`
+
+| `ConnectionUpgrade`, `UpgradeHandler`, `UpgradedConnection`
+| unchanged
+| `chappe-api`
+|===
+
+[#protocol-modules-filters]
+=== A filter of your own
+
+A filter that rebuilds a response must keep a `Takeover` (a WebSocket or HTTP upgrade, a gRPC call) a takeover:
+
+[source,java]
+----
+Filter cors = next -> request -> {
+    Response r = next.handle(request);
+    Headers.Builder b = Headers.builder();
+    for (Headers.Entry e : r.headers()) b.add(e.name(), e.value());
+    Headers h = b.add("Access-Control-Allow-Origin", "*").build();
+    return r instanceof Takeover t ? t.withHeaders(h) : rebuilt(r, h);   // rebuilt: your own copy of status, body, trailers
+};
+----
+
+Before, the same filter had to test `WebSocketUpgrade`, `ConnectionUpgrade`, `GrpcDispatch` and `GrpcWebDispatch`.
+
+[#protocol-modules-behaviour]
+=== Behaviour changes
+
+* A WebSocket upgrade answered on an HTTP/2 stream is refused with `505`, as a `ConnectionUpgrade` was.
+* A `Takeover` no protocol runs is answered `500` with a `WARNING`.
+* The `WARNING` of a refused WebSocket origin names `WebSocketRoutes.webSocket(pattern, handler, origins)` when no setting configured the policy (it named `Router.Builder.webSocketOrigins`).
+* Logger names: `io.vidocq.chappe.api.DefaultRouterBuilder` becomes `io.vidocq.chappe.websocket.WebSocketRoute` (origin refusals) and `io.vidocq.chappe.grpc.internal.GrpcRoute` (gRPC-Web handler failures); `io.vidocq.chappe.http.ws.*` becomes `io.vidocq.chappe.websocket.internal.*`, and `io.vidocq.chappe.http.grpc.*` `io.vidocq.chappe.grpc.internal.*`. A logging configuration that names the old loggers names the new ones. The system properties `io.vidocq.chappe.grpc.inflateBudget` and `io.vidocq.chappe.grpc.serverInflateBudget` keep their names.
+* `chappe-api` no longer requires `java.net.http`: a module that used the JDK's HTTP client through `chappe-api` requires it itself.
+* `ServerSettings.read(settings)` no longer reads nor checks the `websocket.*` keys: an invalid `websocket.allowed-origins` or `websocket.require-same-scheme` no longer fails it, and a standalone server that serves no WebSocket ignores them. `WebSocketOrigins.read(settings)` reads and checks them, naming the key.
+
+[#protocol-modules-vidocq]
+=== With Vidocq
+
+`vidocq.http.mount.<name>.type = websocket` and `type = static` work as before, and the `vidocq.websocket.*` keys do not change; the handler class of a `websocket` mount implements `io.vidocq.chappe.websocket.WebSocketHandler`. An extension that registered a WebSocket endpoint with `ChappeMountPoint.webSocket(listener, pattern, handler)` keeps it; the route is now added when the router of the listener is built, after the routes an extension added through `router(listener)`. One that called `ChappeMountPoint.router(listener).webSocket(...)` now calls `router(listener).add(WebSocketRoutes.webSocket(pattern, handler, origins))` and passes the origins itself; prefer `ChappeMountPoint.webSocket`, which applies `vidocq.websocket.allowed-origins` and `vidocq.websocket.require-same-scheme`.
+
 [#upgrading]
 == Upgrading from 0.3.0
 
@@ -267,7 +446,7 @@ Configuration via YAML, environment-conditional headers, build-time `.gz` sideca
 | Not supported. `.br` sidecars produced by an external build pipeline, served when `Accept-Encoding: br`.
 
 | WebSocket
-| Shipped — `Router.builder().webSocket(pattern, handler)`, RFC 6455 over HTTP/1.1 (handshake, TEXT/BINARY framing, close handshake, auto-PONG).
+| Shipped — `Router.builder().add(WebSocketRoutes.webSocket(pattern, handler))` (`chappe-websocket`), RFC 6455 over HTTP/1.1 (handshake, TEXT/BINARY framing, close handshake, auto-PONG).
 
 | Full Servlet API
 | xref:foy::index.adoc[Foy] on Chappe (Jakarta Servlet 6.1).

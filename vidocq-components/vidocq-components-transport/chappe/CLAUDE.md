@@ -34,9 +34,13 @@ Vauban for component lifecycle. Chappe itself uses `ServiceLoader` (not CDI).
 ### Modules
 | Module | Description |
 |---|---|
-| `chappe-api` | Public API: `Server`, `Router`, `Handler`, `Request`, `Response`, `Filter`, `StaticFileHandler`, `MimeTypes`, `AcceptEncoding`, `RequestContext`, `WebSocket`, `WebSocketHandler`, `CloseCodes`, `GrpcHandler`, `GrpcCall`, `GrpcStatus` |
-| `chappe-http` | HTTP/1.1, HTTP/2 (with trailers), WebSocket (RFC 6455), and gRPC core (transport, `grpc` sub-package) protocols, TLS `SslHandler`, `ByteBufferPool` |
+| `chappe-api` | Public API, no protocol in it: `Server`, `Router`, `Routes`, `Handler`, `Request`, `Response`, `Takeover`, `ConnectionUpgrade`, `Filter`, `MimeTypes`, `AcceptEncoding`, `RequestContext`, settings (`io.vidocq.chappe.api.settings`) |
+| `chappe-http` | HTTP/1.1, HTTP/2 (with trailers), TLS `SslHandler`, `ByteBufferPool`; runs a takeover for the protocol modules (`io.vidocq.chappe.http.takeover`, exported to them only) |
 | `chappe-core` | Server engine, virtual threads, protocol detection, lifecycle |
+| `chappe-websocket` | WebSocket (RFC 6455): `WebSocketRoutes`, `WebSocketHandler`, `WebSocket`, `CloseCodes`, `WebSocketOrigins`, `WebSocketUpgrade` (package `io.vidocq.chappe.websocket`, internals in `.internal`) |
+| `chappe-grpc` | gRPC and gRPC-Web transport: `GrpcRoutes`, `GrpcHandler`, `GrpcCall`, `GrpcStatus` (package `io.vidocq.chappe.grpc`, internals in `.internal`) |
+| `chappe-files` | `StaticFileHandler` (package `io.vidocq.chappe.files`) |
+| `chappe-grpc-client` | gRPC unary client over HTTP/2 (`GrpcClient`) and gRPC-Web client over the JDK's `HttpClient` (`GrpcWebClient`) |
 | `chappe-cli` | Standalone `chappe serve` CLI launcher (mini-YAML, fat jar, jlink) — see `chappe-cli/README.md` |
 | `chappe-tests` | Integration tests |
 | `chappe-bench` | Benchmarks: Jetty/Helidon/JDK comparison, throughput/latency |
@@ -46,9 +50,10 @@ Vauban for component lifecycle. Chappe itself uses `ServiceLoader` (not CDI).
 
 ### Extension SPI
 Chappe provides the hooks for Servlet/JAX-RS/WebSocket/gRPC extensions:
-- **`Router.webSocket(pattern, handler)`** — RFC 6455 WebSocket endpoint (automatic handshake, TEXT/BINARY/PING/PONG/CLOSE frames, fragmentation, UTF-8 validation, optional subprotocol)
+- **`Router.Builder#add(Routes)`** — the one extension point of the router: a protocol module gives its routes as one `Routes`, and its route answers a `Takeover`
+- **`WebSocketRoutes.webSocket(pattern, handler[, origins])`** (`chappe-websocket`) — RFC 6455 WebSocket endpoint, origin policy per route (automatic handshake, TEXT/BINARY/PING/PONG/CLOSE frames, fragmentation, UTF-8 validation, optional subprotocol)
 - **`ConnectionUpgrade(status, headers, UpgradeHandler)`** — generic HTTP/1.1 connection takeover (Servlet `HttpUpgradeHandler`): writes the app's status + headers (validated, no framing headers), hands `UpgradedConnection.input()/output()` (buffered bytes first) to the handler, connection open until `close()`; HTTP/2 answers 505
-- **`Router.grpc(pattern, GrpcHandler)`** — transport-only gRPC endpoint; exposes byte-level `GrpcCall.receive()/send()/complete(status, msg)` (protobuf/JSON serialization is the extension's responsibility, e.g. `champollion`); rejects HTTP/1.1 with 505 and non-grpc content-type with 415
+- **`GrpcRoutes.grpc(pattern, GrpcHandler)`** (`chappe-grpc`; also `grpcWeb`, `grpcAndGrpcWeb`) — transport-only gRPC endpoint; exposes byte-level `GrpcCall.receive()/send()/complete(status, msg)` (protobuf/JSON serialization is the extension's responsibility, e.g. `champollion`); rejects HTTP/1.1 with 505 and non-grpc content-type with 415
 - **`Router.mount(prefix, handler)`** — path-prefix registration with automatic stripping
 - **`Request.contextPath()`/`pathInfo()`** — path relative to the mount point
 - **`Request.attribute(key, value)`** — mutable per-request attributes (Servlet compatibility)
@@ -56,7 +61,7 @@ Chappe provides the hooks for Servlet/JAX-RS/WebSocket/gRPC extensions:
 - **`RequestContext.CURRENT`** — ScopedValue propagated before each handler
 - **`Body.ofOutputStream()`** — streaming body (Servlet OutputStream compatibility)
 - **`Body.ofFile()`** — zero-copy via `FileChannel.transferTo()` (sendfile)
-- **`StaticFileHandler.builder()`** — static files with fallback chain (filesystem → classpath), in-memory cache, ETag, Cache-Control, `notFoundFile`/`spaFallback`, `preferPrecompressed` (`.br`/`.gz` sidecars), `cleanUrls` (extensionless `/admin` → `admin.html`)
+- **`StaticFileHandler.builder()`** (`chappe-files`) — static files with fallback chain (filesystem → classpath), in-memory cache, ETag, Cache-Control, `notFoundFile`/`spaFallback`, `preferPrecompressed` (`.br`/`.gz` sidecars), `cleanUrls` (extensionless `/admin` → `admin.html`)
 - **`Filter.addHeader()`/`addHeaderIf()`/`addHeaderIfEnv()`/`gzip()`** — declarative header + compression middleware
 - **`AcceptEncoding.parse()`/`accepts()`** — `Accept-Encoding` negotiation (RFC 9110 §12.5.3)
 - **`MimeTypes.detect()`** — MIME detection by extension (26+ types)

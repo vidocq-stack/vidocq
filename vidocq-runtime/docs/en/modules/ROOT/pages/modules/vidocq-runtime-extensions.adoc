@@ -329,7 +329,7 @@ and rules: xref:{page-component-version}@foy::configuration.adoc#servlet-mount[F
 
 === `websocket`: a native WebSocket route
 
-`handler` is the class of a CDI bean that implements Chappe's `WebSocketHandler`: xref:{page-component-version}@chappe::configuration.adoc#websocket-mounts[Chappe, WebSocket routes]. Jakarta WebSocket endpoints (`@ServerEndpoint`) need no mount: <<foy-websocket>>.
+`handler` is the class of a CDI bean that implements Chappe's `WebSocketHandler`, `io.vidocq.chappe.websocket.WebSocketHandler` of the module `chappe-websocket`, which the Chappe web server extension brings (`requires io.vidocq.chappe.websocket;` in the application's `module-info.java`): xref:{page-component-version}@chappe::configuration.adoc#websocket-mounts[Chappe, WebSocket routes]. Jakarta WebSocket endpoints (`@ServerEndpoint`) need no mount: <<foy-websocket>>.
 
 == Typical lifecycle — Chappe example
 

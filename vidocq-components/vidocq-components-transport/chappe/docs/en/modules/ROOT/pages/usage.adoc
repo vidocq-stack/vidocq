@@ -152,7 +152,7 @@ For multi-domain TLS, hand in an `SSLContext` configured with SNI (the JDK picks
 
 == Advanced static file serving
 
-Filesystem → classpath fallback chain, in-memory cache, sidecar compression, SPA mode:
+Filesystem → classpath fallback chain, in-memory cache, sidecar compression, SPA mode. `StaticFileHandler` is `io.vidocq.chappe.files.StaticFileHandler`, in the module `chappe-files` [.tag-new]#NEW# (`requires io.vidocq.chappe.files;`):
 
 [source,java]
 ----

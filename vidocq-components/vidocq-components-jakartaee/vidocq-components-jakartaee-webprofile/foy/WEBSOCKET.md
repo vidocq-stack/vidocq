@@ -76,7 +76,7 @@ extension always bringing WebSocket as Tomcat and Jetty do, was declined.
 |---|---|---|
 | 1 | The programmatic server API Atmosphere uses, with the Chappe changes of §5.7; the runtime extension; a SNAPSHOT on maven.vidocq.dev | Vaadin `@Push(transport = WEBSOCKET_XHR)` in `vidocq:run`: a 101 on `/VAADIN/push`, the page stays connected more than 5 minutes without activity, then receives a push |
 | 2 | `@ServerEndpoint` endpoints generated at build time (APT) and at deployment (Class-File API) for jars compiled without the processor; encoders and decoders; `@PathParam`; CDI injection in endpoints under Vidocq | to be designed after lot 1 |
-| 3 | The client API (likely on `java.net.http.WebSocket`); what `chappe-api` must gain, if anything (§7); the official TCK runner under `-Ptck` and its convergence | official TCK green |
+| 3 | The client API (likely on `java.net.http.WebSocket`); what Chappe's WebSocket module (`chappe-websocket`, out of `chappe-api` since Vidocq/vidocq#685) must gain, if anything (§7); the official TCK runner under `-Ptck` and its convergence | official TCK green |
 
 This document designs lot 1 in full. Lots 2 and 3 get their own design sections when they
 start.
@@ -458,8 +458,9 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
 ## 7. Open for lots 2 and 3
 
 - Whether the TCK needs real fragmentation (streaming a message larger than memory,
-  partial frames on the wire) from `chappe-api`; if so, a companion branch in `chappe`.
-- An abort in `chappe-api`, cutting a WebSocket without a Close frame. Chappe's `close()`
+  partial frames on the wire) from Chappe's `chappe-websocket` (the WebSocket types left
+  `chappe-api` in Vidocq/vidocq#685); if so, a change in the same monorepo pull request.
+- An abort in Chappe's WebSocket API (`chappe-api` then, `chappe-websocket` since Vidocq/vidocq#685), cutting a WebSocket without a Close frame. Chappe's `close()`
   takes its write lock interruptibly: when it throws before its frame is written, it arms
   no close deadline and nothing cuts TCP, so a vanished peer keeps the socket and the
   session until Chappe's own teardown. No Foy close runs on a thread that may be

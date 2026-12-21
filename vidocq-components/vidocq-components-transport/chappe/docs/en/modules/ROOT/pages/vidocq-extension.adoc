@@ -122,10 +122,10 @@ A class of the application that implements `VidocqExtension` takes part in it, a
 | Puts a Chappe `Handler` on a prefix. It comes after the other mounts of that prefix.
 
 | `webSocket(listener, pattern, handler)`
-| Adds a WebSocket route.
+| Adds a WebSocket route with the origin policy of the configuration (`vidocq.websocket.*`). It is added when the router of the listener is built, after the routes an extension added through `router(listener)` [.tag-new]#NEW#.
 
 | `router(listener)`
-| The `Router.Builder` of the listener: routes and filters.
+| The `Router.Builder` of the listener: routes and filters, and the routes of a protocol module through `add(Routes)`.
 
 | `boundUrl(listener)`, `boundPort(listener)`
 | Where the listener really listens, once the servers are started: from the extension's `contribute` onwards.
@@ -134,7 +134,7 @@ A class of the application that implements `VidocqExtension` takes part in it, a
 [#chappe-websocket-origins]
 == WebSocket origins
 
-A native WebSocket mount, and any other WebSocket route of the mount point (`ChappeMountPoint.webSocket(...)`, or a route an extension adds to a router), takes the same origin rule as the Jakarta WebSocket endpoints of Foy: xref:configuration.adoc#websocket-origins-explained[`vidocq.websocket.allowed-origins`]. A router built apart and mounted keeps its own rule: xref:reference.adoc#websocket-origins[Reference, origin policy].
+A native WebSocket mount, and any WebSocket route of `ChappeMountPoint.webSocket(...)`, takes the same origin rule as the Jakarta WebSocket endpoints of Foy: xref:configuration.adoc#websocket-origins-explained[`vidocq.websocket.allowed-origins`]. The origin policy is a value of each route [.tag-new]#NEW#: a route an extension builds itself, `router(listener).add(WebSocketRoutes.webSocket(pattern, handler, origins))` (`chappe-websocket`), or one of a router built apart and mounted, takes the policy it is given, the server's own origin only when none is. Prefer `ChappeMountPoint.webSocket(...)`, which applies the configuration: xref:reference.adoc#websocket-origins[Reference, origin policy].
 
 [#extension-listeners]
 == A listener of an extension's own

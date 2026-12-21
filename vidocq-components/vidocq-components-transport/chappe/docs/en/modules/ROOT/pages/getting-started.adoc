@@ -202,7 +202,7 @@ $ curl -X POST http://localhost:8080/users -d '{"name":"Ada"}'
 [#serving-a-static-directory]
 === Serving a folder
 
-`StaticFileHandler` is a handler too. Mount it on a prefix of the same router, with the imports `io.vidocq.chappe.api.StaticFileHandler` and `java.nio.file.Path`:
+`StaticFileHandler` is a handler too, in its own module: add the dependency `io.vidocq.chappe:chappe-files` next to `chappe-api` (and `requires io.vidocq.chappe.files;` in a `module-info.java`). Mount it on a prefix of the same router, with the imports `io.vidocq.chappe.files.StaticFileHandler` and `java.nio.file.Path`:
 
 [source,java]
 ----

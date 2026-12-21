@@ -63,6 +63,7 @@ module io.vidocq.foy.core {
     requires java.xml;
     requires static java.net.http;
     requires io.vidocq.chappe.api;        // M1 coupling — will become an SPI in M2
+    requires io.vidocq.chappe.websocket;  // the Jakarta WebSocket upgrade runs on Chappe's WebSocket protocol
 
     exports io.vidocq.foy.internal.async;
     exports io.vidocq.foy.internal.boot;
