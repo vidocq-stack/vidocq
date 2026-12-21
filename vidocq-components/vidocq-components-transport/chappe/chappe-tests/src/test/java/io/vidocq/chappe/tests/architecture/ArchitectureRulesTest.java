@@ -38,7 +38,9 @@ class ArchitectureRulesTest {
                     "io.vidocq.chappe.api",
                     "io.vidocq.chappe.http",
                     "io.vidocq.chappe.core",
-                    "io.vidocq.chappe.grpc.client");
+                    "io.vidocq.chappe.websocket",
+                    "io.vidocq.chappe.grpc",
+                    "io.vidocq.chappe.files");
 
     @Test
     void theShippedClassesAreFound() {
@@ -47,6 +49,9 @@ class ArchitectureRulesTest {
         assertTrue(SHIPPED.contain("io.vidocq.chappe.http.HttpConnection"), "chappe-http imported");
         assertTrue(SHIPPED.contain("io.vidocq.chappe.api.Server"), "chappe-api imported");
         assertTrue(SHIPPED.contain("io.vidocq.chappe.grpc.client.GrpcClient"), "chappe-grpc-client imported");
+        assertTrue(SHIPPED.contain("io.vidocq.chappe.grpc.GrpcRoutes"), "chappe-grpc imported");
+        assertTrue(SHIPPED.contain("io.vidocq.chappe.websocket.WebSocketRoutes"), "chappe-websocket imported");
+        assertTrue(SHIPPED.contain("io.vidocq.chappe.files.StaticFileHandler"), "chappe-files imported");
     }
 
     @Test
@@ -72,5 +77,10 @@ class ArchitectureRulesTest {
     @Test
     void theModulesKeepTheirLayers() {
         ArchitectureRules.LAYERS.check(SHIPPED);
+    }
+
+    @Test
+    void theContractNamesNoProtocol() {
+        ArchitectureRules.NO_PROTOCOL_TYPE_IN_THE_CONTRACT.check(SHIPPED);
     }
 }
