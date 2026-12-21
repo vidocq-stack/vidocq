@@ -13,7 +13,7 @@
     <artifactId>chappe-grpc-client</artifactId>
 
     <name>Chappe gRPC Client</name>
-    <description>gRPC unary client over HTTP/2 (h2c prior knowledge or TLS with ALPN h2), on Chappe's HTTP/2 framing and HPACK</description>
+    <description>gRPC unary client over HTTP/2 (h2c prior knowledge or TLS with ALPN h2), on Chappe's HTTP/2 framing and HPACK, and a gRPC-Web client over the JDK HttpClient</description>
 
     <properties>
         <japicmp.skip>false</japicmp.skip>

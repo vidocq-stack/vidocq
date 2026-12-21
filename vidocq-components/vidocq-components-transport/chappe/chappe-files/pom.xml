@@ -13,7 +13,7 @@
     <artifactId>chappe-files</artifactId>
 
     <name>Chappe Files</name>
-    <description>Static file handler for Chappe's router: directories, class path, ETag, ranges, precompressed files</description>
+    <description>Static file handler for Chappe's router: directories, class path, ETag, conditional requests, precompressed files</description>
 
     <properties>
         <japicmp.skip>false</japicmp.skip>
