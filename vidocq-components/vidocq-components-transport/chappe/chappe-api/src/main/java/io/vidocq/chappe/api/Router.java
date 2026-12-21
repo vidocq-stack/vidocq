@@ -145,7 +145,20 @@ public interface Router extends Handler {
          */
         Builder notFound(Handler handler);
 
-        /** Builds the immutable router. */
+        /**
+         * Builds the immutable router.
+         * <p>
+         * Two routes of the same method and pattern are refused: the second one could never answer. They are the
+         * same when their patterns, with the prefix of the groups applied, match exactly the same paths: the same text,
+         * a trailing slash apart, or the same text with a {@code {param}} named otherwise ({@code /users/{id}} and
+         * {@code /users/{userId}}). A route of another method, a {@code HEAD} route next to a {@code GET} one, routes
+         * that only overlap ({@code /users/me} and {@code /users/{id}}, a wildcard and a literal) and mounts are not
+         * duplicates.
+         *
+         * @return the router
+         * @throws IllegalStateException if two routes have the same method and pattern; the message names every
+         *     duplicate, with its method, its pattern and where it was registered
+         */
         Router build();
     }
 }

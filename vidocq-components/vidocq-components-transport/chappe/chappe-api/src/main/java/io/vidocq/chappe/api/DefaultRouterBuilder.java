@@ -42,7 +42,20 @@ import io.vidocq.chappe.api.internal.PathNormalization;
  */
 final class DefaultRouterBuilder implements Router.Builder {
 
-    private record Route(HttpMethod method, String pattern, Handler handler, Scope scope) {}
+    /**
+     * A route as registered: {@code pattern} is the whole pattern, the prefix of the groups included; {@code prefix}
+     * is that group prefix alone, kept to say where a refused duplicate was registered.
+     */
+    private record Route(HttpMethod method, String pattern, String prefix, Handler handler, Scope scope) {
+
+        /** What an error message says of this registration: its method, its whole pattern and where it was added. */
+        String describe() {
+            String where = prefix.isEmpty()
+                    ? "at the root"
+                    : "in group \"" + prefix + "\" as " + pattern.substring(prefix.length());
+            return method + " " + pattern + " (registered " + where + ")";
+        }
+    }
 
     private record Mount(String prefix, Handler handler, Scope scope, boolean stripPrefix) {}
 
@@ -177,7 +190,7 @@ final class DefaultRouterBuilder implements Router.Builder {
     @Override
     public Router.Builder route(HttpMethod method, String pattern, Handler handler) {
         checkOpen();
-        routes.add(new Route(method, prefix + pattern, handler, scope));
+        routes.add(new Route(method, prefix + pattern, prefix, handler, scope));
         return this;
     }
 
@@ -243,8 +256,13 @@ final class DefaultRouterBuilder implements Router.Builder {
         // Each route and mount gets the filters of its scope as they stand now, whatever the order of the calls.
         var snapshot = routes.stream()
                 .map(r -> new Route(
-                        r.method(), r.pattern(), r.handler(), r.scope().frozen()))
+                        r.method(),
+                        r.pattern(),
+                        r.prefix(),
+                        r.handler(),
+                        r.scope().frozen()))
                 .toList();
+        refuseDuplicates(snapshot);
         var mountSnapshot = mounts.stream()
                 .map(m -> new Mount(m.prefix(), m.handler(), m.scope().frozen(), m.stripPrefix()))
                 .toList();
@@ -259,12 +277,54 @@ final class DefaultRouterBuilder implements Router.Builder {
             if (isStaticPattern(normPattern)) {
                 staticByPath
                         .computeIfAbsent(normPattern, _ -> new EnumMap<>(HttpMethod.class))
-                        .putIfAbsent(r.method(), r); // first match wins, consistent with linear scan
+                        .put(r.method(), r); // no duplicate: refuseDuplicates ran above
             } else {
                 dynamicRoutes.add(r);
             }
         }
         return new CompiledRouter(Map.copyOf(staticByPath), List.copyOf(dynamicRoutes), mountSnapshot, fallback);
+    }
+
+    /**
+     * Refuses two routes of the same method and pattern: the second one would never answer. They are the same when
+     * their {@linkplain #duplicateKey patterns} match exactly the same paths, so {@code /users/{id}} and
+     * {@code /users/{userId}} are one route, and {@code /users} and {@code /users/} too. Every duplicate is reported
+     * in one message, so that a configuration with several mistakes shows them all. Routes that merely overlap
+     * ({@code /users/me} and {@code /users/{id}}, a wildcard and a literal) are not duplicates, and neither are mounts.
+     */
+    private static void refuseDuplicates(List<Route> routes) {
+        var first = new HashMap<String, Route>();
+        var refusals = new ArrayList<String>();
+        for (var route : routes) {
+            var earlier = first.putIfAbsent(route.method() + " " + duplicateKey(route.pattern()), route);
+            if (earlier != null) {
+                refusals.add("  " + route.describe() + " repeats " + earlier.describe());
+            }
+        }
+        if (!refusals.isEmpty()) {
+            throw new IllegalStateException("Two routes of the same method and pattern: the second one would never be"
+                    + " reached. Remove it, give it another pattern or method, or serve both from one route:\n"
+                    + String.join("\n", refusals));
+        }
+    }
+
+    /**
+     * The pattern as the router matches it: the trailing slash dropped, and every {@code {name}} segment standing for
+     * any one segment whatever its name. A pattern ending in {@code /*} is compared as written, as the matching does
+     * not read the segments of a wildcard pattern.
+     */
+    private static String duplicateKey(String pattern) {
+        String normalized = normalize(pattern);
+        if (normalized.endsWith("/*") || normalized.indexOf('{') < 0) {
+            return normalized;
+        }
+        var segments = normalized.split("/", -1);
+        for (int i = 0; i < segments.length; i++) {
+            if (segments[i].startsWith("{") && segments[i].endsWith("}")) {
+                segments[i] = "{}";
+            }
+        }
+        return String.join("/", segments);
     }
 
     /**

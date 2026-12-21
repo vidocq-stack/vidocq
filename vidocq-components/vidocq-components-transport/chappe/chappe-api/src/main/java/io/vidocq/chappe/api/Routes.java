@@ -32,8 +32,9 @@ package io.vidocq.chappe.api;
  *     .build();
  * }</pre>
  * The routes are plain routes and mounts of the builder they are added to: the same matching, the same order (the
- * first route registered for a method and a path answers), the same filters. A route that hands the exchange over to
- * its protocol answers a {@link Takeover}.
+ * first route that matches answers), the same filters, and the same check: {@link Router.Builder#build()} refuses a
+ * method and a pattern registered twice, a route of these routes and a route of the builder included. A route that
+ * hands the exchange over to its protocol answers a {@link Takeover}.
  */
 @FunctionalInterface
 public interface Routes {

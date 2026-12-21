@@ -43,7 +43,7 @@ import io.vidocq.chappe.api.Routes;
  *   <li>{@code 403 Forbidden} for an origin the policy refuses, logged at {@code WARNING}.</li>
  * </ul>
  * The route is a {@code GET} route of the builder it is added to: its filters apply, a filter that adds a header puts
- * it on the {@code 101}, and the first route registered for {@code GET} and a path answers.
+ * it on the {@code 101}, and {@code Router.Builder#build()} refuses another {@code GET} route of the same pattern.
  */
 public final class WebSocketRoutes {
 

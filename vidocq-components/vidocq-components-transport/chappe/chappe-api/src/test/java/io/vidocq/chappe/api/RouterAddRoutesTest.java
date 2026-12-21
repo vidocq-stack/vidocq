@@ -23,7 +23,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -32,7 +31,7 @@ import org.junit.jupiter.api.Test;
  * {@link Router.Builder#add(Routes)}, the extension point of the protocol modules: the routes it adds are routes of
  * the builder, in a group of their own with no prefix of its own. They get the builder's filters, those added before
  * and after them, the prefix of the group they are added in; a filter they add guards them alone; they cannot set the
- * router's fallback; and the first route registered for a method and a path answers, theirs or not.
+ * router's fallback; and a route of a method and a path the builder already has, theirs or not, is refused at build.
  */
 class RouterAddRoutesTest {
 
@@ -90,18 +89,10 @@ class RouterAddRoutesTest {
     }
 
     @Test
-    void theFirstRouteOfAMethodAndAPathAnswers() throws Exception {
-        Handler first = _ -> Response.ok("first");
-        var router = Router.builder().get("/x", first).add(r -> r.get("/x", OK)).build();
+    void aRouteOfAMethodAndAPathTheBuilderHasIsRefusedAtBuild() {
+        var builder = Router.builder().get("/x", OK).add(r -> r.get("/x", OK));
 
-        assertEquals(
-                "first",
-                new String(
-                        router.handle(new PathRequest(HttpMethod.GET, "/x"))
-                                .body()
-                                .asInputStream()
-                                .readAllBytes(),
-                        StandardCharsets.UTF_8));
+        assertThrows(IllegalStateException.class, builder::build);
     }
 
     private static int status(Router router, HttpMethod method, String path) throws Exception {

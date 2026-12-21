@@ -21,6 +21,7 @@ package io.vidocq.runtime.extensions.essentials.chappe;
 
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Response;
+import io.vidocq.chappe.websocket.WebSocketHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -70,6 +71,25 @@ class ChappeMountPointTest {
         mp.mount(ChappeListener.DEFAULT, "/d", _ -> Response.ok("d"));
         assertNotNull(mp.buildRouter("admin"));
         assertNotNull(mp.buildRouter(ChappeListener.DEFAULT));
+    }
+
+    @Test
+    void twoWebSocketEndpointsOfOnePatternOnAListenerRefuseTheStart() {
+        mp.webSocket(ChappeListener.DEFAULT, "/ws/{room}", new WebSocketHandler() {});
+        mp.webSocket(ChappeListener.DEFAULT, "/ws/{pin}", new WebSocketHandler() {});
+
+        var e = assertThrows(IllegalStateException.class, () -> mp.buildRouter(ChappeListener.DEFAULT));
+
+        assertTrue(e.getMessage().contains("GET /ws/{pin}"), e.getMessage());
+    }
+
+    @Test
+    void theSameWebSocketPatternOnTwoListenersIsAccepted() {
+        mp.webSocket(ChappeListener.DEFAULT, "/ws", new WebSocketHandler() {});
+        mp.webSocket("admin", "/ws", new WebSocketHandler() {});
+
+        assertNotNull(mp.buildRouter(ChappeListener.DEFAULT));
+        assertNotNull(mp.buildRouter("admin"));
     }
 
     @Test

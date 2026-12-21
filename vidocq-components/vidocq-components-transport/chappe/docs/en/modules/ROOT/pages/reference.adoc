@@ -367,10 +367,38 @@ Behavior:
 
 * automatic `405 Method Not Allowed` with the `Allow` header when the path matches but not the method.
 * trailing slash transparent: `/users` and `/users/` map to the same route.
+* two routes of the same method and pattern are refused by `build()` <<router-duplicate-routes>> [.tag-new]#NEW#: the second could never answer.
 * percent-decoding on path params: `/users/John%20Doe` → `pathParams().get("id") = "John Doe"`.
 * a pattern is matched on the routing key of the path (see <<router-normalized-path>>): its literal segments are compared with the key's as plain strings, the escapes the key keeps included (RFC 3986 §6.2.1), so `/caf%c3%a9` does not match a route `/caf%C3%A9`, while `/%61dmin` matches a route `/admin`, an escaped unreserved character being decoded in the key. The path is split first, and a captured segment decoded afterwards (RFC 3986 §2.4). The captured segments are decoded only once the whole pattern matched and the route is chosen [.tag-new]#NEW#: a malformed escape in one of them (`/%zz/edit` for `/{a}/edit`) is answered `400 Bad Request` without running the handler, while a path that pattern does not match (`/%zz/view`) goes on to the later routes, the mounts and the 404, where it was answered `400` before (BUG-20261216-13).
 * `queryParams()` decodes the query string as the WHATWG URL Standard decodes `application/x-www-form-urlencoded` [.tag-new]#NEW#: `+` is a space, `%` and two hex digits a byte, the bytes read as UTF-8 (U+FFFD for a sequence that is not), and a `%` that does not start such an escape stays as it is (`?a=%zz` gives `%zz`, `?a=%4` gives `%4`). It threw on a malformed escape, and a handler that read the query was answered `500` (BUG-20261216-13).
 * a filter guards every route and mount of the builder it is added to, and those of the groups inside it, whatever the order of the calls [.tag-new]#NEW#: `group("/admin", a -> a.get("/users", list).filter(requireAdmin))` guards `/admin/users` as `a.filter(requireAdmin).get("/users", list)` does, a filter of a group stays out of the routes outside it, and a root filter added after a mount guards that mount. The filters nest by scope, the root builder's outermost, then the enclosing groups', then the route's own group, each builder's in the order they were added; a filter added more than once (in a group and at the root, for instance) runs once, at its outermost place. A filter added after `build()` leaves the router already built as it is. The builder a `group(...)` hands out throws `IllegalStateException` on `notFound`, which only the root builder sets, and on `route`, `mount`, `filter` and `group` once `group(...)` has returned. Up to 0.5.x, a filter added to a group after its routes, or to the root after a mount, was dropped for them without a message, so an authentication filter written last left them open; a root filter added after a route wrapped that route outside the filters added before it (BUG-20261219-44).
+
+[#router-duplicate-routes]
+==== Two routes of one method and pattern are refused [.tag-new]#NEW#
+
+`build()` throws `IllegalStateException` when two routes have the same method and the same pattern: the router answers with the first route that matches, so the second would never be reached, and nothing said so. The message names every pair of duplicates, each registration with its method, its whole pattern, and where it was added (at the root, or in which group and under which local pattern), so that all the mistakes of a configuration show at once.
+
+Two routes are the same when their method is the same and their patterns, once the prefix of the groups is applied, match exactly the same paths:
+
+[cols="3,1,3",options="header"]
+|===
+| Registrations | Same route? | Why
+| `get("/users", a)` and `get("/users", b)` | yes | same method, same pattern
+| `get("/users", a)` and `get("/users/", b)` | yes | the trailing slash is transparent
+| `get("/users/{id}", a)` and `get("/users/{userId}", b)` | yes | the name of a parameter does not change the paths it matches
+| `get("/api/users", a)` and `group("/api", g -> g.get("/users", b))` | yes | the prefix of the group is part of the pattern
+| `add(routes)` that registers `get("/users", a)`, and `get("/users", b)` | yes | an added set of routes is routed as the routes of the builder
+| `get("/users", a)` and `post("/users", b)` | no | another method
+| `get("/x", a)` and `head("/x", b)` | no | a `HEAD` route is kept: it answers `HEAD` where GET alone would have
+| `get("/users/me", a)` and `get("/users/{id}", b)` | no | the routes overlap, the first that matches answers, as before
+| `get("/files/*", a)` and `get("/files/readme", b)` | no | a wildcard and a literal overlap, they are not the same pattern
+|===
+
+Only identical keys are refused: Chappe does not look for overlaps. A pattern that ends in `/*` is compared as written. Mounts are not routes and are not checked: the first mount whose prefix matches answers, as before.
+
+A protocol that serves two variants on one path registers once. `GrpcRoutes.grpcAndGrpcWeb(path, handler)` is one `POST` route that picks gRPC or gRPC-Web from the `content-type`; `GrpcRoutes.grpc(path, handler)` followed by `GrpcRoutes.grpcWeb(path, handler)` on the same path are two `POST` routes of one pattern, and `build()` refuses them.
+
+Behaviour change:: Up to 0.5.0 the second route of a method and a pattern was accepted and never reached. A router that registers one now fails at `build()`: remove the second route, or give it another method or pattern. In a Vidocq application, two `http.mount.<name>` of `type = websocket` with the same path on one listener register two `GET` routes of one pattern, and the start fails with the same message.
 
 [#router-normalized-path]
 ==== The path the router matches [.tag-new]#NEW#
@@ -560,7 +588,7 @@ Router.builder()
 
 `add(routes)` is `group("", routes::addTo)`: the contributor gets the builder of a group with no prefix of its own, and the rules of a group apply (see the filters above):
 
-* the routes are matched as the ones registered directly: the same path rules, the `405` with `Allow`, the automatic `HEAD`, and the first route registered for a method and a path answers, a contributed one or not;
+* the routes are matched as the ones registered directly: the same path rules, the `405` with `Allow`, the automatic `HEAD`, and a route of a method and a path the builder already has is refused at `build()`, a contributed one or not (<<router-duplicate-routes>>);
 * the prefix of the group `add` is called in applies to them;
 * the filters of the builder `add` is called on guard them, those added before the call and after it;
 * a filter the contributor adds guards its own routes only: a module cannot filter the application's routes;
