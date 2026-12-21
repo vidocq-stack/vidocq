@@ -23,6 +23,7 @@ import io.vidocq.runtime.extensions.essentials.chappe.ChappeEngineExtension;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeListener;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeMountPoint;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeServerBootstrap;
+import io.vidocq.runtime.extensions.essentials.chappe.spi.MountConfig;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.vauban.core.container.VaubanContainer;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -106,6 +107,9 @@ class ChappeApplicationTest {
         new ChappeEngineExtension().configure(context.config());
         cassini.configure(context.config());
         cassini.onStart(context);
+        // What ChappeMountConfigExtension does of vidocq.http.mount.declared.type=restful
+        ChappeMountPoint.instance().mount("/declared", new CassiniMountHandlerProvider().create(
+                new MountConfig("declared", "/declared", ChappeListener.DEFAULT, 0, context.config(), context)));
         servers.onStart(context);
         port = ChappeMountPoint.instance().boundPort(ChappeListener.DEFAULT).orElseThrow();
     }
@@ -126,6 +130,22 @@ class ChappeApplicationTest {
     @Test
     void aResourceTheApplicationDoesNotListIsNotServed() throws IOException {
         assertEquals(404, status("/api/unlisted", SECRET));
+    }
+
+    /**
+     * vidocq-security-scans#349 (F302): a declarative {@code restful} mount reads the {@code Application} as the
+     * automatic mount does. It built its stack from the beans alone: the filter the {@code Application} lists did not
+     * run on it, and the beans it leaves out were served.
+     */
+    @Test
+    void aDeclarativeMountRunsTheFilterTheApplicationLists() throws IOException {
+        assertEquals(401, status("/declared/listed", null), "without the token");
+        assertEquals(200, status("/declared/listed", SECRET), "with the token");
+    }
+
+    @Test
+    void aDeclarativeMountDoesNotServeAResourceTheApplicationLeavesOut() throws IOException {
+        assertEquals(404, status("/declared/unlisted", SECRET));
     }
 
     private int status(String path, String token) throws IOException {

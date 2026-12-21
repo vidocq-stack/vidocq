@@ -35,6 +35,24 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   m2e (Eclipse, VS Code) runs it after each incremental build. A start whose application module still lacks them warns
   with `VIDOCQ-GEN-004`, naming the directives. The `opens` stay in the examples and in `extension add` until a launch
   from IntelliJ IDEA, Eclipse and VS Code is checked without them (Vidocq/vidocq#1241).
+## BUG-20261221-54 — A declarative restful mount read no Application: a filter it lists did not run
+
+- **Date**: 2026-12-21
+- **Status**: FIXED (`fix/runtime-declarative-mount-application`)
+- **Module**: `vidocq-runtime-cassini-rest-extension` (`CassiniMountHandlerProvider`)
+- **Symptom**: with a declarative mount (`vidocq.http.mount.<name>.type=restful`), the automatic REST mount is not made,
+  and the declarative mount built its Cassini stack from the bean provider alone. The `Application` of the
+  `@ApplicationPath`, which the automatic mount hands to the stack since BUG-20261218-03, was never read: a filter
+  it lists in `getClasses()` or `getSingletons()` without `@Provider` (an authentication or API-key filter) did not run
+  on the mount, its features and properties were not applied, and every `@Path` bean was served
+  (vidocq-security-scans#349, F302).
+- **Minimal repro**: `ChappeApplicationTest.aDeclarativeMountRunsTheFilterTheApplicationLists` and
+  `aDeclarativeMountDoesNotServeAResourceTheApplicationLeavesOut`: `GET /declared/listed` without the token answered
+  `200` instead of `401`, an unlisted bean `200` instead of `404`.
+- **Cause**: BUG-20261218-03 left the declarative mounts "unchanged".
+- **Fix**: the declarative mount takes the `Application` the automatic mount takes (`ApplicationPaths.mountedApplication`:
+  made by its descriptor, else its bean; the start stops when it cannot be made, or when several are there and one
+  lists) and hands it to the stack, within the packages of the mount (maintainer decision on the issue).
 
 ## BUG-20261221-48 — `vidocq update` installed the downloaded CLI archive without checking it
 

@@ -239,7 +239,10 @@ vidocq.http.mount.ops.strip-prefix=false
 vidocq.http.mount.ops.exclude-packages=com.example.api
 ----
 
-*What it does not cover.* The `@ApplicationPath` of the application: a declarative mount does not read it.
+[[declarative-application]]
+A declarative mount serves the `Application` of the application as the automatic mount does [.tag-new]#NEW#: what its `getClasses()` and `getSingletons()` list, within the packages of the mount, and the providers, features and properties it brings (<<chappe-application,The `Application` on Chappe>>); one that lists nothing gets every bean of the packages. Up to 0.5.0 a declarative mount read no `Application`: a filter it listed without `@Provider` did not run on the mount, and the beans it left out were served (BUG-20261221-54).
+
+*What it does not cover.* The `@ApplicationPath` of the application: a declarative mount does not read it; its prefix is its `path`.
 ====
 
 [#vidocq-related-keys]

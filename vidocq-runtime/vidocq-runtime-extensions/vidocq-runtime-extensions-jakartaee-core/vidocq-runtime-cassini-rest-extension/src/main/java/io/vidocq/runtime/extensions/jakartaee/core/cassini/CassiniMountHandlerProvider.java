@@ -33,6 +33,7 @@ import io.vidocq.runtime.extensions.jakartaee.core.cassini.live.RestMount;
 import io.vidocq.runtime.extensions.jakartaee.core.cassini.live.RestMounts;
 import io.vidocq.vauban.core.container.VaubanContainer;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.core.Application;
 import jakarta.ws.rs.ext.Provider;
 
 import java.util.ArrayList;
@@ -136,9 +137,14 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
         ignoredOptInNotice(cfg.name(), mode, outsideServletSecurity)
                 .ifPresent(notice -> LOG.log(System.Logger.Level.WARNING, notice));
 
-        CassiniStack stack = CassiniStack.builder()
-                .beanProvider(beanProvider)
-                .build();
+        // The Application of the @ApplicationPath, as the automatic mount reads it: the stack serves what it lists,
+        // its providers, features and properties. Built from the beans alone, a declarative mount ran no filter the
+        // Application listed and served the beans it left out (vidocq-security-scans#349, F302).
+        Application application = ApplicationPaths.mountedApplication(Thread.currentThread().getContextClassLoader(),
+                container.getBeanManager());
+        CassiniStack.Builder builder = CassiniStack.builder().beanProvider(beanProvider);
+        if (application != null) builder.application(application);
+        CassiniStack stack = builder.build();
         // Chappe strips the prefix unless strip-prefix=false (ChappeMountConfigExtension reads the same key).
         boolean stripPrefix = cfg.property("strip-prefix", Boolean.class, true);
         RestMounts.register(RestMount.of(cfg.name(), cfg.listener(), cfg.prefix(), stripPrefix,
