@@ -29,7 +29,7 @@ module io.vidocq.runtime.extensions.jakartaee.web.noether.persistence {
     requires transitive jakarta.persistence;
     requires io.vidocq.vauban.core;
     requires io.vidocq.vauban.naming;
-    requires io.vidocq.noether.jpa.core;
+    requires transitive io.vidocq.noether.jpa.core;
     requires io.vidocq.noether.jpa.cdi;
     requires io.vidocq.runtime.extensions.jakartaee.web.noether.persistence.units;
     requires io.vidocq.mansart.transactions.jdbc;
