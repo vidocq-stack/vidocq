@@ -55,8 +55,12 @@ class ExtensionReExportsTest {
 
     /** The Vidocq modules an application of each extension used to require, by the extension's folder. */
     private static final Map<String, Set<String>> BROUGHT = Map.of(
+            "vidocq-runtime-extensions-jakartaee-core/vidocq-runtime-cassini-rest-extension",
+            Set.of("io.vidocq.cassini.api"),
             "vidocq-runtime-extensions-jakartaee-web/vidocq-runtime-noether-persistence-extension",
             Set.of("io.vidocq.noether.jpa.core"));
+
+    private static final Pattern COMMA = Pattern.compile(",");
 
     @Test
     void anExtensionReExportsTheModulesItsApplicationNoLongerRequires() {
@@ -80,7 +84,7 @@ class ExtensionReExportsTest {
                 properties.load(in);
             }
             Set<String> asked = new TreeSet<>();
-            for (String module : properties.getProperty("module-info.requires", "").split(",")) {
+            for (String module : COMMA.split(properties.getProperty("module-info.requires", ""))) {
                 if (!module.isBlank()) {
                     asked.add(module.strip());
                 }

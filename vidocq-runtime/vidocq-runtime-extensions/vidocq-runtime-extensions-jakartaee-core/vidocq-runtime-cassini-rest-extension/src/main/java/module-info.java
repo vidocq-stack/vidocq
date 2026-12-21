@@ -25,7 +25,9 @@ module io.vidocq.runtime.extensions.jakartaee.core.cassini {
     requires io.vidocq.runtime.extensions.essentials.chappe;
     requires io.vidocq.vauban.core;
 
-    requires io.vidocq.cassini.api;
+    // Re-exported: the application and the sources Cassini generates read the API through this module
+    // (Vidocq/vidocq#1241); it brings jakarta.ws.rs with it.
+    requires transitive io.vidocq.cassini.api;
     // The application's generated JSON-B bindings implement io.vidocq.champollion.jsonb.spi.JsonbBinding: an
     // application that requires this module reads Champollion's SPI.
     requires transitive io.vidocq.champollion.jsonb;
