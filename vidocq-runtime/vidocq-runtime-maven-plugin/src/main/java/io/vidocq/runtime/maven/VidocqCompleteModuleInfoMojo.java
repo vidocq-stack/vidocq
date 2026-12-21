@@ -132,7 +132,8 @@ public class VidocqCompleteModuleInfoMojo extends AbstractMojo {
         }
         try (InputStream in = Files.newInputStream(moduleInfo.toPath())) {
             ModuleDescriptor descriptor = ModuleDescriptor.read(in);
-            List<Requirement> missing = new ArrayList<>(ModuleInfoRequirements.missing(descriptor, required));
+            List<Requirement> missing = new ArrayList<>(ModuleInfoRequirements.missing(descriptor, required,
+                    ProjectModuleFinder.of(VidocqCheckModuleInfoMojo.dependencyJars(project))));
             missing.addAll(reflectedRequirements(descriptor, ReflectedPackages.of(outputDirectory.toPath())));
             return missing;
         } catch (IOException e) {

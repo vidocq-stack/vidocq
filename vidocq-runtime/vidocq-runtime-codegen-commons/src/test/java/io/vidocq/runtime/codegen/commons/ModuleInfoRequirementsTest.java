@@ -34,9 +34,13 @@ import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -146,6 +150,101 @@ class ModuleInfoRequirementsTest {
 
         assertEquals(1, unmet.size(), "a static declaration must not satisfy a plain requirement");
         assertEquals("requires jakarta.ws.rs;", unmet.get(0).directive());
+    }
+
+    // --- directives an extension re-exports with `requires transitive` (Vidocq/vidocq#1241) ---
+
+    private static Function<String, Optional<ModuleDescriptor>> finder(ModuleDescriptor... known) {
+        Map<String, ModuleDescriptor> byName = new HashMap<>();
+        for (ModuleDescriptor d : known) {
+            byName.put(d.name(), d);
+        }
+        return name -> Optional.ofNullable(byName.get(name));
+    }
+
+    private static ModuleDescriptor module(String name, String transitive, String... plain) {
+        ModuleDescriptor.Builder builder = ModuleDescriptor.newModule(name);
+        if (transitive != null) {
+            builder.requires(Set.of(ModuleDescriptor.Requires.Modifier.TRANSITIVE), transitive);
+        }
+        for (String other : plain) {
+            builder.requires(other);
+        }
+        return builder.build();
+    }
+
+    @Test
+    void aPlainRequirementIsSatisfiedByATransitiveReExportOfADeclaredModule() {
+        ModuleDescriptor extension = module("io.ext", "io.api");
+        ModuleDescriptor app = ModuleDescriptor.newModule("io.app").requires("io.ext").build();
+
+        assertTrue(ModuleInfoRequirements
+                .missing(app, List.of(Requirement.requires("io.api", "x")), finder(extension))
+                .isEmpty());
+    }
+
+    @Test
+    void aTransitiveReExportIsFollowedThroughAChainOfTransitiveRequires() {
+        ModuleDescriptor extension = module("io.ext", "io.mid");
+        ModuleDescriptor mid = module("io.mid", "io.api");
+        ModuleDescriptor app = ModuleDescriptor.newModule("io.app").requires("io.ext").build();
+
+        assertTrue(ModuleInfoRequirements
+                .missing(app, List.of(Requirement.requires("io.api", "x")), finder(extension, mid))
+                .isEmpty());
+    }
+
+    @Test
+    void aPlainRequiresOfTheExtensionDoesNotReExport() {
+        // `requires io.api` (not transitive) in the extension: the application does not read io.api through it.
+        ModuleDescriptor extension = module("io.ext", null, "io.api");
+        ModuleDescriptor app = ModuleDescriptor.newModule("io.app").requires("io.ext").build();
+
+        List<Requirement> unmet = ModuleInfoRequirements
+                .missing(app, List.of(Requirement.requires("io.api", "x")), finder(extension));
+
+        assertEquals(List.of("requires io.api;"), unmet.stream().map(Requirement::directive).toList());
+    }
+
+    @Test
+    void aModuleTheFinderDoesNotKnowReExportsNothing() {
+        ModuleDescriptor app = ModuleDescriptor.newModule("io.app").requires("io.ext").build();
+
+        assertEquals(1, ModuleInfoRequirements
+                .missing(app, List.of(Requirement.requires("io.api", "x")), finder()).size());
+    }
+
+    @Test
+    void aStaticDeclarationOfTheExtensionOnlySatisfiesAStaticRequirement() {
+        // `requires static io.ext` is compile-time only: what it re-exports is absent at run time (BUG-20261107-03).
+        ModuleDescriptor extension = module("io.ext", "io.api");
+        ModuleDescriptor app = ModuleDescriptor.newModule("io.app")
+                .requires(Set.of(ModuleDescriptor.Requires.Modifier.STATIC), "io.ext").build();
+
+        assertEquals(1, ModuleInfoRequirements
+                .missing(app, List.of(Requirement.requires("io.api", "x")), finder(extension)).size(),
+                "a plain requirement stays unmet");
+        assertTrue(ModuleInfoRequirements
+                .missing(app, List.of(Requirement.requiresStatic("io.api", "x")), finder(extension)).isEmpty());
+    }
+
+    @Test
+    void aTransitiveReExportNeverSatisfiesAnOpens() {
+        ModuleDescriptor extension = module("io.ext", "io.api");
+        ModuleDescriptor app = ModuleDescriptor.newModule("io.app").requires("io.ext").build();
+
+        assertEquals(1, ModuleInfoRequirements
+                .missing(app, List.of(Requirement.opens("db.migration", "x")), finder(extension)).size());
+    }
+
+    @Test
+    void aCycleOfTransitiveRequiresDoesNotLoop() {
+        ModuleDescriptor a = module("io.a", "io.b");
+        ModuleDescriptor b = module("io.b", "io.a");
+        ModuleDescriptor app = ModuleDescriptor.newModule("io.app").requires("io.a").build();
+
+        assertEquals(1, ModuleInfoRequirements
+                .missing(app, List.of(Requirement.requires("io.api", "x")), finder(a, b)).size());
     }
 
     @Test

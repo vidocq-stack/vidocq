@@ -53,9 +53,9 @@ import java.util.function.Consumer;
  * <p>These are the dependency-driven directives — e.g. {@code opens db.migration} (VDSMLT
  * scans classpath migrations) — that compile fine on the classpath/TCK but break only on the module
  * path (a real {@code docker compose up} / jlink boot). A missing directive fails the build with the
- * exact, copy-pasteable fix. Only {@code opens} is enforced: it is never inherited, whereas a
- * {@code requires} may be satisfied transitively and cannot be checked from declared directives
- * alone.</p>
+ * exact, copy-pasteable fix. An {@code opens} is never inherited. A {@code requires} also counts when a
+ * module the application requires re-exports it with {@code requires transitive} (Vidocq/vidocq#1241): the goal reads
+ * the descriptors of the dependency jars.</p>
  *
  * <p>It also reads the compiled classes for the packages a runtime module reaches by reflection — the
  * entities (Jakarta Data) without a model Mansart generated at build time, and the types a REST resource or provider takes or returns, with the types their fields
@@ -124,7 +124,8 @@ public class VidocqCheckModuleInfoMojo extends AbstractMojo {
             return;
         }
         ModuleDescriptor descriptor = read(moduleInfo);
-        List<Requirement> missing = required.isEmpty() ? List.of() : ModuleInfoRequirements.missing(descriptor, required);
+        List<Requirement> missing = required.isEmpty() ? List.of()
+                : ModuleInfoRequirements.missing(descriptor, required, ProjectModuleFinder.of(dependencyJars(project)));
         ReflectedPackages.Reached reached = reflectedPackages();
         List<String> unopened = ReflectedPackages.missing(descriptor, reached);
         if (!unopened.isEmpty() && underDev(session.getGoals(), dev)) {
@@ -223,6 +224,12 @@ public class VidocqCheckModuleInfoMojo extends AbstractMojo {
                 + "Add a module-info.java declaring:");
         required.forEach(r -> issues.add("    " + render(r)));
         return issues;
+    }
+
+    /** The jars of the project's resolved dependencies: where the modules the application requires are found. */
+    static List<java.nio.file.Path> dependencyJars(MavenProject project) {
+        return project.getArtifacts().stream().map(org.apache.maven.artifact.Artifact::getFile)
+                .filter(java.util.Objects::nonNull).map(File::toPath).toList();
     }
 
     private static ModuleDescriptor read(File moduleInfo) throws MojoFailureException {

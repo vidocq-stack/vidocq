@@ -26,14 +26,18 @@ import javax.lang.model.element.ModuleElement.OpensDirective;
 import javax.lang.model.element.ModuleElement.RequiresDirective;
 import javax.tools.Diagnostic;
 import java.lang.module.ModuleDescriptor;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -123,14 +127,41 @@ public final class ModuleInfoRequirements {
      * rather than a {@code ModuleElement}. An {@code open} module satisfies every {@code opens}.
      */
     public static List<Requirement> missing(ModuleDescriptor descriptor, Collection<Requirement> required) {
+        return missing(descriptor, required, name -> Optional.empty());
+    }
+
+    /**
+     * {@link #missing(ModuleDescriptor, Collection)}, where a {@code requires} also counts when a module the
+     * descriptor requires re-exports it with {@code requires transitive}: an extension that brings its API modules
+     * that way spares the application a line per module (Vidocq/vidocq#1241). The re-exports of a plain
+     * {@code requires} are followed through chains of {@code requires transitive}; those of a {@code requires static}
+     * only satisfy a {@code requires static} requirement, since that module is absent at run time. An {@code opens}
+     * is never inherited.
+     *
+     * @param moduleFinder the descriptor of a module by name, empty when unknown (such a module re-exports nothing)
+     */
+    public static List<Requirement> missing(ModuleDescriptor descriptor, Collection<Requirement> required,
+                                            Function<String, Optional<ModuleDescriptor>> moduleFinder) {
         Objects.requireNonNull(descriptor, "descriptor");
-        Set<String> requiresDeclared = descriptor.requires().stream()
-                .map(ModuleDescriptor.Requires::name)
-                .collect(Collectors.toSet());
-        Set<String> requiresStaticDeclared = descriptor.requires().stream()
-                .filter(r -> r.modifiers().contains(ModuleDescriptor.Requires.Modifier.STATIC))
-                .map(ModuleDescriptor.Requires::name)
-                .collect(Collectors.toSet());
+        Objects.requireNonNull(moduleFinder, "moduleFinder");
+        Set<String> plain = new HashSet<>();
+        Set<String> requiresStaticDeclared = new HashSet<>();
+        for (ModuleDescriptor.Requires r : descriptor.requires()) {
+            if (r.modifiers().contains(ModuleDescriptor.Requires.Modifier.STATIC)) {
+                requiresStaticDeclared.add(r.name());
+            } else {
+                plain.add(r.name());
+            }
+        }
+        Set<String> requiresDeclared = new HashSet<>(plain);
+        requiresDeclared.addAll(requiresStaticDeclared);
+        // What the declared modules re-export: the strong set is read at run time too, the weak one at compile time only.
+        Set<String> reExportedByPlain = reExported(plain, moduleFinder);
+        Set<String> reExportedByStatic = reExported(requiresStaticDeclared, moduleFinder);
+        requiresDeclared.addAll(reExportedByPlain);
+        requiresDeclared.addAll(reExportedByStatic);
+        requiresStaticDeclared.addAll(reExportedByStatic);
+        requiresStaticDeclared.removeAll(reExportedByPlain);
         Map<String, Set<String>> opensDeclared = new HashMap<>();
         for (ModuleDescriptor.Opens o : descriptor.opens()) {
             opensDeclared.put(o.source(), o.isQualified() ? new HashSet<>(o.targets()) : Set.of());
@@ -147,6 +178,26 @@ public final class ModuleInfoRequirements {
             }
         }
         return unmet;
+    }
+
+    /** The modules {@code roots} re-export, following {@code requires transitive} only; a cycle stops the walk. */
+    private static Set<String> reExported(Set<String> roots, Function<String, Optional<ModuleDescriptor>> finder) {
+        Set<String> found = new HashSet<>();
+        Deque<String> pending = new ArrayDeque<>(roots);
+        Set<String> visited = new HashSet<>(roots);
+        while (!pending.isEmpty()) {
+            finder.apply(pending.pop()).ifPresent(module -> {
+                for (ModuleDescriptor.Requires r : module.requires()) {
+                    if (r.modifiers().contains(ModuleDescriptor.Requires.Modifier.TRANSITIVE)) {
+                        found.add(r.name());
+                        if (visited.add(r.name())) {
+                            pending.push(r.name());
+                        }
+                    }
+                }
+            });
+        }
+        return found;
     }
 
     private static boolean isSatisfied(Requirement r, Set<String> requiresDeclared,

@@ -89,6 +89,12 @@ asks for `requires jakarta.ws.rs` only when they refer to a package that module 
 classes cannot be read, every `requires` is asked for. A `requires static` does not satisfy a plain `requires`: the
 module would be absent at run time (BUG-20261107-03).
 
+**A `requires` an extension re-exports counts for the application (Vidocq/vidocq#1241).** An extension that declares
+`requires transitive <api module>` brings that module to every module that requires the extension, so the check reads the
+descriptors of the dependency jars and does not ask the application for a `requires` it already reads through the
+extension. The chain of `requires transitive` is followed. A `requires static` of the extension does not count for a plain
+requirement (the module is absent at run time, BUG-20261107-03), and an `opens` is never inherited.
+
 **An `opens <pkg>` applies only to a module that contains `<pkg>`.** You neither need, nor can
 legally, open a package you do not have. The plugin checks the module's output directory for the
 package before requiring it, so a module that merely *depends on* an extension (e.g. a library that depends on
