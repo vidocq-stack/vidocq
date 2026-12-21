@@ -5,6 +5,25 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261221-42 — Without `default` in `listeners`, the HTTPS listener bound every address whatever `http.host` said
+
+- **Date**: 2026-12-21
+- **Status**: FIXED on `fix/chappe-listener-hardening`
+- **Module**: `chappe-api` (`ServerSettings`), `vidocq-runtime-chappe-webserver-extension` (`ChappeServerBootstrap`)
+- **Symptom**: with `vidocq.chappe.listeners=internal` (a list without `default`), `vidocq.http.host=127.0.0.1`,
+  the TLS key material set and `vidocq.https.host` unset, the `https` listener bound `0.0.0.0:8443` and served every
+  mount of `default` to the network, while the operator had restricted the host to the loopback. Its start-up line
+  read `https://localhost:8443/`, which hid it.
+- **Minimal repro**: `TlsConfigurationTest.withoutTheDefaultListenerTheHttpsListenerStillBindsTheHttpHost`: the
+  host was `0.0.0.0`; `ChappeServerHttpsTest.withoutTheDefaultListenerTheHttpsListenerBindsTheHttpHost` in the
+  runtime.
+- **Cause**: `ServerSettings` took the host the HTTPS listener inherits from the placed `default` listener only, and
+  fell back to every address when the list did not name it; `http.host` was read nowhere else.
+- **Fix**: the inherited host is that of `default` (`listener.default.host` or its alias `http.host`), read whether
+  the list names it or not; `https.host` still wins. The start-up line of a listener bound to every address adds the
+  address it bound: `started on https://localhost:8443/ (bound to every address, 0.0.0.0:8443)`. Documented in
+  HTTPS (`vidocq.https.host`) and Configuration, "Several listeners".
+
 ## BUG-20261221-41 — HTTP/2 over plain HTTP (h2c with prior knowledge) could not be turned off
 
 - **Date**: 2026-12-21

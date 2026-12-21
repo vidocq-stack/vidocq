@@ -684,6 +684,47 @@ class TlsConfigurationTest {
         assertFalse(e.getMessage().contains("192.0.2.10"), e.getMessage());
     }
 
+    @Test
+    void withoutTheDefaultListenerTheHttpsListenerStillBindsTheHttpHost() {
+        // BUG-20261221-42: a list without 'default' left the HTTPS listener on every address.
+        Map<String, String> config = new HashMap<>(pem());
+        config.put("vidocq.chappe.listeners", "internal");
+        config.put("vidocq.chappe.listener.internal.port", "9000");
+        config.put("vidocq.http.host", "127.0.0.1");
+
+        assertEquals(
+                "127.0.0.1",
+                ServerSettings.read(TestConfig.of(config)).https().orElseThrow().host());
+    }
+
+    @Test
+    void withoutTheDefaultListenerTheHttpsListenerTakesTheLongFormOfTheDefaultHostToo() {
+        Map<String, String> config = new HashMap<>(pem());
+        config.put("vidocq.chappe.listeners", "internal");
+        config.put("vidocq.chappe.listener.internal.port", "9000");
+        config.put("vidocq.chappe.listener.default.host", "10.0.0.8");
+
+        assertEquals(
+                "10.0.0.8",
+                ServerSettings.read(TestConfig.of(config)).https().orElseThrow().host());
+    }
+
+    @Test
+    void theHttpsHostWinsOverTheHttpHostWithOrWithoutTheDefaultListener() {
+        Map<String, String> config = new HashMap<>(pem());
+        config.put("vidocq.http.host", "127.0.0.1");
+        config.put("vidocq.https.host", "10.0.0.9");
+
+        assertEquals(
+                "10.0.0.9",
+                ServerSettings.read(TestConfig.of(config)).https().orElseThrow().host());
+        config.put("vidocq.chappe.listeners", "internal");
+        config.put("vidocq.chappe.listener.internal.port", "9000");
+        assertEquals(
+                "10.0.0.9",
+                ServerSettings.read(TestConfig.of(config)).https().orElseThrow().host());
+    }
+
     private static Map<String, String> pem() {
         return pem(files.serverCert, files.serverKey);
     }

@@ -55,7 +55,7 @@ No dependency is added: the JDK does the TLS. A client that speaks HTTP/2 gets i
 
 | `vidocq.https.host`
 | the host of `default`
-| The address the HTTPS port listens on.
+| The address the HTTPS port listens on. Unset, it is `vidocq.http.host` (or `vidocq.chappe.listener.default.host`), whether `vidocq.chappe.listeners` lists `default` or not [.tag-new]#NEW#; `0.0.0.0` when neither is set. Up to this release, a list without `default` left the HTTPS port on every address whatever `vidocq.http.host` said.
 
 | `vidocq.tls.cert`
 | —

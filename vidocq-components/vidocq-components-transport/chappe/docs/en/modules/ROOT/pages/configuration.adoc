@@ -161,7 +161,7 @@ vidocq.chappe.listener.admin.port=9000
 
 | `vidocq.chappe.listener.<name>.host`
 | `0.0.0.0`
-| The address of the listener `<name>`. `vidocq.http.host` does not apply to it.
+| The address of the listener `<name>`. `vidocq.http.host` does not apply to it; it does apply to the `https` listener when `vidocq.https.host` is unset, even when the list leaves `default` out.
 |===
 
 [#listeners-explained%collapsible]
@@ -180,7 +180,8 @@ vidocq.chappe.listener.admin.port=9000
 
 * A listener without a port stops the start: `Missing port configuration for listener 'admin' (vidocq.chappe.listener.admin.port)`.
 * A listener with keys that the list does not name is ignored, without a message.
-* A list without `default` turns `default` off: with `vidocq.chappe.listeners=admin`, nothing answers on port 8080. When something is mounted on `default`, a `WARNING` says so [.tag-new]#NEW#: `vidocq.chappe.listeners does not list 'default': what is mounted on it is not served`.
+* A list without `default` turns `default` off: with `vidocq.chappe.listeners=admin`, nothing answers on port 8080. When something is mounted on `default`, a `WARNING` says so [.tag-new]#NEW#: `vidocq.chappe.listeners does not list 'default': what is mounted on it is not served`. With the key material of xref:https.adoc[HTTPS] set, the `https` listener still serves the mounts of `default`, and no warning is written: it binds `vidocq.https.host`, or else `vidocq.http.host` [.tag-new]#NEW#, or else every address.
+* The start-up line of a listener bound to every address says so [.tag-new]#NEW#: `Chappe listener 'https' started on https://localhost:8443/ (bound to every address, 0.0.0.0:8443)`. The URL is the one to open on the machine itself; the address in brackets is the one the listener bound, `[::]` on a machine where the JDK binds the IPv6 wildcard.
 * A mount on a listener the list does not name stops the start, before anything listens [.tag-new]#NEW#: `no listener is named 'nope', so what is mounted on it would never be served (vidocq.http.mount.ui.listener=nope). The listeners are: default, admin. Name one of them, or add 'nope' to vidocq.chappe.listeners, with its port in vidocq.chappe.listener.nope.port`. The same holds for `vidocq.rest.listener` and `vidocq.servlet.listener`.
 
 Behaviour change:: Up to 0.5.0, a mount on a listener the list does not name was served nowhere, without an error: every request was a `404`.

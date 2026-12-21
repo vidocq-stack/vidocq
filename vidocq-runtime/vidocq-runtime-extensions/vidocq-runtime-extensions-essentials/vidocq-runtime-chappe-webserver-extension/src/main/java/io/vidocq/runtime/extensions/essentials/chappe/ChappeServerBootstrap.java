@@ -325,7 +325,7 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
                     + " is taken, listening on port " + bound.getPort() + " instead");
         }
         LOG.log(options.quiet() ? System.Logger.Level.DEBUG : System.Logger.Level.INFO,
-                LISTENER + l.name() + "' started on " + ChappeListener.url(bound, l.tls()));
+                LISTENER + l.name() + "' started on " + ChappeListener.url(bound, l.tls()) + wildcard(bound));
 
         if (options.onBound() != null) {
             try {
@@ -335,6 +335,20 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
                         LISTENER + l.name() + "': its onBound callback failed", e);
             }
         }
+    }
+
+    /**
+     * What the start-up line adds for a listener bound to every address, {@code  (bound to every address,
+     * 0.0.0.0:8443)}, where its URL reads {@code localhost}; nothing for another address, which the URL shows
+     * (BUG-20261221-42).
+     */
+    private static String wildcard(InetSocketAddress bound) {
+        java.net.InetAddress address = bound.getAddress();
+        if (address == null || !address.isAnyLocalAddress()) {
+            return "";
+        }
+        String host = address instanceof java.net.Inet6Address ? "[::]" : address.getHostAddress();
+        return " (bound to every address, " + host + ":" + bound.getPort() + ")";
     }
 
     /**

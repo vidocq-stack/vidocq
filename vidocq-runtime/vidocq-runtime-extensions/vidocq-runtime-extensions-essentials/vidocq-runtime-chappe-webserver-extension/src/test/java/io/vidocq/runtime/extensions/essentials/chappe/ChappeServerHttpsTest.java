@@ -398,6 +398,38 @@ class ChappeServerHttpsTest {
     }
 
     @Test
+    void withoutTheDefaultListenerTheHttpsListenerBindsTheHttpHost() throws Exception {
+        // BUG-20261221-42: it bound every address, and its start-up line said localhost.
+        ChappeMountPoint.instance().router("internal").get("/who", ChappeServerHttpsTest::who);
+        Map<String, String> config = new HashMap<>();
+        config.put("vidocq.chappe.listeners", "internal");
+        config.put("vidocq.chappe.listener.internal.host", "127.0.0.1");
+        config.put("vidocq.chappe.listener.internal.port", "0");
+        config.put("vidocq.http.host", "127.0.0.1");
+        config.put("vidocq.https.port", "0");
+        config.put("vidocq.tls.cert", files.serverCert.toString());
+        config.put("vidocq.tls.key", files.serverKey.toString());
+        start(config);
+
+        assertEquals("127.0.0.1", bootstrap.boundAddresses().get("https").getAddress().getHostAddress());
+        assertEquals("anonymous", get(files.anonymousClient(), "https", "https").body());
+    }
+
+    @Test
+    void theStartupLineOfAListenerOnEveryAddressSaysSo() {
+        try (LogRecords logs = new LogRecords(ChappeServerBootstrap.class.getName())) {
+            start(Map.of("vidocq.chappe.listener.default.port", "0"));
+
+            int port = port(ChappeListener.DEFAULT);
+            // 0.0.0.0, or [::] on a dual-stack machine, where the JDK binds the IPv6 wildcard
+            String start = "Chappe listener 'default' started on http://localhost:" + port + "/ (bound to every address, ";
+            assertTrue(logs.messages(Level.INFO).stream().anyMatch(line -> line.equals(start + "0.0.0.0:" + port + ")")
+                            || line.equals(start + "[::]:" + port + ")")),
+                    logs.messages().toString());
+        }
+    }
+
+    @Test
     void noKeyMaterialStartsNoHttpsListener() {
         start(Map.of("vidocq.chappe.listener.default.host", "127.0.0.1", "vidocq.chappe.listener.default.port", "0"));
 

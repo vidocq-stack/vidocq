@@ -100,11 +100,9 @@ public final class ServerSettings {
         this.settings = settings;
         this.webSocketOrigins = webSocketOrigins(settings);
         List<TlsConfiguration.Placed> placed = placed(settings);
-        String httpHost = placed.stream()
-                .filter(listener -> ListenerSettings.DEFAULT.equals(listener.name()))
-                .map(TlsConfiguration.Placed::host)
-                .findFirst()
-                .orElse(DEFAULT_HOST);
+        // The host of default, read whether listeners names it or not: an https listener next to other listeners
+        // only binds where http.host says, not every address (BUG-20261221-42).
+        String httpHost = defaultHost(settings);
         TlsConfiguration.Https ofHttps =
                 TlsConfiguration.from(settings, httpHost).orElse(null);
         this.https = ofHttps == null
@@ -304,13 +302,15 @@ public final class ServerSettings {
         List<TlsConfiguration.Placed> placed = new ArrayList<>(names.size());
         for (String name : names) {
             boolean isDefault = ListenerSettings.DEFAULT.equals(name);
-            String hostKey = TlsConfiguration.LISTENER_PREFIX + name + ".host";
             String portKey = TlsConfiguration.LISTENER_PREFIX + name + ".port";
+            String host;
             if (isDefault) {
-                hostKey = settings.preferred(hostKey, HTTP_HOST);
+                host = defaultHost(settings);
                 portKey = settings.preferred(portKey, HTTP_PORT);
+            } else {
+                host = TlsMaterial.value(settings, TlsConfiguration.LISTENER_PREFIX + name + ".host")
+                        .orElse(DEFAULT_HOST);
             }
-            String host = TlsMaterial.value(settings, hostKey).orElse(DEFAULT_HOST);
             Optional<String> port = TlsMaterial.value(settings, portKey);
             if (port.isEmpty() && !isDefault) {
                 throw new IllegalStateException(
@@ -320,6 +320,17 @@ public final class ServerSettings {
                     name, host, port.isEmpty() ? DEFAULT_PORT : port(settings.name(portKey), port.get())));
         }
         return placed;
+    }
+
+    /**
+     * The host of the {@value ListenerSettings#DEFAULT} listener: {@code listener.default.host} or its alias
+     * {@value #HTTP_HOST}, as {@link ChappeSettings#preferred(String, String)} chooses; every address when neither
+     * is set.
+     */
+    private static String defaultHost(ChappeSettings settings) {
+        String hostKey =
+                settings.preferred(TlsConfiguration.LISTENER_PREFIX + ListenerSettings.DEFAULT + ".host", HTTP_HOST);
+        return TlsMaterial.value(settings, hostKey).orElse(DEFAULT_HOST);
     }
 
     private static int port(String key, String raw) {
