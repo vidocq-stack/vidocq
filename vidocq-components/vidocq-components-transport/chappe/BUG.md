@@ -5,6 +5,22 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261221-43 — Trust material with `tls.client-auth=none` was accepted without a word
+
+- **Date**: 2026-12-21
+- **Status**: FIXED on `fix/chappe-listener-hardening`
+- **Module**: `chappe-api` (`TlsMaterial`)
+- **Symptom**: `vidocq.tls.trust-cert` or `vidocq.tls.trust-store` set while `vidocq.tls.client-auth` stays `none`
+  (its default) started a listener that asks no client for a certificate: the trust material was read and unused, and
+  nothing said so. An operator who set the trust key alone could believe client certificates were required. The
+  opposite case, `client-auth` without trust material, already stops the start.
+- **Minimal repro**: `TlsTrustWithoutClientAuthLogTest.aTrustCertWithoutClientAuthIsAcceptedWithAWarningNamingBothKeys`:
+  no WARNING was logged.
+- **Cause**: `TlsMaterial.context` checked only the direction that needs trust material.
+- **Fix**: a WARNING at start, on the logger `io.vidocq.chappe.api.settings.TlsMaterial`, names the trust key set
+  and `client-auth`, for the `https` listener and for a listener with TLS of its own. The start is not refused, and
+  nothing else changes. Documented in HTTPS, "client-auth: request or required?".
+
 ## BUG-20261221-42 — Without `default` in `listeners`, the HTTPS listener bound every address whatever `http.host` said
 
 - **Date**: 2026-12-21

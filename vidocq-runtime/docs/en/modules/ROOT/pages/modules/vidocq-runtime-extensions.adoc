@@ -350,7 +350,7 @@ The startup report gives the same addresses, and what was decided for each liste
 [#https]
 === HTTPS
 
-Two keys, `vidocq.tls.cert` and `vidocq.tls.key`, start a second listener, `https`, next to the `default` one. It binds `vidocq.https.host`, or, unset, `vidocq.http.host`, even when `vidocq.chappe.listeners` leaves `default` out; the start-up line of a listener bound to every address gives that address, `(bound to every address, 0.0.0.0:8443)`. The certificates, the redirect from HTTP and the client certificates: xref:{page-component-version}@chappe::https.adoc[Chappe, HTTPS and reverse proxies].
+Two keys, `vidocq.tls.cert` and `vidocq.tls.key`, start a second listener, `https`, next to the `default` one. It binds `vidocq.https.host`, or, unset, `vidocq.http.host`, even when `vidocq.chappe.listeners` leaves `default` out; the start-up line of a listener bound to every address gives that address, `(bound to every address, 0.0.0.0:8443)`. `vidocq.tls.trust-cert` or `vidocq.tls.trust-store` alone asks no client for a certificate: without `vidocq.tls.client-auth=request` or `required`, a `WARNING` at start names both keys. The certificates, the redirect from HTTP and the client certificates: xref:{page-component-version}@chappe::https.adoc[Chappe, HTTPS and reverse proxies].
 
 [#hsts]
 ==== HSTS

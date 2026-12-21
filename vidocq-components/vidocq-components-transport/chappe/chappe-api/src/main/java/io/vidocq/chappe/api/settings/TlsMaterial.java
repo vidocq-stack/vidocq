@@ -76,6 +76,8 @@ import io.vidocq.chappe.api.ClientAuth;
  */
 record TlsMaterial(ChappeSettings settings, String prefix) {
 
+    private static final System.Logger LOG = System.getLogger(TlsMaterial.class.getName());
+
     static final String CERT = "cert";
     static final String KEY = "key";
     static final String KEY_PASSWORD = "key-password";
@@ -253,6 +255,16 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
                     + " needs the certificates a client may present, or their CA: set " + name(TRUST_STORE) + " or "
                     + name(TRUST_CERT));
         }
+        if (clientAuth == ClientAuth.NONE && trust.isPresent()) {
+            // Accepted, as it always was: the trust material is read and unused, and no client certificate is asked
+            // for, which an operator who set it may not expect (BUG-20261221-43).
+            String trustKeys = trustKeysSet();
+            LOG.log(
+                    System.Logger.Level.WARNING,
+                    trustKeys + " set while " + name(CLIENT_AUTH)
+                            + " is none: no client certificate is asked for, and the trust material is not used. Set "
+                            + name(CLIENT_AUTH) + " to request or required, or remove " + trustKeys);
+        }
         try {
             // Never the "TLS" alias: the protocols an engine speaks are set from the configuration.
             SSLContext context = SSLContext.getInstance(TLS13);
@@ -263,6 +275,18 @@ record TlsMaterial(ChappeSettings settings, String prefix) {
             throw new IllegalArgumentException(
                     "cannot build the TLS context of " + settings.name(prefix) + "*: " + e.getMessage(), e);
         }
+    }
+
+    /** The keys of the trust material that are set, as the settings write them: {@code tls.trust-cert and tls.trust-store}. */
+    private String trustKeysSet() {
+        List<String> set = new ArrayList<>(2);
+        if (value(TRUST_CERT).isPresent()) {
+            set.add(name(TRUST_CERT));
+        }
+        if (value(TRUST_STORE).isPresent()) {
+            set.add(name(TRUST_STORE));
+        }
+        return String.join(" and ", set);
     }
 
     /**

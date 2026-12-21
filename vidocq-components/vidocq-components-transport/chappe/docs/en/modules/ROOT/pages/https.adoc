@@ -305,6 +305,8 @@ vidocq.tls.trust-cert=/etc/myapp/tls/partners-ca.crt
 
 *Why `trust-cert` or `trust-store` is required.* Without one of them the start stops. The JDK would otherwise trust its public authorities, and anyone can buy a certificate from those.
 
+*Trust material alone asks for nothing.* `trust-cert` or `trust-store` without `client-auth` (or with `client-auth=none`) does not make a client present a certificate: every client connects, as without them. The start goes on, and a `WARNING` names both keys [.tag-new]#NEW#: `vidocq.tls.trust-cert set while vidocq.tls.client-auth is none: no client certificate is asked for, and the trust material is not used. Set vidocq.tls.client-auth to request or required, or remove vidocq.tls.trust-cert`. The same holds for `vidocq.chappe.listener.<name>.tls.*`.
+
 *What it does not cover.* The plain HTTP port, which asks nothing: set <<insecure-requests,`vidocq.http.insecure-requests=disabled`>>. Nor a proxy that ends HTTPS: the proxy sees the certificate, not the application.
 ====
 
