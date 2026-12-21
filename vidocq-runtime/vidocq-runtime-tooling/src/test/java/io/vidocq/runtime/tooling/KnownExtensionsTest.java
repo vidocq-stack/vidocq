@@ -168,8 +168,8 @@ class KnownExtensionsTest {
         assertEquals("io.vidocq.runtime.extensions.jakartaee.web", KnownExtensions.resolve("pages-ibarra").groupId());
         assertEquals("vidocq-runtime-ibarra-pages-extension", KnownExtensions.resolve("pages-ibarra").artifactId());
         assertEquals(java.util.Optional.empty(), KnownExtensions.codegenBundle("pages-ibarra"));
-        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.web.ibarra",
-                        "requires io.vidocq.ibarra.api", "requires io.vidocq.peano.api"),
+        // The extension re-exports the Ibarra and Peano APIs (Vidocq/vidocq#1241).
+        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.web.ibarra"),
                 KnownExtensions.moduleDirectives("pages-ibarra", "consumer"));
     }
 
@@ -178,8 +178,8 @@ class KnownExtensionsTest {
     void bodoniJstlRequiresTheModulesItsCompiledPagesUse() {
         assertEquals("vidocq-runtime-bodoni-jstl-extension", KnownExtensions.resolve("jstl-bodoni").artifactId());
         assertEquals(java.util.Optional.empty(), KnownExtensions.codegenBundle("jstl-bodoni"));
-        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.web.bodoni",
-                        "requires io.vidocq.bodoni.core", "requires io.vidocq.ibarra.api", "requires io.vidocq.peano.api"),
+        // The extension re-exports Bodoni's tag handlers and the Ibarra and Peano APIs (Vidocq/vidocq#1241).
+        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.web.bodoni"),
                 KnownExtensions.moduleDirectives("jstl-bodoni", "consumer"));
     }
 
@@ -211,7 +211,7 @@ class KnownExtensionsTest {
         assertEquals(java.util.Optional.of(new ExtensionCoordinate(
                 "io.vidocq.runtime.extensions.jakartaee.core","vidocq-runtime-peano-el-extension-codegen")),
                 KnownExtensions.codegenBundle("el-peano"));
-        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.core.peano","requires io.vidocq.peano.api"),
+        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.core.peano"),
                 KnownExtensions.moduleDirectives("el-peano","consumer"));
     }
 
