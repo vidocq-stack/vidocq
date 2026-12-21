@@ -134,7 +134,7 @@ class ApplicationBomAndParentTest {
         assertEquals(version, child(plugin, "version"));
         // The plugin wires each extension's codegen bundle: an extension is a dependency, nothing more (#339).
         assertEquals("true", child(plugin, "extensions"), "the Vidocq plugin is not loaded as a build extension");
-        for (String goal : List.of("checkpom", "check-module-info", "package")) {
+        for (String goal : List.of("checkpom", "check-module-info", "module-provides", "package")) {
             assertTrue(text.contains("<goal>" + goal + "</goal>"), "the Vidocq plugin does not run " + goal);
         }
         assertTrue(text.contains("<artifactId>vidocq-runtime-core-codegen</artifactId>"),

@@ -60,6 +60,7 @@ class PomModuleTest {
                 arguments("build-info", new VidocqBuildInfoMojo()),
                 arguments("checkpom", new VidocqCheckPomMojo()),
                 arguments("check-module-info", new VidocqCheckModuleInfoMojo()),
+                arguments("module-provides", new VidocqModuleProvidesMojo()),
                 arguments("complete-module-info", new VidocqCompleteModuleInfoMojo()));
     }
 

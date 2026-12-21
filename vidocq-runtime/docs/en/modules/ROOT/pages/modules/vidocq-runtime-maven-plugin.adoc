@@ -136,7 +136,7 @@ are left alone. `vidocq:checkpom` then finds every bundle in place.
 [.tag-new]#NEW# The plugin may be declared in the `<build><plugins>` of a parent, a module of packaging `pom`. Each
 module then inherits it, and each goal that works on an application skips the parent with one line instead of
 failing there: `Vidocq package: skipped, shop is a pom module`. So do `generate`, `checkpom`, `check-module-info`,
-`complete-module-info`, `build-info`, `analyze-deps`, `test-path`, `run`, `dev`, `test`, `jlink`, `jpackage` and
+`module-provides`, `complete-module-info`, `build-info`, `analyze-deps`, `test-path`, `run`, `dev`, `test`, `jlink`, `jpackage` and
 `docker`. `vidocq:run` and `vidocq:dev` in a module without a main module fail with `vidocq:run needs the
 application's module: set vidocq.mainModule (or <mainModule>) to the name its module-info.java declares.`, no longer
 with Maven's `The parameters 'mainModule' ... are missing or invalid`. `vidocq extension add` and `vidocq doctor` read such a
