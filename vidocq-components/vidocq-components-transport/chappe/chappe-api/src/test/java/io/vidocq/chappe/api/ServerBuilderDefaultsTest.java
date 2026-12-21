@@ -86,7 +86,7 @@ class ServerBuilderDefaultsTest {
         ServerSettings.read(ChappeSettings.of(Map.of("http.h2c", "true"))).applyLimits(on);
         ServerSettings.read(ChappeSettings.of(Map.of())).applyLimits(unset);
 
-        assertEquals(Boolean.FALSE, off.http2Cleartext);
+        assertEquals("false", String.valueOf(off.http2Cleartext), "set, to false");
         assertNull(on.http2Cleartext, "true is the default: a builder that predates the setting keeps working");
         assertNull(unset.http2Cleartext);
     }
