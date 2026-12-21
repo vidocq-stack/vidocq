@@ -252,7 +252,7 @@
                             <!-- The build.log of a failed test, in the log of the job: a runner keeps nothing else
                                  of it (peano-accessors failed on main on 2026-11-22 and passed in every local run). -->
                             <streamLogsOnFailures>true</streamLogsOnFailures>
-                            <filterProperties><peano.version>${peano.version}</peano.version></filterProperties>
+                            <filterProperties><peano.version>${peano.version}</peano.version><vauban.version>${vauban.version}</vauban.version></filterProperties>
                             <!-- peano-accessors names peano-processor on its processor path, and the plugin depends
                                  on it in test scope only, so install did not stage it. The test then copied it from
                                  the outer local repository, where a runner may hold its jar without its pom: Maven
@@ -261,6 +261,9 @@
                                  on some runners only). Staged here, with its pom and dependencies. -->
                             <extraArtifacts>
                                 <extraArtifact>io.vidocq.peano:peano-processor:${peano.version}:jar</extraArtifact>
+                                <!-- module-provides compiles with Vauban's processor, a dependency of no module the plugin
+                                     needs at run time either. -->
+                                <extraArtifact>io.vidocq.vauban:vauban-processor:${vauban.version}:jar</extraArtifact>
                             </extraArtifacts>
                         </configuration>
                         <executions>

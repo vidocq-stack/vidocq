@@ -40,7 +40,7 @@ import java.util.function.Predicate;
 /**
  * Gives the effective model of an application that declares the plugin with {@code <extensions>true</extensions>}
  * the build {@code vidocq-runtime-parent} carries, where the model lacks it (Vidocq/vidocq#380): the Java release,
- * the source encoding, the compiler argument that turns the Vauban provides hint off, the six executions of the
+ * the source encoding, the compiler argument that turns the Vauban provides hint off, the eight executions of the
  * plugin (the build identity, {@code build-info}, among them, where {@code git-commit-id-maven-plugin} does not write
  * it), the versions of the lifecycle plugins, the runtime path Surefire hands to the tests, the class path Surefire
  * runs them on, and the m2e switch that runs the annotation processors in Eclipse. What the model has, from the parent or from the application's own pom, is
@@ -89,6 +89,7 @@ final class ApplicationBuild {
     private static final String SUREFIRE = "org.apache.maven.plugins:maven-surefire-plugin";
     private static final String COMPILER_ARGS = "compilerArgs";
     private static final String SYSTEM_PROPERTY_VARIABLES = "systemPropertyVariables";
+    private static final String PROCESS_CLASSES = "process-classes";
     /**
      * The executions vidocq-runtime-parent binds, the build identity last (BUG-20261117-06: the parent wrote it with
      * git-commit-id-maven-plugin before); a null phase is the goal's default.
@@ -97,8 +98,9 @@ final class ApplicationBuild {
             new Execution("vidocq-checkpom", "checkpom", "validate"),
             new Execution("vidocq-test-path", "test-path", "process-test-classes"),
             new Execution("vidocq-generate-tests", "generate-tests", "process-test-classes"),
-            new Execution("generate", "generate", "process-classes"),
-            new Execution("vidocq-check-module-info", "check-module-info", "process-classes"),
+            new Execution("generate", "generate", PROCESS_CLASSES),
+            new Execution("vidocq-check-module-info", "check-module-info", PROCESS_CLASSES),
+            new Execution("vidocq-module-provides", "module-provides", PROCESS_CLASSES),
             new Execution("default", "package", null),
             new Execution("vidocq-build-info", BUILD_INFO_GOAL, "initialize"));
     /**

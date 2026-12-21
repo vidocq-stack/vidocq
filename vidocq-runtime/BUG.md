@@ -5,6 +5,37 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261221-52 — On the module path outside the application layer, an application's generated providers are not found, and the bricks need `opens`
+
+- **Date**: 2026-12-21
+- **Status**: FIXED (`fix/module-provides`, Vidocq/vidocq#1241, commit `fix(maven): declare the generated providers in
+  the compiled module descriptor`).
+- **Module**: `vidocq-runtime-maven-plugin` (new goal `module-provides`, `ApplicationProvides`, m2e mapping),
+  `vidocq-runtime-core` (`UndeclaredProviders`, anomaly `VIDOCQ-GEN-004`)
+- **Symptom**: the petstore example without its two `opens` failed its test: `ContainerOperationException: Cannot
+  reflectively access io.vidocq.runtime.examples.petstore.SchemaInitializer on the module path`, caused by
+  `IllegalAccessException: module ...petstore does not open ...petstore to module io.vidocq.vauban.core`
+  (`VaubanLookup.lookupFor` → `MethodHandles.privateLookupIn`). With `provides` of `_VaubanComponents` only, Cassini
+  failed next: `InaccessibleObjectException` in `ResourceScanner.accessible` (`setAccessible` on
+  `CategoryResource.list()`). With the `provides` of the five services its `META-INF/services` lists
+  (`VaubanComponentProvider`, `ResourceAdapter`, `RouteProvider`, `JsonbBinding`, `GeneratedComponents`) and no
+  `opens`, the test passed. Its startup report said `layer: no application layer`.
+- **Minimal repro**: `src/it/module-provides` of the plugin with the goal skipped: a module with an
+  `@ApplicationScoped` bean and a package-private `@Observes @Initialized(ApplicationScoped.class)` method, no `opens`,
+  run with `java --module-path ... --module it.provides/it.provides.Main`, fails with the same `does not open`.
+- **Cause**: the annotation processors register the classes they generate in `META-INF/services` only; the compiled
+  `module-info.class` has no `provides`. A named module is asked for its providers through its descriptor only, so in a
+  test or an IDE launch on the module path, outside the application layer `VidocqAppLayer` builds (which declares
+  them), Vauban never receives the provider's lookup (`ModuleLookups.lookupFor` is empty) and Cassini never sees its
+  generated routes: both fall back to reflection, which needs the packages opened. `vidocq extension add` wrote those
+  `opens` into every application to hide it.
+- **Fix**: the goal `module-provides` (bound at `process-classes` by `vidocq-runtime-parent`, `ApplicationBuild` and the
+  examples) declares in the compiled descriptor each provider the services files list for the module's own classes,
+  merged into an existing `provides`, with nothing to do on a second run; the source `module-info.java` is left alone.
+  m2e (Eclipse, VS Code) runs it after each incremental build. A start whose application module still lacks them warns
+  with `VIDOCQ-GEN-004`, naming the directives. The `opens` stay in the examples and in `extension add` until a launch
+  from IntelliJ IDEA, Eclipse and VS Code is checked without them (Vidocq/vidocq#1241).
+
 ## BUG-20261221-48 — `vidocq update` installed the downloaded CLI archive without checking it
 
 - **Date**: 2026-12-21

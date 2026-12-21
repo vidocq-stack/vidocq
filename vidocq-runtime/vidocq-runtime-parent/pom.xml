@@ -212,6 +212,16 @@
                             </goals>
                         </execution>
                         <execution>
+                            <!-- Declares in the compiled module-info.class the providers that META-INF/services lists
+                                 for the module's own generated classes: a test or an IDE launch, on the module path,
+                                 finds them only there (BUG-20261221-52). -->
+                            <id>vidocq-module-provides</id>
+                            <phase>process-classes</phase>
+                            <goals>
+                                <goal>module-provides</goal>
+                            </goals>
+                        </execution>
+                        <execution>
                             <!-- "default": the id of an execution declared without one, as vidocq create wrote
                                  until 0.4.0, so that such a pom merges with this one instead of packaging twice. -->
                             <id>default</id>

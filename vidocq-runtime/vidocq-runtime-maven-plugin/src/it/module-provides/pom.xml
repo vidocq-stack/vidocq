@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    BUG-20261221-52: a named application module whose generated providers (Vauban's _VaubanComponents) are only in
+    META-INF/services, run on the module path, opens nothing and has a package-private observer. vidocq:module-provides
+    alone declares the provider in the compiled module-info.class, and the container reaches the observer without an
+    opens.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>com.example.it</groupId><artifactId>module-provides</artifactId><version>1.2.3</version>
+    <properties><maven.compiler.release>25</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties>
+    <dependencies>
+        <dependency><groupId>io.vidocq.vauban</groupId><artifactId>vauban-core</artifactId><version>@vauban.version@</version></dependency>
+    </dependencies>
+    <build><plugins>
+        <plugin>
+            <groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.15.0</version>
+            <configuration><annotationProcessorPaths>
+                <path><groupId>io.vidocq.vauban</groupId><artifactId>vauban-processor</artifactId><version>@vauban.version@</version></path>
+            </annotationProcessorPaths></configuration>
+        </plugin>
+        <plugin>
+            <groupId>io.vidocq.runtime</groupId><artifactId>vidocq-runtime-maven-plugin</artifactId><version>@project.version@</version>
+            <executions><execution><goals><goal>module-provides</goal></goals></execution></executions>
+        </plugin>
+        <plugin>
+            <groupId>org.apache.maven.plugins</groupId><artifactId>maven-dependency-plugin</artifactId><version>3.9.0</version>
+            <executions><execution><phase>package</phase><goals><goal>copy-dependencies</goal></goals>
+                <configuration><includeScope>runtime</includeScope><outputDirectory>${project.build.directory}/modules</outputDirectory></configuration>
+            </execution></executions>
+        </plugin>
+    </plugins></build>
+</project>

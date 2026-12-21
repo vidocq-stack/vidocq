@@ -93,7 +93,7 @@ public class VidocqRunMojo extends AbstractMojo {
     private static final List<String> BUILD_PREFIXES = List.of("vidocq.run.", "vidocq.dev.", "vidocq.idea.",
             "vidocq.docker.", "vidocq.jlink.", "vidocq.checkpom.", "vidocq.moduleinfo.", "vidocq.package.",
             "vidocq.generate.", "vidocq.test.", "vidocq.doctor.", "vidocq.vscode.", "vidocq.eclipse.",
-            "vidocq.buildInfo.", "vidocq.extensions.");
+            "vidocq.buildInfo.", "vidocq.extensions.", "vidocq.moduleProvides.");
 
     /** As {@link #BUILD_PREFIXES}; the two settings of the split, which the goal makes (Vidocq/vidocq#663), too. */
     private static final List<String> BUILD_KEYS = List.of("vidocq.mainModule", "vidocq.mainClass",

@@ -2,7 +2,7 @@
 :description: Vidocq Runtime Maven plugin — generate, package, dev, run, jlink, jpackage, docker, idea.
 
 [.lead]
-`vidocq-runtime-maven-plugin` is the Maven plugin that turns an application into a deployable standalone distribution. It exposes twenty-two goals: `generate`, `analyze-deps`, `package`, `dev`, `run`, `test`, `test-path`, `build-info`, `checkpom`, `jlink`, `jpackage`, `docker`, `check-module-info`, `complete-module-info`, `idea`, `vscode`, `eclipse`, `add-extension`, `remove-extension`, `list-extensions`, `doctor`, `create`. (`modularize` moved to the Vauban plugin — see below.) Also see `vidocq-runtime/JLINK.md` for internal details.
+`vidocq-runtime-maven-plugin` is the Maven plugin that turns an application into a deployable standalone distribution. It exposes twenty-three goals: `generate`, `analyze-deps`, `package`, `dev`, `run`, `test`, `test-path`, `build-info`, `checkpom`, `jlink`, `jpackage`, `docker`, `check-module-info`, `module-provides`, `complete-module-info`, `idea`, `vscode`, `eclipse`, `add-extension`, `remove-extension`, `list-extensions`, `doctor`, `create`. (`modularize` moved to the Vauban plugin — see below.) Also see `vidocq-runtime/JLINK.md` for internal details.
 
 == Coordinates
 
@@ -53,6 +53,9 @@
 
 | `vidocq:check-module-info`
 | Verifies the application `module-info.java` declares the Java module directives its Vidocq extensions need (e.g. `opens db.migration` for VDSMLT migrations); the failure names `vidocq doctor --fix`, which adds those of the catalog extensions. [[check-module-info-uncompiled]]When `module-info.java` did not compile, as under `vidocq dev` after a compile error, the goal says so and checks nothing, instead of reporting a module without `module-info.java`. [[check-module-info-reflected]]It also opens the packages the runtime reaches by reflection: the entities (Jakarta Data) Mansart has no model generated at build time for (xref:java-modules.adoc#entities[Entities and repositories]), and the types a REST resource or provider takes or returns, with the types their fields and getters hold, which JSON-B binds by reflection. [[check-module-info-interceptors]]The package of a CDI interceptor too when a method its container calls is `private`: Vauban calls the other interceptor methods through the provider generated in their package, which needs no directive, but a private one by reflection. Such a package that the module does not open fails the build with the line to add, for instance `opens com.acme.shop.book;   (com.acme.shop.book.Book, reached through com.acme.shop.book.BookResource)`, and names `vidocq doctor --fix` and `./mvnw vidocq:complete-module-info`, which add it; before, the first request failed with an `IllegalAccessException`. [[check-module-info-dev]]Under `vidocq dev` (a `vidocq:dev` among the goals, or its recompile, which passes `-Dvidocq.moduleinfo.dev=true`), the goal opens such a package itself, in `module-info.java` and in the compiled `module-info.class`, prints `✔ module-info.java: opens com.acme.shop.book;   (…)` and lets the application start: a new package of entities or DTOs needs no step of its own. `-Dvidocq.moduleinfo.failOnMissing=false` turns the failure into a warning. xref:java-modules.adoc[Java modules in a Vidocq application] explains what the goal detects and what it cannot see.
+
+| [[module-provides]]`vidocq:module-provides`
+| Bound at `process-classes` by `vidocq-runtime-parent` (and by the plugin for an application without it). Declares in the compiled `target/classes/module-info.class` one `provides <service> with <providers>` for each file of `META-INF/services` whose providers are classes of the module: the classes the annotation processors generate, Vauban's `_VaubanComponents`, Cassini's routes, Champollion's bindings, are registered there only. A named module is asked for its providers through its descriptor alone, so in a test or an IDE launch on the module path, outside the application layer the runtime builds, they were not found and the bricks fell back to reflection, which needs `opens` (BUG-20261221-52). The source `module-info.java` is left alone; a `provides` it declares is kept, the new providers are added after its own; a second run changes nothing, and a module without `module-info.class` is skipped. The build prints `Vidocq module-provides: declared in module-info.class the 5 service(s) ...`. m2e (Eclipse, VS Code) runs it after each incremental build. `-Dvidocq.moduleProvides.skip=true` turns it off. A start whose application module still lacks them warns with xref:modules/vidocq-runtime-core.adoc#vidocq-gen-004[`VIDOCQ-GEN-004`].
 
 | `vidocq:complete-module-info`
 | Opt-in companion of `check-module-info` — rewrites `src/main/java/module-info.java` to add the missing directives. They include the `opens` of the packages the runtime reaches by reflection that `check-module-info` reports, so `mvn vidocq:complete-module-info` fixes what it asks for.
@@ -184,8 +187,8 @@ that imports `vidocq-runtime-bom`, declares the plugin with `<extensions>true</e
 build. Once Maven has read the projects and before any goal runs, the plugin completes the effective model of every
 project that declares it that way with what the parent carried, where the model lacks it:
 
-* the executions of `checkpom` (`validate`), `test-path` (`process-test-classes`), `generate` and
-  `check-module-info` (`process-classes`), `package`, and <<build-info,`build-info`>> (`initialize`) where
+* the executions of `checkpom` (`validate`), `test-path` (`process-test-classes`), `generate`,
+  `check-module-info` and <<module-provides,`module-provides`>> (`process-classes`), `package`, and <<build-info,`build-info`>> (`initialize`) where
   `git-commit-id-maven-plugin` does not run;
 * `maven.compiler.release=25`, unless the pom or a parent names a release, a source or a target;
 * `project.build.sourceEncoding=UTF-8`, unless the pom or a parent sets an encoding: without one, Maven warns at
@@ -206,7 +209,7 @@ INFO line of the build names what was added, and `mvn help:effective-pom` shows 
 
 ----
 [INFO] [vidocq] todo: no Vidocq parent in the pom, the plugin adds execution checkpom, execution test-path,
-       execution generate, execution check-module-info, execution package, execution build-info,
+       execution generate, execution check-module-info, execution module-provides, execution package, execution build-info,
        version maven-compiler-plugin 3.15.0, ..., property maven.compiler.release=25, ...
 ----
 

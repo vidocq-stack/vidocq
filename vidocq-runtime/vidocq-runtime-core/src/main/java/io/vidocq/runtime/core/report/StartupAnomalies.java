@@ -55,6 +55,11 @@ public final class StartupAnomalies {
      */
     public static final String UNINDEXED_BEANS = "VIDOCQ-GEN-002";
     /**
+     * The application module lists in {@code META-INF/services} generated providers its descriptor does not declare:
+     * on the module path they are not found, and the bricks fall back to reflection (BUG-20261221-52).
+     */
+    public static final String UNDECLARED_PROVIDERS = "VIDOCQ-GEN-004";
+    /**
      * A production start ran the build compatible extensions because the record the build wrote of them is not this
      * deployment's: a class or a jar differs from what {@code vidocq:generate} froze (Vidocq/vauban#288). The message
      * names what differs.

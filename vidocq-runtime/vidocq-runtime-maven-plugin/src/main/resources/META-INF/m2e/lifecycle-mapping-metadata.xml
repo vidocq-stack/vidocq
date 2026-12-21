@@ -24,5 +24,21 @@
                 <ignore/>
             </action>
         </pluginExecution>
+        <!-- module-provides declares in the module-info.class the IDE compiled the providers the generated classes
+             need (BUG-20261221-52): it reads the output directory and rewrites one file, so it runs after each
+             incremental build. -->
+        <pluginExecution>
+            <pluginExecutionFilter>
+                <goals>
+                    <goal>module-provides</goal>
+                </goals>
+            </pluginExecutionFilter>
+            <action>
+                <execute>
+                    <runOnIncremental>true</runOnIncremental>
+                    <runOnConfiguration>true</runOnConfiguration>
+                </execute>
+            </action>
+        </pluginExecution>
     </pluginExecutions>
 </lifecycleMappingMetadata>

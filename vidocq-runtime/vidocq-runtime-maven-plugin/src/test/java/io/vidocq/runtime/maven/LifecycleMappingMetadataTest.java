@@ -60,4 +60,40 @@ class LifecycleMappingMetadataTest {
         }
         assertEquals(List.of("checkpom", "check-module-info", "test-path", "generate", "generate-tests", "build-info"), ignored);
     }
+
+    /**
+     * {@code module-provides} is the one goal m2e runs, after each incremental build too: the descriptor the IDE
+     * compiles has none of the {@code provides} the generated classes need, and a launch from the IDE would fall back
+     * to reflection (BUG-20261221-52).
+     */
+    @Test
+    void m2eRunsModuleProvidesAfterEachIncrementalBuild() throws Exception {
+        Document metadata;
+        try (InputStream in = getClass().getResourceAsStream("/META-INF/m2e/lifecycle-mapping-metadata.xml")) {
+            assertNotNull(in, "the plugin carries no m2e lifecycle mapping");
+            metadata = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(in);
+        }
+        List<String> executed = new ArrayList<>();
+        NodeList executions = metadata.getElementsByTagName("pluginExecution");
+        for (int i = 0; i < executions.getLength(); i++) {
+            Element execution = (Element) executions.item(i);
+            NodeList execute = execution.getElementsByTagName("execute");
+            if (execute.getLength() == 0) {
+                continue;
+            }
+            Element how = (Element) execute.item(0);
+            assertEquals("true", text(how, "runOnIncremental"));
+            assertEquals("true", text(how, "runOnConfiguration"));
+            NodeList goals = execution.getElementsByTagName("goal");
+            for (int g = 0; g < goals.getLength(); g++) {
+                executed.add(goals.item(g).getTextContent().strip());
+            }
+        }
+        assertEquals(List.of("module-provides"), executed);
+    }
+
+    private static String text(Element parent, String tag) {
+        NodeList found = parent.getElementsByTagName(tag);
+        return found.getLength() == 0 ? null : found.item(0).getTextContent().strip();
+    }
 }

@@ -85,6 +85,15 @@
                             <goal>test-path</goal>
                         </goals>
                     </execution>
+                    <execution>
+                        <!-- As in vidocq-runtime-parent: the providers of the generated classes in the compiled
+                             module-info.class (BUG-20261221-52). -->
+                        <id>vidocq-module-provides</id>
+                        <phase>process-classes</phase>
+                        <goals>
+                            <goal>module-provides</goal>
+                        </goals>
+                    </execution>
                 </executions>
             </plugin>
             <!-- No default value in <properties>: the expression must stay unresolved until vidocq:test-path sets

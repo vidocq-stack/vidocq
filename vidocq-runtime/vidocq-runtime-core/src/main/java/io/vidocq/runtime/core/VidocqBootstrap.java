@@ -406,6 +406,21 @@ public final class VidocqBootstrap {
         }
     }
 
+    /**
+     * {@link StartupAnomalies#UNDECLARED_PROVIDERS} when the application module lists in {@code META-INF/services}
+     * generated providers its descriptor does not declare, as a test or an IDE launch on the module path has it
+     * without {@code vidocq:module-provides} (BUG-20261221-52).
+     */
+    private static void reportUndeclaredProviders(StartupRecorder recorder) {
+        Module application = Vidocq.applicationModule();
+        var missing = UndeclaredProviders.of(application);
+        if (!missing.isEmpty()) {
+            recorder.anomaly(StartupAnomalies.UNDECLARED_PROVIDERS,
+                    UndeclaredProviders.message(application.getName(), missing), UndeclaredProviders.HINT,
+                    StartupRecorder.CORE);
+        }
+    }
+
     /** Weaving, container, extensions and audit, each a phase of {@code recorder}. */
     private void boot(StartupRecorder recorder) {
         // vauban#24 load-time weaving (IDE builds): must run before ANY extension code —
@@ -450,6 +465,7 @@ public final class VidocqBootstrap {
         // without beans.xml no scan reaches them, and the application starts without its beans (VAU-APT-005).
         if (!embeddedDeployment) {
             reportUnindexedBeans(recorder);
+            reportUndeclaredProviders(recorder);
         }
         reportModulesTwice(recorder);
 

@@ -107,7 +107,9 @@ preserved. Canonical example: `vidocq-runtime-examples/vidocq-runtime-mansart-h2
 
 `generate` (bean index + codegen), `package` (fat-jar/ZIP distribution), `checkpom`
 (wired in `validate` via `pluginManagement`; also warns, never fails, on a dev-only jar declared outside
-`test` scope), `jlink`, `jpackage`, `docker`, `dev` (also adds the dev console — when the app has
+`test` scope), `module-provides` (`process-classes`: declares in the compiled `module-info.class` the providers
+`META-INF/services` lists for the module's own classes, BUG-20261221-52; the one goal m2e runs), `jlink`, `jpackage`,
+`docker`, `dev` (also adds the dev console — when the app has
 `vidocq-runtime-chappe-webserver-extension` — and each extension's `-dev` companion module, to the child's
 module path only, never packaged: Vidocq/vidocq#143), `run` (one forked run, after a forked lifecycle up to
 `process-classes`: compiles and indexes first), `test` (continuous testing without the application: the tests

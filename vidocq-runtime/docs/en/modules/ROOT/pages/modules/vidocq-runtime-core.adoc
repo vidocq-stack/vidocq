@@ -636,6 +636,23 @@ concerned.
 [VIDOCQ-GEN-002] The application module com.example.todo has bean classes but no Vauban index (META-INF/vauban-beans.list): it was compiled without Vauban's annotation processor, so its beans are not registered. Build it with Maven (mvn process-classes); in an IDE, turn annotation processing on and run its compiler on Java 25 (VS Code: java.jdt.ls.java.home).
 ----
 
+[#vidocq-gen-004]
+==== VIDOCQ-GEN-004 — generated providers the descriptor does not declare
+
+The application module lists in `META-INF/services` providers that are classes of its own, the classes the
+annotation processors generate (`_VaubanComponents`, Cassini's routes, ...), and its `module-info.class` does not
+`provides` them. A named module is asked for its providers through its descriptor alone: the application layer the
+runtime builds declares them itself, but a test or an IDE launch that puts the application on the module path does
+not, and the bricks then reach its classes by reflection, which fails on a package the module does not open
+(BUG-20261221-52). `vidocq:module-provides`, which `vidocq-runtime-parent` binds at `process-classes`, declares them in
+the compiled descriptor (xref:modules/vidocq-runtime-maven-plugin.adoc#module-provides[the goal]); the warning means
+the classes were compiled by a step that did not run it. The start goes on.
+
+[source,text]
+----
+[VIDOCQ-GEN-004] The application module com.example.todo lists in META-INF/services generated providers its module-info.class does not declare (provides io.vidocq.vauban.api.VaubanComponentProvider with com.example.todo._VaubanComponents): on the module path, as in a test or an IDE launch, they are not found. Build the module with Maven, whose vidocq:module-provides (bound by vidocq-runtime-parent at process-classes) declares them in the compiled module-info.class; in Eclipse or VS Code, update the Maven project so that m2e runs that goal after each build. Until then, the bricks reach the classes by reflection, which needs the packages opened.
+----
+
 [#vidocq-lay-001]
 ==== VIDOCQ-LAY-001 — the application loaded twice
 
