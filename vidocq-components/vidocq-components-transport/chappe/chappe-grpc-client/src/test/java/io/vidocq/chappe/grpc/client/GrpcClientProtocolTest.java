@@ -39,8 +39,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
-import io.vidocq.chappe.api.GrpcStatus;
 import io.vidocq.chappe.api.Headers;
+import io.vidocq.chappe.grpc.GrpcStatus;
 import io.vidocq.chappe.http.h2.Http2ErrorCode;
 import io.vidocq.chappe.http.h2.Http2Frame;
 import io.vidocq.chappe.http.h2.Http2Settings;

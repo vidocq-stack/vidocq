@@ -98,6 +98,9 @@
         <module>chappe-api</module>
         <module>chappe-http</module>
         <module>chappe-core</module>
+        <module>chappe-websocket</module>
+        <module>chappe-grpc</module>
+        <module>chappe-files</module>
         <module>chappe-grpc-client</module>
         <module>chappe-tests</module>
         <module>chappe-bench</module>
@@ -123,6 +126,21 @@
             <dependency>
                 <groupId>io.vidocq.chappe</groupId>
                 <artifactId>chappe-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.vidocq.chappe</groupId>
+                <artifactId>chappe-websocket</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.vidocq.chappe</groupId>
+                <artifactId>chappe-grpc</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.vidocq.chappe</groupId>
+                <artifactId>chappe-files</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

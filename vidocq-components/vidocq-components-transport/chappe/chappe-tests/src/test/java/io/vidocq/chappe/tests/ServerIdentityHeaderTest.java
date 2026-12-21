@@ -34,9 +34,9 @@ import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.Server;
 import io.vidocq.chappe.api.StatusCode;
-import io.vidocq.chappe.api.WebSocket;
-import io.vidocq.chappe.api.WebSocketHandler;
-import io.vidocq.chappe.api.WebSocketUpgrade;
+import io.vidocq.chappe.websocket.WebSocket;
+import io.vidocq.chappe.websocket.WebSocketHandler;
+import io.vidocq.chappe.websocket.WebSocketUpgrade;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -139,7 +139,7 @@ class ServerIdentityHeaderTest {
     }
 
     private static Response webSocket() {
-        return new WebSocketUpgrade(new WebSocketHandler() {
+        return WebSocketUpgrade.of(new WebSocketHandler() {
             @Override
             public void onOpen(WebSocket ws, Request handshake) {
                 // nothing to do: the test reads the head of the 101 and closes the connection

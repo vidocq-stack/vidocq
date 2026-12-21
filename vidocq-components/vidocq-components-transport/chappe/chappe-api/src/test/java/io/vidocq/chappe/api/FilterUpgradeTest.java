@@ -30,29 +30,80 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * A header filter keeps a connection upgrade an upgrade: the transport recognises a {@link WebSocketUpgrade} or a
- * {@link ConnectionUpgrade} by its type, so a filter that rebuilt it as a plain response made the transport answer
- * {@code 101} and go on reading HTTP on the connection. It keeps a {@link GrpcDispatch} or a {@link GrpcWebDispatch}
- * as it is for the same reason: rebuilt, the call was answered an empty {@code 200} and never dispatched.
+ * A header filter keeps a {@link Takeover} a takeover, whatever its protocol: the transport recognises a takeover by its
+ * type, so a filter that rebuilt it as a plain response made the transport answer {@code 101} and go on reading HTTP on
+ * the connection (BUG-20261213-11), or answer an empty {@code 200} to a gRPC call it never dispatched
+ * (BUG-20261213-13). The filter asks the takeover itself, {@link Takeover#withHeaders(Headers)}: an upgrade keeps the
+ * header, a stream takeover goes on as it is. Gzip leaves every takeover alone.
  */
 class FilterUpgradeTest {
 
     private static final Request REQUEST = new GetRequest();
 
+    /** A takeover whose protocol writes a head, as an upgrade does: it keeps the headers it is given. */
+    private record HeadTakeover(Headers headers, Object protocol) implements Takeover {
+        @Override
+        public StatusCode status() {
+            return StatusCode.SWITCHING_PROTOCOLS;
+        }
+
+        @Override
+        public Takeover withHeaders(Headers headers) {
+            return new HeadTakeover(headers, protocol);
+        }
+    }
+
+    /** A takeover whose protocol writes its own response, as a gRPC call does. */
+    private record StreamTakeover() implements Takeover {
+        @Override
+        public StatusCode status() {
+            return StatusCode.OK;
+        }
+
+        @Override
+        public Headers headers() {
+            return Headers.empty();
+        }
+
+        @Override
+        public Takeover withHeaders(Headers headers) {
+            return this;
+        }
+    }
+
     @Test
-    void aHeaderFilterKeepsAWebSocketUpgrade() throws Exception {
-        WebSocketHandler handler = new WebSocketHandler() {};
-        Handler next = request -> new WebSocketUpgrade(handler, "chat", request, Headers.of("X-Trace", "1"));
+    void aHeaderFilterKeepsATakeoverThatWritesAHead() throws Exception {
+        Object protocol = new Object();
+        Handler next = request -> new HeadTakeover(Headers.of("X-Trace", "1"), protocol);
 
         Response response =
                 Filter.addHeader("X-Frame-Options", "DENY").apply(next).handle(REQUEST);
 
-        WebSocketUpgrade upgrade = assertInstanceOf(WebSocketUpgrade.class, response);
-        assertSame(handler, upgrade.handler());
-        assertEquals("chat", upgrade.subprotocol());
-        assertSame(REQUEST, upgrade.handshakeRequest());
-        assertEquals("1", upgrade.headers().firstOrNull("X-Trace"));
-        assertEquals("DENY", upgrade.headers().firstOrNull("X-Frame-Options"));
+        HeadTakeover takeover = assertInstanceOf(HeadTakeover.class, response);
+        assertSame(protocol, takeover.protocol());
+        assertEquals("1", takeover.headers().firstOrNull("X-Trace"));
+        assertEquals("DENY", takeover.headers().firstOrNull("X-Frame-Options"));
+    }
+
+    @Test
+    void aHeaderFilterLeavesAStreamTakeoverAsItIs() throws Exception {
+        StreamTakeover original = new StreamTakeover();
+
+        Response response = Filter.addHeader("X-Frame-Options", "DENY")
+                .apply(request -> original)
+                .handle(REQUEST);
+
+        assertSame(original, response);
+    }
+
+    @Test
+    void gzipLeavesAStreamTakeoverAlone() throws Exception {
+        StreamTakeover original = new StreamTakeover();
+        Request gzipRequest = new GetRequest(Headers.of("Accept-Encoding", "gzip"));
+
+        Response response = Filter.gzip(0).apply(request -> original).handle(gzipRequest);
+
+        assertSame(original, response);
     }
 
     @Test
@@ -83,38 +134,6 @@ class FilterUpgradeTest {
 
         assertSame(original, response);
         assertFalse(response.headers().contains("Content-Encoding"));
-    }
-
-    @Test
-    void aHeaderFilterKeepsAGrpcDispatch() throws Exception {
-        GrpcDispatch original = new GrpcDispatch(call -> {});
-
-        Response response = Filter.addHeader("X-Frame-Options", "DENY")
-                .apply(request -> original)
-                .handle(REQUEST);
-
-        assertSame(original, response);
-    }
-
-    @Test
-    void aHeaderFilterKeepsAGrpcWebDispatch() throws Exception {
-        GrpcWebDispatch original = new GrpcWebDispatch(call -> {}, GrpcWebDispatch.Mode.BINARY);
-
-        Response response = Filter.addHeader("X-Frame-Options", "DENY")
-                .apply(request -> original)
-                .handle(REQUEST);
-
-        assertSame(original, response);
-    }
-
-    @Test
-    void gzipLeavesAGrpcDispatchAlone() throws Exception {
-        GrpcDispatch original = new GrpcDispatch(call -> {});
-        Request gzipRequest = new GetRequest(Headers.of("Accept-Encoding", "gzip"));
-
-        Response response = Filter.gzip(0).apply(request -> original).handle(gzipRequest);
-
-        assertSame(original, response);
     }
 
     private static Headers.Builder upgradeHeaders() {

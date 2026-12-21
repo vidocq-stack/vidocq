@@ -37,11 +37,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 
 import io.vidocq.chappe.api.Body;
-import io.vidocq.chappe.api.GrpcHandler;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
+import io.vidocq.chappe.grpc.GrpcHandler;
+import io.vidocq.chappe.grpc.GrpcRoutes;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -82,8 +83,8 @@ class Http2StreamLimitsTest {
     /** Serves {@code handler} as a gRPC route ({@code grpcWeb}: as a gRPC-Web one) on {@code /svc/M}. */
     private int startGrpc(GrpcHandler handler, boolean grpcWeb, Duration writeTimeout) {
         var router = grpcWeb
-                ? Router.builder().grpcWeb("/svc/M", handler).build()
-                : Router.builder().grpc("/svc/M", handler).build();
+                ? Router.builder().add(GrpcRoutes.grpcWeb("/svc/M", handler)).build()
+                : Router.builder().add(GrpcRoutes.grpc("/svc/M", handler)).build();
         return start(router, writeTimeout);
     }
 

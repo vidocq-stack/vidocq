@@ -40,12 +40,13 @@ import java.util.concurrent.CountDownLatch;
 
 import javax.net.ssl.SSLContext;
 
-import io.vidocq.chappe.api.CloseCodes;
 import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
-import io.vidocq.chappe.api.WebSocket;
-import io.vidocq.chappe.api.WebSocketHandler;
+import io.vidocq.chappe.websocket.CloseCodes;
+import io.vidocq.chappe.websocket.WebSocket;
+import io.vidocq.chappe.websocket.WebSocketHandler;
+import io.vidocq.chappe.websocket.WebSocketRoutes;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -266,7 +267,8 @@ class WebSocketMessageLimitsTest {
     }
 
     private int start(WebSocketHandler handler, SSLContext tls) {
-        var router = Router.builder().webSocket("/ws", handler).build();
+        var router =
+                Router.builder().add(WebSocketRoutes.webSocket("/ws", handler)).build();
         var builder = Server.builder().port(0).readTimeout(READ_TIMEOUT).handler(router);
         if (tls != null) builder.tls(tls);
         server = builder.build();

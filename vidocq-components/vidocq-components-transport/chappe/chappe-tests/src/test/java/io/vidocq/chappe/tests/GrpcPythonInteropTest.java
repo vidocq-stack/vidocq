@@ -39,7 +39,7 @@ import java.util.concurrent.TimeUnit;
 
 import javax.net.ssl.SSLContext;
 
-import io.vidocq.chappe.api.GrpcStatus;
+import io.vidocq.chappe.grpc.GrpcStatus;
 import io.vidocq.chappe.grpc.client.GrpcClient;
 import io.vidocq.chappe.grpc.client.GrpcRequest;
 import io.vidocq.chappe.grpc.client.GrpcResponse;

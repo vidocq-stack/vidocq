@@ -31,9 +31,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
-import io.vidocq.chappe.api.GrpcStatus;
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
+import io.vidocq.chappe.grpc.GrpcRoutes;
+import io.vidocq.chappe.grpc.GrpcStatus;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -68,11 +69,11 @@ class GrpcurlConformanceTest {
         assumeTrue(grpcurlAvailable(), "grpcurl missing from PATH (skip — brew install grpcurl)");
 
         var router = Router.builder()
-                .grpc("/echo.EchoService/Echo", call -> {
+                .add(GrpcRoutes.grpc("/echo.EchoService/Echo", call -> {
                     byte[] req = call.receive();
                     call.send(req);
                     call.complete(GrpcStatus.OK, "");
-                })
+                }))
                 .build();
         server = Server.builder().port(0).handler(router).build();
         server.start();
@@ -109,12 +110,12 @@ class GrpcurlConformanceTest {
         assumeTrue(grpcurlAvailable(), "grpcurl missing from PATH (skip)");
 
         var router = Router.builder()
-                .grpc("/echo.EchoService/Echo", call -> {
+                .add(GrpcRoutes.grpc("/echo.EchoService/Echo", call -> {
                     call.receive();
                     // handler throws without complete() -> transport layer must emit
                     // grpc-status: 13 (INTERNAL) in trailers
                     throw new RuntimeException("boom");
-                })
+                }))
                 .build();
         server = Server.builder().port(0).handler(router).build();
         server.start();

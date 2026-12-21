@@ -45,12 +45,13 @@ import java.util.function.BooleanSupplier;
 
 import javax.net.ssl.SSLContext;
 
-import io.vidocq.chappe.api.CloseCodes;
 import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
-import io.vidocq.chappe.api.WebSocket;
-import io.vidocq.chappe.api.WebSocketHandler;
+import io.vidocq.chappe.websocket.CloseCodes;
+import io.vidocq.chappe.websocket.WebSocket;
+import io.vidocq.chappe.websocket.WebSocketHandler;
+import io.vidocq.chappe.websocket.WebSocketRoutes;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -206,7 +207,9 @@ class WebSocketAbortTest {
                 .port(0)
                 .writeTimeout(SERVER_TIMEOUT)
                 .readTimeout(SERVER_TIMEOUT)
-                .handler(Router.builder().webSocket(PATH, handler).build());
+                .handler(Router.builder()
+                        .add(WebSocketRoutes.webSocket(PATH, handler))
+                        .build());
         if (tls != null) builder.tls(tls);
         server = builder.build();
         server.start();

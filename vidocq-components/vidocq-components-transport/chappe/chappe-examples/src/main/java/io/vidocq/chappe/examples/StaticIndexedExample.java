@@ -21,7 +21,7 @@ package io.vidocq.chappe.examples;
 
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
-import io.vidocq.chappe.api.StaticFileHandler;
+import io.vidocq.chappe.files.StaticFileHandler;
 
 /**
  * Demonstration of {@link StaticFileHandler} served from the classpath with the index

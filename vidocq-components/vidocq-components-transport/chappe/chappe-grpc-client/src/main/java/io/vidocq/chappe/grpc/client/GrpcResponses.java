@@ -23,8 +23,8 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
-import io.vidocq.chappe.api.GrpcStatus;
 import io.vidocq.chappe.api.Headers;
+import io.vidocq.chappe.grpc.GrpcStatus;
 
 /**
  * Turns a finished HTTP/2 response into a {@link GrpcResponse}: the gRPC status from the trailers (or from the

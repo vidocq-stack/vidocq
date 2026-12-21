@@ -45,7 +45,7 @@ import java.util.concurrent.TimeUnit;
 
 import javax.net.ssl.SSLContext;
 
-import io.vidocq.chappe.api.CloseCodes;
+import io.vidocq.chappe.websocket.CloseCodes;
 
 /**
  * A WebSocket client on a plain or TLS socket, for the tests that need what a real client hides: a

@@ -39,7 +39,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 
-import io.vidocq.chappe.api.GrpcStatus;
+import io.vidocq.chappe.grpc.GrpcStatus;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;

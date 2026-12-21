@@ -22,7 +22,7 @@
     <dependencies>
         <dependency>
             <groupId>io.vidocq.chappe</groupId>
-            <artifactId>chappe-api</artifactId>
+            <artifactId>chappe-grpc</artifactId>
         </dependency>
         <dependency>
             <groupId>io.vidocq.chappe</groupId>

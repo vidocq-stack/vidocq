@@ -41,8 +41,8 @@ import io.vidocq.chappe.api.HttpMethod;
 import io.vidocq.chappe.api.HttpVersion;
 import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Response;
-import io.vidocq.chappe.api.StaticFileHandler;
 import io.vidocq.chappe.api.StatusCode;
+import io.vidocq.chappe.files.StaticFileHandler;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;

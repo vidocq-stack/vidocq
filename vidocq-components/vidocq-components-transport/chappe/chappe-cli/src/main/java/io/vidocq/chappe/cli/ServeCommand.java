@@ -29,7 +29,7 @@ import java.util.Map;
 import io.vidocq.chappe.api.Filter;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Server;
-import io.vidocq.chappe.api.StaticFileHandler;
+import io.vidocq.chappe.files.StaticFileHandler;
 
 /**
  * Implementation of the {@code chappe serve} subcommand:

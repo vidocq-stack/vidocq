@@ -31,11 +31,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.vidocq.chappe.api.Body;
-import io.vidocq.chappe.api.GrpcHandler;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
+import io.vidocq.chappe.grpc.GrpcHandler;
+import io.vidocq.chappe.grpc.GrpcRoutes;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -75,7 +76,7 @@ class Http2ControlFrameFloodTest {
 
     /** Serves {@code handler} as a gRPC route on {@code /svc/M}. */
     private void startGrpc(GrpcHandler handler) {
-        start(Router.builder().grpc("/svc/M", handler).build());
+        start(Router.builder().add(GrpcRoutes.grpc("/svc/M", handler)).build());
     }
 
     private static byte[] grpcRequest() {

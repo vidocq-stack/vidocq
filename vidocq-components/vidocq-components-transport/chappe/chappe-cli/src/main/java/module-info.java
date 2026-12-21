@@ -25,5 +25,6 @@
 module io.vidocq.chappe.cli {
     requires io.vidocq.chappe.api;
     requires io.vidocq.chappe.core;
+    requires io.vidocq.chappe.files;
     requires java.net.http;
 }

@@ -42,9 +42,9 @@ import io.vidocq.chappe.api.Headers;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.Server;
 import io.vidocq.chappe.api.StatusCode;
-import io.vidocq.chappe.api.WebSocketHandler;
-import io.vidocq.chappe.api.WebSocketUpgrade;
 import io.vidocq.chappe.http.h2.HpackDecoder;
+import io.vidocq.chappe.websocket.WebSocketHandler;
+import io.vidocq.chappe.websocket.WebSocketUpgrade;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -133,10 +133,10 @@ class ResponseHeaderValidationTest {
     @Test
     void webSocketUpgradeRejectsASubprotocolThatIsNotAToken() {
         WebSocketHandler handler = new WebSocketHandler() {};
-        assertThrows(IllegalArgumentException.class, () -> new WebSocketUpgrade(handler, "chat\r\nX-Evil: 1"));
-        assertThrows(IllegalArgumentException.class, () -> new WebSocketUpgrade(handler, "a b"));
-        assertEquals("chat.v2", new WebSocketUpgrade(handler, "chat.v2").subprotocol());
-        assertNull(new WebSocketUpgrade(handler, null).subprotocol());
+        assertThrows(IllegalArgumentException.class, () -> WebSocketUpgrade.of(handler, "chat\r\nX-Evil: 1"));
+        assertThrows(IllegalArgumentException.class, () -> WebSocketUpgrade.of(handler, "a b"));
+        assertEquals("chat.v2", WebSocketUpgrade.of(handler, "chat.v2").subprotocol());
+        assertNull(WebSocketUpgrade.of(handler, null).subprotocol());
     }
 
     // --- HTTP/1.1 writer: defence in depth ---

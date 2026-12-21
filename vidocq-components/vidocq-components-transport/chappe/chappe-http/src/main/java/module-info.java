@@ -24,13 +24,19 @@ module io.vidocq.chappe.http {
     requires io.vidocq.chappe.api;
 
     exports io.vidocq.chappe.http;
-    exports io.vidocq.chappe.http.grpc;
     exports io.vidocq.chappe.http.h2;
-    exports io.vidocq.chappe.http.ws;
 
     // What the server of chappe-core shares between its connections, for it alone, and what the packages of this
     // module share (HostSyntax, RequestTargets); the HTTP/2 field syntax, which the gRPC client checks responses with.
     exports io.vidocq.chappe.http.internal to
             io.vidocq.chappe.core,
-            io.vidocq.chappe.grpc.client;
+            io.vidocq.chappe.grpc,
+            io.vidocq.chappe.grpc.client,
+            io.vidocq.chappe.websocket;
+
+    // How a protocol module takes a connection or a stream over (Router.Builder#add, Takeover): for Chappe's protocol
+    // modules only, not a public API.
+    exports io.vidocq.chappe.http.takeover to
+            io.vidocq.chappe.grpc,
+            io.vidocq.chappe.websocket;
 }

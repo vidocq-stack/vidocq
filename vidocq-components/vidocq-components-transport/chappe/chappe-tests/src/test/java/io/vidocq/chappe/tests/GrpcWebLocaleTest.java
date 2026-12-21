@@ -31,12 +31,13 @@ import java.time.Duration;
 import java.util.Locale;
 
 import io.vidocq.chappe.api.Body;
-import io.vidocq.chappe.api.GrpcStatus;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
 import io.vidocq.chappe.api.StatusCode;
-import io.vidocq.chappe.api.client.GrpcWebClient;
+import io.vidocq.chappe.grpc.GrpcRoutes;
+import io.vidocq.chappe.grpc.GrpcStatus;
+import io.vidocq.chappe.grpc.client.GrpcWebClient;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -70,10 +71,10 @@ class GrpcWebLocaleTest {
     @Test
     void anUppercaseContentTypeIsAcceptedUnderATurkishDefaultLocale() throws Exception {
         start(Router.builder()
-                .grpcWeb("/svc/Echo", call -> {
+                .add(GrpcRoutes.grpcWeb("/svc/Echo", call -> {
                     call.send(call.receive());
                     call.complete(GrpcStatus.OK, "");
-                })
+                }))
                 .build());
 
         var request = HttpRequest.newBuilder()
@@ -90,11 +91,11 @@ class GrpcWebLocaleTest {
     @Test
     void trailerNamesAreSentInLowercaseUnderATurkishDefaultLocale() throws Exception {
         start(Router.builder()
-                .grpcWeb("/svc/Trace", call -> {
+                .add(GrpcRoutes.grpcWeb("/svc/Trace", call -> {
                     call.receive();
                     call.addTrailer("X-Trace-ID", "1");
                     call.complete(GrpcStatus.OK, "");
-                })
+                }))
                 .build());
 
         var response = client().unary("/svc/Trace", new byte[] {1});

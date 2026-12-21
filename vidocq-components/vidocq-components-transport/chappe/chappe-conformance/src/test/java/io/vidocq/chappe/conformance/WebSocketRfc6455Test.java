@@ -34,8 +34,9 @@ import java.util.Base64;
 
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
-import io.vidocq.chappe.api.WebSocketHandler;
-import io.vidocq.chappe.http.ws.WebSocketHandshake;
+import io.vidocq.chappe.websocket.WebSocketHandler;
+import io.vidocq.chappe.websocket.WebSocketRoutes;
+import io.vidocq.chappe.websocket.internal.WebSocketHandshake;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,12 +53,12 @@ class WebSocketRfc6455Test {
     @BeforeEach
     void setUp() {
         var router = Router.builder()
-                .webSocket("/ws", new WebSocketHandler() {
+                .add(WebSocketRoutes.webSocket("/ws", new WebSocketHandler() {
                     @Override
-                    public void onText(io.vidocq.chappe.api.WebSocket ws, String message) throws Exception {
+                    public void onText(io.vidocq.chappe.websocket.WebSocket ws, String message) throws Exception {
                         ws.sendText(message);
                     }
-                })
+                }))
                 .build();
         server = Server.builder().port(0).handler(router).build();
         server.start();

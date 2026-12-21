@@ -42,6 +42,7 @@ import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
 import io.vidocq.chappe.api.Body;
+import io.vidocq.chappe.api.ConnectionUpgrade;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Headers;
 import io.vidocq.chappe.api.HttpMethod;
@@ -50,6 +51,7 @@ import io.vidocq.chappe.api.RequestContext;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.ServerConfig;
 import io.vidocq.chappe.api.StatusCode;
+import io.vidocq.chappe.api.Takeover;
 import io.vidocq.chappe.api.internal.HandlerFailureLog;
 import io.vidocq.chappe.api.internal.HeaderFields;
 import io.vidocq.chappe.api.internal.LogText;
@@ -65,6 +67,8 @@ import io.vidocq.chappe.http.internal.LingeringClose;
 import io.vidocq.chappe.http.internal.OrphanedHandlers;
 import io.vidocq.chappe.http.internal.PeerBudget;
 import io.vidocq.chappe.http.internal.RequestTargets;
+import io.vidocq.chappe.http.takeover.Http1Takeover;
+import io.vidocq.chappe.http.takeover.Http2Takeover;
 
 /**
  * HTTP/2 connection handler — one instance per connection,
@@ -180,9 +184,12 @@ public final class Http2Connection {
     /** Connection metadata copied into every stream's request. */
     private final ConnectionInfo connectionInfo;
 
-    /** What the gRPC calls of this connection may hold inflated at once (BUG-20261204-04). */
-    private final io.vidocq.chappe.http.grpc.GrpcInflateBudget grpcInflateBudget =
-            new io.vidocq.chappe.http.grpc.GrpcInflateBudget();
+    /**
+     * What the protocol modules keep for the whole connection, by type, created when first asked: the inflated bytes
+     * the gRPC calls of the connection share, for one (BUG-20261204-04).
+     */
+    private final java.util.concurrent.ConcurrentHashMap<Class<?>, Object> attachments =
+            new java.util.concurrent.ConcurrentHashMap<>(2);
 
     // --- Buffers ---
     private final ByteBuffer readBuffer;
@@ -446,9 +453,18 @@ public final class Http2Connection {
         }
     }
 
-    /** The inflated bytes the gRPC calls of this connection share (BUG-20261204-04). */
-    public io.vidocq.chappe.http.grpc.GrpcInflateBudget grpcInflateBudget() {
-        return grpcInflateBudget;
+    /**
+     * The object of {@code type} the streams of this connection share, {@code create}d the first time a stream asks:
+     * how a protocol module keeps state per connection without the transport knowing its types. The streams of a
+     * connection run on threads of their own: {@code create} runs once, and the object must be safe to share.
+     */
+    public <T> T attachment(Class<T> type, java.util.function.Supplier<? extends T> create) {
+        return type.cast(attachments.computeIfAbsent(type, _ -> create.get()));
+    }
+
+    /** The settings of the server this connection belongs to. */
+    public ServerConfig config() {
+        return config;
     }
 
     /**
@@ -1596,6 +1612,21 @@ public final class Http2Connection {
         return StatusCode.BAD_REQUEST;
     }
 
+    /**
+     * The response that refuses a takeover the stream cannot run: {@code 505} for a connection takeover, which HTTP/2
+     * has no Upgrade for (RFC 9113 §8.6), {@code 500} for one no protocol runs.
+     */
+    private static Response refusalOf(Takeover takeover) {
+        if (takeover instanceof ConnectionUpgrade || takeover instanceof Http1Takeover) {
+            return Response.of(StatusCode.HTTP_VERSION_NOT_SUPPORTED);
+        }
+        LOG.log(
+                System.Logger.Level.WARNING,
+                "A route answered a takeover no protocol of the transport runs ("
+                        + takeover.getClass().getName() + "), answered 500");
+        return Response.of(StatusCode.INTERNAL_SERVER_ERROR);
+    }
+
     // package-private for Http2ResetStreamGuardsTest
     void dispatchStream(Http2Stream stream, boolean hasBody) {
         if (skipCancelled(stream, hasBody)) return;
@@ -1613,45 +1644,27 @@ public final class Http2Connection {
             // Released on every exit below (see the finally block), whatever happens to the stream.
             handled = response;
 
-            // RFC 9113 §8.6: HTTP/2 removes the Upgrade mechanism — refuse a connection takeover.
-            if (response instanceof io.vidocq.chappe.api.ConnectionUpgrade) {
-                response = Response.of(StatusCode.HTTP_VERSION_NOT_SUPPORTED);
-            }
-
-            // gRPC switch: router returned a GrpcDispatch marker.
-            if (response instanceof io.vidocq.chappe.api.GrpcDispatch(var grpcHandler)) {
-                // A call the router sent to a gRPC handler may stream its request for as long as it
-                // lives (client or bidi streaming), with pauses of any length: readTimeout does not
-                // bound it (ruling F-04). Decided by the route, never by a client header. Only a stream
-                // idle both ways for streamIdleTimeout is cut (BUG-20261210-84).
-                stream.bodyReadTimeout(null);
-                stream.streamIdleTimeout(config.streamIdleTimeout());
-                // Nor does maxRequestSize: a stream of messages, each bounded by the gRPC layer (P-1).
-                stream.exemptFromBodyLimit();
-                var call = new io.vidocq.chappe.http.grpc.GrpcCallImpl(stream, request, this);
-                io.vidocq.chappe.http.grpc.GrpcCallImpl.run(call, grpcHandler);
-                endIdleStream(stream);
-                endExpiredStream(stream);
-                completed = true;
-                return; // GrpcCallImpl handles initial headers, DATA, trailers, half-close
-            }
-
-            // gRPC-Web switch: trailers serialized inline as a 0x80 DATA frame.
-            if (response instanceof io.vidocq.chappe.api.GrpcWebDispatch(var grpcWebHandler, var mode)) {
-                // Binary mode frames each message as gRPC does: exempt as above (F-04, P-1). Text mode
-                // reads the whole base64 body at once before decoding it: it stays under readTimeout
-                // and maxRequestSize, as a plain body (CHAPPE-025).
-                if (mode == io.vidocq.chappe.api.GrpcWebDispatch.Mode.BINARY) {
-                    stream.bodyReadTimeout(null);
-                    stream.streamIdleTimeout(config.streamIdleTimeout());
-                    stream.exemptFromBodyLimit();
+            // A route handed the stream over to a protocol (gRPC): it writes the response itself. A connection
+            // takeover has no place here: HTTP/2 removes the Upgrade mechanism (RFC 9113 §8.6), 505.
+            if (response instanceof Takeover takeover) {
+                if (takeover instanceof Http2Takeover protocol) {
+                    if (protocol.streamsRequestBody()) {
+                        // A call the route sent to a streaming protocol may stream its request for as long as it
+                        // lives (client or bidi streaming), with pauses of any length: readTimeout does not bound it
+                        // (ruling F-04). Decided by the route, never by a client header. Only a stream idle both ways
+                        // for streamIdleTimeout is cut (BUG-20261210-84). Nor does maxRequestSize: a stream of
+                        // messages, each bounded by the protocol (P-1).
+                        stream.bodyReadTimeout(null);
+                        stream.streamIdleTimeout(config.streamIdleTimeout());
+                        stream.exemptFromBodyLimit();
+                    }
+                    protocol.takeOver(stream, request, this);
+                    endIdleStream(stream);
+                    endExpiredStream(stream);
+                    completed = true;
+                    return; // the protocol wrote the head, the data, the trailers and the half-close
                 }
-                var call = new io.vidocq.chappe.http.grpc.GrpcWebCallImpl(stream, request, this, mode);
-                io.vidocq.chappe.http.grpc.GrpcWebCallImpl.run(call, grpcWebHandler);
-                endIdleStream(stream);
-                endExpiredStream(stream);
-                completed = true;
-                return;
+                response = refusalOf(takeover);
             }
 
             // The request body went past maxRequestSize before the response started: 413 instead of the
@@ -2120,7 +2133,7 @@ public final class Http2Connection {
     /**
      * Sends a payload via one or more DATA frames, respecting H2 flow control.
      * <p>
-     * Used by {@code sendResponse} and by {@code io.vidocq.chappe.http.grpc.GrpcCallImpl}
+     * Used by {@code sendResponse} and by {@code io.vidocq.chappe.grpc.internal.GrpcCallImpl}
      * to stream individual messages.
      */
     public void sendDataChunked(Http2Stream stream, byte[] data, int offset, int len, boolean endStream)

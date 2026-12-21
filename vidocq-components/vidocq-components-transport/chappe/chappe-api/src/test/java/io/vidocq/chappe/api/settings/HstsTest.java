@@ -28,10 +28,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import io.vidocq.chappe.api.GrpcDispatch;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Response;
+import io.vidocq.chappe.api.Takeover;
 
 import org.junit.jupiter.api.Test;
 
@@ -165,7 +165,22 @@ class HstsTest {
 
     @Test
     void aDispatchIsHandedOverAsIs() throws Exception {
-        Response grpc = new GrpcDispatch(call -> {});
+        Response grpc = new Takeover() {
+            @Override
+            public io.vidocq.chappe.api.StatusCode status() {
+                return io.vidocq.chappe.api.StatusCode.OK;
+            }
+
+            @Override
+            public io.vidocq.chappe.api.Headers headers() {
+                return io.vidocq.chappe.api.Headers.empty();
+            }
+
+            @Override
+            public Takeover withHeaders(io.vidocq.chappe.api.Headers headers) {
+                return this;
+            }
+        };
         Handler next = (Request request) -> grpc;
 
         assertSame(grpc, hsts().apply(next).handle(OVER_TLS));

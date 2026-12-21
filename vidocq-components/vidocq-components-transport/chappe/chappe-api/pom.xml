@@ -46,7 +46,6 @@
                         <parameter>
                             <includes>
                                 <include>io.vidocq.chappe.api</include>
-                                <include>io.vidocq.chappe.api.client</include>
                                 <include>io.vidocq.chappe.api.settings</include>
                             </includes>
                         </parameter>

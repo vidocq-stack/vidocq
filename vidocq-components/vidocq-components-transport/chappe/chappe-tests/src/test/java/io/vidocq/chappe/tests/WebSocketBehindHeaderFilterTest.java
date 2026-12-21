@@ -28,8 +28,9 @@ import java.util.Map;
 import io.vidocq.chappe.api.Filter;
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
-import io.vidocq.chappe.api.WebSocket;
-import io.vidocq.chappe.api.WebSocketHandler;
+import io.vidocq.chappe.websocket.WebSocket;
+import io.vidocq.chappe.websocket.WebSocketHandler;
+import io.vidocq.chappe.websocket.WebSocketRoutes;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,12 +50,12 @@ class WebSocketBehindHeaderFilterTest {
     void setUp() {
         var router = Router.builder()
                 .filter(Filter.addHeader("X-Frame-Options", "DENY"))
-                .webSocket("/echo", new WebSocketHandler() {
+                .add(WebSocketRoutes.webSocket("/echo", new WebSocketHandler() {
                     @Override
                     public void onText(WebSocket ws, String message) throws Exception {
                         ws.sendText(message);
                     }
-                })
+                }))
                 .build();
         server = Server.builder().port(0).handler(router).build();
         server.start();

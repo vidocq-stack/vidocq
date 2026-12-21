@@ -33,13 +33,14 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-import io.vidocq.chappe.api.CloseCodes;
 import io.vidocq.chappe.api.Headers;
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
-import io.vidocq.chappe.api.WebSocketHandler;
-import io.vidocq.chappe.api.WebSocketUpgrade;
 import io.vidocq.chappe.tests.log.CapturingLoggerFinder;
+import io.vidocq.chappe.websocket.CloseCodes;
+import io.vidocq.chappe.websocket.WebSocketHandler;
+import io.vidocq.chappe.websocket.WebSocketRoutes;
+import io.vidocq.chappe.websocket.WebSocketUpgrade;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,51 +59,52 @@ class WebSocketEchoTest {
         var openLatch = new CountDownLatch(1);
 
         var router = Router.builder()
-                .webSocket("/echo", new WebSocketHandler() {
+                .add(WebSocketRoutes.webSocket("/echo", new WebSocketHandler() {
                     @Override
-                    public void onOpen(io.vidocq.chappe.api.WebSocket ws, io.vidocq.chappe.api.Request handshake) {
+                    public void onOpen(
+                            io.vidocq.chappe.websocket.WebSocket ws, io.vidocq.chappe.api.Request handshake) {
                         openLatch.countDown();
                     }
 
                     @Override
-                    public void onText(io.vidocq.chappe.api.WebSocket ws, String message) throws Exception {
+                    public void onText(io.vidocq.chappe.websocket.WebSocket ws, String message) throws Exception {
                         ws.sendText(message);
                     }
 
                     @Override
-                    public void onBinary(io.vidocq.chappe.api.WebSocket ws, ByteBuffer data) throws Exception {
+                    public void onBinary(io.vidocq.chappe.websocket.WebSocket ws, ByteBuffer data) throws Exception {
                         var copy = ByteBuffer.allocate(data.remaining());
                         copy.put(data).flip();
                         ws.sendBinary(copy);
                     }
-                })
-                .webSocket("/close-1011", new WebSocketHandler() {
+                }))
+                .add(WebSocketRoutes.webSocket("/close-1011", new WebSocketHandler() {
                     @Override
-                    public void onOpen(io.vidocq.chappe.api.WebSocket ws, io.vidocq.chappe.api.Request h)
+                    public void onOpen(io.vidocq.chappe.websocket.WebSocket ws, io.vidocq.chappe.api.Request h)
                             throws Exception {
                         ws.close(CloseCodes.INTERNAL_ERROR, "boom");
                     }
-                })
+                }))
                 // Handler that throws from onText and does NOT override onError: the framework must
                 // still surface the failure (log it) and close 1011 — never swallow it silently.
-                .webSocket("/throw-on-text", new WebSocketHandler() {
+                .add(WebSocketRoutes.webSocket("/throw-on-text", new WebSocketHandler() {
                     @Override
-                    public void onText(io.vidocq.chappe.api.WebSocket ws, String message) {
+                    public void onText(io.vidocq.chappe.websocket.WebSocket ws, String message) {
                         throw new IllegalStateException("handler-boom");
                     }
-                })
+                }))
                 // Route path variables must reach the handshake Request (parity with HTTP routes).
-                .webSocket("/ws/rooms/{pin}", new WebSocketHandler() {
+                .add(WebSocketRoutes.webSocket("/ws/rooms/{pin}", new WebSocketHandler() {
                     @Override
-                    public void onOpen(io.vidocq.chappe.api.WebSocket ws, io.vidocq.chappe.api.Request h)
+                    public void onOpen(io.vidocq.chappe.websocket.WebSocket ws, io.vidocq.chappe.api.Request h)
                             throws Exception {
                         ws.sendText("pin=" + h.pathParams().get("pin"));
                     }
-                })
+                }))
                 // The extra headers of the upgrade reach the 101 (Foy sends the session cookie there).
                 .get(
                         "/with-headers",
-                        request -> new WebSocketUpgrade(
+                        request -> WebSocketUpgrade.of(
                                 new WebSocketHandler() {}, null, request, Headers.of("X-Trace", "1")))
                 .build();
 

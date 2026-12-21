@@ -120,67 +120,21 @@ public interface Router extends Handler {
         Builder mount(String prefix, Handler handler, boolean stripPrefix);
 
         /**
-         * Registers a WebSocket endpoint (RFC 6455).
-         * <p>
-         * On an HTTP/1.1 {@code GET} request with the correct handshake headers, from an origin
-         * the {@linkplain #webSocketOrigins origin policy} allows, the connection is upgraded and
-         * {@code handler} receives the session events. Otherwise the handshake is refused:
-         * <ul>
-         *   <li>{@code 400 Bad Request} when it is malformed: not HTTP/1.1, no {@code Upgrade: websocket},
-         *       no {@code upgrade} token in {@code Connection}, or a {@code Sec-WebSocket-Key} that does
-         *       not decode to 16 bytes (RFC 6455 §4.2.1);</li>
-         *   <li>{@code 426 Upgrade Required} with {@code Sec-WebSocket-Version: 13} for another version;</li>
-         *   <li>{@code 403 Forbidden} for an origin the policy refuses, logged at {@code WARNING}.</li>
-         * </ul>
-         */
-        Builder webSocket(String pattern, WebSocketHandler handler);
-
-        /**
-         * Sets the origins allowed to open the WebSocket routes of the router this builder builds,
-         * against cross-site WebSocket hijacking; {@link WebSocketOrigins#sameOrigin()} by default.
-         * <p>
-         * The policy in force when {@link #build()} runs applies to every WebSocket route of the
-         * router, whether it was registered before or after this call, in a {@linkplain #group group}
-         * or not, and the built router keeps it whatever the builder does next. It does not reach a
-         * router built by another builder and {@linkplain #mount(String, Handler) mounted} on this
-         * one: that router keeps the policy of its own builder, {@code sameOrigin()} unless set there.
+         * Adds the routes of a protocol module, or of any module that gives its routes as one unit: how a protocol
+         * plugs into the router. The routes are added to a group of this builder with no prefix of its own ({@link
+         * Routes#addTo}): they are routed as the routes registered directly, get the filters of this builder, and a
+         * filter they add applies to them only.
+         * <pre>{@code
+         * Router.builder()
+         *     .add(WebSocketRoutes.webSocket("/chat/{room}", chat))     // chappe-websocket
+         *     .add(GrpcRoutes.grpc("/echo.EchoService/Echo", echo))     // chappe-grpc
+         *     .build();
+         * }</pre>
          *
-         * @throws IllegalStateException if called on the builder a {@code group} hands out: the
-         *         origins are set on the root builder, the one whose {@link #build()} runs
+         * @param routes the routes to add
+         * @return this builder
          */
-        Builder webSocketOrigins(WebSocketOrigins origins);
-
-        /**
-         * Registers a gRPC endpoint (HTTP/2 transport + core gRPC framing).
-         * <p>
-         * For a {@code POST} request on {@code pattern} over HTTP/2 with
-         * {@code content-type: application/grpc[+xxx]}, the connection switches to
-         * bidirectional streaming mode and {@code handler} receives a {@link GrpcCall}.
-         * <p>
-         * Rejection conditions:
-         * <ul>
-         *   <li>HTTP version &lt; 2 → {@code 505 HTTP Version Not Supported}</li>
-         *   <li>{@code content-type} absent or ≠ {@code application/grpc...} → {@code 415}</li>
-         * </ul>
-         * Message serialisation (protobuf, json, …) is the handler's responsibility.
-         */
-        Builder grpc(String pattern, GrpcHandler handler);
-
-        /**
-         * Registers a <b>gRPC-Web</b> endpoint (PROTOCOL-WEB.md, browsers).
-         * <p>
-         * gRPC variant where trailers are serialised inline in the body as a special
-         * DATA frame (prefix {@code 0x80}), because browsers do not expose HTTP/2
-         * trailers to JavaScript. The client's content-type selects the mode:
-         * <ul>
-         *   <li>{@code application/grpc-web} → binary</li>
-         *   <li>{@code application/grpc-web-text} → Base64 (each chunk independently)</li>
-         * </ul>
-         * Any other value → {@code 415}. Chappe v1 = HTTP/2 only ({@code 505} otherwise).
-         * The same {@link GrpcHandler} as for {@link #grpc} is used —
-         * the handler receives decoded bytes and is unaware of the variant.
-         */
-        Builder grpcWeb(String pattern, GrpcHandler handler);
+        Builder add(Routes routes);
 
         /**
          * Handler for unmatched routes (404 by default). Set on the root builder only: the builder of a group throws

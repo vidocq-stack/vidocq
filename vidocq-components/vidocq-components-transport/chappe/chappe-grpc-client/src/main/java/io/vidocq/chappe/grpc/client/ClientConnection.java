@@ -44,8 +44,8 @@ import javax.net.ssl.SNIHostName;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
 
-import io.vidocq.chappe.api.GrpcStatus;
 import io.vidocq.chappe.api.Headers;
+import io.vidocq.chappe.grpc.GrpcStatus;
 import io.vidocq.chappe.http.h2.HpackDecoder;
 import io.vidocq.chappe.http.h2.HpackEncoder;
 import io.vidocq.chappe.http.h2.Http2ConnectionException;

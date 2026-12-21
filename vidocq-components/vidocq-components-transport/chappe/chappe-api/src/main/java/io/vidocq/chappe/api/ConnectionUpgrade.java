@@ -29,7 +29,7 @@ import io.vidocq.chappe.api.internal.HeaderFields;
  * Content-Length, no Transfer-Encoding, no body) and then hand the connection to {@code handler}.
  * HTTP/2 answers 505 (RFC 9113 section 8.6 forbids the Upgrade mechanism).
  * <p>
- * Unlike {@link WebSocketUpgrade}, the transport neither checks nor adds any header: the
+ * Unlike a WebSocket upgrade, the transport neither checks nor adds any header: the
  * application chooses the status (normally {@link StatusCode#SWITCHING_PROTOCOLS}) and writes
  * {@code Upgrade} / {@code Connection} itself. No {@code Date}, {@code Server} or framing header
  * is added.
@@ -59,7 +59,7 @@ import io.vidocq.chappe.api.internal.HeaderFields;
  *                {@code Transfer-Encoding}
  * @param handler takes over the connection once the head is on the wire
  */
-public record ConnectionUpgrade(StatusCode status, Headers headers, UpgradeHandler handler) implements Response {
+public record ConnectionUpgrade(StatusCode status, Headers headers, UpgradeHandler handler) implements Takeover {
 
     private static final Set<String> DROPPED_HEADERS = Set.of("content-length", "transfer-encoding");
 
@@ -81,8 +81,9 @@ public record ConnectionUpgrade(StatusCode status, Headers headers, UpgradeHandl
         headers = HeaderFields.validatedUpgradeHeaders(headers, DROPPED_HEADERS);
     }
 
+    /** This upgrade with {@code headers}, validated as the constructor does, and the same status and handler. */
     @Override
-    public Body body() {
-        return Body.empty();
+    public ConnectionUpgrade withHeaders(Headers headers) {
+        return new ConnectionUpgrade(status, headers, handler);
     }
 }

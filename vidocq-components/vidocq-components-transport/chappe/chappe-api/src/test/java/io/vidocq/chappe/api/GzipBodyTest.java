@@ -257,15 +257,6 @@ class GzipBodyTest {
                 java.util.List.of("Origin", "Accept-Encoding"), other.headers().all("Vary"));
     }
 
-    /** If-None-Match compares weakly: the weak tag a client got through the gzip filter revalidates the file. */
-    @Test
-    void ifNoneMatchComparesWeakly() {
-        assertTrue(StaticFileHandler.noneMatchHolds("W/\"abc\"", "\"abc\""));
-        assertTrue(StaticFileHandler.noneMatchHolds("\"x\", W/\"abc\"", "\"abc\""));
-        assertTrue(StaticFileHandler.noneMatchHolds("*", "\"abc\""));
-        assertFalse(StaticFileHandler.noneMatchHolds("\"abd\", W/\"ab\"", "\"abc\""));
-    }
-
     private static Response withHeader(String body, String name, String value) {
         return Response.builder()
                 .status(StatusCode.OK)

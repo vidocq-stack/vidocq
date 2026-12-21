@@ -37,9 +37,9 @@ import io.vidocq.chappe.api.Headers;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.Server;
 import io.vidocq.chappe.api.StatusCode;
-import io.vidocq.chappe.api.WebSocket;
-import io.vidocq.chappe.api.WebSocketHandler;
-import io.vidocq.chappe.api.WebSocketUpgrade;
+import io.vidocq.chappe.websocket.WebSocket;
+import io.vidocq.chappe.websocket.WebSocketHandler;
+import io.vidocq.chappe.websocket.WebSocketUpgrade;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -92,7 +92,7 @@ class UpgradeAfterFailedBodyReadTest {
     @Test
     void aWebSocketUpgradeAfterAFailedBodyReadClosesTheConnection() throws Exception {
         var opened = new CountDownLatch(1);
-        String response = exchange(() -> new WebSocketUpgrade(new WebSocketHandler() {
+        String response = exchange(() -> WebSocketUpgrade.of(new WebSocketHandler() {
             @Override
             public void onOpen(WebSocket ws, io.vidocq.chappe.api.Request handshake) throws IOException {
                 opened.countDown();
