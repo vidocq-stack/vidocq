@@ -28,6 +28,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -67,7 +68,7 @@ final class ApplicationProvides {
         Map<String, List<String>> listed = listedProviders(classesDir, services);
         byte[] before = Files.readAllBytes(descriptor);
         byte[] after = ModuleDescriptorAugmenter.augment(before, listed, Set.of());
-        if (after == before) {
+        if (Arrays.equals(after, before)) {
             return List.of();
         }
         List<String> added = added(read(before), read(after));

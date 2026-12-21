@@ -120,13 +120,13 @@ final class UndeclaredProviders {
         try (InputStream stream = in.get()) {
             text = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
         }
-        for (String line : text.split("\\R")) {
+        text.lines().forEach(line -> {
             int hash = line.indexOf('#');
             String provider = (hash < 0 ? line : line.substring(0, hash)).strip();
             if (!provider.isEmpty()) {
                 providers.add(provider);
             }
-        }
+        });
         return providers;
     }
 
