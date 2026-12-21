@@ -28,6 +28,7 @@ import io.vidocq.chappe.api.settings.ListenerSettings;
 import io.vidocq.chappe.api.settings.ServerSettings;
 import io.vidocq.chappe.api.settings.TlsSettings;
 import io.vidocq.chappe.api.settings.TrustedProxySettings;
+import io.vidocq.chappe.websocket.WebSocketOrigins;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.Suspendable;
 import io.vidocq.runtime.spi.VidocqExtension;
@@ -196,9 +197,10 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
         this.mountPoint = ChappeMountPoint.instance();
         // Chappe reads and checks its settings before any server starts: a mistake in a key fails the boot with
         // nothing listening.
-        ServerSettings read = ServerSettings.read(VidocqChappeSettings.of(context.config()));
+        var chappeSettings = VidocqChappeSettings.of(context.config());
+        ServerSettings read = ServerSettings.read(chappeSettings);
         this.settings = read;
-        mountPoint.webSocketOrigins(read.webSocketOrigins());
+        mountPoint.webSocketOrigins(WebSocketOrigins.read(chappeSettings));
         this.portFile = context.config().getValue(PORT_FILE, String.class).orElse(null);
 
         // after the extensions' own listeners: a name the configuration shares with one of them fails here

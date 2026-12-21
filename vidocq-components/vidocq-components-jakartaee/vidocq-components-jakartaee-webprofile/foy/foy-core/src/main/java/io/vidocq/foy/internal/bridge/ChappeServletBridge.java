@@ -30,7 +30,7 @@ import io.vidocq.chappe.api.RequestContext;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.StatusCode;
 import io.vidocq.chappe.api.Takeover;
-import io.vidocq.chappe.api.WebSocketUpgrade;
+import io.vidocq.chappe.websocket.WebSocketUpgrade;
 import io.vidocq.foy.internal.container.ContextLoaderScope;
 import io.vidocq.foy.spi.security.CurrentRequest;
 import io.vidocq.foy.spi.websocket.WebSocketUpgradeHandler;

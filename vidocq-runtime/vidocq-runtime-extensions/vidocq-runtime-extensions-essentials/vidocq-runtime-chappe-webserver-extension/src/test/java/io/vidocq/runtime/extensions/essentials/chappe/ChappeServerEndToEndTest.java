@@ -20,8 +20,8 @@
 package io.vidocq.runtime.extensions.essentials.chappe;
 
 import io.vidocq.chappe.api.Response;
-import io.vidocq.chappe.api.WebSocket;
-import io.vidocq.chappe.api.WebSocketHandler;
+import io.vidocq.chappe.websocket.WebSocket;
+import io.vidocq.chappe.websocket.WebSocketHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

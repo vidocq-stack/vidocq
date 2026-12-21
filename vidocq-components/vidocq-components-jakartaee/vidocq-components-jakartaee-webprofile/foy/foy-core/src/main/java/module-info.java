@@ -30,6 +30,8 @@ module io.vidocq.foy.core {
     // still reference chappe-api directly. To be decoupled in M2 by
     // introducing a FoyHttpExchange SPI in foy-api.
     requires io.vidocq.chappe.api;
+    // WebSocketTakeover: the Jakarta WebSocket upgrade runs on Chappe's WebSocket protocol.
+    requires io.vidocq.chappe.websocket;
 
     uses io.vidocq.foy.spi.gen.WebComponent;
     uses jakarta.servlet.ServletContainerInitializer;

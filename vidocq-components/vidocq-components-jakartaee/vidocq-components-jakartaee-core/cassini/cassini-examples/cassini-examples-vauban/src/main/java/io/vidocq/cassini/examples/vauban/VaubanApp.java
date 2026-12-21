@@ -24,7 +24,7 @@ import io.vidocq.cassini.spi.http.CassiniStack;
 import io.vidocq.chappe.api.Body;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Request;
-import io.vidocq.chappe.api.StaticFileHandler;
+import io.vidocq.chappe.files.StaticFileHandler;
 import jakarta.ws.rs.core.Application;
 
 /**

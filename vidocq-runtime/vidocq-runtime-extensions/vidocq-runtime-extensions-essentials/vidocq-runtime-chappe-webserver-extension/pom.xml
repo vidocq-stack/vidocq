@@ -37,6 +37,14 @@
         </dependency>
         <dependency>
             <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-websocket</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-files</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
             <artifactId>chappe-core</artifactId>
             <scope>runtime</scope>
         </dependency>

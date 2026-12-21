@@ -16,6 +16,12 @@
 
     <dependencies>
         <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-grpc</artifactId>
+            <version>${chappe.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>io.vidocq.humboldt</groupId>
             <artifactId>humboldt-api</artifactId>
         </dependency>
@@ -80,7 +86,7 @@
                 <configuration>
                     <!-- Tests only: HumboldtAutoConfigureGrpcTest starts Chappe's server as its gRPC receiver.
                          @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
-                    <argLine>@{argLine} --add-reads io.vidocq.humboldt.runtime=io.vidocq.chappe.api</argLine>
+                    <argLine>@{argLine} --add-reads io.vidocq.humboldt.runtime=io.vidocq.chappe.api --add-reads io.vidocq.humboldt.runtime=io.vidocq.chappe.grpc</argLine>
                 </configuration>
             </plugin>
         </plugins>

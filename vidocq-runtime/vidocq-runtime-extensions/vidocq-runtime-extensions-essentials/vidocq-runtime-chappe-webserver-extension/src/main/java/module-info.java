@@ -21,6 +21,9 @@ module io.vidocq.runtime.extensions.essentials.chappe {
     requires transitive io.vidocq.runtime.spi;
     requires io.vidocq.vauban.core;
     requires transitive io.vidocq.chappe.api;
+    // ChappeMountPoint.webSocket names WebSocketHandler; the type=websocket and type=static mounts
+    requires transitive io.vidocq.chappe.websocket;
+    requires io.vidocq.chappe.files;
     requires static java.net.http;
     // for the tests only, which read the log records; nothing in the module logs through java.util.logging
     requires static java.logging;

@@ -36,7 +36,7 @@ final class LogLines extends Handler implements AutoCloseable {
     /** The loggers of {@code foy-websocket}. */
     static final String FOY_WEBSOCKET = "io.vidocq.foy.websocket";
     /** The logger of Chappe's WebSocket connection, which logs the failure of a callback in one line. */
-    static final String CHAPPE_CONNECTION = "io.vidocq.chappe.http.ws.WebSocketConnection";
+    static final String CHAPPE_CONNECTION = "io.vidocq.chappe.websocket.internal.WebSocketConnection";
 
     private final Logger logger;
     private final Level previous;

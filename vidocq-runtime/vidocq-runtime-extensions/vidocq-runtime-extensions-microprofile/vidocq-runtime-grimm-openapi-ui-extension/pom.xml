@@ -18,6 +18,10 @@
 
     <dependencies>
         <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-files</artifactId>
+        </dependency>
+        <dependency>
             <groupId>io.vidocq.runtime</groupId>
             <artifactId>vidocq-runtime-spi</artifactId>
         </dependency>

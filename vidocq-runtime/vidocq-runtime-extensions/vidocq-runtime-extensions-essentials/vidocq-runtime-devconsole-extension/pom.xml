@@ -17,6 +17,10 @@
         default.</description>
 
     <dependencies>
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-files</artifactId>
+        </dependency>
         <!-- The tests read real configurations: Ravel's implementation of MicroProfile Config. -->
         <dependency>
             <groupId>io.vidocq.ravel</groupId>

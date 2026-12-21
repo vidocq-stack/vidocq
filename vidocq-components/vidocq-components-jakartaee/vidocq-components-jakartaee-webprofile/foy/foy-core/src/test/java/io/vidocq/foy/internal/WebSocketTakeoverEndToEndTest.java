@@ -144,7 +144,7 @@ class WebSocketTakeoverEndToEndTest {
     private static final String ON_OPEN = "onOpen";
     private static final String WAITED_FOR_THE_BLOCKED_SEND = "the undeploy waited for the blocked send";
     /** The logger of chappe's WebSocket connection, which logs a failed {@code onOpen} before its onError. */
-    private static final String CHAPPE_CONNECTION_LOGGER = "io.vidocq.chappe.http.ws.WebSocketConnection";
+    private static final String CHAPPE_CONNECTION_LOGGER = "io.vidocq.chappe.websocket.internal.WebSocketConnection";
     private static final String ON_OPEN_FAILED_ON_ITS_OWN = "onOpen failed on its own";
     /** How many of the last bytes before the end of a cut connection the tests check. */
     private static final int TAIL = 64;
