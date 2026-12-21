@@ -133,7 +133,8 @@ class ProjectScaffolderExtensionsTest {
         String moduleInfo = Files.readString(dir.resolve("demo/src/main/java/module-info.java"));
         assertTrue(moduleInfo.contains("requires jakarta.ws.rs;"),
                 "REST resources need jakarta.ws.rs, module-info was:\n" + moduleInfo);
-        assertTrue(moduleInfo.contains("requires io.vidocq.cassini.api;"));
+        assertFalse(moduleInfo.contains("requires io.vidocq.cassini.api;"),
+                "the Cassini extension re-exports its API (Vidocq/vidocq#1241), module-info was:\n" + moduleInfo);
         assertTrue(moduleInfo.contains("requires static java.compiler;"),
                 "APT-generated adapters import @Generated");
         assertTrue(moduleInfo.contains("opens com.acme.demo;"),

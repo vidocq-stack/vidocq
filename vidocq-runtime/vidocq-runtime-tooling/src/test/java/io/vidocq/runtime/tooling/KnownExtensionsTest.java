@@ -411,8 +411,10 @@ class KnownExtensionsTest {
         List<String> directives = KnownExtensions.moduleDirectives("rest-cassini", "com.acme.todo");
 
         assertTrue(directives.containsAll(List.of("requires static java.compiler", "requires jakarta.ws.rs",
-                "requires jakarta.json.bind", "requires io.vidocq.cassini.api",
+                "requires jakarta.json.bind",
                 "requires io.vidocq.runtime.extensions.jakartaee.core.cassini", "opens com.acme.todo")));
+        // The extension re-exports it with requires transitive (Vidocq/vidocq#1241).
+        assertFalse(directives.contains("requires io.vidocq.cassini.api"));
         assertFalse(KnownExtensions.moduleDirectives("rest-cassini", null).stream().anyMatch(d -> d.startsWith("opens")),
                 "no package to open, no opens");
         assertEquals(List.of("requires io.vidocq.runtime.extensions.microprofile.knock"),
