@@ -37,7 +37,8 @@ module io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions {
     requires jakarta.cdi;
     // MANSART-007 phase 2 — boot-time recovery scan: XA-capable DataSource beans contribute
     // their driver XAResource to MansartTransactionManager.recover().
-    requires jakarta.transaction;
+    // Re-exported: the application's @Transactional methods read the Jakarta Transactions API (Vidocq/vidocq#1241).
+    requires transitive jakarta.transaction;
     requires java.sql;
     requires java.transaction.xa;
 

@@ -25,7 +25,8 @@
 module io.vidocq.runtime.extensions.jakartaee.web.mansart.pool {
     requires transitive io.vidocq.runtime.spi;
     requires io.vidocq.vauban.core;
-    requires io.vidocq.mansart.pool.api;
+    // Re-exported: the application reads the pool API (Vidocq/vidocq#1241).
+    requires transitive io.vidocq.mansart.pool.api;
     requires io.vidocq.mansart.pool.core;
     requires jakarta.cdi;
     requires jakarta.inject;

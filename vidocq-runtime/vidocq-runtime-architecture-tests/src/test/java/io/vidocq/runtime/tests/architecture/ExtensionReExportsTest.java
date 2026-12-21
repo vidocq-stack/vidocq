@@ -54,17 +54,21 @@ class ExtensionReExportsTest {
             Pattern.compile("^\\s*requires\\s+transitive\\s+([\\w.]+)\\s*;", Pattern.MULTILINE);
 
     /** The Vidocq modules an application of each extension used to require, by the extension's folder. */
-    private static final Map<String, Set<String>> BROUGHT = Map.of(
-            "vidocq-runtime-extensions-jakartaee-core/vidocq-runtime-cassini-rest-extension",
-            Set.of("io.vidocq.cassini.api"),
-            "vidocq-runtime-extensions-jakartaee-web/vidocq-runtime-noether-persistence-extension",
-            Set.of("io.vidocq.noether.jpa.core"),
-            "vidocq-runtime-extensions-jakartaee-core/vidocq-runtime-peano-el-extension",
-            Set.of("io.vidocq.peano.api"),
-            "vidocq-runtime-extensions-jakartaee-web/vidocq-runtime-ibarra-pages-extension",
-            Set.of("io.vidocq.ibarra.api", "io.vidocq.peano.api"),
-            "vidocq-runtime-extensions-jakartaee-web/vidocq-runtime-bodoni-jstl-extension",
-            Set.of("io.vidocq.bodoni.core", "io.vidocq.ibarra.api", "io.vidocq.peano.api"));
+    private static final Map<String, Set<String>> BROUGHT = Map.ofEntries(
+            entry("jakartaee-core/vidocq-runtime-cassini-rest-extension", "io.vidocq.cassini.api"),
+            entry("jakartaee-web/vidocq-runtime-noether-persistence-extension", "io.vidocq.noether.jpa.core"),
+            entry("jakartaee-core/vidocq-runtime-peano-el-extension", "io.vidocq.peano.api"),
+            entry("jakartaee-web/vidocq-runtime-ibarra-pages-extension", "io.vidocq.ibarra.api", "io.vidocq.peano.api"),
+            entry("jakartaee-web/vidocq-runtime-bodoni-jstl-extension", "io.vidocq.bodoni.core", "io.vidocq.ibarra.api",
+                    "io.vidocq.peano.api"),
+            entry("jakartaee-web/vidocq-runtime-mansart-pool-extension", "io.vidocq.mansart.pool.api"),
+            entry("jakartaee-web/vidocq-runtime-mansart-data-extension", "io.vidocq.mansart.data.core", "jakarta.data"),
+            entry("jakartaee-web/vidocq-runtime-mansart-transactions-extension", "jakarta.transaction"));
+
+    /** The folder is named from {@code jakartaee-core} or {@code jakartaee-web}, the group folder of the extension. */
+    private static Map.Entry<String, Set<String>> entry(String folder, String... modules) {
+        return Map.entry("vidocq-runtime-extensions-" + folder, Set.of(modules));
+    }
 
     private static final Pattern MODULE_NAME = Pattern.compile("[^,\\s]+");
 
