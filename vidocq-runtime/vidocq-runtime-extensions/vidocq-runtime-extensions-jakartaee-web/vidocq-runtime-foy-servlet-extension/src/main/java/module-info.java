@@ -23,6 +23,9 @@ module io.vidocq.runtime.extensions.jakartaee.web.foy {
     requires transitive io.vidocq.runtime.spi;
     requires io.vidocq.runtime.extensions.essentials.chappe;
     requires io.vidocq.foy.chappe;
+    // Re-exported: the application and the components Foy generates read it; it brings the Servlet API with it
+    // (Vidocq/vidocq#1241).
+    requires transitive io.vidocq.foy.api;
     requires io.vidocq.chappe.api;
     requires jakarta.servlet;
     requires jakarta.cdi;

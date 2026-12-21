@@ -63,9 +63,13 @@ class ExtensionReExportsTest {
                     "io.vidocq.peano.api"),
             entry("jakartaee-web/vidocq-runtime-mansart-pool-extension", "io.vidocq.mansart.pool.api"),
             entry("jakartaee-web/vidocq-runtime-mansart-data-extension", "io.vidocq.mansart.data.core", "jakarta.data"),
-            entry("jakartaee-web/vidocq-runtime-mansart-transactions-extension", "jakarta.transaction"));
+            entry("jakartaee-web/vidocq-runtime-mansart-transactions-extension", "jakarta.transaction"),
+            entry("essentials/vidocq-runtime-chappe-webserver-extension", "io.vidocq.chappe.api",
+                    "io.vidocq.chappe.websocket"),
+            entry("jakartaee-web/vidocq-runtime-foy-servlet-extension", "io.vidocq.foy.api"),
+            entry("jakartaee-web/vidocq-runtime-foy-websocket-extension", "io.vidocq.chappe.websocket"));
 
-    /** The folder is named from {@code jakartaee-core} or {@code jakartaee-web}, the group folder of the extension. */
+    /** The group folder of the extension (essentials, jakartaee-core or jakartaee-web) and its folder. */
     private static Map.Entry<String, Set<String>> entry(String folder, String... modules) {
         return Map.entry("vidocq-runtime-extensions-" + folder, Set.of(modules));
     }

@@ -118,11 +118,12 @@ class KnownExtensionsTest {
 
     /**
      * BUG-20261204-70: a servlet reads the Servlet API, and the {@code $$FoyComponent} Foy's processor generates for it
-     * reads Foy's SPI. The extension re-exports neither; {@code io.vidocq.foy.api} gives both.
+     * reads Foy's SPI. The extension re-exports {@code io.vidocq.foy.api}, which gives both (Vidocq/vidocq#1241), so
+     * the application requires the extension alone.
      */
     @Test
-    void foyServletRequiresTheApiAServletAndItsGeneratedComponentUse() {
-        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.web.foy", "requires io.vidocq.foy.api"),
+    void foyServletReExportsTheApiAServletAndItsGeneratedComponentUse() {
+        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.web.foy"),
                 KnownExtensions.moduleDirectives("servlet-foy", "consumer"));
     }
 
