@@ -5,6 +5,9 @@
 *** xref:https.adoc[HTTPS and reverse proxies]
 ** xref:usage.adoc[Usage]
 *** xref:vidocq-extension.adoc[With Vidocq: report and extensions]
+*** xref:modules/chappe-websocket.adoc[WebSocket]
+*** xref:modules/chappe-grpc.adoc[gRPC server]
+*** xref:modules/chappe-files.adoc[Static files]
 *** xref:modules/chappe-grpc-client.adoc[gRPC client]
 ** Concepts and internals
 *** xref:concepts.adoc[Concepts]

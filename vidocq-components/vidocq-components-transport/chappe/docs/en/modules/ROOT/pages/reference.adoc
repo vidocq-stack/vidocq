@@ -14,13 +14,13 @@ The Maven artifacts, the exported Java modules, the major public API, and the ex
 | Public API, the HTTP contract: `Server`, `Router`, `Routes`, `Handler`, `Filter`, `Request`, `Response`, `Takeover`, `ConnectionUpgrade`, `Body`, `StatusCode`, `MimeTypes`, `AcceptEncoding`, `RequestContext`, `ServerProvider`, and the settings (`io.vidocq.chappe.api.settings`). It names no protocol: WebSocket, gRPC and static files are the modules below.
 
 | `io.vidocq.chappe:chappe-websocket:{project-version}` [.tag-new]#NEW#
-| WebSocket (RFC 6455) routes and sessions: `WebSocketRoutes`, `WebSocketHandler`, `WebSocket`, `CloseCodes`, `WebSocketOrigins`, `WebSocketUpgrade`.
+| WebSocket (RFC 6455) routes and sessions: `WebSocketRoutes`, `WebSocketHandler`, `WebSocket`, `CloseCodes`, `WebSocketOrigins`, `WebSocketUpgrade`. See xref:modules/chappe-websocket.adoc[WebSocket].
 
 | `io.vidocq.chappe:chappe-grpc:{project-version}` [.tag-new]#NEW#
-| gRPC and gRPC-Web routes and calls: `GrpcRoutes`, `GrpcHandler`, `GrpcCall`, `GrpcStatus`.
+| gRPC and gRPC-Web routes and calls: `GrpcRoutes`, `GrpcHandler`, `GrpcCall`, `GrpcStatus`. See xref:modules/chappe-grpc.adoc[gRPC server].
 
 | `io.vidocq.chappe:chappe-files:{project-version}` [.tag-new]#NEW#
-| Static file handler: `StaticFileHandler` (directories, class path, `ETag`, ranges, precompressed files).
+| Static file handler: `StaticFileHandler` (directories, class path, `ETag`, conditional requests, precompressed files). See xref:modules/chappe-files.adoc[Static files].
 
 | `io.vidocq.chappe:chappe-http:{project-version}`
 | HTTP/1.1 + HTTP/2 layer, TLS, `ByteBufferPool`, HPACK.
@@ -588,6 +588,37 @@ Filter cors = next -> request -> {
     return r instanceof Takeover t ? t.withHeaders(h) : rebuilt(r, h);
 };
 ----
+
+[#protocol-module]
+==== Writing a protocol module [.tag-new]#NEW#
+
+`chappe-websocket`, `chappe-grpc` and `chappe-files` are built on what any module can use. A module of your own, for a protocol or for a set of routes, has three public pieces, all in `chappe-api`, and one internal one.
+
+. *`Routes`, the entry.* The module offers static factories that return `Routes`, and the application writes `.add(MyRoutes.something(...))`. A `Routes` is a lambda over the builder of a group, so it uses the whole API of the router: `route`, `get`, `group`, `filter`, `mount`.
++
+[source,java]
+----
+public final class EventsRoutes {
+
+    private EventsRoutes() {}
+
+    /** A Server-Sent Events endpoint, behind a filter of its own that stays on this route. */
+    public static Routes events(String pattern, Handler stream) {
+        return router -> router
+                .filter(Filter.addHeader("Cache-Control", "no-store"))
+                .get(pattern, stream);
+    }
+}
+----
++
+The filter guards the routes of this `Routes` only; a `Routes` cannot filter the application's routes, set `notFound`, or keep the builder after `addTo` returns.
+. *A plain `Handler`, for a protocol that stays HTTP.* Server-Sent Events, long polling and file serving answer ordinary responses (`Body.ofOutputStream(...)`, `Body.ofFile(...)`): no takeover is needed. `StaticFileHandler` is one.
+. *`Takeover`, for a protocol that leaves HTTP.* A handler answers a `Takeover` when the exchange stops being an HTTP message. The public form is the generic HTTP/1.1 Upgrade: `ConnectionUpgrade(status, headers, handler)` writes a head, then gives the raw `UpgradedConnection` (`input()`, `output()`) to an `UpgradeHandler`, on HTTP/1.1 only (`505` on HTTP/2). Implement `Takeover#withHeaders(Headers)` if you build your own `Takeover` type, so that the filters that rebuild a response can keep it.
+. *The transport seam, internal.* WebSocket and gRPC need more than the generic Upgrade: WebSocket runs its own framing on the connection with the bounds of the server, and a gRPC call writes HEADERS, DATA and trailers on an HTTP/2 stream as it goes. They reach the transport through the package `io.vidocq.chappe.http.takeover` of `chappe-http`, whose interfaces the protocol's own takeover implements next to `Takeover`. That package is exported to `io.vidocq.chappe.websocket` and `io.vidocq.chappe.grpc` only: it names transport classes (`Http2Stream`, `Http2Connection`) that must stay free to change, so *it is not a public contract in 1.0* and a module of your own cannot use it. A public seam for HTTP/2 streams may come later, as an addition.
+
+What the transport does with a `Takeover` it does not know, or cannot run on the protocol of the connection, is fixed: `505 HTTP Version Not Supported` for a connection takeover on HTTP/2 and for a stream takeover on HTTP/1.1, and `500` with a `WARNING` for a takeover no protocol runs. A module needs no registration for any of this: there is no `ServiceLoader` and no configuration, the route that matched built the takeover, and the takeover carries its code. The application `requires` the module, so a missing module is a compile error, never a run-time "protocol not installed".
+
+A protocol module reads its settings from the `ChappeSettings` it is given, through a reader the application calls (`WebSocketOrigins.read(settings)`); `ServerSettings` knows no protocol key. Under Vidocq, the Chappe web server extension calls the readers at the start.
 
 === `Filter`
 

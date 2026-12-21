@@ -1,0 +1,175 @@
+= WebSocket (`chappe-websocket`)
+:description: WebSocket (RFC 6455) routes and sessions for Chappe's router, with a per-route origin policy, on virtual threads and no dependency outside the JDK and Chappe.
+
+[.lead]
+`chappe-websocket` serves WebSocket (RFC 6455) endpoints on a Chappe server. A route does the handshake (version, key, origin), then Chappe runs the session on the HTTP/1.1 connection: framing, fragmentation, UTF-8 validation, the close handshake, automatic pongs, an idle timeout and a message size limit. Your code sees a `WebSocketHandler` and its events. The module is new in 0.6.0 [.tag-new]#NEW#: up to 0.5.0 these types were in `chappe-api` (xref:migration.adoc#protocol-modules[Migration]).
+
+== Getting the module
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.vidocq.chappe</groupId>
+    <artifactId>chappe-websocket</artifactId>
+    <version>{project-version}</version>
+</dependency>
+----
+
+[source,java]
+----
+module my.app {
+    requires io.vidocq.chappe.websocket; // requires transitive io.vidocq.chappe.api
+}
+----
+
+The module `io.vidocq.chappe.websocket` `requires transitive io.vidocq.chappe.api` and `requires io.vidocq.chappe.http`, and exports one package, `io.vidocq.chappe.websocket`. Its internals, `io.vidocq.chappe.websocket.internal`, are not exported. It has no dependency outside the JDK and Chappe, and uses no `ServiceLoader`, reflection or proxy: the route you add holds the code that runs the session.
+
+You need the server engine too, `chappe-core`, on the path when the program runs (xref:integration.adoc[Integration]).
+
+== The public API
+
+[cols="2,5"]
+|===
+| Type | Role
+
+| `WebSocketRoutes`
+| The factories of the routes: `webSocket(pattern, handler)` and `webSocket(pattern, handler, origins)`. Each returns a `Routes` for `Router.Builder#add(Routes)`.
+
+| `WebSocketHandler`
+| What your code implements: `onOpen`, `onText`, `onBinary`, `onPing`, `onPong`, `onClose` and `onError`, all with an empty default. The callbacks of one connection run one at a time, on its virtual thread.
+
+| `WebSocket`
+| The connection handed to each callback: `sendText`, `sendBinary`, `sendPing`, `sendPong`, `close`, `sendClose`, `abort`, `isOpen`, `remoteAddress`, `isSecure`, `subprotocol`, `attribute`, `maxMessageSize` and `idleTimeout` (readable and settable).
+
+| `CloseCodes`
+| The close status codes of RFC 6455 section 7.4 as `int` constants (`NORMAL_CLOSURE` 1000 ... `TLS_HANDSHAKE` 1015), and `isValidOnWire(int)`.
+
+| `WebSocketOrigins`
+| The origin policy of a route: `sameOrigin()` (the default), `any()`, `parse(String)`, `read(ChappeSettings)`, `requireSameScheme()`, `configuredBy(String)`, `allows(...)`, and the constants `ALLOWED_ORIGINS_KEY` and `REQUIRE_SAME_SCHEME_KEY`.
+
+| `WebSocketUpgrade`
+| The `Takeover` that upgrades a connection: a sealed interface, built with `WebSocketUpgrade.of(...)`. The routes of `WebSocketRoutes` answer one after the handshake checks. Build one yourself only after the same checks, as a container that runs its own WebSocket API on Chappe does (Foy does).
+|===
+
+== An endpoint
+
+[source,java]
+----
+import java.nio.ByteBuffer;
+
+import io.vidocq.chappe.api.Response;
+import io.vidocq.chappe.api.Router;
+import io.vidocq.chappe.api.Server;
+import io.vidocq.chappe.websocket.WebSocket;
+import io.vidocq.chappe.websocket.WebSocketHandler;
+import io.vidocq.chappe.websocket.WebSocketRoutes;
+
+public class Main {
+
+    public static void main(String[] args) throws InterruptedException {
+        WebSocketHandler echo = new WebSocketHandler() {
+            @Override
+            public void onText(WebSocket ws, String message) throws Exception {
+                ws.sendText("echo: " + message);
+            }
+
+            @Override
+            public void onBinary(WebSocket ws, ByteBuffer data) throws Exception {
+                ws.sendBinary(data);
+            }
+        };
+
+        Router router = Router.builder()
+                .get("/", _ -> Response.ok("Hello"))
+                .add(WebSocketRoutes.webSocket("/echo", echo))     // the same origin only
+                .build();
+
+        try (Server server = Server.builder().port(8080).handler(router).build()) {
+            server.start();
+            Thread.currentThread().join();
+        }
+    }
+}
+----
+
+`add(WebSocketRoutes.webSocket(...))` is the whole registration: the route is a `GET` route of the router, with the path rules of any other (`{room}` parameters reach `onOpen` in the handshake `Request`), and the filters and the group prefix of the builder it is added to (xref:reference.adoc#router-add-routes[Reference, `add(Routes)`]).
+
+A `ByteBuffer` handed to `onBinary` is in read mode and must not be kept past the callback: its content may be recycled.
+
+== Origins
+
+A browser sends the `Origin` header on a WebSocket handshake, and nothing else stops a page of another site from opening a socket to your server with the cookies of your user (cross-site WebSocket hijacking). So a route accepts the server's own origin only, until you give it a policy:
+
+[source,java]
+----
+WebSocketOrigins origins = WebSocketOrigins.parse("https://app.example.com, https://admin.example.com");
+
+Router.builder()
+        .add(WebSocketRoutes.webSocket("/chat", chatHandler, origins))
+        .build();
+----
+
+* The policy is a value of the route: it is given where the endpoint is declared, and it stays with the route in a group or a mounted router. There is no router-wide origin setting any more.
+* A request without `Origin` is allowed (not a browser). A request from another origin gets `403` and a `WARNING` that names the origin, the path and where the policy was set.
+* `WebSocketOrigins.sameOrigin().requireSameScheme()` also demands the scheme of the connection: use it on a server that terminates TLS itself.
+* A reverse proxy that rewrites `Host` makes every browser handshake cross-origin: name the public origin in the policy, or have the proxy keep `Host`. See xref:configuration.adoc#websocket-origins-explained[Configuration, why does my WebSocket get a 403?]
+* `WebSocketOrigins.any()` allows every origin: only for an endpoint that checks its own credentials, never one that relies on a cookie.
+
+The rules of `allows`, `parse` and `configuredBy` are in xref:reference.adoc#websocket-origins[Reference, WebSocket routes: origin policy].
+
+== Configuration keys
+
+The module reads two keys, through `WebSocketOrigins.read(ChappeSettings)`, and only when you call it:
+
+[cols="2,1,4"]
+|===
+| Key | Default | Meaning
+
+| `websocket.allowed-origins`
+| unset: the server's own origin
+| A comma-separated list of `http://host[:port]` or `https://host[:port]`, or `*`. An invalid entry throws `IllegalArgumentException` that names the key.
+
+| `websocket.require-same-scheme`
+| `false`
+| `true` or `false`, ignoring case: the server's own origin must have the scheme of the connection.
+|===
+
+[source,java]
+----
+// chappe.properties, the environment or system properties
+WebSocketOrigins origins = WebSocketOrigins.read(ChappeSettings.load());
+
+Router.builder()
+        .add(WebSocketRoutes.webSocket("/chat", chatHandler, origins))
+        .build();
+----
+
+`ServerSettings` no longer reads these keys: a server that serves no WebSocket, `chappe serve` included, ignores them. Under Vidocq the keys are `vidocq.websocket.allowed-origins` and `vidocq.websocket.require-same-scheme`, read by the Chappe web server extension at the start. The limits of a session, `maxMessageSize()` (1 MiB), `idleTimeout()` (60 s) and the allowance of pings of the peer, are set on the `WebSocket` in `onOpen`: xref:reference.adoc#websocket-message-size[message size], xref:reference.adoc#websocket-idle-timeout[idle timeout], xref:reference.adoc#websocket-ping-limit[pings].
+
+== Behaviour on the wire
+
+* *HTTP/1.1 only.* A handshake that is not HTTP/1.1 is answered `400 Bad Request` by the route. WebSocket over HTTP/2 (RFC 8441) is not supported. A `WebSocketUpgrade` that a container answers on an HTTP/2 stream is refused by the transport with `505 HTTP Version Not Supported`, as any connection takeover is: HTTP/2 has no Upgrade (RFC 9113 section 8.6).
+* *Handshake checks.* Without `Upgrade: websocket` and `Connection: Upgrade`, or with a `Sec-WebSocket-Key` that is not the base64 of 16 bytes, `400`. A `Sec-WebSocket-Version` other than 13: `426 Upgrade Required` with `Sec-WebSocket-Version: 13`.
+* *A takeover stays a takeover.* `Filter.addHeader` and the like, `Filter.gzip` and HSTS leave an upgrade alone, or rebuild it through `Takeover#withHeaders`: a header filter in front of a WebSocket route does not break the handshake. A filter of your own must do the same (xref:migration.adoc#protocol-modules-filters[Migration, a filter of your own]).
+* *Limits.* A message past `maxMessageSize()` ends the session with the close code `1009`, from the frame header, before its payload arrives. A peer that goes silent is pinged at half the idle timeout and closed at the whole one. A peer that pings faster than its allowance is closed with `1008`.
+* *Cutting a connection.* `abort()` closes the socket at once, with no Close frame, for a peer that does not read: xref:reference.adoc#websocket-abort[Reference, `abort()`].
+
+== With Foy, Cassini and the Vidocq runtime
+
+* *Foy* implements Jakarta WebSocket on `chappe-websocket`: `foy-core` requires `io.vidocq.chappe.websocket` and answers a `WebSocketUpgrade` itself after its own handshake checks. A Servlet application uses `@ServerEndpoint` and never touches this module.
+* *Cassini* (REST) does not use WebSocket and does not need the module.
+* *The Vidocq runtime*: the Chappe web server extension requires `chappe-websocket`, so an application that uses it has the module on its path. It serves `vidocq.http.mount.<name>.type=websocket` mounts, whose handler class implements `io.vidocq.chappe.websocket.WebSocketHandler`, and `ChappeMountPoint.webSocket(listener, pattern, handler)` for an extension. Both take the policy of `vidocq.websocket.*`, read once at the start, and an invalid value stops the start: xref:vidocq-extension.adoc#chappe-websocket-origins[With Vidocq, WebSocket origins].
+
+== Writing your own protocol
+
+`WebSocketRoutes` is the model of a protocol module: xref:reference.adoc#protocol-module[Reference, writing a protocol module].
+
+== Migrating from 0.5.0
+
+The types moved from `io.vidocq.chappe.api` to `io.vidocq.chappe.websocket`, `Router.Builder#webSocket(...)` and `#webSocketOrigins(...)` became `add(WebSocketRoutes.webSocket(...))` with the policy as an argument, and the logger names changed: xref:migration.adoc#protocol-modules[Migration, protocols are modules of their own].
+
+== Tests
+
+* `chappe-websocket`: the handshake, the frames, the idle timeout and the message limit, the origin policies and `WebSocketOrigins.read`, a header filter in front of a route.
+* `chappe-tests`: end-to-end sessions, the origin refusals, the message limits, the timeouts and `abort()`.
+* `chappe-conformance`: the RFC 6455 cases (`WebSocketRfc6455Test`).

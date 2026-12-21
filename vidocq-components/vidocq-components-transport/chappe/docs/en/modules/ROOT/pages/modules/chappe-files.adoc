@@ -1,0 +1,124 @@
+= Static files (`chappe-files`)
+:description: A static file handler for Chappe's router: directories, class path, ETag, conditional GET, precompressed files and single-page applications.
+
+[.lead]
+`chappe-files` holds `StaticFileHandler`, a plain `Handler` that serves files from directories and from the class path, with `ETag` and conditional requests, `Cache-Control`, precompressed `.br` and `.gz` files, clean URLs and single-page-application fallback. It takes nothing over from HTTP, so it needs no protocol machinery: it depends on `chappe-api` alone. It is new as a module in 0.6.0 [.tag-new]#NEW#; up to 0.5.0 it was `io.vidocq.chappe.api.StaticFileHandler` (xref:migration.adoc#protocol-modules[Migration]).
+
+== Getting the module
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.vidocq.chappe</groupId>
+    <artifactId>chappe-files</artifactId>
+    <version>{project-version}</version>
+</dependency>
+----
+
+[source,java]
+----
+module my.app {
+    requires io.vidocq.chappe.files; // requires transitive io.vidocq.chappe.api
+}
+----
+
+The module `io.vidocq.chappe.files` `requires transitive io.vidocq.chappe.api` and exports one package, `io.vidocq.chappe.files`. It does not require `chappe-http`: a Cassini or Foy application never needs it, and the standalone `chappe serve` command requires it.
+
+== The public API
+
+[cols="2,5"]
+|===
+| Member | Role
+
+| `StaticFileHandler`
+| The handler: a `final` class that implements `Handler`. It answers `GET` and `HEAD`, and `405` to any other method.
+
+| `StaticFileHandler.of(Path root)`, `of(Path root, String indexFile)`
+| A handler over a directory, with `index.html` or the index file you name. They return a `Handler`.
+
+| `StaticFileHandler.of(MountSettings mount)`
+| The handler of a mount of type `static`: `.filesystem` or `.classpath` (one of the two), `.index`, `.clean-urls`, `.cache-control`, `.cache-in-memory`. It replaces `MountSettings#staticFiles()`, and the keys `http.mount.<name>.*` do not change.
+
+| `StaticFileHandler.builder()` and `StaticFileHandler.Builder`
+| `addPath`, `addClasspath` (two forms), `indexFile`, `indexFiles`, `cacheControl`, `cacheInMemory`, `notFoundFile`, `spaFallback`, `cleanUrls`, `preferPrecompressed` and `build()`. Each option, with its default: xref:configuration.adoc#static-file-handler[Configuration, static files].
+|===
+
+== Serving files
+
+[source,java]
+----
+import java.nio.file.Path;
+
+import io.vidocq.chappe.api.Handler;
+import io.vidocq.chappe.api.Response;
+import io.vidocq.chappe.api.Router;
+import io.vidocq.chappe.api.Server;
+import io.vidocq.chappe.files.StaticFileHandler;
+
+public class Main {
+
+    public static void main(String[] args) throws InterruptedException {
+        Handler files = StaticFileHandler.builder()
+                .addPath(Path.of("./public"))            // the filesystem first
+                .addClasspath("static")                   // then the resources
+                .cacheControl("max-age=3600, public")
+                .preferPrecompressed(true)                // app.css.br or app.css.gz when the client accepts it
+                .build();
+
+        Router router = Router.builder()
+                .get("/hello", _ -> Response.ok("Hello"))
+                .mount("/", files)                        // last: what no route answers goes to the files
+                .build();
+
+        try (Server server = Server.builder().port(8080).handler(router).build()) {
+            server.start();
+            Thread.currentThread().join();
+        }
+    }
+}
+----
+
+A static handler is a `Handler`, so it goes where a handler goes: `mount(prefix, handler)`, as above, or `get(pattern, handler)`. It is the one module of the three that does not use `Router.Builder#add(Routes)`. The mounts are tried in the order they are registered: register `/` last (xref:configuration.adoc#mount-root-explained[Configuration, serving the files on the root]).
+
+The sources are tried in the order they were added, and the first that holds the file wins. A directory serves its index file. A path that matches no file answers `404`, or the page of `notFoundFile` with `404`, or the page of `spaFallback` with `200`.
+
+Precompressed files are not made at run time: `chappe-static-index-maven-plugin` writes the `.gz` files and an index at build (xref:reference.adoc[Reference, Maven plugin]).
+
+== Configuration keys
+
+Under Vidocq, `type=static` mounts are read by the Chappe web server extension, which calls `StaticFileHandler.of(MountSettings)`:
+
+[source,properties]
+----
+vidocq.http.mount.ui.type=static
+vidocq.http.mount.ui.path=/
+vidocq.http.mount.ui.classpath=static
+vidocq.http.mount.ui.index=index.html
+vidocq.http.mount.ui.clean-urls=true
+vidocq.http.mount.ui.cache-control=max-age=3600
+----
+
+A mount needs `.classpath` or `.filesystem`, not both: the start fails with a message that names the mount. Without Vidocq, `chappe serve` reads `http.mount.<name>.*` from its file, and an application reads them from `chappe.properties` through `ChappeSettings`. The keys: xref:configuration.adoc#declarative-mounts[Configuration, declarative mounts].
+
+== Security notes
+
+* *Only `GET` and `HEAD`.* Any other method is `405`.
+* *No way out of the root.* A request path with `..` or a NUL character is `403`. Each source resolves the canonical path of the file and refuses one that is not inside its root, so a symbolic link inside the root does not expose a file outside it. The router normalises the path it matches before it reaches the handler (xref:reference.adoc#router-normalized-path[Reference, the path the router matches]).
+* *Mount order and filters.* Two spellings still reach a handler behind a `/` mount without the filters of a narrower group: a backslash that is not around a dot segment, which a Windows file system reads as a separator, and a path whose case differs on a case-insensitive file system. Do not rely on a filter on a prefix to protect files on such a system; the warning is in xref:reference.adoc#router-normalized-path[Reference].
+* *The in-memory cache never refreshes.* `cacheInMemory(true)` keeps files of 64 KiB or less, 1024 files and 16 MiB at most, and serves a file changed on disk as it was cached: use it for files that do not change.
+* *A cache must be told.* A response whose content depends on `Accept-Encoding` (a precompressed sidecar) says `Vary: Accept-Encoding`, fallbacks included.
+
+== With Foy, Cassini and the Vidocq runtime
+
+* *The Vidocq runtime*: the Chappe web server extension requires `chappe-files` and serves `type=static` mounts with it. The Dev Console and the Grimm OpenAPI UI extensions require it for their own assets.
+* *Cassini* does not need it; its Vauban example serves its static pages with it.
+* *Foy* serves static content through its own default servlet and does not use it.
+
+== Migrating from 0.5.0
+
+The class moved from `io.vidocq.chappe.api` to `io.vidocq.chappe.files`, and `MountSettings#staticFiles()` became `StaticFileHandler.of(MountSettings)`. Mounting does not change: xref:migration.adoc#protocol-modules[Migration, protocols are modules of their own].
+
+== Tests
+
+* `chappe-files`: the mount settings (a mount needs one of its two roots), `If-None-Match` comparison, the cache limits.
+* `chappe-tests`: end-to-end serving: the index files, the class path, sidecars, clean URLs, the fallbacks, large files and symbolic links.

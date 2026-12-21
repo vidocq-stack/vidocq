@@ -9,7 +9,7 @@ Chappe is a Maven multi-module Java 25 project using the standard Maven layout:
 - `chappe-core`: server runtime, provider integration, lifecycle, and virtual threads.
 - `chappe-websocket`: WebSocket (RFC 6455) routes and sessions (`WebSocketRoutes`, `WebSocketHandler`, `WebSocketOrigins`, `WebSocketUpgrade`), added to a router with `Router.Builder#add(Routes)`.
 - `chappe-grpc`: gRPC and gRPC-Web routes and calls (`GrpcRoutes`, `GrpcHandler`, `GrpcCall`, `GrpcStatus`), added with `Router.Builder#add(Routes)`.
-- `chappe-files`: `StaticFileHandler` (directories, class path, ETag, ranges, precompressed files).
+- `chappe-files`: `StaticFileHandler` (directories, class path, ETag, conditional requests, precompressed files).
 - `chappe-grpc-client`: gRPC unary client over HTTP/2 (h2c prior knowledge, TLS with ALPN `h2`) on the `chappe-http` framing and HPACK, and `GrpcWebClient`, a gRPC-Web client over the JDK's `HttpClient`.
 - `chappe-cli`: standalone `chappe serve` launcher and mini-YAML configuration.
 - `chappe-tests`: integration tests with real server sockets.

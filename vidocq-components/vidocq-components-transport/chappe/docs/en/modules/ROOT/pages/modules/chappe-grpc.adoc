@@ -1,0 +1,162 @@
+= gRPC server (`chappe-grpc`)
+:description: gRPC and gRPC-Web server routes for Chappe's router, byte-level calls on virtual threads, with no dependency outside the JDK and Chappe.
+
+[.lead]
+`chappe-grpc` serves gRPC (HTTP/2) and gRPC-Web (browsers, HTTP/2 and HTTP/1.1) on a Chappe server. A route gives each call to your `GrpcHandler` as a `GrpcCall`: you read the messages, write the replies and complete the call with a status. The messages are opaque bytes: serialisation (protobuf or any other) is yours. The module is new in 0.6.0 [.tag-new]#NEW#: up to 0.5.0 these types were in `chappe-api` (xref:migration.adoc#protocol-modules[Migration]). The client side is xref:modules/chappe-grpc-client.adoc[`chappe-grpc-client`].
+
+== Getting the module
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.vidocq.chappe</groupId>
+    <artifactId>chappe-grpc</artifactId>
+    <version>{project-version}</version>
+</dependency>
+----
+
+[source,java]
+----
+module my.app {
+    requires io.vidocq.chappe.grpc; // requires transitive io.vidocq.chappe.api
+}
+----
+
+The module `io.vidocq.chappe.grpc` `requires transitive io.vidocq.chappe.api` and `requires io.vidocq.chappe.http`, and exports one package, `io.vidocq.chappe.grpc`. Its internals, `io.vidocq.chappe.grpc.internal`, are not exported. No dependency outside the JDK and Chappe, no `ServiceLoader`, no reflection and no proxy.
+
+== The public API
+
+[cols="2,5"]
+|===
+| Type | Role
+
+| `GrpcRoutes`
+| The factories of the routes: `grpc(pattern, handler)`, `grpcWeb(pattern, handler)` and `grpcAndGrpcWeb(pattern, handler)`. Each returns a `Routes` for `Router.Builder#add(Routes)`.
+
+| `GrpcHandler`
+| What your code implements: `void handle(GrpcCall call) throws Exception`, on a virtual thread of its own for each call.
+
+| `GrpcCall`
+| One call, as the handler sees it: `receive()`, `send(byte[])`, `complete(status, message)`, `metadata()`, `addHeader`, `addTrailer`, `isCancelled()`, `contentType()`, `useResponseEncoding(String)` and `deadline()`. All four modes (unary, server, client and bidirectional streaming) use the same methods.
+
+| `GrpcStatus`
+| The 17 status codes of gRPC as `int` constants (`OK` 0 ... `UNAUTHENTICATED` 16).
+|===
+
+== A service
+
+[source,java]
+----
+import io.vidocq.chappe.api.Router;
+import io.vidocq.chappe.api.Server;
+import io.vidocq.chappe.grpc.GrpcRoutes;
+import io.vidocq.chappe.grpc.GrpcStatus;
+
+public class Main {
+
+    public static void main(String[] args) throws InterruptedException {
+        Router router = Router.builder()
+                .add(GrpcRoutes.grpc("/echo.EchoService/Echo", call -> {
+                    byte[] request = call.receive();          // null if the client sent no message
+                    call.send(request);                       // the bytes of the reply
+                    call.complete(GrpcStatus.OK, "");
+                }))
+                .build();
+
+        try (Server server = Server.builder().port(9090).handler(router).build()) {
+            server.start();
+            Thread.currentThread().join();
+        }
+    }
+}
+----
+
+The pattern is the path of the method, `/<package>.<Service>/<Method>`, and a pattern may end in `/*` to give a whole service to one handler, which reads the method from the request path. A call whose handler throws before it completes ends with `INTERNAL` (13). A call whose handler returns without completing it is completed with `OK` (0).
+
+A plain-text HTTP/2 server accepts a gRPC client with prior knowledge by default (`Server.Builder#http2Cleartext(true)`, xref:reference.adoc#http2-cleartext[Reference, HTTP/2 over plain HTTP]); over TLS, ALPN `h2` decides.
+
+The four modes:
+
+[source,java]
+----
+// server streaming: one request, many replies
+byte[] request = call.receive();
+for (byte[] item : items(request)) call.send(item);
+call.complete(GrpcStatus.OK, "");
+
+// client streaming: many requests, one reply
+byte[] message;
+while ((message = call.receive()) != null) accumulate(message);
+call.send(reduce());
+call.complete(GrpcStatus.OK, "");
+----
+
+For a bidirectional call, the handler reads on its own thread and may start another virtual thread to write.
+
+== gRPC and gRPC-Web on one path
+
+The `content-type` of the request picks the variant among those the route serves:
+
+[cols="3,2,2,2",options="header"]
+|===
+| Request | `grpc(...)` | `grpcWeb(...)` | `grpcAndGrpcWeb(...)`
+
+| `application/grpc[+proto, +json...]`, HTTP/2
+| a gRPC call
+| `415`
+| a gRPC call
+
+| `application/grpc[...]`, HTTP/1.1
+| `505`
+| `415`
+| `505`
+
+| `application/grpc-web[...]` or `application/grpc-web-text[...]`, HTTP/2
+| `415`
+| a gRPC-Web call
+| a gRPC-Web call
+
+| `application/grpc-web[...]` or `application/grpc-web-text[...]`, HTTP/1.1
+| `505`
+| a gRPC-Web call, answered as a chunked body
+| a gRPC-Web call, answered as a chunked body
+
+| any other `content-type`, or none
+| `415` on HTTP/2, `505` on HTTP/1.1
+| `415`
+| `415` on HTTP/2, `505` on HTTP/1.1
+|===
+
+The same `GrpcHandler` serves every variant: it receives the messages decoded and does not know which one its client speaks. Two routes of the same pattern do not combine, the first one answers: use `grpcAndGrpcWeb` to serve gRPC clients and browsers on the same paths. gRPC-Web carries the trailers inline, in a data frame; in text mode each chunk is Base64 on its own.
+
+== Security and limits
+
+* *HTTP/2 only for gRPC.* gRPC on an HTTP/1.1 connection is refused with `505 HTTP Version Not Supported`, before the handler is reached. gRPC-Web is the variant for HTTP/1.1.
+* *Message size.* A message past 4 MiB, on the wire or once decompressed, ends the call with `RESOURCE_EXHAUSTED` (8).
+* *Inflate budgets.* A few kilobytes of gzip can become megabytes of memory, so the messages a client sends with `grpc-encoding: gzip` are charged to a budget once inflated: 32 MiB for all the calls of one connection (system property `io.vidocq.chappe.grpc.inflateBudget`, in bytes) and 256 MiB for all the connections of the server (`io.vidocq.chappe.grpc.serverInflateBudget`). A message that does not fit in what is left ends its call with `RESOURCE_EXHAUSTED`, the other calls go on; a message of 64 KiB or less inflated always passes. The properties are read by the JVM, and apply under Vidocq too: xref:configuration.adoc#inflate-budget-explained[Configuration, inflateBudget].
+* *Deadlines.* A `grpc-timeout` of the client arms a watchdog: at expiry the call is cancelled, `receive()` returns, and the client gets `DEADLINE_EXCEEDED` (4) if the handler has not completed. `GrpcCall#deadline()` tells the handler how much time is left.
+* *A slow or absent reader.* The wait for the next message of a call is bounded by `streamIdleTimeout` (5 minutes), not by `readTimeout`: a call that moves no DATA frame either way for that long ends with `UNAVAILABLE`. A send blocks while HTTP/2 flow control is saturated, and a peer that does not read is cut by `writeTimeout`: xref:reference.adoc#timeouts[Reference, timeouts].
+* *Handler failures.* The details of an exception are not sent to the client. A gRPC-Web call over HTTP/1.1 whose handler throws ends with `INTERNAL` and the message `internal error`; the exception is logged on the server.
+* *A takeover stays a takeover.* Header filters, `Filter.gzip` and HSTS leave a gRPC call alone, so a filter in front of a gRPC route does not break it.
+
+== Compression and metadata
+
+The server advertises `grpc-accept-encoding: identity,gzip` and inflates what the client sends compressed. `call.useResponseEncoding("gzip")`, before the first `send`, compresses the replies. `call.addHeader` adds an initial metadata entry before the first `send`, `call.addTrailer` a trailer before `complete`. A call with no `send` before `complete` is answered as trailers-only.
+
+== With Foy, Cassini and the Vidocq runtime
+
+* *Foy and Cassini* do not use gRPC and do not need the module.
+* *The Vidocq runtime* has no gRPC extension of its own: an application that serves gRPC adds `chappe-grpc` and the Chappe web server extension, and registers the route on the router of a listener it builds (`ChappeMountPoint.router(listener)` is the hook of an extension). `chappe-grpc-client` is what Humboldt's OTLP exporter uses to call a collector.
+
+== Writing your own protocol
+
+`GrpcRoutes` is the second model of a protocol module, a stream takeover: xref:reference.adoc#protocol-module[Reference, writing a protocol module].
+
+== Migrating from 0.5.0
+
+The types moved from `io.vidocq.chappe.api` to `io.vidocq.chappe.grpc`, `Router.Builder#grpc(...)` and `#grpcWeb(...)` became `add(GrpcRoutes.grpc(...))` and `add(GrpcRoutes.grpcWeb(...))`, and `GrpcDispatch` and `GrpcWebDispatch` are no longer public: xref:migration.adoc#protocol-modules[Migration, protocols are modules of their own].
+
+== Tests
+
+* `chappe-grpc`: the negotiation table above, the framing, the deadlines, the inflate budgets, the slow-peer cases of HTTP/2, a header filter in front of a route.
+* `chappe-tests`: end-to-end calls and gRPC-Web, cleartext and TLS, against Chappe's own client, `grpcurl` (skipped when it is not on the path) and a Python gRPC client (skipped unless Python and grpcio are there).

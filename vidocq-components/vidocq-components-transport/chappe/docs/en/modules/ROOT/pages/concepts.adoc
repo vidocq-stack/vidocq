@@ -191,6 +191,11 @@ Resolution order inside a `Router`:
 . mounts (first matching prefix, registration order),
 . `notFound` (`404` fallback).
 
+[#protocol-modules]
+== Protocol modules [.tag-new]#NEW#
+
+`chappe-api` is the HTTP contract and names no protocol. WebSocket, gRPC and static files are modules of their own, `chappe-websocket`, `chappe-grpc` and `chappe-files`, and each hands the router a `Routes` that `Router.Builder#add(Routes)` registers. A route that takes the exchange over from HTTP answers a `Takeover`, and the transport runs it. The pages: xref:modules/chappe-websocket.adoc[WebSocket], xref:modules/chappe-grpc.adoc[gRPC server], xref:modules/chappe-files.adoc[static files]; how to write one: xref:reference.adoc#protocol-module[Reference].
+
 == ServerProvider SPI
 
 `ServerProvider` is a `ServiceLoader` service. `chappe-core` registers `ChappeServerProvider` via `provides`/`with` in its `module-info`. An alternate implementation can register alongside.
