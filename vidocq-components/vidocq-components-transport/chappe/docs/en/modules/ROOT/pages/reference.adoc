@@ -325,6 +325,7 @@ Router.builder()
     .group(prefix, sub -> sub.filter(...).get(...))
     .mount(prefix, handler)
     .mount(prefix, handler, stripPrefix)   // control prefix stripping
+    .add(routes)                           // routes given as one unit, see <<router-add-routes>>
     .webSocket(path, webSocketHandler)     // RFC 6455 endpoint
     .webSocketOrigins(webSocketOrigins)    // Origin policy of every WebSocket route (root builder only)
     .grpc(path, grpcHandler)               // gRPC over HTTP/2
@@ -505,6 +506,54 @@ Thread closing = Thread.ofVirtual().start(() -> {
 if (!closing.join(Duration.ofSeconds(2))) {
     ws.abort(); // the Close frame is stuck behind a send the peer does not read
 }
+----
+
+[#router-add-routes]
+==== Adding routes as a unit: `add(Routes)` and `Takeover` [.tag-new]#NEW#
+
+`Router.Builder#add(Routes)` is the extension point of the router: a module that has several routes, a mount or a filter to register, and above all a protocol that takes the exchange over from HTTP, gives them as one `Routes`, a functional interface over the builder, and the application adds it. The contributor writes with the builder methods that exist already, so its routes are routes like the others:
+
+[source,java]
+----
+Routes health = router -> router
+        .get("/live", _ -> Response.ok("UP"))
+        .get("/ready", _ -> Response.ok("UP"));
+
+Router.builder()
+    .get("/", _ -> Response.ok("Home"))
+    .group("/ops", ops -> ops.filter(requireAdmin).add(health))   // /ops/live, /ops/ready, behind requireAdmin
+    .build();
+----
+
+`add(routes)` is `group("", routes::addTo)`: the contributor gets the builder of a group with no prefix of its own, and the rules of a group apply (see the filters above):
+
+* the routes are matched as the ones registered directly: the same path rules, the `405` with `Allow`, the automatic `HEAD`, and the first route registered for a method and a path answers, a contributed one or not;
+* the prefix of the group `add` is called in applies to them;
+* the filters of the builder `add` is called on guard them, those added before the call and after it;
+* a filter the contributor adds guards its own routes only: a module cannot filter the application's routes;
+* the contributor cannot set `notFound`: its builder throws `IllegalStateException`, and is closed once `addTo` returns.
+
+A route that hands the exchange over to a protocol answers a `Takeover`, a `Response` the transport does not write as an HTTP message. There are two kinds, and the transport tells them apart:
+
+[cols="1,2,2",options="header"]
+|===
+| | Connection takeover | Stream takeover
+| Examples | `ConnectionUpgrade` (the generic HTTP/1.1 Upgrade), `WebSocketUpgrade` | `GrpcDispatch`, `GrpcWebDispatch`
+| HTTP/1.1 | the head (`status()`, `headers()`) is written, then the protocol owns the connection | `505 HTTP Version Not Supported`
+| HTTP/2 | `505` (RFC 9113 section 8.6: HTTP/2 has no Upgrade) | the protocol writes its own response on the stream; `status()` and `headers()` are not written
+|===
+
+A takeover no protocol of the transport runs, a class of your own that implements `Takeover`, is answered `500` and logged at `WARNING`, never written as the plain response it pretends to be. An application has no reason to implement `Takeover`; it is the type a protocol answers, and the one filters and the transport recognise.
+
+A filter that rebuilds a response must keep a takeover a takeover, or the connection is not handed over nor the call dispatched. It asks the takeover: `Takeover#withHeaders(Headers)` returns a takeover of the same protocol with those headers (an upgrade keeps them, but for the ones its protocol writes itself; a gRPC call returns itself, it writes its own). The header helpers of `Filter` do so; `Filter.gzip()` and the HSTS header of a TLS listener leave a takeover as it is.
+
+[source,java]
+----
+Filter cors = next -> request -> {
+    Response r = next.handle(request);
+    Headers h = withCorsHeaders(r.headers());            // your own copy of the headers
+    return r instanceof Takeover t ? t.withHeaders(h) : rebuilt(r, h);
+};
 ----
 
 === `Filter`
