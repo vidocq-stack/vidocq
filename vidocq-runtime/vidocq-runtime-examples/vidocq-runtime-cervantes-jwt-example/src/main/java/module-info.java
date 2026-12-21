@@ -28,10 +28,7 @@ module io.vidocq.runtime.examples.jwt {
     // Pulls all of cervantes transitively (api/core/cdi-vauban/jaxrs + ravel) and registers the
     // JWT BuildCompatibleExtension.
     requires io.vidocq.runtime.extensions.microprofile.cervantes;
-    requires org.eclipse.microprofile.jwt;  // JsonWebToken injected in the resource
 
-    requires io.vidocq.cassini.api;
-    requires io.vidocq.chappe.api;
     requires io.vidocq.vauban.core;
 
     // ZERO opens AND zero exports on the resource package. The APT (cassini-rest-extension-codegen)

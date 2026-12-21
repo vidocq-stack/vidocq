@@ -30,18 +30,11 @@ module io.vidocq.runtime.examples.noether {
     requires jakarta.transaction;
 
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
-    // Required by cassini-processor APT output: $$CassiniAdapter implements
-    // io.vidocq.cassini.spi.gen.ResourceAdapter and uses InjectionSupport/ParamKind.
-    requires io.vidocq.cassini.api;
-    requires io.vidocq.chappe.api;
     requires io.vidocq.vauban.core;
 
     requires io.vidocq.runtime.extensions.jakartaee.web.noether.persistence;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
-    // What `vidocq extension add persistence-noether` writes: the entity accessor Noether's processor generates
-    // (_NoetherJpaAccess) implements Noether's SPI. It replaces reflection, so the entity package has no `opens`.
-    requires io.vidocq.noether.jpa.core;
 
     // No hand-written `provides` for generated classes: the processors list them in META-INF/services, and the
     // application layer Vidocq creates turns those files into the module's `provides`.

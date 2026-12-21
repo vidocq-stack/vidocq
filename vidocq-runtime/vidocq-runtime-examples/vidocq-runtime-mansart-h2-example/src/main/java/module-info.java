@@ -36,9 +36,6 @@ module io.vidocq.runtime.examples.mansart {
     // Only the tests, patched into this module, boot VidocqBootstrap in-process.
     requires io.vidocq.runtime.core;
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
-    // Required by cassini-processor APT output: $$CassiniAdapter implements
-    // io.vidocq.cassini.spi.gen.ResourceAdapter and uses InjectionSupport/ParamKind.
-    requires io.vidocq.cassini.api;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
@@ -51,10 +48,7 @@ module io.vidocq.runtime.examples.mansart {
     requires io.vidocq.runtime.extensions.microprofile.grimm.openapi;
     requires io.vidocq.runtime.extensions.microprofile.grimm.openapi.ui;
 
-    requires io.vidocq.chappe.api;
     requires io.vidocq.vauban.core;
-
-    requires io.vidocq.mansart.data.core;
 
     // Schema migration — the VDSMLT extension (a VidocqExtension via ServiceLoader) migrates the
     // @Default datasource using scripts in db/migration. Named-DS migration is opt-in and not used here.

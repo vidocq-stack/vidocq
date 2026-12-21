@@ -21,9 +21,6 @@ module io.vidocq.runtime.it.ibarrapages {
     requires jakarta.servlet;
     requires io.vidocq.runtime.core;
     requires io.vidocq.runtime.extensions.jakartaee.web.ibarra;
-    // The pages vidocq:generate compiles into this module read these APIs.
-    requires io.vidocq.ibarra.api;
-    requires io.vidocq.peano.api;
     // Read by the generated servlet factory and bean provider.
     requires io.vidocq.foy.api;
     requires io.vidocq.vauban.api;

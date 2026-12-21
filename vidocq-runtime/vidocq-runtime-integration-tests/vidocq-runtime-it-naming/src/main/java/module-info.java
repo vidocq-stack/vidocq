@@ -36,7 +36,6 @@ module io.vidocq.runtime.it.naming {
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
     requires jakarta.transaction;
-    requires io.vidocq.mansart.data.core;
     requires io.vidocq.vauban.api;
 
     // Mansart Data creates the generated AuditJournalImpl through its public constructor, and reads the

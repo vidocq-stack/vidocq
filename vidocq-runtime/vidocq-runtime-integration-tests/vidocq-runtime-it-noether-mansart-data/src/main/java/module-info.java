@@ -32,9 +32,6 @@ module io.vidocq.runtime.it.noether.data {
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
-    // The generated accessors implement Noether's SPI, the generated repository Mansart Data's.
-    requires io.vidocq.noether.jpa.core;
-    requires io.vidocq.mansart.data.core;
     requires io.vidocq.vauban.api;
 
     // Mansart Data creates the generated repository through its public constructor, and reads the entity model

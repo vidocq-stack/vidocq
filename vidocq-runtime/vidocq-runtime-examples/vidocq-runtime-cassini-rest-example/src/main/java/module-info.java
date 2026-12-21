@@ -24,10 +24,6 @@ module io.vidocq.runtime.examples.rest {
     requires jakarta.json.bind;
 
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
-    // Required by cassini-processor APT output: $$CassiniAdapter implements
-    // io.vidocq.cassini.spi.gen.ResourceAdapter and uses InjectionSupport/ParamKind.
-    requires io.vidocq.cassini.api;
-    requires io.vidocq.chappe.api;
     requires io.vidocq.vauban.core;
     // The external library's beans are served by this application: the module must be
     // in the resolved graph, otherwise its classes are silently unloadable at runtime

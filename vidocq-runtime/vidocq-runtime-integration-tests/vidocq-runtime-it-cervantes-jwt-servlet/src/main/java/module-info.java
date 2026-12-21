@@ -28,8 +28,6 @@ module io.vidocq.runtime.it.jwtservlet {
     requires io.vidocq.runtime.extensions.microprofile.cervantes;
     // REST as a Servlet of the Foy deployment: with Foy, vidocq.rest.mode=auto resolves to servlet.
     requires io.vidocq.cassini.servlet;
-    // Read by the generated adapters below.
-    requires io.vidocq.cassini.api;
     requires io.vidocq.vauban.api;
 
     // cassini-servlet creates the @ApplicationPath applications by reflection, for the Servlets it registers.

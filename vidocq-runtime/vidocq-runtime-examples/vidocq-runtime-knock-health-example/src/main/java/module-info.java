@@ -28,14 +28,7 @@ module io.vidocq.runtime.examples.knock {
     // Pulls all of knock transitively (api/core/cdi-vauban/jaxrs) and activates the
     // @Liveness/@Readiness/@Startup discovery BCE + the auto-mounted KnockHealthResource.
     requires io.vidocq.runtime.extensions.microprofile.knock;
-    requires io.vidocq.knock.api;            // HealthCheckRegistry / SPI
-    // MP Health spec API. Java module name is `microprofile.health.api` (Vidocq fork with
-    // module-info); the package is org.eclipse.microprofile.health. Brings HealthCheck /
-    // HealthCheckResponse / @Liveness. Re-exported transitively by io.vidocq.knock.api.
-    requires microprofile.health.api;
 
-    requires io.vidocq.cassini.api;
-    requires io.vidocq.chappe.api;
     requires io.vidocq.vauban.core;
 
     // CDI/JAX-RS introspection of this module's own beans (AppLivenessCheck).

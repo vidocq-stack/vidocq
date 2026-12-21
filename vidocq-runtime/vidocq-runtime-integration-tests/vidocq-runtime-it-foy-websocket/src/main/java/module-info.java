@@ -25,9 +25,6 @@ module io.vidocq.runtime.it.foywebsocket {
     requires io.vidocq.runtime.extensions.jakartaee.web.foy;
     requires io.vidocq.runtime.extensions.jakartaee.web.websocket;
     requires io.vidocq.chappe.api;
-    requires io.vidocq.chappe.websocket;
-    // Read by the generated factories below.
-    requires io.vidocq.foy.api;
     requires io.vidocq.vauban.api;
 
     // Foy creates the programmatic endpoint (EchoEndpoint extends Endpoint), a class no processor generates a

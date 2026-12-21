@@ -24,7 +24,5 @@ module io.vidocq.runtime.examples.restclient {
 
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
     requires io.vidocq.runtime.extensions.microprofile.cyrano;
-    requires io.vidocq.cassini.api;
-    requires io.vidocq.chappe.api;
     requires io.vidocq.vauban.core;
 }

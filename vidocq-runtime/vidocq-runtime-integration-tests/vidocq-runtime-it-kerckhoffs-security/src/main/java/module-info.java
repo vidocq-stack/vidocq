@@ -25,8 +25,6 @@ module io.vidocq.runtime.it.kerckhoffs {
     requires io.vidocq.runtime.core;
     requires io.vidocq.runtime.extensions.jakartaee.web.foy;
     requires io.vidocq.runtime.extensions.jakartaee.web.kerckhoffs;
-    // Read by the generated factories and adapters below.
-    requires io.vidocq.foy.api;
     requires io.vidocq.vauban.api;
 
     // No exports, no opens. The processors generate in-module code that ServiceLoader finds: the web component

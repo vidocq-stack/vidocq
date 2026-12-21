@@ -28,7 +28,6 @@ module io.vidocq.runtime.it.cyranojavamodule {
     requires io.vidocq.runtime.core;
     requires io.vidocq.runtime.extensions.microprofile.cyrano;
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
-    requires io.vidocq.cassini.api;
     requires io.vidocq.vauban.api;
 
     exports io.vidocq.runtime.it.cyranojavamodule;
