@@ -344,9 +344,10 @@ As built in B5 (decisions and rulings in "Decisions recorded in B5"; implementat
   check, at 100 % in the baseline (`spec.core.general.remove`, `spec.etu.functions`,
   `spec.etu.uri`, `spec.fmt.i18n.param`, `spec.sql.setdatasource`,
   `spec.xml.xmlcore.bindings`, 91 tests), and since the TCK fixes `compat.onedotzero` (the `_rt`
-  TLDs, the `sql` database, COMP-010) and `spec.core.conditional.cwo` (the BOD-006 validators). The `official-tags-tck-smoke` check
-  (`.forgejo/workflows/tck-tags.yml`) runs it on pull requests, pushes to `main` and on
-  demand. The full run is not in CI.
+  TLDs, the `sql` database, COMP-010) and `spec.core.conditional.cwo` (the BOD-006 validators). The former repository's
+  `official-tags-tck-smoke` check (`tck-tags.yml`) ran it on pull requests; it did not move into the
+  monorepo, where a pull request runs no TCK and the `TCK nightly` workflow runs the full suite
+  (`ci.tck.command`).
 - **Result**: first baseline 452/541 (83.5 %, B5); after the TCK fixes (branch
   `fix/tck-baseline`, 2026-10-24) **541/541**, 50/50 classes at 100 %, with Peano `main`
   `df3b997` (COMP-010) and Ibarra `main` `d67bca4`. Not a certification (open question 1).
@@ -788,7 +789,7 @@ requests, each test-first, until 100 %.
 | `--no-prepare` | Refuses (exit 2) when the extracted DDL is absent |
 | Reports | `target/surefire-reports` and `target/pages-deployments` deleted before Maven runs; no module `clean` (the distribution must survive) |
 | Selections | `all` → `-Dtest=com.sun.ts.tests.jstl.**.*IT`; `smoke` → six whole classes at 100 % in the baseline, eight since the TCK fixes (see "TCK plan") |
-| CI | `.forgejo/workflows/tck-tags.yml`, `official-tags-tck-smoke`, on pull requests and pushes to `main` plus `workflow_dispatch`. A required check of `main` (maintainer, 2026-10-24) |
+| CI | In the former repository, `tck-tags.yml` (`official-tags-tck-smoke`, on pull requests and pushes to `main`, a required check of `main`, maintainer 2026-10-24); removed with the move to the monorepo, where the `TCK nightly` workflow runs the script through `ci.tck.command` |
 | Upstream causes | Triaged in `BASELINE.md` with a proposed issue title; only Bodoni defects get `BUG.md` entries; B5 opens nothing in other repositories |
 
 **Baseline** (2026-10-24, Temurin 25, macOS arm64, `Europe/Paris`, `fr_FR`): 50 classes, 541
