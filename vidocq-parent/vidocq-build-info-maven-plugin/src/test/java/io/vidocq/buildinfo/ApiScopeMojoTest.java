@@ -63,7 +63,8 @@ class ApiScopeMojoTest {
 
         assertEquals("com.acme.api;com.acme.api.settings", mojo.project.getProperties().getProperty(INCLUDES));
         assertNull(mojo.project.getProperties().getProperty(SKIP), "there is something to compare");
-        assertEquals("", mojo.project.getProperties().getProperty(EXCLUDES));
+        assertEquals("*.internal;com.acme.api.internal", mojo.project.getProperties().getProperty(EXCLUDES),
+                "a package below an API package that is not API is excluded: japicmp's filter takes what is below");
         assertEquals("\\d+\\.\\d+\\.\\d+", mojo.project.getProperties().getProperty(PATTERN));
     }
 
@@ -118,7 +119,7 @@ class ApiScopeMojoTest {
 
         mojo.execute();
 
-        assertEquals("com.acme.api.Gone;com.acme.api.Kept#old()", mojo.project.getProperties().getProperty(EXCLUDES));
+        assertEquals("*.internal;com.acme.api.Gone;com.acme.api.Kept#old()", mojo.project.getProperties().getProperty(EXCLUDES));
     }
 
     @Test

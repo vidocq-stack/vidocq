@@ -49,7 +49,7 @@ class ExportedPackagesTest {
                 }
                 """, "com.acme.api", "com.acme.api.settings");
 
-        assertEquals(List.of("com.acme.api", "com.acme.api.settings"), ExportedPackages.of(classes));
+        assertEquals(List.of("com.acme.api", "com.acme.api.settings"), ExportedPackages.of(classes).packages());
     }
 
     @Test
@@ -63,7 +63,7 @@ class ExportedPackagesTest {
                 }
                 """, "com.acme.core", "com.acme.core.spi", "com.acme.core.hidden");
 
-        assertEquals(List.of("com.acme.core"), ExportedPackages.of(classes));
+        assertEquals(List.of("com.acme.core"), ExportedPackages.of(classes).packages());
     }
 
     @Test
@@ -77,7 +77,27 @@ class ExportedPackagesTest {
                 }
                 """, "com.acme.core", "com.acme.core.internal", "com.acme.internal.codec", "com.acme.core.internals");
 
-        assertEquals(List.of("com.acme.core", "com.acme.core.internals"), ExportedPackages.of(classes));
+        assertEquals(List.of("com.acme.core", "com.acme.core.internals"), ExportedPackages.of(classes).packages());
+    }
+
+    /** japicmp's filter for a package takes the packages below it: what is not API below an API package is named. */
+    @Test
+    void aPackageBelowAnApiPackageThatIsNotApiIsHidden() throws Exception {
+        Path classes = CompiledModule.in(dir, """
+                module com.acme.core {
+                    exports com.acme.core;
+                    exports com.acme.core.spi;
+                    exports com.acme.core.wire to com.acme.friend;
+                    exports com.acme.core.internal;
+                }
+                """, "com.acme.core", "com.acme.core.spi", "com.acme.core.wire", "com.acme.core.internal",
+                "com.acme.core.impl", "com.acme.core.impl.deep", "com.acme.other");
+
+        ExportedPackages.Api api = ExportedPackages.of(classes);
+
+        assertEquals(List.of("com.acme.core", "com.acme.core.spi"), api.packages());
+        assertEquals(List.of("com.acme.core.impl", "com.acme.core.impl.deep", "com.acme.core.internal",
+                "com.acme.core.wire"), api.hidden(), "com.acme.other is below no API package");
     }
 
     @Test
@@ -90,13 +110,13 @@ class ExportedPackagesTest {
 
     @Test
     void noDescriptorMeansNothingIsExported() throws IOException {
-        assertEquals(List.of(), ExportedPackages.of(Files.createDirectories(dir.resolve("classes"))));
+        assertEquals(ExportedPackages.Api.NONE, ExportedPackages.of(Files.createDirectories(dir.resolve("classes"))));
     }
 
     @Test
     void aModuleThatExportsNothingHasNoApi() throws Exception {
         Path classes = CompiledModule.in(dir, "module com.acme.app { }\n");
 
-        assertEquals(List.of(), ExportedPackages.of(classes));
+        assertEquals(List.of(), ExportedPackages.of(classes).packages());
     }
 }

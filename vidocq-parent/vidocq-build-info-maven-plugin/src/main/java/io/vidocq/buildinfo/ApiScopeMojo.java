@@ -33,7 +33,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * What the API compatibility gate compares for this module (Vidocq/vidocq#288), computed from the module itself and
@@ -43,8 +45,9 @@ import java.util.stream.Collectors;
  * <ul>
  * <li>{@code vidocq.japicmp.includes}: the packages {@code module-info.class} exports to every module, those named
  * {@code internal} left out ({@link ExportedPackages}); an {@code exports ... to} is not API.</li>
- * <li>{@code vidocq.japicmp.excludes}: the elements of the reviewed {@code japicmp-excludes.txt} of the module
- * ({@link ApiExclusions}).</li>
+ * <li>{@code vidocq.japicmp.excludes}: the {@code internal} packages, the packages below an API package that are not
+ * API ({@code exports ... to}), then the elements of the reviewed {@code japicmp-excludes.txt} of the module
+ * ({@link ApiExclusions}): japicmp's filter for a package takes the packages below it.</li>
  * <li>{@code vidocq.japicmp.old-version-pattern}: the release to compare with, the latest one
  * ({@code \d+\.\d+\.\d+}, a release candidate is not one) or, with {@code japicmp.baseline}, that version.</li>
  * <li>{@code japicmp.skip}: set to {@code true} when there is nothing to compare, a pom, a module that exports to
@@ -58,6 +61,8 @@ import java.util.stream.Collectors;
 public class ApiScopeMojo extends AbstractMojo {
 
     private static final String LOG_PREFIX = "API scope: ";
+    /** The {@code internal} convention for the release too, which may name a package this build no longer has. */
+    private static final String INTERNAL_PACKAGES = "*.internal";
     private static final String LATEST_RELEASE = "\\d+\\.\\d+\\.\\d+";
 
     @Parameter(defaultValue = "${project}", readonly = true, required = true)
@@ -94,15 +99,16 @@ public class ApiScopeMojo extends AbstractMojo {
             leaveOut("outside the 1.x promise (japicmp.out-of-scope)");
             return;
         }
-        List<String> packages;
+        ExportedPackages.Api api;
         try {
-            packages = ExportedPackages.of(classesDirectory.toPath());
-            properties.setProperty("vidocq.japicmp.excludes", excludes());
+            api = ExportedPackages.of(classesDirectory.toPath());
+            properties.setProperty("vidocq.japicmp.excludes", excludes(api.hidden()));
         } catch (IOException e) {
             throw new MojoExecutionException(LOG_PREFIX + "cannot read " + classesDirectory, e);
         } catch (IllegalArgumentException e) {
             throw new MojoExecutionException(LOG_PREFIX + e.getMessage(), e);
         }
+        List<String> packages = api.packages();
         if (packages.isEmpty()) {
             leaveOut("no package exported to every module");
             return;
@@ -125,12 +131,15 @@ public class ApiScopeMojo extends AbstractMojo {
         return names.contains(artifactId);
     }
 
-    private String excludes() throws IOException {
+    /** The {@code internal} packages, the packages below an API package that are not API, then the reviewed entries. */
+    private String excludes(List<String> hidden) throws IOException {
         List<ApiExclusions.Entry> entries = ApiExclusions.read(excludesFile.toPath());
         for (ApiExclusions.Entry entry : entries) {
             getLog().info(LOG_PREFIX + "let through since " + entry.date() + ": " + entry.element() + " (" + entry.reason() + ")");
         }
-        return entries.stream().map(ApiExclusions.Entry::element).collect(Collectors.joining(";"));
+        return Stream.of(Stream.of(INTERNAL_PACKAGES), hidden.stream(), entries.stream().map(ApiExclusions.Entry::element))
+                .flatMap(Function.identity())
+                .collect(Collectors.joining(";"));
     }
 
     /** The baseline as a regular expression: the version itself, its dots and plus signs escaped. */
