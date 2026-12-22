@@ -9,6 +9,28 @@ short id, date, symptom, minimal repro, cause hypothesis, status. Update on each
 
 ---
 
+## BUG-20261222-58 — An IDE build of one source dropped the other entities and repositories of its package
+
+- **Date**: 2026-12-22
+- **Status**: FIXED on `fix/processor-incremental-mansart-ravel`
+- **Severity**: medium (Eclipse and VS Code: a repository or an entity of an unchanged source lost its generated
+  components; the reflective path took over, which fails in a named module without `opens`)
+- **Symptom**: an IDE compiles the changed sources only, over the output of its previous build. An edit of one entity
+  rewrote its package's `_MansartComponents` with that entity alone, the services file
+  `META-INF/services/io.vidocq.mansart.data.core.GeneratedComponents` with the packages of the recompiled sources, and
+  `META-INF/mansart-repositories.list` with their repositories.
+- **Minimal repro**: `IncrementalBuildTest` (mansart-data-tests): compile `Book`, `Books` and `Author`, then `Author`
+  again over the same output with it on the class path. Red before the fix: `_MansartComponents` held `Author` alone.
+- **Cause**: `ComponentsWriter` and `MansartProcessor` wrote the three outputs from this compilation's elements.
+- **Fix**: on its first round the processor reads what the previous build wrote: the services file, the source of each
+  `_MansartComponents` class it lists (`Filer.getResource(SOURCE_OUTPUT, …)`, which JDT's IDE Filer answers from the
+  generated sources folder) and the repositories index. A package's class written again takes over the previous
+  entries whose entity or repository still exists and was not compiled again; the services file keeps the classes of
+  the other packages while they exist, and the index the lines whose repository and implementation exist. Maven
+  deletes the generated sources, the services file and the index before a compilation, so a full build reads nothing
+  and writes the same files as before. A compilation with no `@Entity` or `@Repository` does not call the processor,
+  so the entries of a removed source stay until the next compilation that holds one.
+
 ## BUG-20261222-30 — A test compilation wrote a second `_MansartComponents`, which hid the main one
 
 - **Date**: 2026-12-22 (found while fixing Vauban's BUG-20261222-21, same cause)

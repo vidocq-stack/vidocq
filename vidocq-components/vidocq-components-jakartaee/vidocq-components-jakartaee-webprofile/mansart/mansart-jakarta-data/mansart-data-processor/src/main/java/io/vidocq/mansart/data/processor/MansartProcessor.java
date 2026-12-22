@@ -88,6 +88,8 @@ public final class MansartProcessor extends AbstractProcessor {
      * (BUG-20261222-20): such an element is skipped, its files are already written.
      */
     private final Set<String> handled = new java.util.HashSet<>();
+    /** The top-level types this compilation compiled, by binary name; {@code null} before the first round. */
+    private Set<String> compiled;
 
     @Override
     public synchronized void init(ProcessingEnvironment env) {
@@ -121,6 +123,7 @@ public final class MansartProcessor extends AbstractProcessor {
             return false;
         }
 
+        readPrevious(round);
         Set<TypeElement> entities     = new LinkedHashSet<>();
         Set<TypeElement> repositories = new LinkedHashSet<>();
 
@@ -326,9 +329,45 @@ public final class MansartProcessor extends AbstractProcessor {
         }
     }
 
-    /** Writes {@code META-INF/mansart-repositories.list} consumed by the CDI BCE. */
+    /**
+     * Notes the types of this round, and on the first one reads what the previous build wrote: an IDE compiles the
+     * changed sources only, over the output of its previous build (BUG-20261222-58).
+     */
+    private void readPrevious(RoundEnvironment round) {
+        var elements = processingEnv.getElementUtils();
+        boolean first = compiled == null;
+        if (first) compiled = new java.util.HashSet<>();
+        ElementFilter.typesIn(round.getRootElements()).forEach(t -> compiled.add(elements.getBinaryName(t).toString()));
+        if (first) componentsWriter.readPrevious(processingEnv.getFiler(), this::exists, this::stillHolds);
+    }
+
+    private boolean exists(String name) {
+        return processingEnv.getElementUtils().getTypeElement(name) != null;
+    }
+
+    /** Whether {@code name} is a type the previous build saw, still there, that this compilation did not compile. */
+    private boolean stillHolds(String name) {
+        var elements = processingEnv.getElementUtils();
+        TypeElement type = elements.getTypeElement(name);
+        while (type != null && type.getEnclosingElement() instanceof TypeElement outer) type = outer;
+        return type != null && !compiled.contains(elements.getBinaryName(type).toString());
+    }
+
+    /**
+     * Writes {@code META-INF/mansart-repositories.list} consumed by the CDI BCE, with the lines of the previous build
+     * whose repository still holds and whose implementation is there.
+     */
     private void writeRepositoriesIndex() {
-        if (repoEntries.isEmpty()) return;
+        java.util.List<String> previous = compiled == null ? java.util.List.of() : Previous.lines(
+                processingEnv.getFiler(), javax.tools.StandardLocation.CLASS_OUTPUT, "", DependencyHints.INDEX);
+        for (String line : previous) {
+            int eq = line.indexOf('=');
+            if (eq > 0 && !repoEntries.contains(line) && stillHolds(line.substring(0, eq))
+                    && exists(line.substring(eq + 1))) {
+                repoEntries.add(line);
+            }
+        }
+        if (repoEntries.isEmpty() && previous.isEmpty()) return;
         try {
             javax.tools.FileObject f = processingEnv.getFiler().createResource(
                     javax.tools.StandardLocation.CLASS_OUTPUT, "",

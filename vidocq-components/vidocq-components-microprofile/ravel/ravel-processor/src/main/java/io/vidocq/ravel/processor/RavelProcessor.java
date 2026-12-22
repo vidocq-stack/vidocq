@@ -41,7 +41,11 @@ import java.io.Writer;
 import java.nio.file.FileSystemNotFoundException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -71,6 +75,9 @@ public final class RavelProcessor extends AbstractProcessor {
     private static final String FACTORIES_SERVICE = "META-INF/services/io.vidocq.ravel.spi.GeneratedConfigProperties";
     private static final String CONVERTERS_SERVICE = "META-INF/services/io.vidocq.ravel.spi.GeneratedConverters";
     private static final String CONVERTERS_CLASS = "_RavelConverters";
+    private static final String FACTORY_SUFFIX = "$$RavelConfigProperties";
+    /** A type of a {@code _RavelConverters} source: {@code case "<binary name>" ->}. */
+    private static final Pattern CONVERTED = Pattern.compile("^ {12}case \"([^\"]+)\" ->", Pattern.MULTILINE);
     /**
      * Where {@code @Generated} would stand: the annotation lives in {@code java.compiler}, which an application
      * module would have to read only to compile the generated sources (Vidocq/vidocq#1241).
@@ -93,6 +100,11 @@ public final class RavelProcessor extends AbstractProcessor {
             "jakarta.inject.Provider");
 
     private final Set<String> factories = new LinkedHashSet<>();
+    /**
+     * The top-level types this compilation compiled, by binary name. An IDE compiles the changed sources only, over the
+     * output of its previous build (BUG-20261222-57): what the previous build generated for the others still holds.
+     */
+    private final Set<String> compiled = new HashSet<>();
     private final Map<String, TypeElement> converterTypes = new TreeMap<>();
     private String converterPackage;
 
@@ -109,6 +121,7 @@ public final class RavelProcessor extends AbstractProcessor {
             return false;
         }
         var elements = processingEnv.getElementUtils();
+        ElementFilter.typesIn(round.getRootElements()).forEach(t -> compiled.add(elements.getBinaryName(t).toString()));
         processConfigProperties(round, elements.getTypeElement(CONFIG_PROPERTIES));
         processConfigProperty(round, elements.getTypeElement(CONFIG_PROPERTY));
         return false;
@@ -149,7 +162,7 @@ public final class RavelProcessor extends AbstractProcessor {
         }
         String pkg = packageOf(type);
         String binary = processingEnv.getElementUtils().getBinaryName(type).toString();
-        String simple = binary.substring(pkg.isEmpty() ? 0 : pkg.length() + 1).replace('$', '_') + "$$RavelConfigProperties";
+        String simple = binary.substring(pkg.isEmpty() ? 0 : pkg.length() + 1).replace('$', '_') + FACTORY_SUFFIX;
         String source = type.getQualifiedName().toString();
 
         var fields = new StringBuilder();
@@ -414,6 +427,7 @@ public final class RavelProcessor extends AbstractProcessor {
     }
 
     private void writeConverters() {
+        keepPreviousConverters();
         if (converterTypes.isEmpty() || converterPackage == null) {
             return;
         }
@@ -445,6 +459,56 @@ public final class RavelProcessor extends AbstractProcessor {
     }
 
     private String converterServices;
+
+    /**
+     * Adds the types the previous build's converters class handled that still exist and still take a generated
+     * converter, and writes the class in that class's package: an IDE compiles the changed sources only, and the class
+     * would lose the types of the others (BUG-20261222-57). Maven deletes the generated sources before a compilation.
+     */
+    private void keepPreviousConverters() {
+        var elements = processingEnv.getElementUtils();
+        for (String previous : previousLines(CONVERTERS_SERVICE)) {
+            int dot = previous.lastIndexOf('.');
+            String pkg = dot < 0 ? "" : previous.substring(0, dot);
+            Matcher cases = CONVERTED.matcher(previousSource(pkg, previous.substring(dot + 1)));
+            while (cases.find()) {
+                TypeElement type = elements.getTypeElement(cases.group(1).replace('$', '.'));
+                if (type != null && factoryCall(type) != null && accessible(type)) {
+                    converterTypes.putIfAbsent(type.getQualifiedName().toString(), type);
+                    converterPackage = pkg;
+                }
+            }
+        }
+    }
+
+    private String previousSource(String pkg, String simpleName) {
+        try {
+            return processingEnv.getFiler().getResource(StandardLocation.SOURCE_OUTPUT, pkg, simpleName + ".java")
+                    .getCharContent(true).toString();
+        } catch (IOException | IllegalArgumentException _) {
+            return "";
+        }
+    }
+
+    /** The lines of {@code file} in the class output before this compilation, comments and blanks left out. */
+    private List<String> previousLines(String file) {
+        try {
+            return processingEnv.getFiler().getResource(StandardLocation.CLASS_OUTPUT, "", file).getCharContent(true)
+                    .toString().lines().map(String::strip).filter(l -> !l.isEmpty() && !l.startsWith("#")).toList();
+        } catch (IOException | IllegalArgumentException _) {
+            return List.of(); // a first build
+        }
+    }
+
+    /** A factory of an earlier build stays while it exists and its class was not compiled again. */
+    private boolean stillGenerated(String factory) {
+        var elements = processingEnv.getElementUtils();
+        if (!factory.endsWith(FACTORY_SUFFIX) || elements.getTypeElement(factory) == null) {
+            return false;
+        }
+        TypeElement type = elements.getTypeElement(factory.substring(0, factory.length() - FACTORY_SUFFIX.length()));
+        return type == null || !compiled.contains(elements.getBinaryName(type).toString());
+    }
 
     /**
      * Whether this compilation compiles tests for a main compilation whose output holds {@code qualifiedName}
@@ -504,6 +568,7 @@ public final class RavelProcessor extends AbstractProcessor {
     }
 
     private void writeServices() {
+        previousLines(FACTORIES_SERVICE).stream().filter(this::stillGenerated).forEach(factories::add);
         writeService(FACTORIES_SERVICE, factories);
         if (converterServices != null) {
             writeService(CONVERTERS_SERVICE, Set.of(converterServices));
@@ -511,7 +576,7 @@ public final class RavelProcessor extends AbstractProcessor {
     }
 
     private void writeService(String path, Set<String> providers) {
-        if (providers.isEmpty()) {
+        if (providers.isEmpty() && previousLines(path).isEmpty()) {
             return;
         }
         try {

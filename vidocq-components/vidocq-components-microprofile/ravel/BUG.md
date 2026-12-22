@@ -1,3 +1,22 @@
+## BUG-20261222-57 — An IDE build of one source dropped the factories and converters of the others
+
+- **Date**: 2026-12-22
+- **Status**: FIXED on `fix/processor-incremental-mansart-ravel`
+- **Symptom**: an IDE (Eclipse, VS Code) compiles the changed sources only, over the output of its previous build. An
+  edit of one class rewrote `META-INF/services/io.vidocq.ravel.spi.GeneratedConfigProperties` with the
+  `@ConfigProperties` factories of the recompiled sources, and `_RavelConverters` with their converted types: the other
+  classes fell back to the reflective path.
+- **Minimal reproduction**: `IncrementalBuildTest` (ravel-processor): compile two classes, then one again over the same
+  output with it on the class path. Red before the fix: one factory listed, and `java.time.Duration` missing from
+  `_RavelConverters` when only the `URI` class was compiled again.
+- **Cause**: `RavelProcessor` wrote the services file and the converters class from this compilation's elements.
+- **Fix**: the services file keeps the factories of the previous file whose class exists and whose
+  `@ConfigProperties` class was not compiled again. The converters class reads the types of the previous one from its
+  source (`Filer.getResource(SOURCE_OUTPUT, …)`, which JDT's IDE Filer answers from the generated sources folder),
+  keeps those that still take a generated converter, and is written again in that class's package. Maven deletes the
+  generated sources and the services files before a compilation, so a full build writes the same files as before. A
+  compilation with no `@ConfigProperties` or `@ConfigProperty` does not call the processor.
+
 ## BUG-20261222-31 — A test compilation wrote a second `_RavelConverters`, which hid the main one
 
 - **Date**: 2026-12-22 (found while fixing Vauban's BUG-20261222-21, same cause)

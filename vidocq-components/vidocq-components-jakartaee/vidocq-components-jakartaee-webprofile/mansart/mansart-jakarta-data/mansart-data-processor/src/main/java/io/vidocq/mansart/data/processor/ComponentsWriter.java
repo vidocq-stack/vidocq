@@ -26,8 +26,13 @@ import java.io.PrintWriter;
 import java.io.Writer;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.Map;
 import java.util.function.Predicate;
 
@@ -60,6 +65,27 @@ final class ComponentsWriter {
     private final Map<String, Integer> written = new HashMap<>();
     private final List<String> providers = new ArrayList<>();
 
+    /** An entity line of a generated class: the entity, then its metamodel. */
+    private static final Pattern ENTITY = Pattern.compile(
+            "if \\(entity == ([\\w.$]+)\\.class\\) return .* ([\\w.$]+)\\.\\$MODEL;");
+    /** A repository line of a generated class: the repository, then its implementation. */
+    private static final Pattern REPOSITORY = Pattern.compile(
+            "if \\(repository == ([\\w.$]+)\\.class\\) return new ([\\w.$]+)\\(runtime\\);");
+    /**
+     * What the previous build's classes held, by package, and the classes it read them from. An IDE compiles the
+     * changed sources only, over the output of its previous build (BUG-20261222-58): a package's class written again
+     * keeps the entities and repositories of the sources it did not compile. Maven deletes the generated sources and
+     * the services file before a compilation, so a full build reads nothing.
+     */
+    private final Map<String, List<String[]>> previousEntities = new HashMap<>();
+    private final Map<String, List<String[]>> previousRepositories = new HashMap<>();
+    private final Map<String, List<String>> previousClasses = new HashMap<>();
+    private final List<String> previousProviders = new ArrayList<>();
+    /** The previous classes whose entries a class of this compilation took over. */
+    private final Set<String> superseded = new HashSet<>();
+    private Predicate<String> exists = _ -> false;
+    private Predicate<String> stillHolds = _ -> false;
+
     /** {@code mainHolds} tells whether a qualified class name belongs to the main compilation of a test one. */
     ComponentsWriter(SourceSink sink, Predicate<String> mainHolds) {
         this.sink = sink;
@@ -91,22 +117,79 @@ final class ComponentsWriter {
         repositories.clear();
     }
 
-    /** Writes {@code META-INF/services/…GeneratedComponents}, when a class was written. */
+    /**
+     * Reads what the previous build wrote, before this compilation writes anything. {@code exists} tells whether a
+     * class is there; {@code stillHolds}, whether an entity or a repository is there and was not compiled again (then
+     * this compilation decides on it).
+     */
+    void readPrevious(Filer filer, Predicate<String> exists, Predicate<String> stillHolds) {
+        this.exists = exists;
+        this.stillHolds = stillHolds;
+        String services = "META-INF/services/" + SERVICE;
+        for (String provider : Previous.lines(filer, StandardLocation.CLASS_OUTPUT, "", services)) {
+            previousProviders.add(provider);
+            int dot = provider.lastIndexOf('.');
+            String pkg = dot < 0 ? "" : provider.substring(0, dot);
+            String simple = provider.substring(dot + 1);
+            String source = simple.startsWith(NAME)
+                    ? Previous.text(filer, StandardLocation.SOURCE_OUTPUT, pkg, simple + ".java") : "";
+            if (!source.isEmpty()) {
+                collect(ENTITY, source, previousEntities.computeIfAbsent(pkg, _ -> new ArrayList<>()));
+                collect(REPOSITORY, source, previousRepositories.computeIfAbsent(pkg, _ -> new ArrayList<>()));
+                previousClasses.computeIfAbsent(pkg, _ -> new ArrayList<>()).add(provider);
+            }
+        }
+    }
+
+    private static void collect(Pattern pattern, String source, List<String[]> into) {
+        Matcher m = pattern.matcher(source);
+        while (m.find()) {
+            into.add(new String[] {m.group(1), m.group(2)});
+        }
+    }
+
+    /** {@code current}, then the previous entries of the same package that still hold and are not in it. */
+    private List<String[]> withPrevious(List<String[]> current, List<String[]> previous) {
+        List<String[]> all = new ArrayList<>(current);
+        Set<String> known = new HashSet<>();
+        current.forEach(e -> known.add(e[0]));
+        for (String[] e : previous == null ? List.<String[]>of() : previous) {
+            if (known.add(e[0]) && stillHolds.test(e[0]) && exists.test(e[1])) {
+                all.add(e);
+            }
+        }
+        return all;
+    }
+
+    /** Writes {@code META-INF/services/…GeneratedComponents}, when a class was written or listed before. */
     void writeServices(Filer filer) throws IOException {
-        if (providers.isEmpty()) {
+        Set<String> listed = new LinkedHashSet<>(providers);
+        for (String previous : previousProviders) {
+            if (!superseded.contains(previous) && exists.test(previous)) {
+                listed.add(previous);
+            }
+        }
+        if (listed.isEmpty() && previousProviders.isEmpty()) {
             return;
         }
         var file = filer.createResource(StandardLocation.CLASS_OUTPUT, "", "META-INF/services/" + SERVICE);
         try (Writer w = file.openWriter()) {
-            for (String provider : providers) {
+            for (String provider : listed) {
                 w.write(provider);
                 w.write('\n');
             }
         }
     }
 
-    private void write(String pkg, List<String[]> pkgEntities, List<String[]> pkgRepositories) throws IOException {
+    private void write(String pkg, List<String[]> roundEntities, List<String[]> roundRepositories) throws IOException {
         int n = written.merge(pkg, 1, Integer::sum);
+        List<String[]> pkgEntities = roundEntities;
+        List<String[]> pkgRepositories = roundRepositories;
+        if (n == 1 && previousClasses.containsKey(pkg)) {
+            pkgEntities = withPrevious(roundEntities, previousEntities.get(pkg));
+            pkgRepositories = withPrevious(roundRepositories, previousRepositories.get(pkg));
+            superseded.addAll(previousClasses.get(pkg));
+        }
         String name = names.computeIfAbsent(pkg, p -> mainHolds.test(qualified(p, NAME)) ? NAME + "Tests" : NAME);
         String simple = n == 1 ? name : name + n;
         String fqn = qualified(pkg, simple);
