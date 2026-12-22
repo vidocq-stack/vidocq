@@ -45,4 +45,4 @@ bin/
 .claude/
 
 # Jazzer generated corpus
-.cifuzz-corpus/
+.cifuzz-corpus

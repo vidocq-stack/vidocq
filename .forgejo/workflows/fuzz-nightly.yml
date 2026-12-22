@@ -1,0 +1,43 @@
+# Coverage-guided fuzzing of the network parsers, nightly (Vidocq/vidocq#271).
+#
+# etc/fuzz/run.sh shares one hour between the targets listed in each *-fuzz module, one JVM per target (Jazzer fuzzes one
+# test per JVM). The seeds are replayed by every build; only this job mutates them.
+#
+# The log of this job is public: it names the targets and their results, and nothing else. A crashing input, its stack
+# trace and the corpus stay in /fuzz-findings, a directory of the host mounted into the one runner labelled fuzz-private.
+# Nothing is uploaded as an artifact. Without that runner the job waits in the queue.
+name: Fuzz nightly
+
+on:
+  schedule:
+    # 06:00 UTC: after the bench window, the TCKs, the ZAP nightlies and the dependency scan.
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+jobs:
+  fuzz:
+    runs-on: fuzz-private
+    timeout-minutes: 100
+    env:
+      JAZZER_FUZZ: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: https://codefloe.com/Vidocq/ci/setup-maven@main
+
+      - name: Check the runner script
+        run: etc/fuzz/run-test.sh
+
+      - name: Fuzz every target
+        run: etc/fuzz/run.sh 3600 /fuzz-findings
+
+      # Main only: a run dispatched on a branch, to try a change of this workflow, tells nobody.
+      - name: Notify Slack on failure
+        if: failure() && github.ref == 'refs/heads/main'
+        uses: https://codefloe.com/Vidocq/ci/notify-slack@main
+        with:
+          webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
+          status: failure
+          repo: ${{ github.repository }}
+          ref: ${{ github.ref_name }}
+          run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_number }}

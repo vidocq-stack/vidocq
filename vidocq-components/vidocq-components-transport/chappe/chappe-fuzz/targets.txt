@@ -1,0 +1,9 @@
+HpackDecoderFuzzTest#decode
+HttpRequestParserFuzzTest#parseHeads
+ChunkedInputStreamFuzzTest#readChunked
+Http2FrameReaderFuzzTest#readFrames
+WebSocketFrameReaderFuzzTest#readFrames
+GrpcFrameReaderFuzzTest#readMessages
+GrpcWebFramingFuzzTest#readTrailers
+SslHandlerFuzzTest#handshake
+SslHandlerFuzzTest#afterHandshake
