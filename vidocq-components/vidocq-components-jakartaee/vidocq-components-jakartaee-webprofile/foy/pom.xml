@@ -69,11 +69,6 @@
         <vauban.version>${project.version}</vauban.version>
 
         <!-- Quality (Vidocq/vidocq#269), as in Chappe -->
-        <japicmp.version>0.26.3</japicmp.version>
-        <!-- The API compatibility report (quality profile) covers the modules that turn it on: foy-api,
-             foy-chappe and foy-cdi-vauban, each with the packages its module-info.java exports. foy-core
-             exports internal packages only, and foy-processor runs at build time. -->
-        <japicmp.skip>true</japicmp.skip>
 
         <!--
             SonarQube (Vidocq/vidocq#284): every module reads the aggregated JaCoCo report of
@@ -242,36 +237,6 @@
             <modules>
                 <module>foy-coverage</module>
             </modules>
-            <build>
-                <plugins>
-                    <!-- API compatibility with the last release (Vidocq/vidocq#288), report mode: japicmp
-                         compares each jar with the latest x.y.z release on Maven Central and writes
-                         target/japicmp/; nothing breaks the build until 1.0.0-RC1 makes it a gate. -->
-                    <plugin>
-                        <groupId>com.github.siom79.japicmp</groupId>
-                        <artifactId>japicmp-maven-plugin</artifactId>
-                        <version>${japicmp.version}</version>
-                        <configuration>
-                            <parameter>
-                                <oldVersionPattern>\d+\.\d+\.\d+</oldVersionPattern>
-                                <onlyModified>true</onlyModified>
-                                <ignoreMissingOldVersion>true</ignoreMissingOldVersion>
-                                <breakBuildOnBinaryIncompatibleModifications>false</breakBuildOnBinaryIncompatibleModifications>
-                                <breakBuildOnSourceIncompatibleModifications>false</breakBuildOnSourceIncompatibleModifications>
-                            </parameter>
-                            <skipDiffReport>true</skipDiffReport>
-                        </configuration>
-                        <executions>
-                            <execution>
-                                <id>api-compatibility</id>
-                                <goals>
-                                    <goal>cmp</goal>
-                                </goals>
-                            </execution>
-                        </executions>
-                    </plugin>
-                </plugins>
-            </build>
         </profile>
     </profiles>
 </project>

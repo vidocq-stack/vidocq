@@ -67,11 +67,6 @@
         <!-- Quality -->
         <spotless.version>2.46.1</spotless.version>
         <palantir.version>2.84.0</palantir.version>
-        <japicmp.version>0.26.3</japicmp.version>
-        <!-- The API compatibility report (quality profile) covers the modules that turn it on, each with the
-             packages its module-info.java exports to every module: chappe-api, chappe-core, chappe-websocket,
-             chappe-grpc, chappe-files and chappe-grpc-client. chappe-http, the transport, has no public API (#685). -->
-        <japicmp.skip>true</japicmp.skip>
         <sonar.projectKey>vidocq-chappe</sonar.projectKey>
         <sonar.java.source>25</sonar.java.source>
         <!--
@@ -220,39 +215,22 @@
             </modules>
             <build>
                 <plugins>
-                    <!-- API compatibility with the last release (Vidocq/vidocq#288), report mode: japicmp
-                         compares each jar with the latest x.y.z release on Maven Central and writes
-                         target/japicmp/; nothing breaks the build until 1.0.0-RC1 makes it a gate. -->
+                    <!-- API compatibility (Vidocq/vidocq#288, configured in vidocq-parent). The last release names protocol
+                         types that 0.6.0 moved out of chappe-api into chappe-websocket, chappe-grpc, chappe-files and
+                         chappe-grpc-client (#685): japicmp loads them without failing on those. chappe-http, the
+                         transport, exports to Chappe's own modules only (#685): nothing to compare. -->
                     <plugin>
                         <groupId>com.github.siom79.japicmp</groupId>
                         <artifactId>japicmp-maven-plugin</artifactId>
-                        <version>${japicmp.version}</version>
                         <configuration>
                             <parameter>
-                                <oldVersionPattern>\d+\.\d+\.\d+</oldVersionPattern>
-                                <onlyModified>true</onlyModified>
-                                <ignoreMissingOldVersion>true</ignoreMissingOldVersion>
-                                <breakBuildOnBinaryIncompatibleModifications>false</breakBuildOnBinaryIncompatibleModifications>
-                                <breakBuildOnSourceIncompatibleModifications>false</breakBuildOnSourceIncompatibleModifications>
-                                <!-- The classes of the last release name the protocol types 0.6.0 moved out of
-                                     chappe-api into chappe-websocket, chappe-grpc, chappe-files and
-                                     chappe-grpc-client (#685): japicmp loads them without failing on those. -->
-                                <ignoreMissingClassesByRegularExpressions>
+                                <ignoreMissingClassesByRegularExpressions combine.children="append">
                                     <ignoreMissingClassesByRegularExpression>io\.vidocq\.chappe\.api\.(Grpc|WebSocket|CloseCodes|StaticFileHandler).*</ignoreMissingClassesByRegularExpression>
                                     <ignoreMissingClassesByRegularExpression>io\.vidocq\.chappe\.api\.client\..*</ignoreMissingClassesByRegularExpression>
                                     <ignoreMissingClassesByRegularExpression>io\.vidocq\.chappe\.api\.internal\.WebSocketRefusalLog</ignoreMissingClassesByRegularExpression>
                                 </ignoreMissingClassesByRegularExpressions>
                             </parameter>
-                            <skipDiffReport>true</skipDiffReport>
                         </configuration>
-                        <executions>
-                            <execution>
-                                <id>api-compatibility</id>
-                                <goals>
-                                    <goal>cmp</goal>
-                                </goals>
-                            </execution>
-                        </executions>
                     </plugin>
                 </plugins>
             </build>

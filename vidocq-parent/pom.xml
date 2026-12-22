@@ -172,6 +172,34 @@
             polling step to converge automatically.
         -->
         <central.publishing.autoPublish>false</central.publishing.autoPublish>
+
+        <!--
+            API compatibility gate, 1.x promise (Vidocq/vidocq#288). The quality profile runs japicmp on every
+            published module that exports a package to every module, against the latest release. REPORT mode until
+            1.0.0-RC1: the build stays green and the Sonar analysis of the CI posts what is incompatible. At RC1 one
+            line makes it a gate (QUALITY.md, "japicmp: API compatibility"): japicmp.fail-on-incompatible=true.
+        -->
+        <japicmp.version>0.26.3</japicmp.version>
+        <!-- Report mode (false) or failing mode (true): the one line that makes the gate fail the build. A binary or
+             source incompatibility in a package a module exports, against the baseline, fails it unless the element
+             is in the module's reviewed japicmp-excludes.txt. A repository outside the monorepo that is not ready
+             pins it to false in its own root pom. -->
+        <japicmp.fail-on-incompatible>false</japicmp.fail-on-incompatible>
+        <!-- The version to compare with. Empty: the latest release (x.y.Z, a release candidate is not one). At
+             1.0.0-RC1: 1.0.0-RC1, the first baseline; at 1.0.0 empty again. -->
+        <japicmp.baseline></japicmp.baseline>
+        <!-- Only a module that publishes is compared: japicmp.skip follows maven.deploy.skip, which every module
+             that is never released sets to true (its own pom or a parent in the reactor). -->
+        <japicmp.skip>${maven.deploy.skip}</japicmp.skip>
+        <!-- The artifactIds outside the 1.x promise, separated by commas. vauban-core: the extension SPI of the
+             runtime names no type of the container (Vidocq/vidocq#288, #1175); vauban-api stays in.
+             vidocq-runtime-h2-repackaged: the code of H2, repackaged as a Java module, whose API is H2's. -->
+        <japicmp.out-of-scope>vauban-core,vidocq-runtime-h2-repackaged</japicmp.out-of-scope>
+        <!-- vidocq.japicmp.includes, vidocq.japicmp.excludes and vidocq.japicmp.old-version-pattern are set by the
+             api-scope goal of vidocq-build-info-maven-plugin in each module (the packages it exports, its
+             japicmp-excludes.txt, the release to compare with) and read by japicmp in the same build. They are not
+             declared here on purpose: Maven replaces a property that a pom declares when it reads the pom, before
+             any goal runs, and japicmp would then never see the value the goal computed. -->
     </properties>
 
     <dependencyManagement>
@@ -467,6 +495,13 @@
                                 <phase>initialize</phase>
                                 <goals><goal>build-info</goal></goals>
                             </execution>
+                            <!-- What the API compatibility gate compares, from the module itself (Vidocq/vidocq#288):
+                                 read by japicmp in the quality profile; nothing else uses it. -->
+                            <execution>
+                                <id>vidocq-api-scope</id>
+                                <phase>process-classes</phase>
+                                <goals><goal>api-scope</goal></goals>
+                            </execution>
                         </executions>
                     </plugin>
                 </plugins>
@@ -685,6 +720,51 @@
                     <plugin>
                         <groupId>org.jacoco</groupId>
                         <artifactId>jacoco-maven-plugin</artifactId>
+                    </plugin>
+                    <!-- API compatibility with a released version (Vidocq/vidocq#288): the packages a module exports
+                         to every module, against the latest release (or japicmp.baseline), in target/japicmp/, which
+                         the Sonar analysis of the CI turns into a pull-request comment. Report mode while
+                         japicmp.fail-on-incompatible is false; true fails the build on a binary or source
+                         incompatibility, unless the element is in the module's japicmp-excludes.txt. What it
+                         compares comes from the api-scope goal (vidocq-build-info profile above); a module that
+                         is not published, or exports nothing to every module, has japicmp.skip=true. A module
+                         with no earlier release has nothing to compare with (ignoreMissingOldVersion). -->
+                    <plugin>
+                        <groupId>com.github.siom79.japicmp</groupId>
+                        <artifactId>japicmp-maven-plugin</artifactId>
+                        <version>${japicmp.version}</version>
+                        <configuration>
+                            <parameter>
+                                <oldVersionPattern>${vidocq.japicmp.old-version-pattern}</oldVersionPattern>
+                                <onlyModified>true</onlyModified>
+                                <ignoreMissingOldVersion>true</ignoreMissingOldVersion>
+                                <breakBuildOnBinaryIncompatibleModifications>${japicmp.fail-on-incompatible}</breakBuildOnBinaryIncompatibleModifications>
+                                <breakBuildOnSourceIncompatibleModifications>${japicmp.fail-on-incompatible}</breakBuildOnSourceIncompatibleModifications>
+                                <!-- The platform APIs a brick leaves provided, and the optional annotations it
+                                     mentions, are not on the class path of the comparison: a class that
+                                     mentions one is still compared. -->
+                                <ignoreMissingClassesByRegularExpressions>
+                                    <ignoreMissingClassesByRegularExpression>jakarta\..*</ignoreMissingClassesByRegularExpression>
+                                    <ignoreMissingClassesByRegularExpression>javax\..*</ignoreMissingClassesByRegularExpression>
+                                    <ignoreMissingClassesByRegularExpression>org\.eclipse\.microprofile\..*</ignoreMissingClassesByRegularExpression>
+                                </ignoreMissingClassesByRegularExpressions>
+                                <includes>
+                                    <include>${vidocq.japicmp.includes}</include>
+                                </includes>
+                                <excludes>
+                                    <exclude>${vidocq.japicmp.excludes}</exclude>
+                                </excludes>
+                            </parameter>
+                            <skipDiffReport>true</skipDiffReport>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>api-compatibility</id>
+                                <goals>
+                                    <goal>cmp</goal>
+                                </goals>
+                            </execution>
+                        </executions>
                     </plugin>
                 </plugins>
             </build>

@@ -15,10 +15,6 @@
     <name>Chappe WebSocket</name>
     <description>WebSocket (RFC 6455) routes and sessions for Chappe's router and transport</description>
 
-    <properties>
-        <japicmp.skip>false</japicmp.skip>
-    </properties>
-
     <dependencies>
         <dependency>
             <groupId>io.vidocq.chappe</groupId>
@@ -64,21 +60,5 @@
                 </configuration>
             </plugin>
         </plugins>
-        <pluginManagement>
-            <plugins>
-                <!-- The API compatibility report (quality profile): the package module-info.java exports. -->
-                <plugin>
-                    <groupId>com.github.siom79.japicmp</groupId>
-                    <artifactId>japicmp-maven-plugin</artifactId>
-                    <configuration>
-                        <parameter>
-                            <includes>
-                                <include>io.vidocq.chappe.websocket</include>
-                            </includes>
-                        </parameter>
-                    </configuration>
-                </plugin>
-            </plugins>
-        </pluginManagement>
     </build>
 </project>

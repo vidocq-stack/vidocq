@@ -24,7 +24,6 @@
              git repository, or a CI build, which leaves git.dirty out. -->
         <git.commit.id.abbrev>unknown</git.commit.id.abbrev>
         <git.dirty>unknown</git.dirty>
-        <japicmp.skip>false</japicmp.skip>
     </properties>
 
     <dependencies>
@@ -36,24 +35,6 @@
     </dependencies>
 
     <build>
-        <pluginManagement>
-            <plugins>
-                <!-- The API compatibility report (quality profile): the packages module-info.java exports. -->
-                <plugin>
-                    <groupId>com.github.siom79.japicmp</groupId>
-                    <artifactId>japicmp-maven-plugin</artifactId>
-                    <configuration>
-                        <parameter>
-                            <includes>
-                                <include>io.vidocq.chappe.api</include>
-                                <include>io.vidocq.chappe.api.settings</include>
-                            </includes>
-                        </parameter>
-                    </configuration>
-                </plugin>
-            </plugins>
-        </pluginManagement>
-
         <resources>
             <resource>
                 <directory>src/main/resources</directory>

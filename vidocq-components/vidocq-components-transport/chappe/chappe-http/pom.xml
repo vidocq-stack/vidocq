@@ -19,9 +19,9 @@
         <build-helper.version>3.6.0</build-helper.version>
     </properties>
 
-    <!-- No API compatibility report (japicmp) for this module: the transport has no public API in 1.x (#685), its
-         packages are exported to Chappe's own modules only, so there is nothing to freeze. The reactor turns the
-         report off by default; a module that has a public API turns it on (japicmp.skip) and names its packages. -->
+    <!-- No API compatibility gate (japicmp) for this module: the transport has no public API in 1.x (#685), its
+         packages are exported to Chappe's own modules only, so the api-scope goal of vidocq-parent finds nothing
+         to compare. -->
 
     <dependencies>
         <dependency>

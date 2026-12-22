@@ -14,10 +14,6 @@
     <name>Foy :: WebSocket</name>
     <description>Jakarta WebSocket 2.2 server for Foy: endpoint matching, handshake and sessions on the Servlet container.</description>
 
-    <properties>
-        <japicmp.skip>false</japicmp.skip>
-    </properties>
-
     <dependencies>
         <dependency>
             <groupId>io.vidocq.foy</groupId>

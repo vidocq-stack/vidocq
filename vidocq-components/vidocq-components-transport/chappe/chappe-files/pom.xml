@@ -15,10 +15,6 @@
     <name>Chappe Files</name>
     <description>Static file handler for Chappe's router: directories, class path, ETag, conditional requests, precompressed files</description>
 
-    <properties>
-        <japicmp.skip>false</japicmp.skip>
-    </properties>
-
     <dependencies>
         <dependency>
             <groupId>io.vidocq.chappe</groupId>
@@ -31,22 +27,4 @@
         </dependency>
     </dependencies>
 
-    <build>
-        <pluginManagement>
-            <plugins>
-                <!-- The API compatibility report (quality profile): the package module-info.java exports. -->
-                <plugin>
-                    <groupId>com.github.siom79.japicmp</groupId>
-                    <artifactId>japicmp-maven-plugin</artifactId>
-                    <configuration>
-                        <parameter>
-                            <includes>
-                                <include>io.vidocq.chappe.files</include>
-                            </includes>
-                        </parameter>
-                    </configuration>
-                </plugin>
-            </plugins>
-        </pluginManagement>
-    </build>
 </project>
