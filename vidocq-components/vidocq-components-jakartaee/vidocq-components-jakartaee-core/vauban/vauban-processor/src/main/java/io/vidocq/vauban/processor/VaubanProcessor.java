@@ -173,6 +173,16 @@ public class VaubanProcessor extends AbstractProcessor {
     private final Set<String> compiledModuleNames = new HashSet<>();
     /** The top-level types this compilation compiles, by qualified name: its root elements, every round. */
     private final Set<String> compiledTypeNames = new HashSet<>();
+    /**
+     * The types of this compilation the processor indexed or read {@code @ClientProxies} from, by binary name: those
+     * it compiles and those of a previous compilation into the same output it read again (BUG-20261222-40).
+     */
+    private final Set<String> ownIndexedTypes = new TreeSet<>();
+    /** Whether the class output held the {@link IndexedTypesRecord} of a previous compilation. */
+    private boolean previousRecordFound;
+    /** This round's class output, looked up once; {@code null} when it is no directory. */
+    private java.nio.file.Path ownClassOutput;
+    private boolean ownClassOutputResolved;
     private Set<String> bceAnnotationTypes = Set.of();
 
     /**
@@ -336,6 +346,9 @@ public class VaubanProcessor extends AbstractProcessor {
             }
         }
         collectDeclaredInterfaceProxies(annotations, roundEnv);
+        if (round == 1) {
+            indexTypesNotRecompiled(scanner);
+        }
 
         if (!roundEnv.processingOver() && waitsForALaterRound(roundEnv)) {
             return false;
@@ -343,6 +356,9 @@ public class VaubanProcessor extends AbstractProcessor {
         finalized = true;
         generatedEarly = !roundEnv.processingOver();
         scanAgainNowTheirTypesExist(scanner);
+        if (!ownIndexedTypes.isEmpty() || previousRecordFound) {
+            IndexedTypesRecord.write(processingEnv, ownIndexedTypes);
+        }
         // The whole pipeline reads a class the index does not hold as the compiler describes it: the extension phases
         // (VAU-BCE-008), and the bean discovery, whose bean types stopped at a superclass this compilation compiles,
         // which no class loader of the processor loads (BUG-20261117-03). The bean types of such a class carry the type
@@ -541,11 +557,88 @@ public class VaubanProcessor extends AbstractProcessor {
     private void indexAnnotatedTypes(Set<? extends Element> annotated, ElementScanner scanner) {
         for (var element : annotated) {
             if (element instanceof TypeElement typeElement) {
-                indexOnce(typeElement, scanner);
+                indexOwnType(typeElement, scanner);
             } else if (element.getEnclosingElement() instanceof TypeElement enclosing) {
-                indexOnce(enclosing, scanner);
+                indexOwnType(enclosing, scanner);
             }
         }
+    }
+
+    /** Indexes {@code type}, a type of this compilation, and records it for the next one ({@link IndexedTypesRecord}). */
+    private void indexOwnType(TypeElement type, ElementScanner scanner) {
+        indexOnce(type, scanner);
+        ownIndexedTypes.add(processingEnv.getElementUtils().getBinaryName(type).toString());
+    }
+
+    /**
+     * Reads again the types a previous compilation into the same class output indexed, which this one does not
+     * recompile: an incremental build compiles the changed files only, and the module's other types are class files
+     * of that output (BUG-20261222-40). A type is read again only when its class file is still there, which leaves
+     * out a deleted type and, in a test compilation, the main types, and when it still carries an annotation that
+     * indexes it. A type this compilation compiles is left to its sources: it may have lost its annotation.
+     */
+    private void indexTypesNotRecompiled(ElementScanner scanner) {
+        var dir = ownClassOutput();
+        var previous = IndexedTypesRecord.read(dir);
+        previousRecordFound = !previous.isEmpty();
+        for (var name : previous) {
+            if (!isCompiledType(name) && IndexedTypesRecord.hasClassFile(dir, name)) {
+                indexAgain(name, scanner);
+            }
+        }
+    }
+
+    /** Indexes again the type a previous compilation indexed, read from its class file, when it still qualifies. */
+    private void indexAgain(String binaryName, ElementScanner scanner) {
+        var type = TypeLookup.typeElementByBinaryName(processingEnv.getElementUtils(), binaryName);
+        if (type == null) {
+            return; // its class file is not on the class path: the compiler cannot read it
+        }
+        if (carriesAnIndexTrigger(type)) {
+            indexOwnType(type, scanner);
+        }
+        if (type.getAnnotationMirrors().stream().anyMatch(mirror -> isAnnotation(mirror, CLIENT_PROXIES))) {
+            collectDeclaredInterfaceProxies(type);
+        }
+    }
+
+    /**
+     * Whether a round would index {@code type}: it carries, itself or through a superclass, an annotation that indexes
+     * it, or one of its fields, methods or constructors does (see {@link #indexAnnotatedTypes}).
+     */
+    private boolean carriesAnIndexTrigger(TypeElement type) {
+        if (processingEnv.getElementUtils().getAllAnnotationMirrors(type).stream().anyMatch(this::isIndexTrigger)) {
+            return true;
+        }
+        return type.getEnclosedElements().stream()
+                .filter(member -> !(member instanceof TypeElement))
+                .flatMap(member -> member.getAnnotationMirrors().stream())
+                .anyMatch(this::isIndexTrigger);
+    }
+
+    private boolean isIndexTrigger(javax.lang.model.element.AnnotationMirror mirror) {
+        return isIndexTrigger((TypeElement) mirror.getAnnotationType().asElement());
+    }
+
+    private static boolean isAnnotation(javax.lang.model.element.AnnotationMirror mirror, String name) {
+        return ((TypeElement) mirror.getAnnotationType().asElement()).getQualifiedName().contentEquals(name);
+    }
+
+    /**
+     * Whether {@code binaryName} names a type of this module that a previous compilation into this round's class
+     * output compiled: an incremental build reads it there, as a class file, rather than from its source.
+     */
+    private boolean inOwnClassOutput(String binaryName) {
+        return IndexedTypesRecord.hasClassFile(ownClassOutput(), binaryName);
+    }
+
+    /** {@link #classOutput()}, looked up once. */
+    private java.nio.file.Path ownClassOutput() {
+        if (!ownClassOutputResolved) {
+            ownClassOutputResolved = true;
+            ownClassOutput = classOutput();
+        }
+        return ownClassOutput;
     }
 
     private void indexOnce(TypeElement typeElement, ElementScanner scanner) {
@@ -650,7 +743,7 @@ public class VaubanProcessor extends AbstractProcessor {
         indexAnnotationTypes(indexBuilder, scanner);
         var index = indexBuilder.build();
         if (index.size() == 0) {
-            writeDeclaredInterfaceProxiesAlone();
+            writeWithoutBeans();
             return;
         }
 
@@ -679,7 +772,7 @@ public class VaubanProcessor extends AbstractProcessor {
         var beans = new ArrayList<>(discovery.discoverBeans());
 
         if (beans.isEmpty() && bceClasses.isEmpty()) {
-            writeDeclaredInterfaceProxiesAlone();
+            writeWithoutBeans();
             return;
         }
 
@@ -1050,6 +1143,8 @@ public class VaubanProcessor extends AbstractProcessor {
     /** Records the interfaces the {@code @ClientProxies} of {@code element} lists, or reports why one cannot be. */
     private void collectDeclaredInterfaceProxies(Element element) {
         var elements = processingEnv.getElementUtils();
+        // @ClientProxies targets types only
+        ownIndexedTypes.add(elements.getBinaryName((TypeElement) element).toString());
         var pkg = elements.getPackageOf(element).getQualifiedName().toString();
         for (var listed : listedTypes(element)) {
             var name = elements.getBinaryName(listed).toString();
@@ -1107,6 +1202,19 @@ public class VaubanProcessor extends AbstractProcessor {
                 clientProxies.generateDeclaredInterfaceProxy(pkg, iface, generation);
             }
         }));
+    }
+
+    /**
+     * What a compilation without a bean writes: the proxies its {@code @ClientProxies} lists and, when a previous
+     * compilation into its output listed beans that are all gone since, an empty beans list over theirs
+     * (BUG-20261222-40). A test compilation's list then carries the main beans, as any other.
+     */
+    private void writeWithoutBeans() {
+        writeDeclaredInterfaceProxiesAlone();
+        if (previousRecordFound) {
+            writeBeansList(List.of());
+            mergeMainRoundIndexes();
+        }
     }
 
     /**
@@ -1731,13 +1839,13 @@ public class VaubanProcessor extends AbstractProcessor {
     }
 
     /** Whether the class {@code classInfo} names comes from a source file of this compilation. */
-    private static boolean compiledHere(Elements elements, ClassInfo classInfo) {
+    private boolean compiledHere(Elements elements, ClassInfo classInfo) {
         var element = elements.getTypeElement(classInfo.name().value().replace('$', '.'));
         return element != null && compiledHere(elements, element);
     }
 
     /** Adds to the package of each class compiled here the dependency annotation types it uses. */
-    private static void addUsedDependencyAnnotationTypes(io.vidocq.vauban.indexer.VaubanIndex index,
+    private void addUsedDependencyAnnotationTypes(io.vidocq.vauban.indexer.VaubanIndex index,
             Elements elements, Map<DotName, ClassInfo> fromDependencies,
             Map<String, Map<DotName, ClassInfo>> byPackage) {
         for (var classInfo : index.getKnownClasses()) {
@@ -1782,10 +1890,15 @@ public class VaubanProcessor extends AbstractProcessor {
         };
     }
 
-    /** Whether {@code element} comes from a source file of this compilation rather than the path. */
-    private static boolean compiledHere(Elements elements, TypeElement element) {
+    /**
+     * Whether {@code element} comes from a source file of this compilation rather than the path, or from this
+     * module's own class output, which an incremental build reads for the files it does not recompile
+     * (BUG-20261222-40).
+     */
+    private boolean compiledHere(Elements elements, TypeElement element) {
         var file = fileObjectOf(elements, element);
-        return file != null && file.getKind() == javax.tools.JavaFileObject.Kind.SOURCE;
+        return (file != null && file.getKind() == javax.tools.JavaFileObject.Kind.SOURCE)
+                || inOwnClassOutput(elements.getBinaryName(element).toString());
     }
 
     /**
@@ -2195,7 +2308,8 @@ public class VaubanProcessor extends AbstractProcessor {
                 .sorted()
                 .toList();
 
-        if (beanClassNames.isEmpty()) return;
+        // An empty list replaces the one of a previous compilation into this output, whose beans are gone.
+        if (beanClassNames.isEmpty() && !previousRecordFound) return;
 
         try {
             var resource = processingEnv.getFiler().createResource(

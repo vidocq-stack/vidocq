@@ -5,6 +5,42 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261222-40 — An incremental IDE build drops the beans of the files it does not recompile
+
+- **Date**: 2026-12-22
+- **Status**: FIXED on `fix/vauban-incremental-aggregates`
+- **Module**: `vauban-processor` (`VaubanProcessor.indexTypesNotRecompiled`, `IndexedTypesRecord`)
+- **Symptom**: an application made by `vidocq create`, imported in Eclipse (m2e, JDT APT), passes its tests after a
+  clean build. After one edit of `GreetingService.java` and a save, `HelloResourceTest` fails with "is not a bean of
+  the application". The incremental build rewrote `target-ide/classes/META-INF/vauban-beans.list` with
+  `GreetingService` alone, `_VaubanComponents` and `META-INF/vauban/weave-plan` with it alone, and the test list with
+  `GreetingService` and `GreetingTest` alone: `GreetingResource`, `HelloResource` and `HelloResourceTest` were gone
+  until the next clean build. VS Code's Java extension runs the same builder.
+- **Minimal repro**: `IncrementalBuildTest`: javac compiles a module of four beans and a qualifier, then
+  `Greeter.java` alone into the same output, with that output on the class path, as the IDE does. The beans list,
+  the provider and the class files lost the three other beans; the same for a test compilation. Before the fix, its
+  five scenarios failed.
+- **Cause**: every file the processor writes for the whole module (the beans list, the `_VaubanComponents` of each
+  package, the services file, the weave plan, the required opens, the extensions' outputs) comes from the types it
+  indexes, and it indexed the annotated types of the compilation's sources only. An incremental build compiles the
+  changed files, and the files that depend on them; JDT reads the others from the output folder, as class files.
+  The processor never saw them. Maven and Gradle recompile a module whole, after Maven deletes the files its previous
+  compilation created, so a command-line build never showed it.
+- **Fix**: the processor records in `META-INF/vauban/indexed-types.list` the types of its compilation it indexed, or
+  read `@ClientProxies` from. A compilation into an output that holds a record reads those types again from their
+  class files, in its first round, when it does not compile them itself, when their class file is still in its own
+  output (a deleted type is gone; a test compilation does not take the main types), and when they still carry an
+  annotation that indexes them (a bean whose stereotype is no stereotype any more leaves). The rest of the pipeline
+  then sees the whole module. A qualifier read from the output still counts as declared by the module, so its literal
+  stays in the provider. When no bean is left, an empty beans list replaces the previous one. A full build compiles
+  every type the record lists: its output is unchanged (generated sources and class files of petstore and of a
+  `vidocq create` application identical before and after, the record aside).
+- **Not covered**: a source deleted in the IDE leaves its generated sources (`<Bean>_ClientProxy.java`) in the
+  generated folder: the processor writes them with no originating element, so JDT never deletes them. A clean build
+  removes them.
+
+---
+
 ## BUG-20261222-21 — In Eclipse, the test round writes a second `_VaubanComponents`, which Eclipse rejects
 
 - **Date**: 2026-12-22
