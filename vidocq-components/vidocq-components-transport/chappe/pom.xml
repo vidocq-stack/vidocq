@@ -99,6 +99,7 @@
         <module>chappe-grpc</module>
         <module>chappe-files</module>
         <module>chappe-grpc-client</module>
+        <module>chappe-fuzz</module>
         <module>chappe-tests</module>
         <module>chappe-bench</module>
         <module>chappe-conformance</module>

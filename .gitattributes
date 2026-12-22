@@ -8,3 +8,6 @@
 # The rule works where git reads the attributes of a checkout (a rebase, the merge-bot); a bare repository reads
 # them only with attr.tree set.
 BUG.md merge=union
+
+# Fuzz inputs are raw bytes
+**/*Inputs/** binary

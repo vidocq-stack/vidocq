@@ -43,3 +43,6 @@ bin/
 
 # Claude Code / tooling local
 .claude/
+
+# Jazzer generated corpus
+.cifuzz-corpus/

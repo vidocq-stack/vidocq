@@ -99,6 +99,8 @@
         <maven.compiler.release>25</maven.compiler.release>
 
         <junit.version>6.0.3</junit.version>
+        <!-- Fuzzing, test scope of the *-fuzz modules only (Vidocq/vidocq#271). -->
+        <jazzer.version>0.30.0</jazzer.version>
 
         <!-- Maven plugin versions - overridable via property in child modules -->
         <!-- The *-it-openliberty modules; the version must stay here with the managed configuration below: an
@@ -204,6 +206,11 @@
 
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>com.code-intelligence</groupId>
+                <artifactId>jazzer-junit</artifactId>
+                <version>${jazzer.version}</version>
+            </dependency>
             <dependency>
                 <groupId>org.junit</groupId>
                 <artifactId>junit-bom</artifactId>
