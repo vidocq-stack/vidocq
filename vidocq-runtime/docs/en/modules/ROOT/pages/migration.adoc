@@ -586,6 +586,45 @@ An application that declares the plugin without `<extensions>true</extensions>` 
 `<surefire.useModulePath>false</surefire.useModulePath>` in its `<properties>`, next to the `vidocq:test-path`
 execution it binds.
 
+[#h2-repackaged-renamed]
+== The repackaged H2 artifacts lose the word `module`
+
+From 0.6.0 the artifacts that republish H2 as a named Java module no longer carry `module` in their coordinates, which
+read as a Maven module. The jar is the same, and so is the Java module it declares, `com.h2database`:
+
+[cols="1,2,2"]
+|===
+| | Up to 0.5.0 | From 0.6.0
+
+| Group
+| `io.vidocq.runtime.extensions.module.repackaged`
+| `io.vidocq.runtime.extensions.repackaged`
+
+| H2 as a Java module
+| `vidocq-runtime-h2-module-repackaged`
+| `vidocq-runtime-h2-repackaged`
+
+| Aggregator (pom)
+| `vidocq-runtime-extensions-module-repackaged`
+| `vidocq-runtime-extensions-repackaged`
+|===
+
+An application that names the old artifact changes the dependency, and the Java module name stays: its
+`module-info.java` needs no change. `vidocq-runtime-bom` manages the new artifact only, so a dependency on the old
+one, left without a version, no longer resolves. The releases up to 0.5.0 stay on Maven Central under the old
+coordinates, and no relocation points from them to the new ones: an application that stays on 0.5.x keeps them.
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.repackaged</groupId>
+    <artifactId>vidocq-runtime-h2-repackaged</artifactId>
+    <scope>runtime</scope>
+</dependency>
+----
+
+See xref:modules/vidocq-runtime-extensions.adoc#repackaged[Third-party jars made Java modules].
+
 == Next steps
 
 * xref:getting-started.adoc[Getting started]

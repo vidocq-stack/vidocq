@@ -2,7 +2,7 @@
 :description: Built-in extensions shipped with Vidocq Runtime.
 
 [.lead]
-`vidocq-runtime-extensions` is the set of extensions shipped out of the box, grouped by domain under five aggregators (`essentials`, `jakartaee-core`, `jakartaee-web`, `microprofile`, `module-repackaged`). Each leaf is an independent Maven artefact, activated by the user simply adding it as a dependency.
+`vidocq-runtime-extensions` is the set of extensions shipped out of the box, grouped by domain under five aggregators (`essentials`, `jakartaee-core`, `jakartaee-web`, `microprofile`, `repackaged`). Each leaf is an independent Maven artefact, activated by the user simply adding it as a dependency.
 
 == Coordinates
 
@@ -530,16 +530,16 @@ A first entity: xref:{page-component-version}@noether::getting-started.adoc#with
 
 The model, JPQL queries, the rows, the indexes and the DDL of each unit, under `vidocq dev`: xref:{page-component-version}@noether::vidocq-extension.adoc#noether-persistence-dev[The Persistence panel in the dev console].
 
-[#module-repackaged]
+[#repackaged]
 == Third-party jars made Java modules
 
-`jlink` refuses an automatic module, a jar that only names itself with `Automatic-Module-Name`. The `module-repackaged` aggregator holds third-party jars an application commonly embeds, repackaged with an explicit `module-info.class` and no class changed, so that an application that uses them can still be linked into an image. It holds one today:
+[[module-repackaged]]`jlink` refuses an automatic module, a jar that only names itself with `Automatic-Module-Name`. The `repackaged` aggregator holds third-party jars an application commonly embeds, repackaged with an explicit `module-info.class` and no class changed, so that an application that uses them can still be linked into an image. It holds one today:
 
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.runtime.extensions.module.repackaged</groupId>
-    <artifactId>vidocq-runtime-h2-module-repackaged</artifactId>
+    <groupId>io.vidocq.runtime.extensions.repackaged</groupId>
+    <artifactId>vidocq-runtime-h2-repackaged</artifactId>
     <version>{project-version}</version>
     <scope>runtime</scope>
 </dependency>

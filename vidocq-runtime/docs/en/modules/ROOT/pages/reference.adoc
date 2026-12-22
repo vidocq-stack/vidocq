@@ -37,7 +37,7 @@ Operational reference for Vidocq Runtime — Maven coordinates, MicroProfile Con
   `vidocq-runtime-junit` and Mockito. See xref:testing.adoc#inject-mock[Mocking a bean].
 
 | `io.vidocq.runtime.extensions:vidocq-runtime-extensions:{project-version}`
-| Aggregator of the shipped extensions, grouped by domain (essentials, jakartaee-core, jakartaee-web, microprofile, module-repackaged). The dev console is `io.vidocq.runtime.extensions.essentials:vidocq-runtime-devconsole-extension` (xref:dev-console.adoc[Dev console]).
+| Aggregator of the shipped extensions, grouped by domain (essentials, jakartaee-core, jakartaee-web, microprofile, repackaged). The dev console is `io.vidocq.runtime.extensions.essentials:vidocq-runtime-devconsole-extension` (xref:dev-console.adoc[Dev console]).
 
 
 | `io.vidocq.runtime.extensions.jakartaee.core:vidocq-runtime-peano-el-extension:{project-version}`
