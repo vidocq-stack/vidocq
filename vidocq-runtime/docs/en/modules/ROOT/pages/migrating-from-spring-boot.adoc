@@ -11,13 +11,94 @@ The page was written against Spring Boot 3.x and 4.x. It covers a service that s
 relational database. No tool rewrites the code for you yet: the analysis command and the automated rewrites are
 planned for 1.0.0 (Vidocq/vidocq#791).
 
+[#expect]
+== What to expect
+
+This page is for a team that owns a Spring Boot service of the usual shape and wants to run it on Vidocq:
+
+* Spring MVC controllers, JSON through Jackson;
+* a relational database, through Spring Data JPA repositories, `@Transactional` and Flyway;
+* beans wired with `@Component`, `@Service` and `@Autowired` or constructor injection;
+* configuration in `application.properties` or `application.yml`, with profiles;
+* Actuator for health and metrics, `RestTemplate`, `WebClient` or OpenFeign for outgoing calls;
+* Spring Security as a JWT resource server;
+* Bean Validation, `@Scheduled` jobs and `@SpringBootTest` tests.
+
+=== What moves one to one
+
+The concepts that have a standard twin, with names that change and a shape that does not: beans and injection,
+producers, events, REST resources, exception mapping, configuration injection, profiles, JWT resource servers, health,
+metrics, tracing, REST clients, retries, transactions and Jakarta Data repositories. <<at-a-glance>> lists them.
+
+=== What has no equivalent today
+
+Be ready for these before you start. Each one is a row of <<no-equivalent>>, with the ticket that covers it:
+
+* *Bean Validation* (`@Valid`, `@NotNull`): not available. Check the input by hand (<<validation>>).
+* *`@Scheduled`*: no scheduler. Start a `ScheduledExecutorService` yourself (<<no-equivalent>>).
+* *YAML configuration*, relaxed binding and `application-<profile>.properties` files, `@Cacheable`, the Micrometer API,
+  messaging, Spring Batch, Spring Cloud, WebFlux, Thymeleaf, `@TransactionalEventListener`, annotated WebSocket
+  endpoints, decorators.
+* *A migration tool.* `vidocq migrate analyze` and the automated rewrites are planned for 1.0.0 and not started: nothing
+  reads your project for you today. The <<checklist>> at the end of this page is the substitute.
+
+=== What bites first
+
+These differences compile and start without a word, and surprise a Spring developer at the first request. Each is
+explained where it belongs, and listed here so that you look for it in your code first.
+
+[cols="2,3,1",options="header"]
+|===
+| Difference | What to do | See
+
+| A method without `@RolesAllowed` is *open to everybody*. Spring Security closes every endpoint by default;
+  MicroProfile JWT does not. With no verification key configured, JWT is off and every caller is anonymous.
+| Put `@RolesAllowed` on every resource that needs it, and set `mp.jwt.verify.publickey.location`.
+| <<security>>
+
+| The default table of an entity is plural and in snake_case: `books` for `Book`. Spring Boot's Hibernate names it
+  `book`.
+| `@Table(name = "book")` on each entity of an existing schema.
+| <<data>>
+
+| A column called `year` is a syntax error on H2, which reserves the word. PostgreSQL accepts it.
+| Rename the attribute, or quote the name in the mapping and in the migration.
+| <<data>>
+
+| `findAll()` of a Jakarta Data repository returns a `Stream`, not a `List`.
+| `.toList()`, or declare your own method that returns a `List`.
+| <<data>>
+
+| `application-<profile>.properties` files, YAML files and relaxed names (`shop.page-size` for `shop.pageSize`) are not
+  read, and nothing says so.
+| One `vidocq.properties` with `%<profile>.` keys, exact key names.
+| <<config>>
+
+| Spring serves `src/main/resources/static` with no configuration. Vidocq serves nothing there until a mount says so.
+| Three lines of `vidocq.properties`.
+| <<web>>
+
+| A metric name carries the name of its class in front, unless the annotation says `absolute = true`.
+| Write `absolute = true` to keep names as written.
+| <<operations>>
+|===
+
+// REMOVE this block when BUG-20261222-02 is fixed (the record constructor bug). Same marker in <<validation>>, in
+// <<no-equivalent>> and in <<checklist>>.
+WARNING: A validation in the compact constructor of a record that calls a method (`title.isBlank()`,
+`Objects.requireNonNull(title)`) does not compile today in a module that has a REST resource. It is a known bug,
+BUG-20261222-02, whose fix is in a separate pull request. Until then, put the check in a `validate()` method
+(<<validation>>).
+// END of the BUG-20261222-02 block
+
 [#before-you-start]
 == Before you start
 
 * *Java 25.* Vidocq needs Java 25. Spring Boot 3.x runs on 17.
 * *A named Java module.* A Vidocq application has a `src/main/java/module-info.java`. A Spring Boot application
   usually has none and runs on the class path. `vidocq extension add` writes the lines each extension needs, and
-  the build tells you the `opens` that are missing (xref:java-modules.adoc[Java modules in a Vidocq application]).
+  the build tells you the `opens` that are missing (xref:java-modules.adoc[Java modules in a Vidocq application]). The
+  file the CLI writes is shown in <<module-info>>.
   A library without a module descriptor still works as an automatic module; `vidocq:jlink` gives it a descriptor
   when it builds an image.
 * *Blocking code on virtual threads.* Each REST request runs on a virtual thread. Blocking calls (JDBC, HTTP) are
@@ -71,8 +152,18 @@ changes shape. *None yet* means Vidocq has no equivalent today; the section give
 | <<di>>
 
 | `ApplicationEventPublisher`, `@EventListener`
-| `Event<T>`, `@Observes`
+| `Event<T>`, `@Observes`, `@ObservesAsync`
 | Same
+| <<di>>
+
+| `@TransactionalEventListener`
+| `@Observes(during = ...)`: read by Vauban, but every observer is notified at once
+| None yet
+| <<transactions>>
+
+| Spring AOP, `@Aspect`
+| A CDI interceptor (`@InterceptorBinding`, `@AroundInvoke`)
+| Change
 | <<di>>
 
 | `@RestController`, `@GetMapping`, `@PostMapping`, ...
@@ -92,6 +183,16 @@ changes shape. *None yet* means Vidocq has no equivalent today; the section give
 
 | `@ControllerAdvice` + `@ExceptionHandler`
 | `ExceptionMapper<E>`
+| Change
+| <<web>>
+
+| Servlet `Filter`, `HandlerInterceptor`, `@CrossOrigin`
+| `ContainerRequestFilter` and `ContainerResponseFilter`
+| Change
+| <<web>>
+
+| `src/main/resources/static`
+| A static mount, `vidocq.http.mount.<name>.*`
 | Change
 | <<web>>
 
@@ -196,7 +297,7 @@ changes shape. *None yet* means Vidocq has no equivalent today; the section give
 | <<http-clients>>
 
 | Resilience4j
-| MicroProfile Fault Tolerance
+| MicroProfile Fault Tolerance (no rate limiter)
 | Change
 | <<fault-tolerance>>
 
@@ -245,6 +346,49 @@ changes shape. *None yet* means Vidocq has no equivalent today; the section give
 | Change
 | <<config-keys>>
 |===
+
+[#path]
+== The migration path, step by step
+
+Move the application in small steps, and keep it building after each one. The order below keeps the risky part, the
+rewrite of the annotations, apart from the build and the configuration, which are mechanical.
+
+[cols="1,4",options="header"]
+|===
+| Step | What you do
+
+| 1
+| *Install the CLI and create an empty application* next to yours, with the extensions that the starters of your pom
+  map to (<<starters>>). It gives you the pom and the `module-info.java` to copy, and it builds.
+
+| 2
+| *Move the build* (<<build>>): no parent, the Vidocq BOM, the plugin as a build extension, one dependency per
+  extension. Keep your own libraries.
+
+| 3
+| *Move the configuration* (<<config>>): `application.properties` to `vidocq.properties`, YAML to properties,
+  `%<profile>.` keys, the Vidocq keys of the server and the pool.
+
+| 4
+| *Move the beans* (<<di>>): scope annotations, `@Inject`, producers. The application compiles once the container can
+  satisfy every injection point: the build says which one cannot.
+
+| 5
+| *Move the web layer* (<<web>>), the JSON annotations (<<json>>), the exception handlers and the filters.
+
+| 6
+| *Move the data layer* (<<data>>), its transactions (<<transactions>>) and its schema scripts
+  (<<schema-migrations>>).
+
+| 7
+| *Move security, clients and operations* (<<security>>, <<http-clients>>, <<operations>>).
+
+| 8
+| *Move the tests* (<<tests>>), then package the application (<<packaging>>).
+|===
+
+Go through the <<checklist>> before step 2 and again before step 8: it lists what the first pass of a Spring Boot
+project usually finds.
 
 [#di]
 == Dependency injection
@@ -331,6 +475,10 @@ public class Warmup {
 A producer without a scope annotation is `@Dependent`: it is called for each injection point. A Spring `@Bean` is a
 singleton; add `@ApplicationScoped` or `@Singleton` to the producer when one instance matters.
 
+*A bean is reached through a client proxy.* Code that injects an `@ApplicationScoped` bean calls its methods. Reading a
+field of it from another class reads the field of the proxy, which is empty: a test of a sample application that read
+`warmup.done` found `null`, where `warmup.done()` worked. Give a bean methods, not public fields.
+
 === What maps with a change
 
 * *`@Primary`.* In CDI, the bean that wins is an `@Alternative` with a `@Priority`. Put both on the bean that
@@ -339,6 +487,28 @@ singleton; add `@ApplicationScoped` or `@Singleton` to the producer when one ins
   point. `@Named` works as a qualifier too, but a typed annotation is checked by the compiler.
 * *Several beans of one type.* Spring injects a `List<T>` of every bean. In CDI, inject `Instance<T>` and iterate.
 * *Field injection of a `private` field* works, with no `opens`: Vauban generates the access at compile time.
+* *Spring AOP.* An `@Aspect` becomes a CDI interceptor: an `@InterceptorBinding` annotation, and a class with
+  `@Interceptor`, `@Priority` and an `@AroundInvoke` method. Put the binding on a bean or on a method:
+
+[source,java]
+----
+@InterceptorBinding
+@Retention(RetentionPolicy.RUNTIME)
+@Target({TYPE, METHOD})
+public @interface Audited {
+}
+
+@Audited
+@Interceptor
+@Priority(Interceptor.Priority.APPLICATION)
+public class AuditInterceptor {
+    @AroundInvoke
+    Object around(InvocationContext context) throws Exception {
+        // before
+        return context.proceed();
+    }
+}
+----
 
 === What has no equivalent
 
@@ -402,6 +572,9 @@ public class Mailers {
 ----
 %dev.mail.fake=true
 ----
+
+A test under `@VidocqTest(properties = "vidocq.profile=dev")` gets the `FakeMailer`, and the same test without that
+property the `SmtpMailer` (checked in a sample application).
 
 [#web]
 == Web: controllers to Jakarta REST resources
@@ -488,8 +661,28 @@ public class OrderResource {
 
 Jakarta REST needs the name in `@PathParam("id")` and `@QueryParam("q")`; Spring can read it from the parameter.
 
+Three more details:
+
+* The resources are served at `/` unless `vidocq.rest.context-path` (or `@ApplicationPath`) says otherwise. `/api` is
+  the usual choice when static files take `/`.
+* A relative `Location` is answered absolute: `Response.created(URI.create("/books/2"))` gives
+  `location: http://127.0.0.1:35189/books/2` (observed in a sample application). Spring leaves it as written.
+* *Static files.* Spring serves `src/main/resources/static` with no line of configuration. Vidocq needs a mount. Name the
+  folder `static`: a Java keyword cannot be a package, so the module system never hides it
+  (xref:{page-component-version}@chappe::configuration.adoc#declarative-mounts[Mounts: what is served, and where]).
++
+[source,properties]
+----
+vidocq.rest.context-path=/api
+
+vidocq.http.mount.ui.path=/
+vidocq.http.mount.ui.type=static
+vidocq.http.mount.ui.classpath=static
+----
+
 === What maps with a change
 
+[#exception-mappers]
 *`@ControllerAdvice` becomes one `ExceptionMapper` per exception type.* A mapper is a class annotated `@Provider`:
 
 [source,java]
@@ -525,7 +718,8 @@ An exception no mapper handles answers `500` with an empty body, and Cassini log
 
 *Filters.* A servlet `Filter` or a `HandlerInterceptor` around controllers becomes a `ContainerRequestFilter` or a
 `ContainerResponseFilter`, annotated `@Provider`. `@NameBinding` limits a filter to the resources that carry its
-annotation.
+annotation. `@CrossOrigin` has no annotation: write a filter that sets the headers
+(xref:{page-component-version}@cassini::usage.adoc[Cassini usage] has one).
 
 *Servlets.* An application that also has servlets or JSP pages adds `servlet-foy`, and `pages-ibarra` for JSP.
 Thymeleaf and the other Spring view technologies have no equivalent.
@@ -551,12 +745,43 @@ annotations are not read: rewrite them.
 The whole table, with naming strategies and custom serializers:
 xref:{page-component-version}@champollion::migration.adoc#from-jackson[From Jackson].
 
+A record, or a class with a no-argument constructor, that a resource takes or returns gets its JSON-B binding generated
+when the application compiles, so JSON-B reads and writes it without reflection
+(xref:java-modules.adoc#json-b-at-build-time[JSON-B without reflection]).
+
 [#validation]
 === Bean Validation
 
-Vidocq has no Bean Validation (Jakarta Validation) extension yet. `@Valid`, `@NotNull` and the other constraints are
-not checked (Vidocq/vidocq#64). Until then, check the input in the resource method, or in the constructor of the
-DTO, and throw an exception that an `ExceptionMapper` turns into `400`.
+Vidocq has no Bean Validation (Jakarta Validation) extension yet. `@Valid`, `@NotNull`, `@Size` and the other
+constraints are not checked, on request bodies, on parameters or on `@ConfigProperties` classes (Vidocq/vidocq#64,
+planned for 1.1.0). Erasmus, the implementation in development, is not released. Until then, check the input by hand, in
+a method that the resource calls, and throw an exception that an `ExceptionMapper` turns into `400`:
+
+[source,java]
+----
+public record NewBook(String title, String author, int published) {
+    void validate() {
+        if (title == null || title.isBlank()) {
+            throw new InvalidInput("title must not be blank");
+        }
+        if (published < 0) {
+            throw new InvalidInput("published must be positive");
+        }
+    }
+}
+----
+
+The resource calls `input.validate()` first, and a mapper for `InvalidInput`, written as in
+<<exception-mappers,the exception mappers>> below, answers `400 {"error":"title must not be blank"}` (checked in a sample application).
+
+// REMOVE this block when BUG-20261222-02 is fixed (the record constructor bug). Same marker in <<expect>>, in
+// <<no-equivalent>> and in <<checklist>>.
+WARNING: *Do not put the check in the compact constructor of the record yet.* A record whose compact constructor, or
+explicit canonical constructor, calls a method (`title.isBlank()`, `Objects.requireNonNull(title)`, `title.strip()`)
+fails to compile in a module that has a REST resource, with `invalid canonical constructor in record NewBook (canonical
+constructor must not contain explicit constructor invocation)`. It is a known bug, BUG-20261222-02, whose fix is in a
+separate pull request. A constructor that only tests values and throws (`if (published < 0) throw ...`) compiles.
+// END of the BUG-20261222-02 block
 
 [#config]
 == Configuration
@@ -581,12 +806,18 @@ String name;
 +
 A value that is required and missing stops the start, with the place where it is injected.
 * *Expressions.* `+${key}+` and `+${key:default}+` work in values, as in Spring.
-* *Environment variables.* `GREETING_NAME` sets `greeting.name`, by the MicroProfile Config rules.
+* *Environment variables.* `GREETING_NAME` sets `greeting.name`, by the MicroProfile Config rules. The key `shop.pageSize`
+  is looked up as itself, then as `shop_pageSize`, then as `SHOP_PAGESIZE`: every character that is not a letter or a
+  digit becomes `_`, and nothing else changes (xref:configuration.adoc#environment-explained[Environment variables]).
 
 === What maps with a change
 
 * *YAML is not read.* Convert `application.yml` to a properties file. A nested key `spring: datasource: url:` is the
-  line `spring.datasource.url=`.
+  line `spring.datasource.url=`. Vidocq/vidocq#1283 tracks a YAML configuration source, with no decision yet.
+* *`application-<profile>.properties` is not read.* Put the keys of a profile in the same file, with a `%<profile>.`
+  prefix (<<profiles>>). A file `application-dev.properties` next to `application.properties` is ignored without a
+  warning: a key written only there is not seen under the `dev` profile (checked in a sample application,
+  Vidocq/vidocq#1284).
 * *`@ConfigurationProperties` becomes `@ConfigProperties`*, the MicroProfile Config grouping. The class has fields,
   not final, and no setters are needed. It is injected with the same annotation:
 +
@@ -615,8 +846,9 @@ public class Catalog {
 }
 ----
 +
-The key of a field is its name: `shop.pageSize`. Spring's relaxed binding (`shop.page-size`) does not apply: write
-`@ConfigProperty(name = "page-size")` on the field to keep the old key.
+The key of a field is its name: `shop.pageSize`. Spring's relaxed binding does not apply: `shop.page-size=7` leaves
+`pageSize` at its default (checked in a sample application). Write `@ConfigProperty(name = "page-size")` on the field to
+keep the old key (Vidocq/vidocq#1284). A properties class is not validated either (`@Validated`: <<validation>>).
 
 [#profiles]
 === Profiles
@@ -690,7 +922,7 @@ Before:
 public interface BookRepository extends JpaRepository<Book, Long> {
     List<Book> findByAuthor(String author);
 
-    @Query("SELECT b FROM Book b WHERE b.year > :year")
+    @Query("SELECT b FROM Book b WHERE b.published > :year")
     List<Book> publishedAfter(@Param("year") int year);
 }
 ----
@@ -703,19 +935,56 @@ After:
 public interface BookRepository extends CrudRepository<Book, Long> {
     List<Book> findByAuthor(String author);
 
-    @Query("FROM Book WHERE year > :year")
+    @Query("FROM Book WHERE published > :year")
     List<Book> publishedAfter(@Param("year") int year);
 }
 ----
 
-* The annotations come from `jakarta.data.repository`. `@Repository` is required: it declares the repository.
+* The annotations come from `jakarta.data.repository`. `@Repository` is required: it declares the repository, and makes
+  it an injectable bean.
+* `JpaRepository<T, ID>` becomes `BasicRepository<T, K>` (`save`, `saveAll`, `findById`, `findAll`, `deleteById`, ...) or
+  `CrudRepository<T, K>`, which adds `insert` and `update`. *`findAll()` returns a `Stream<T>`*, where Spring gave a
+  `List`: call `.toList()`. `findById` returns an `Optional<T>`.
 * The entity keeps its `jakarta.persistence` annotations (`@Entity`, `@Id`, `@Column`).
+* *Derived queries* keep their shape (`findBy`, `existsBy`, `countBy`, `deleteBy`, `And`, `Or`, `Not`, `Like`,
+  `OrderBy...Asc`), with Jakarta's keywords: `Contains`, `StartsWith`, `EndsWith`, `LessThan`, `GreaterThan`, `Null`,
+  `NotNull`, `IgnoreCase`, `In`, `Between`. Spring's `Containing`, `StartingWith` and `EndingWith` are not in that list. A
+  method name that no query derives from *fails the build* and names the method
+  (xref:{page-component-version}@mansart::usage.adoc#unresolved-methods[Mansart, derived queries]).
 * `@Query` takes JDQL, where the leading `SELECT` is implicit. JDQL is smaller than JPQL: no explicit join, no
   subquery.
 * `Pageable` becomes `PageRequest`. There is no `findAll(Sort)` overload: pass `Sort` or `Order` as a parameter.
-* Mansart Data maps basic attributes, embeddables and to-one references. A `@OneToMany` collection has no
-  equivalent: query the owning side, or use Jakarta Persistence below.
+* Mansart Data maps basic attributes, embeddables and to-one references. A `@OneToMany` or `@ManyToMany` collection,
+  `@MappedSuperclass`, `@Inheritance` and `@Convert` are outside it: query the owning side, or use Jakarta Persistence
+  below. A `@MappedSuperclass` base class with the `id` and the audit columns, common in Spring applications, is the
+  first thing to expect to rewrite.
 * Mansart Data supports H2 and PostgreSQL.
+
+*Two defaults differ from Spring Boot, and both stay silent until the first query:*
+
+* *The table name.* Mansart names the table after the class, in snake_case and in the plural: `Book` is `books`,
+  `OrderLine` is `order_lines`. Spring Boot's Hibernate names them `book` and `order_line`. To keep an existing schema,
+  put `@Table(name = "book")` on the entity. Without it, the first request answers `500` with `The table books of
+  entity com.acme.shop.Book does not exist` (checked in a sample application).
+* *A reserved word as a column name.* `year` is a reserved word of H2: `CREATE TABLE book (... year INT ...)` is a syntax
+  error there, and PostgreSQL accepts it. Rename the attribute, or write the name between double quotes in the mapping
+  (`@Column(name = "\"year\"")`) and in the migration
+  (xref:{page-component-version}@mansart::reference.adoc#name-quoting[Table and column names]).
+
+[source,java]
+----
+@Entity
+@Table(name = "book")
+public class Book {
+    @Id
+    @GeneratedValue
+    private Long id;
+    private String title;
+    private String author;
+    private int published;
+    // constructors, getters and setters
+}
+----
 
 More: xref:{page-component-version}@mansart::migration.adoc#from-spring-data-jpa[From Spring Data JPA].
 
@@ -768,6 +1037,10 @@ Three differences. VDSMLT has no repeatable (`R__`) scripts, no Java migrations 
 
 As in Spring, an unchecked exception rolls the transaction back and a checked one does not.
 
+`@TransactionalEventListener` has no equivalent yet. An `@Observes(during = TransactionPhase.AFTER_SUCCESS)` observer is
+read by Vauban, but notified at once, not after the commit. Moving it to the right phase is planned for 1.0.0
+(Vidocq/vidocq#1239).
+
 [#operations]
 == Operations
 
@@ -813,9 +1086,24 @@ public class StockHealth implements HealthCheck {
 }
 ----
 
+`GET /health/ready` answers `{"status":"UP","checks":[{"name":"stock","status":"UP"}]}` (checked in a sample
+application).
+
 *Metrics.* The Micrometer API (`MeterRegistry`, `Counter`, `Timer`) has no equivalent. Vidocq implements
 MicroProfile Metrics 5.1: `@Counted` and `@Timed` on a method, or a `MetricRegistry` injected for code that counts by
-hand.
+hand. *A metric name is relative to the class* unless the annotation says `absolute = true`: without it,
+`@Timed(name = "pricing.quote.time")` on `Pricing` is exported as `com_acme_shop_Pricing_pricing_quote_time_seconds`;
+with it, as `pricing_quote_time_seconds`, which is how Micrometer's flat names read (checked in a sample application).
+
+[source,java]
+----
+@Counted(name = "pricing.quotes", absolute = true)
+@Timed(name = "pricing.quote.time", absolute = true)
+public double quote(String sku) { /* ... */ }
+----
+
+Vidocq/vidocq#1286 tracks a compatibility layer for the Micrometer API, with no decision yet. The table of
+xref:{page-component-version}@dirac::migration.adoc#from-micrometer[From Micrometer] lists what moves.
 
 *Tracing.* Vidocq implements MicroProfile Telemetry with the OpenTelemetry API. Each REST request gets a server
 span. `@Observed` becomes `@WithSpan` (`io.opentelemetry.instrumentation.annotations`), and `Tracer` is the
@@ -835,6 +1123,23 @@ package.
 `@PreAuthorize("hasRole('ADMIN')")` and `@Secured` become `@RolesAllowed("ADMIN")` (`jakarta.annotation.security`).
 `JsonWebToken` is injectable for the claims.
 
+[source,java]
+----
+@RequestScoped
+@Path("/admin")
+public class AdminResource {
+    @Inject
+    JsonWebToken caller;
+
+    @GET
+    @Path("/whoami")
+    @RolesAllowed("ADMIN")
+    public String whoami() {
+        return caller.getName();
+    }
+}
+----
+
 [source,properties]
 ----
 # Before (Spring)
@@ -846,10 +1151,24 @@ mp.jwt.verify.issuer=https://idp.example.com/realms/shop
 mp.jwt.verify.publickey.location=https://idp.example.com/realms/shop/protocol/openid-connect/certs
 ----
 
+In a sample application, a request with no token answers `401`, one with a token that has `"groups":["ADMIN"]` answers
+`200`, and one with `"groups":["USER"]` answers `403`.
+
+WARNING: *A resource is open unless an annotation closes it.* Spring Security closes every endpoint unless a rule opens
+it. A method without `@RolesAllowed` answers everybody, anonymous callers included. And *without a verification key,
+MicroProfile JWT is off*: the application starts, no token is read, and every caller is anonymous. Set the key, and
+annotate every method or class that needs a role
+(xref:{page-component-version}@cervantes::configuration.adoc[Cervantes configuration]). There is no
+`anyRequest().authenticated()`.
+
+NOTE: Not verified: whether an annotation means "any authenticated user", as `authenticated()` does in Spring. The
+documentation of Cervantes names none. Check it before you rely on one.
+
 Two differences to check:
 
-* MicroProfile JWT reads the roles from the `groups` claim of the token. Spring maps `scope` to `SCOPE_` authorities.
-  Configure the identity provider so that the roles reach `groups`.
+* MicroProfile JWT reads the roles from the `groups` claim of the token, and nowhere else. Spring maps `scope` to
+  `SCOPE_` authorities, and Keycloak writes its roles to `realm_access`. Configure the identity provider so that the
+  roles reach `groups`; in Keycloak, the client scope `microprofile-jwt` does it.
 * The key set is not discovered from the issuer: set `mp.jwt.verify.publickey.location`.
 
 Under `vidocq dev` and in the tests, the Keycloak dev service sets both keys
@@ -917,15 +1236,30 @@ Resilience4j's annotations move to MicroProfile Fault Tolerance, with `fault-tol
 |===
 | Resilience4j | MicroProfile Fault Tolerance
 
-| `@Retry` | `@Retry`
-| `@CircuitBreaker` | `@CircuitBreaker`
-| `@Bulkhead` | `@Bulkhead`
+| `@Retry` | `@Retry(maxRetries = ...)`
+| `@CircuitBreaker` | `@CircuitBreaker` (`failureRatio`, `requestVolumeThreshold`, `delay`: a window of requests, not of time)
+| `@Bulkhead` | `@Bulkhead` (no `maxWaitDuration`)
 | `@TimeLimiter` | `@Timeout`
+| `@RateLimiter` | None: keep Resilience4j for it, or limit at the gateway (Vidocq/vidocq#1287)
 | `fallbackMethod = "..."` | `@Fallback(fallbackMethod = "...")`
 |===
 
-The settings move from `resilience4j.*` keys to the annotation attributes, which configuration keys can override
-(`<class>/<method>/Retry/maxRetries=5`).
+[source,java]
+----
+@Retry(maxRetries = 2)
+@Timeout(500)
+@Fallback(fallbackMethod = "defaultQuote")
+public double quote(String sku) { /* ... */ }
+
+double defaultQuote(String sku) {
+    return 0.0;
+}
+----
+
+In a sample application, the call failed on each attempt and answered the fallback. The settings move from
+`resilience4j.*` keys to the annotation attributes, which configuration keys can override
+(`<class>/<method>/Retry/maxRetries=5`;
+xref:{page-component-version}@heisenberg::migration.adoc#from-resilience4j[From Resilience4j]).
 
 [#build]
 == Build
@@ -1015,8 +1349,73 @@ pom. A company parent can stay: keep it, and declare the plugin with `<extension
 `vidocq.mainModule` names (xref:usage.adoc#entry-point[The application entry point]). Keep a main only for a
 right-click Run in the IDE; it is then an `@VidocqMain` trampoline that calls `Vidocq.run(args)`.
 
-*Starters to extensions.* Each starter becomes one or more extensions. The ids are those of `vidocq extension add`
-(xref:modules/vidocq-runtime-cli.adoc#extension-ids[Extension ids]):
+[#module-info]
+=== The `module-info.java` of the application
+
+A Spring Boot application usually has none. A Vidocq application has one, and *you do not write it from scratch*:
+`vidocq create` and `vidocq extension add` write the `requires` of each extension and mark each line
+`// vidocq:<extension id>`. This is the file the CLI wrote for a sample application, after the extensions of
+<<starters>>:
+
+[source,java]
+----
+module com.acme.shop {
+    requires io.vidocq.runtime.extensions.microprofile.ravel; // vidocq:config-ravel
+    requires io.vidocq.runtime.extensions.jakartaee.core.cassini; // vidocq:rest-cassini
+    requires jakarta.cdi; // vidocq:rest-cassini
+    requires jakarta.inject; // vidocq:rest-cassini
+    requires jakarta.ws.rs; // vidocq:rest-cassini
+    requires jakarta.json.bind; // vidocq:rest-cassini
+    opens com.acme.shop; // vidocq:rest-cassini
+    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions; // vidocq:transactions-mansart
+    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool; // vidocq:pool-mansart
+    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data; // vidocq:data-mansart
+    requires io.vidocq.runtime.extensions.microprofile.knock; // vidocq:health-knock
+    requires io.vidocq.runtime.extensions.microprofile.dirac; // vidocq:metrics-dirac
+    requires io.vidocq.runtime.extensions.microprofile.heisenberg; // vidocq:fault-tolerance-heisenberg
+    requires io.vidocq.runtime.extensions.microprofile.cyrano; // vidocq:rest-client-cyrano
+    requires io.vidocq.runtime.extensions.microprofile.cervantes; // vidocq:jwt-cervantes
+    requires io.vidocq.runtime.extensions.microprofile.grimm.openapi; // vidocq:openapi-grimm
+    requires io.vidocq.runtime.extensions.essentials.migration.vdsmlt; // vidocq:migration-vdsmlt
+    opens db.migration; // vidocq:migration-vdsmlt
+}
+----
+
+NOTE: The file is the output of the CLI today. Vidocq/vidocq#1241 plans to shorten it before 1.0.0: the Vidocq
+extensions only, and fewer `opens`. Take the CLI's output as the reference, not this listing.
+
+What the application writes by hand:
+
+* *Nothing for the APIs the extensions bring.* The sample imports `jakarta.transaction.Transactional`, `jakarta.data`,
+  `jakarta.persistence`, `jakarta.annotation`, `jakarta.interceptor` and the MicroProfile Config, Health, Metrics, Fault
+  Tolerance, JWT and Rest Client APIs, and compiles with the `requires` above and no other.
+* *No `provides`.* The application names no generated class.
+* *`opens` lines, only where the runtime reflects.* The CLI writes `opens <your package>` for `rest-cassini`, and
+  `opens db.migration` for VDSMLT. `./mvnw package` fails with the exact line to add when a package must be opened,
+  `vidocq doctor --fix` writes it, and `vidocq dev` writes it by itself. If you would rather never think about it, make
+  the application an `open module` (`vidocq create --open-module`;
+  xref:java-modules.adoc#open-module[Or: an open module]).
+* *The other packages of your application* that a library must reach, such as an entity with no model generated at
+  build time: the same check names them
+  (xref:java-modules.adoc#what-is-written-for-you[What the tooling writes for you]).
+
+[#starters]
+=== Starters to extensions
+
+Each starter becomes one or more extensions. Install the CLI (xref:getting-started.adoc[Getting started]), create the
+application, and add what your starters need. The ids are those of `vidocq extension add`
+(xref:modules/vidocq-runtime-cli.adoc#extension-ids[Extension ids]); `vidocq extension list --available` lists them:
+
+[source,bash]
+----
+vidocq create --name shop --group-id com.acme -x rest-cassini,config-ravel
+cd shop
+vidocq extension add data-mansart transactions-mansart migration-vdsmlt health-knock metrics-dirac \
+    fault-tolerance-heisenberg rest-client-cyrano jwt-cervantes openapi-grimm
+----
+
+`vidocq create` adds `config-ravel`, the MicroProfile Config implementation. `vidocq extension add data-mansart` also
+adds `pool-mansart`, the connection pool it needs, and says so.
 
 [cols="1,1",options="header"]
 |===
@@ -1034,13 +1433,14 @@ right-click Run in the IDE; it is then an `@VidocqMain` trampoline that calls `V
 | `liquibase-core` | None in 1.0.0: `migration-vdsmlt`, or a `SchemaMigrator` (<<schema-migrations>>)
 | `spring-boot-starter-websocket` | `websocket-foy` (programmatic API only, Vidocq/vidocq#65)
 | `spring-boot-starter-validation` | None yet (Vidocq/vidocq#64)
-| `spring-boot-starter-cache` | None yet
+| `spring-boot-starter-cache` | None yet (Vidocq/vidocq#1285)
 | `spring-boot-starter-webflux` | None
 | `spring-boot-starter-thymeleaf` | None
 | `spring-boot-starter-batch`, `-integration`, `-amqp`, `spring-kafka` | None
 |===
 
-*Running and packaging.*
+[#packaging]
+=== Running and packaging
 
 [cols="1,1",options="header"]
 |===
@@ -1052,6 +1452,9 @@ right-click Run in the IDE; it is then an `@VidocqMain` trampoline that calls `V
 | `spring-boot:build-image` | `vidocq build docker`, or `mvn package vidocq:jlink vidocq:docker`
 | GraalVM native image | None yet; a jlink image (`vidocq build jlink`) and the JDK's AOT cache (xref:usage.adoc#aot[Ahead of time])
 |===
+
+JVM options go in `JAVA_OPTS` for the `package` distribution, and in `JDK_JAVA_OPTIONS` for a jlink image
+(xref:usage.adoc#jvm-options[JVM options of each binary]).
 
 [#tests]
 == Tests
@@ -1098,13 +1501,21 @@ class OrderResourceTest {
 }
 ----
 
-`@VidocqTest(properties = "key=value")` replaces `@TestPropertySource`. The setup is in
-xref:testing.adoc[Testing an application].
+`@VidocqTest(properties = "key=value")` replaces `@TestPropertySource`, and `@VidocqTest(properties =
+"vidocq.profile=dev")` replaces `@ActiveProfiles("dev")`. The setup is in xref:testing.adoc[Testing an application].
 
 `@MockitoBean` and `@MockBean` become `@InjectMock`, from the test dependency `vidocq-runtime-junit-mockito`: the
 field holds a new Mockito mock for each test method, and the application calls it in place of the bean
 (xref:testing.adoc#inject-mock[Mocking a bean]). The bean must have a normal scope, such as `@ApplicationScoped`,
 and the mock answers without its interceptors.
+
+Two more points:
+
+* A `@Nested` test class is not supported under `@VidocqTest`: keep the tests flat
+  (xref:testing.adoc[Testing an application]).
+* A test of a JWT-protected resource signs its own token (a sample application did, with the JDK's `Signature` and the
+  matching public key in `mp.jwt.verify.publickey.location`) and sends it with
+  `application.get(path, Map.of("Authorization", "Bearer " + token))`.
 
 What has no equivalent yet:
 
@@ -1114,7 +1525,8 @@ What has no equivalent yet:
 
 *Testcontainers* gives way to the dev services: a PostgreSQL database for `pool-mansart`, a Keycloak for
 `jwt-cervantes`, an OpenTelemetry collector for `telemetry-humboldt`. They start under `vidocq dev`, `vidocq test`
-and `mvn test`, and set the keys the application reads (xref:dev-services.adoc[Dev services]).
+and `mvn test`, and set the keys the application reads (xref:dev-services.adoc[Dev services]). A datasource whose
+`vidocq.pool.url` is a `jdbc:h2` URL gets no PostgreSQL container: the log says why.
 
 [#webflux]
 == WebFlux and reactive code
@@ -1130,43 +1542,219 @@ threads, which gives the scalability WebFlux was chosen for, with plain method c
 [#no-equivalent]
 == What has no equivalent yet
 
-[cols="1,2",options="header"]
-|===
-| Spring | Today
+What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap that nobody has opened a ticket for.
+*By design* is a choice: nothing is planned.
 
-| `@Scheduled`
-| No scheduler (Jakarta Concurrency: Vidocq/vidocq#72). Start a `ScheduledExecutorService` in an observer of
-  `Startup`, and stop it in a `@PreDestroy` method.
+// The rows that cite BUG-20261222-02 and the "migrate analyze" row go when the bug is fixed and the tooling ships.
+[cols="2,3,2",options="header"]
+|===
+| Spring | Today | Tracked by
+
+| `@Scheduled`, `@EnableScheduling`
+| No scheduler. Start a `ScheduledExecutorService` in an observer of `Startup`, and stop it in a `@PreDestroy` method
+  (<<scheduled>>).
+| Vidocq/vidocq#72, Jakarta Concurrency 3.1 (1.1.0)
 
 | `@Async`
 | `@Asynchronous` of MicroProfile Fault Tolerance, on a method that returns `CompletionStage<T>`; or fire an event
   that an `@ObservesAsync` observer handles.
+| Not a gap
 
 | `@Cacheable`, `@CacheEvict`
 | No cache abstraction. Keep a map in an `@ApplicationScoped` bean, or an interceptor of your own.
+| Vidocq/vidocq#1285
 
 | `@Valid`, Bean Validation
-| <<validation>> (Vidocq/vidocq#64).
+| <<validation>>
+| Vidocq/vidocq#64 (1.1.0)
 
-| Spring Batch
-| No batch framework. Write the job as a bean method with `@Transactional` chunks, started by an observer of
-  `Startup` or by a REST call.
+| `@TransactionalEventListener`
+| Observers with `during = ...` are notified at once (<<transactions>>).
+| Vidocq/vidocq#1239 (1.0.0)
+
+| Decorators
+| An interceptor, or composition.
+| Vidocq/vidocq#691, CDI Full (1.1.0)
+
+| Annotated WebSocket endpoints (`@ServerEndpoint`), `@MessageMapping`
+| `websocket-foy`: the programmatic API only.
+| Vidocq/vidocq#65 (1.1.0)
+
+| Jakarta Security for REST resources, OAuth2 login, OpenID Connect login
+| `security-kerckhoffs` (preview) protects servlets only (<<security>>).
+| Vidocq/vidocq#63 (1.1.0)
+
+| YAML configuration
+| Convert to properties by hand (<<config>>).
+| Vidocq/vidocq#1283
+
+| Relaxed binding, `application-<profile>.properties`
+| Exact keys, one file with `%<profile>.` keys (<<config>>).
+| Vidocq/vidocq#1284
+
+| Micrometer API (`MeterRegistry`)
+| MicroProfile Metrics (<<operations>>).
+| Vidocq/vidocq#1286
+
+| Resilience4j `@RateLimiter`
+| Not in MicroProfile Fault Tolerance (<<fault-tolerance>>).
+| Vidocq/vidocq#1287
 
 | Spring Integration, Spring AMQP, Spring Kafka
-| No messaging extension. Use the broker's own client from a bean; CDI events cover messages inside the
-  application.
+| No messaging extension. Use the broker's own client from a bean; CDI events cover messages inside the application.
+  Tassis (Jakarta Messaging 3.1) is not in a release.
+| Vidocq/vidocq#1288
+
+| Spring Batch
+| No batch framework. Write the job as a bean method with `@Transactional` chunks, started by an observer of `Startup`
+  or by a REST call.
+| No ticket yet
 
 | Spring Cloud Config
 | A `ConfigSource` of your own (MicroProfile Config SPI), registered with `provides ... with` in `module-info.java`.
+| No ticket yet
 
 | Spring Cloud discovery, gateway, load balancer
 | None. A Rest Client reads its URL from the configuration (`<configKey>/mp-rest/url`), which an environment variable
   can set per deployment.
+| No ticket yet
+
+| Liquibase
+| None in 1.0.0: `migration-vdsmlt` with versioned SQL, or a `SchemaMigrator` of your own (<<schema-migrations>>).
+| No ticket yet
+
+| Flyway repeatable scripts and Java migrations
+| `migration-vdsmlt` runs versioned SQL only (<<schema-migrations>>).
+| Vidocq/vidocq#181 (backlog)
+
+| `@OneToMany`, `@MappedSuperclass` in Jakarta Data repositories; Spring Data repositories over Hibernate
+| Jakarta Persistence on Noether (preview), with the `EntityManager` (<<jpa>>).
+| By design: the scope of Mansart Data
+
+| WebFlux, Reactor, R2DBC
+| Blocking code on virtual threads (<<webflux>>).
+| By design
+
+| Thymeleaf, other Spring view technologies
+| `servlet-foy` and `pages-ibarra` (Jakarta Pages).
+| By design
+
+| GraalVM native image
+| A jlink image, and the JDK's AOT cache (<<packaging>>).
+| On the roadmap, no ticket yet
+
+| Records with a validating compact constructor, in a module with a REST resource
+| A `validate()` method (<<validation>>).
+| BUG-20261222-02, fix in a separate pull request
+
+| `vidocq migrate analyze`, automated rewrites
+| This page and its <<checklist>>.
+| Vidocq/vidocq#791 (1.0.0), not started
 |===
+
+[#scheduled]
+=== A scheduled job
+
+There is no `cron` expression: compute the delay yourself, or keep a cron library in the application. A bean that
+starts its own executor, as a sample application did (the job ran every 50 ms in its test):
+
+[source,java]
+----
+// Before (Spring)
+@Component
+class Reports {
+    @Scheduled(fixedRate = 60_000)
+    void publish() { /* ... */ }
+}
+
+// After (Vidocq)
+@ApplicationScoped
+public class Reports {
+    private ScheduledExecutorService scheduler;
+
+    void onStart(@Observes Startup event) {
+        scheduler = Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().name("reports").factory());
+        scheduler.scheduleAtFixedRate(this::publish, 0, 60, TimeUnit.SECONDS);
+    }
+
+    @PreDestroy
+    void stop() {
+        if (scheduler != null) {
+            scheduler.shutdownNow();
+        }
+    }
+
+    void publish() { /* ... */ }
+}
+----
+
+[#checklist]
+== Checklist
+
+Go through your project with these questions. Each "yes" is a task; the section named says what to do.
+
+*Build and structure*
+
+* [ ] Does the pom use `spring-boot-starter-parent`, `spring-boot-maven-plugin` or the Spring BOM? (<<build>>)
+* [ ] Which starters does it declare, and which extension does each map to? (<<starters>>)
+* [ ] Is the Java release 25? (<<before-you-start>>)
+* [ ] Does a dependency have no `module-info.class` and read resources by itself? (<<before-you-start>>)
+* [ ] Does the code use Lombok, MapStruct or another annotation processor? (see the note below)
+
+*Configuration*
+
+* [ ] `application.yml`, or `application-<profile>.properties` files? (<<config>>)
+* [ ] `@ConfigurationProperties` classes, relaxed keys, `@Validated`? (<<config>>)
+* [ ] `@Profile`, `@ConditionalOn...`, `@ConditionalOnMissingBean`? (<<conditional-beans>>)
+* [ ] `server.*`, `spring.datasource.*`, `spring.jpa.*`, `management.*` keys? (<<config-keys>>)
+
+*Beans and web*
+
+* [ ] Public fields read from other beans? (<<di>>)
+* [ ] `@Aspect`, `BeanPostProcessor`, decorator-like wrappers? (<<di>>)
+* [ ] `@ControllerAdvice`, filters, interceptors, `@CrossOrigin`? (<<web>>)
+* [ ] Jackson annotations or a custom `ObjectMapper`? (<<json>>)
+// BUG-20261222-02: remove this item when the bug is fixed.
+* [ ] Records whose constructor calls a method? (<<validation>>)
+* [ ] `@Valid`, constraint annotations? (<<validation>>)
+* [ ] Static content, Thymeleaf, servlets? (<<web>>)
+* [ ] Controllers that return `Mono` or `Flux`, `WebClient`? (<<webflux>>)
+
+*Data*
+
+* [ ] Entities with `@OneToMany`, `@MappedSuperclass`, converters, Hibernate annotations? (<<data>>)
+* [ ] Table names that are not the plural of the class? (<<data>>)
+* [ ] Column names that are reserved words (`year`, `user`, `order`, `value`)? (<<data>>)
+* [ ] Derived query names with `Containing`, `StartingWith`, `First`, `Top`? (<<data>>)
+* [ ] `findAll()` results used as a list? (<<data>>)
+* [ ] `@Transactional` with `readOnly`, `isolation`, `NESTED`? (<<transactions>>)
+* [ ] `@TransactionalEventListener`? (<<transactions>>)
+* [ ] Flyway repeatable or Java migrations, Liquibase? (<<schema-migrations>>)
+
+*Operations and integration*
+
+* [ ] Actuator endpoints other than health, `management.*`, a Prometheus registry? (<<operations>>)
+* [ ] Micrometer `MeterRegistry`? (<<operations>>)
+* [ ] `@Scheduled`, `@Async`, `@Cacheable`? (<<no-equivalent>>)
+* [ ] A `SecurityFilterChain`, method security without roles, scopes as authorities? (<<security>>)
+* [ ] Endpoints that were closed by default and carry no annotation here? (<<security>>)
+* [ ] `RestTemplate`, `WebClient`, `@FeignClient`? (<<http-clients>>)
+* [ ] Resilience4j `@RateLimiter`? (<<fault-tolerance>>)
+* [ ] Messaging, Batch, Cloud? (<<no-equivalent>>)
+* [ ] SLF4J or Logback configuration? (the runtime logs through `java.util.logging`: <<config-keys>>)
+
+*Tests and delivery*
+
+* [ ] `@SpringBootTest`, slices, `@MockBean`, Testcontainers? (<<tests>>)
+* [ ] A native image? (<<packaging>>)
+
+NOTE: Not verified: Lombok and MapStruct next to the Vidocq annotation processors. Compile an empty module with both
+before you plan around them.
 
 [#next-steps]
 == Next steps
 
 * xref:getting-started.adoc[Getting started]: a first Vidocq service, to compare with yours.
 * xref:java-modules.adoc[Java modules in a Vidocq application]: the `module-info.java` the migration adds.
+* xref:migrating-from-quarkus.adoc[Migrating from Quarkus]: the nearest neighbour of this page.
 * xref:migration.adoc[Migration]: the other sources, and the changes between Vidocq versions.
