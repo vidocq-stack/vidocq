@@ -6,6 +6,27 @@
 
 Reproducible implementation defects. Status: OPEN → INVESTIGATING → FIXED → CLOSED.
 
+## BUG-20261222-32 — Eclipse refused the provider a test compilation wrote, `_NoetherJpaAccess` being already defined
+
+- **Date**: 2026-12-22 (found while fixing Vauban's BUG-20261222-21, same cause)
+- **Status**: FIXED on branch `fix/processor-test-round-names`
+- **Affected module**: `noether-jpa-processor`, `NoetherJpaProcessor.provider`
+- **Symptom**: a test entity in a package of main entities makes the test compilation write the provider of that
+  package again. Eclipse, which compiles the tests apart with the main classes on the path, refuses
+  `pkg._NoetherJpaAccess` as already defined. javac accepts it, and the copy is harmless: it hides the main provider
+  when the tests run, but hands the main accesses over too, read from the main provider's `ACCESSES` as in an
+  incremental build (checked by the same test).
+- **Minimal reproduction**: `TestRoundAccessTest` (noether-jpa-processor): main sources into `classes`, tests into
+  `test-classes` with `classes` on the class path, through an Eclipse-like wrapper whose `Elements.getFileObjectOf`
+  answers `null` for a class file (JDT 3.47). Red before the fix: the test output held a second
+  `_NoetherJpaAccess`.
+- **Cause**: the provider is named `_NoetherJpaAccess` in every compilation.
+- **Fix**: when the compiler gives no file for the main provider and the compilation's output is a test output whose
+  main output beside it (`test-classes` → `classes`, Gradle's `classes/java/test` → `classes/java/main`) holds it,
+  the provider is `_NoetherJpaAccessTests`, with the test accesses only, listed in the test services file: the class
+  path and Vidocq's test layer find both. The `provides` warning leaves it out, a main `module-info.java` cannot name
+  it. javac keeps writing the main name (its superset copy works on the module path too).
+
 ## BUG-20261214-08 — A flush that fails with an `IllegalStateException` or an `Error` leaves the transaction and its connection held
 
 - **Date**: 2026-12-14

@@ -29,6 +29,9 @@ import java.io.IOException;
 import java.io.Writer;
 import java.lang.classfile.ClassFile;
 import java.lang.constant.ConstantDescs;
+import java.nio.file.FileSystemNotFoundException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -87,6 +90,8 @@ public final class NoetherJpaProcessor extends AbstractProcessor {
 
     static final String SPI = "io.vidocq.noether.jpa.core.spi.ManagedAccessProvider";
     static final String PROVIDER = "_NoetherJpaAccess";
+    /** {@code classes}: a member of {@code @SqlResultSetMapping}, Maven's main output, the folder of Gradle's outputs. */
+    private static final String CLASSES = "classes";
     private static final String CORE = "io.vidocq.noether.jpa.core";
     private static final String ENTITY = "jakarta.persistence.Entity";
     private static final String EMBEDDABLE = "jakarta.persistence.Embeddable";
@@ -161,6 +166,8 @@ public final class NoetherJpaProcessor extends AbstractProcessor {
     private final Map<String, Set<Element>> origins = new LinkedHashMap<>();
     /** The packages whose provider is written. */
     private final Set<String> providers = new LinkedHashSet<>();
+    /** The simple name of the provider of each package, chosen once: {@link #providerName(String)}. */
+    private final Map<String, String> providerNames = new LinkedHashMap<>();
     private final Set<String> generated = new LinkedHashSet<>();
     /** Entities whose types were not all resolved yet, retried in the next round. */
     private final Set<String> deferred = new LinkedHashSet<>();
@@ -559,7 +566,7 @@ public final class NoetherJpaProcessor extends AbstractProcessor {
 
     /** The target classes of the constructor results of a {@code @SqlResultSetMapping}. */
     private void mapped(AnnotationMirror mapping, Set<TypeElement> found) {
-        for (AnnotationMirror result : nested(mapping, "classes")) {
+        for (AnnotationMirror result : nested(mapping, CLASSES)) {
             if (value(result, "targetClass").getValue() instanceof DeclaredType target
                     && target.asElement() instanceof TypeElement type) {
                 found.add(type);
@@ -628,12 +635,12 @@ public final class NoetherJpaProcessor extends AbstractProcessor {
         Set<String> helpers = new LinkedHashSet<>(metamodelWriter.helpers());
         earlierConstant(pkg, "METAMODELS").stream().filter(helper -> elements.getTypeElement(helper) != null)
             .forEach(helpers::add);
-        String source = PROVIDER_SOURCE.formatted(pkg.isEmpty() ? "" : "package " + pkg + ";\n\n", PROVIDER, SPI,
+        String source = PROVIDER_SOURCE.formatted(pkg.isEmpty() ? "" : "package " + pkg + ";\n\n", providerName(pkg), SPI,
             String.join(",", all), instances, String.join(",", helpers));
         int closing = source.lastIndexOf('}');
         source = source.substring(0, closing) + metamodelWriter.initializer(helpers)
             + (constructors.isEmpty() ? "" : RESULT_CONSTRUCTORS_METHOD.formatted(constructors)) + source.substring(closing);
-        if (write(qualified(pkg, PROVIDER), source, origins.getOrDefault(pkg, Set.of()))) {
+        if (write(qualified(pkg, providerName(pkg)), source, origins.getOrDefault(pkg, Set.of()))) {
             providers.add(pkg);
         }
     }
@@ -648,7 +655,7 @@ public final class NoetherJpaProcessor extends AbstractProcessor {
 
     /** The names a constant of the provider of an earlier build of the package lists, comma-separated. */
     private List<String> earlierConstant(String pkg, String constant) {
-        TypeElement previous = elements.getTypeElement(qualified(pkg, PROVIDER));
+        TypeElement previous = elements.getTypeElement(qualified(pkg, providerName(pkg)));
         if (previous == null) {
             return List.of();
         }
@@ -659,6 +666,57 @@ public final class NoetherJpaProcessor extends AbstractProcessor {
             .filter(list -> !list.isEmpty())
             .flatMap(list -> Arrays.stream(list.split(",")))
             .toList();
+    }
+
+    /**
+     * The simple name of the provider of {@code pkg}: {@code _NoetherJpaAccessTests} when Eclipse's compiler compiles
+     * the tests of a module whose main output holds the provider of the package (BUG-20261222-32), which it refuses to
+     * define twice. javac writes the main name again: the copy hides the main provider when the tests run, and hands
+     * its accesses over too, read by {@link #earlier(String)} as in an incremental build.
+     */
+    private String providerName(String pkg) {
+        return providerNames.computeIfAbsent(pkg, p -> eclipseCompilesTestsOver(qualified(p, PROVIDER))
+            ? PROVIDER + "Tests" : PROVIDER);
+    }
+
+    /**
+     * Whether the compiler reads the class {@code name} with no file to give for it, Eclipse's for a class of a folder
+     * or a jar, and the output of this compilation is a test output whose main output, in the build tools' layout,
+     * holds it.
+     */
+    private boolean eclipseCompilesTestsOver(String name) {
+        TypeElement found = elements.getTypeElement(name);
+        if (found == null || fileGiven(found)) {
+            return false;
+        }
+        Path mainOutput;
+        try {
+            Path output = Path.of(filer.getResource(StandardLocation.CLASS_OUTPUT, "", "noether-round-probe").toUri())
+                .getParent();
+            mainOutput = output == null ? null : mainOutputBeside(output);
+        } catch (IOException | IllegalArgumentException | FileSystemNotFoundException _) {
+            mainOutput = null;
+        }
+        return mainOutput != null && Files.isRegularFile(mainOutput.resolve(name.replace('.', '/') + ".class"));
+    }
+
+    private boolean fileGiven(TypeElement type) {
+        try {
+            return elements.getFileObjectOf(type) != null;
+        } catch (RuntimeException _) {
+            return false;
+        }
+    }
+
+    /** Maven's {@code classes} beside {@code test-classes}, Gradle's {@code classes/java/main} beside {@code …/test}. */
+    private static Path mainOutputBeside(Path testOutput) {
+        Path parent = testOutput.getParent();
+        if (parent == null) {
+            return null;
+        } else if (testOutput.endsWith("test-classes")) {
+            return parent.resolve(CLASSES);
+        }
+        return testOutput.endsWith(Path.of(CLASSES, "java", "test")) ? parent.resolve("main") : null;
     }
 
     /** The {@code new X()} of the accesses, or of the result constructors, of a provider, comma-separated. */
@@ -703,7 +761,7 @@ public final class NoetherJpaProcessor extends AbstractProcessor {
         if (providers.isEmpty()) {
             return;
         }
-        List<String> names = providers.stream().map(p -> qualified(p, PROVIDER)).toList();
+        List<String> names = providers.stream().map(p -> qualified(p, providerName(p))).toList();
         Set<String> services = new LinkedHashSet<>(earlierServices());
         services.addAll(names);
         try {
@@ -723,11 +781,14 @@ public final class NoetherJpaProcessor extends AbstractProcessor {
                     provides.getImplementations().forEach(i -> declared.add(i.getQualifiedName().toString()));
                 }
             }
-            if (!declared.containsAll(names)) {
+            // a provider of the tests cannot be declared: the module-info.java is the main one
+            List<String> declarable = providers.stream().filter(p -> PROVIDER.equals(providerName(p)))
+                .map(p -> qualified(p, PROVIDER)).toList();
+            if (!declared.containsAll(declarable)) {
                 messager.printMessage(Diagnostic.Kind.WARNING, "Noether hands the accesses it generated over through "
                     + "ServiceLoader: declare them in the module-info.java of " + module.getQualifiedName() + ", or Noether "
                     + "will need the entity packages opened to " + CORE + ":\n    provides " + SPI + " with "
-                    + String.join(", ", names) + ";");
+                    + String.join(", ", declarable) + ";");
             }
         }
     }

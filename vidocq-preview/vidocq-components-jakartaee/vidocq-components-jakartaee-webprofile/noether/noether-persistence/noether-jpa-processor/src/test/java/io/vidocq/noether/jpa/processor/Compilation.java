@@ -66,7 +66,13 @@ record Compilation(boolean success, List<Diagnostic<? extends JavaFileObject>> d
 
     /** Compiles {@code roots} against the classes of an earlier compilation, as an incremental build does. */
     static Compilation incrementally(Path out, Compilation earlier, Path... roots) {
-        return compile(out, List.of("-classpath", earlier.classes() + File.pathSeparator + dependencies()), roots);
+        return incrementally(out, earlier, List.of(new NoetherJpaProcessor()), roots);
+    }
+
+    /** {@link #incrementally(Path, Compilation, Path...)} with {@code processors}. */
+    static Compilation incrementally(Path out, Compilation earlier, List<javax.annotation.processing.Processor> processors,
+            Path... roots) {
+        return compile(out, List.of("-classpath", earlier.classes() + File.pathSeparator + dependencies()), processors, roots);
     }
 
     /** Compiles every source under {@code roots}, a {@code module-info.java} among them, on the module path. */
@@ -96,11 +102,24 @@ record Compilation(boolean success, List<Diagnostic<? extends JavaFileObject>> d
         return compile(out, options, List.of(new NoetherJpaProcessor()), roots);
     }
 
+    /**
+     * Compiles the test sources {@code roots} of a module whose main sources {@code main} compiled, as Maven lays them
+     * out: into {@code test-classes} next to the main {@code classes}, those on the class path.
+     */
+    static Compilation tests(Compilation main, List<javax.annotation.processing.Processor> processors, Path... roots) {
+        Path module = main.classes().getParent();
+        return compile(module.resolve("test-classes"), module.resolve("test-generated"),
+            List.of("-classpath", main.classes() + File.pathSeparator + dependencies()), processors, roots);
+    }
+
     private static Compilation compile(Path out, List<String> options, List<javax.annotation.processing.Processor> processors, Path... roots) {
+        return compile(out.resolve("classes"), out.resolve("generated"), options, processors, roots);
+    }
+
+    private static Compilation compile(Path classes, Path generated, List<String> options,
+            List<javax.annotation.processing.Processor> processors, Path... roots) {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
-        Path classes = out.resolve("classes");
-        Path generated = out.resolve("generated");
         try (StandardJavaFileManager files = compiler.getStandardFileManager(diagnostics, Locale.ROOT, null)) {
             Files.createDirectories(classes);
             Files.createDirectories(generated);

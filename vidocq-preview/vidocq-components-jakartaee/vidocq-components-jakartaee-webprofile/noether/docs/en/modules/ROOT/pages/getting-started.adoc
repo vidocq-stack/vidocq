@@ -390,7 +390,10 @@ module com.acme.library {
 ----
 
 The processor writes one `_NoetherJpaAccess` class per entity package. The `provides` clause hands it over to
-Noether through `ServiceLoader`, so the package of `Book` stays closed: no `opens`, no `exports`.
+Noether through `ServiceLoader`, so the package of `Book` stays closed: no `opens`, no `exports`. A test entity in
+the same package needs nothing more: javac writes the provider again in the test output, with the main accesses and
+the test ones. Eclipse, which refuses a second class of that name, writes `_NoetherJpaAccessTests` there, found next
+to the main one on the class path and in Vidocq's tests.
 
 Leave the clause out and the build tells you, with the exact line to add:
 
