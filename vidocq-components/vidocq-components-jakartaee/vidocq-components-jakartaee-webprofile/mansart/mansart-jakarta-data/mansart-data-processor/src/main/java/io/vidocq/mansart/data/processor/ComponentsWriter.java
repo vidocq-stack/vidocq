@@ -29,6 +29,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 /**
  * Writes, for each package with entities or repositories, a {@code _MansartComponents} class implementing
@@ -39,6 +40,11 @@ import java.util.Map;
  *
  * <p>A class is written at the end of each round for what the round produced; a package that gets more in a later
  * round gets a second class ({@code _MansartComponents2}, …). The services file is a resource, written at the end.</p>
+ *
+ * <p>A compilation of test sources over a main output that holds a package's {@code _MansartComponents} names that
+ * package's classes {@code _MansartComponentsTests}, {@code _MansartComponentsTests2}, … (BUG-20261222-30): a class of
+ * the main name would hide the main one when the tests run, and Eclipse refuses it as already defined. Both are
+ * listed in their output's services file, so the tests find the main components and their own.</p>
  */
 final class ComponentsWriter {
 
@@ -47,13 +53,17 @@ final class ComponentsWriter {
     private static final String END_METHOD = "    }";
 
     private final SourceSink sink;
+    private final Predicate<String> mainHolds;
+    private final Map<String, String> names = new HashMap<>();
     private final Map<String, List<String[]>> entities = new LinkedHashMap<>();
     private final Map<String, List<String[]>> repositories = new LinkedHashMap<>();
     private final Map<String, Integer> written = new HashMap<>();
     private final List<String> providers = new ArrayList<>();
 
-    ComponentsWriter(SourceSink sink) {
+    /** {@code mainHolds} tells whether a qualified class name belongs to the main compilation of a test one. */
+    ComponentsWriter(SourceSink sink, Predicate<String> mainHolds) {
         this.sink = sink;
+        this.mainHolds = mainHolds;
     }
 
     /** An entity of {@code pkg}, referenced as {@code entity}, whose model is {@code metamodel.$MODEL}. */
@@ -97,8 +107,9 @@ final class ComponentsWriter {
 
     private void write(String pkg, List<String[]> pkgEntities, List<String[]> pkgRepositories) throws IOException {
         int n = written.merge(pkg, 1, Integer::sum);
-        String simple = n == 1 ? NAME : NAME + n;
-        String fqn = pkg.isEmpty() ? simple : pkg + "." + simple;
+        String name = names.computeIfAbsent(pkg, p -> mainHolds.test(qualified(p, NAME)) ? NAME + "Tests" : NAME);
+        String simple = n == 1 ? name : name + n;
+        String fqn = qualified(pkg, simple);
         try (PrintWriter w = new PrintWriter(sink.createSource(fqn))) {
             if (!pkg.isEmpty()) {
                 w.println("package " + pkg + ";");
@@ -130,5 +141,9 @@ final class ComponentsWriter {
             w.println("}");
         }
         providers.add(fqn);
+    }
+
+    private static String qualified(String pkg, String simple) {
+        return pkg.isEmpty() ? simple : pkg + "." + simple;
     }
 }

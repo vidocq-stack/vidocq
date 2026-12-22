@@ -98,7 +98,7 @@ public final class MansartProcessor extends AbstractProcessor {
         // provider's processor, which knows the kind of every attribute (Vidocq/noether#45, F15).
         this.mansartWriter    = new MansartMetamodelWriter(sink);
         this.entityRegistry   = new EntityRegistry();
-        this.componentsWriter = new ComponentsWriter(sink);
+        this.componentsWriter = new ComponentsWriter(sink, new TestCompilation(env)::holdsMain);
         this.repositoryWriter = new RepositoryWriter(sink,
                 env.getElementUtils(), env.getTypeUtils(), entityRegistry, env.getMessager(),
                 "warn".equalsIgnoreCase(env.getOptions().get(UNRESOLVED_METHODS))

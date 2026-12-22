@@ -128,6 +128,18 @@ final class InProcessCompilation {
         return compile(writeSources(out, fqnAndSourcePairs), out, List.of(), List.of(), processor, List.of());
     }
 
+    /**
+     * Writes each {@code fqn -> source} pair under {@code out/src} and compiles them with {@code processor} into
+     * {@code out/<output>}, the sources it generates into {@code out/<output>-generated}, with {@code classPath} after
+     * the test class path: {@code "test-classes"} against {@code out/classes} is a test compilation laid out as Maven
+     * lays it out.
+     */
+    static Result compileInto(Path out, String output, List<Path> classPath, Processor processor,
+                              String... fqnAndSourcePairs) throws IOException {
+        return compile(writeSources(out, fqnAndSourcePairs), out.resolve(output), out.resolve(output + "-generated"),
+                List.of(), classPath, processor, List.of());
+    }
+
     private static List<Path> writeSources(Path out, String... fqnAndSourcePairs) throws IOException {
         List<Path> sources = new ArrayList<>();
         for (int i = 0; i < fqnAndSourcePairs.length; i += 2) {
@@ -150,8 +162,15 @@ final class InProcessCompilation {
 
     private static Result compile(List<Path> sources, Path out, List<String> options, List<Path> extraClassPath,
                                   Processor mansart, List<Processor> others) throws IOException {
-        Path classes = Files.createDirectories(out.resolve("classes"));
-        Path generated = Files.createDirectories(out.resolve("generated"));
+        return compile(sources, out.resolve("classes"), out.resolve("generated"), options, extraClassPath, mansart,
+                others);
+    }
+
+    private static Result compile(List<Path> sources, Path classOutput, Path sourceOutput, List<String> options,
+                                  List<Path> extraClassPath, Processor mansart, List<Processor> others)
+            throws IOException {
+        Path classes = Files.createDirectories(classOutput);
+        Path generated = Files.createDirectories(sourceOutput);
         JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
         DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         try (StandardJavaFileManager files = javac.getStandardFileManager(diagnostics, Locale.ROOT,

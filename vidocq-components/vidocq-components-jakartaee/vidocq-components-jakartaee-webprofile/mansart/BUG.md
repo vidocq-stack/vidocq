@@ -9,6 +9,30 @@ short id, date, symptom, minimal repro, cause hypothesis, status. Update on each
 
 ---
 
+## BUG-20261222-30 — A test compilation wrote a second `_MansartComponents`, which hid the main one
+
+- **Date**: 2026-12-22 (found while fixing Vauban's BUG-20261222-21, same cause)
+- **Status**: FIXED on `fix/processor-test-round-names`
+- **Severity**: medium (a module whose tests declare an entity or a repository in a package of main ones)
+- **Symptom**: Maven compiles the main sources, then the tests, each with the processor. A test entity or repository
+  in a package of main ones made the test compilation write `pkg._MansartComponents` again, with the test entries
+  only. When the tests ran, the test-classes copy hid the main class: `Generated.model` returned `null` for the main
+  entities (the reflective path took over, and fails in a named module without `opens`), and their repositories lost
+  the generated components. Eclipse, which compiles the tests apart with the main classes on the path, refuses the
+  class as already defined.
+- **Minimal repro**: `TestRoundComponentsTest` (mansart-data-tests): main sources into `classes`, tests into
+  `test-classes` with `classes` on the class path, with javac and with an Eclipse-like wrapper whose
+  `Elements.getFileObjectOf` answers `null` for a class file (what JDT 3.47 does). Red before the fix: no
+  `_MansartComponentsTests`, and the main `Book` had no model on the tests' class path.
+- **Cause**: `ComponentsWriter` named its class `_MansartComponents` in every compilation.
+- **Fix**: `TestCompilation` (mansart-data-processor) tells a test compilation the way Vauban does: the class it is
+  about to write exists as a class file outside its own output, or, when the compiler gives no file for it (Eclipse),
+  in the main output beside it (`test-classes` → `classes`, Gradle's `classes/java/test` → `classes/java/main`). That
+  compilation names its classes `_MansartComponentsTests`, `…Tests2`, …, listed in its own services file: the class
+  path and Vidocq's test layer (services files merged, then promoted to `provides`) find both. On a plain module
+  path the test output patches the main module, whose `module-info.java` names only the main class: the main
+  entities keep their components, test ones take the reflective path. javac's main output is unchanged.
+
 ## BUG-20261222-20 — In Eclipse, the Data processor wrote each entity's and repository's files twice
 
 - **Date**: 2026-12-22 (found by the IDE matrix of Vidocq/vidocq#1241, Eclipse 4.42 with JDT APT and m2e)

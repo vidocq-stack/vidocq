@@ -30,7 +30,10 @@ entity by reflection stay as the fallback, unchanged (<<runtime-fallback>>).
 | `RuntimeEntityModelBuilder` reads the entity class by reflection.
 
 | `_MansartComponents`, a `GeneratedComponents`, one per package with entities or repositories
-| `mansart-data-processor`, with its `META-INF/services` entry
+| `mansart-data-processor`, with its `META-INF/services` entry. A compilation of test sources over a main output
+  that holds the package's class writes `_MansartComponentsTests` instead, found next to it: a class of the main name
+  would hide it when the tests run (on a plain module path, where the main `module-info.java` names only the main
+  class, the test entities take the reflective path)
 | `Generated`, through `ServiceLoader` on the type's class loader: it hands out the entity models and creates the
   repository implementations by plain calls in the application's module, so the package needs no `opens`
 | The implementation class is created through its constructor by reflection, and `$MODEL` is read by reflection.
