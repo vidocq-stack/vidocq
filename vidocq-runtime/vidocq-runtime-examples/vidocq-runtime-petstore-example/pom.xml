@@ -74,8 +74,8 @@
              (named module com.h2database) rather than the upstream automatic-module jar,
              so jlink/jpackage accept it. -->
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.module.repackaged</groupId>
-            <artifactId>vidocq-runtime-h2-module-repackaged</artifactId>
+            <groupId>io.vidocq.runtime.extensions.repackaged</groupId>
+            <artifactId>vidocq-runtime-h2-repackaged</artifactId>
             <version>${project.version}</version>
             <scope>runtime</scope>
         </dependency>

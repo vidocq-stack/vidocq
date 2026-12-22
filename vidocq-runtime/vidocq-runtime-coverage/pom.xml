@@ -38,7 +38,7 @@
 
         Left out: vidocq-runtime-core-codegen, the *-extension-codegen bundles and
         vidocq-runtime-heisenberg-fault-tolerance-extension only hold a module-info.java;
-        vidocq-runtime-h2-module-repackaged only repackages H2's bytecode; the examples are
+        vidocq-runtime-h2-repackaged only repackages H2's bytecode; the examples are
         analysed but kept out of coverage (sonar.coverage.exclusions of the parent). The modules
         of the it profile (CI runners only) drive Maven in child processes, which JaCoCo does not
         instrument, and those of the docker and tck profiles are not in the default reactor.

@@ -82,8 +82,8 @@
         <!-- JDBC driver, at runtime only: the modular repackage of H2 (named module com.h2database), which jlink and
              jpackage accept, where the upstream jar is an automatic module. -->
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.module.repackaged</groupId>
-            <artifactId>vidocq-runtime-h2-module-repackaged</artifactId>
+            <groupId>io.vidocq.runtime.extensions.repackaged</groupId>
+            <artifactId>vidocq-runtime-h2-repackaged</artifactId>
             <version>${project.version}</version>
             <scope>runtime</scope>
         </dependency>

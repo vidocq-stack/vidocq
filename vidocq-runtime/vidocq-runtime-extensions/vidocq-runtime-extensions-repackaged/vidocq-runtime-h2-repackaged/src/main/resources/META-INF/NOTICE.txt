@@ -1,5 +1,5 @@
-vidocq-runtime-h2-module-repackaged
-=================================
+vidocq-runtime-h2-repackaged
+============================
 
 This artifact is a VERBATIM repackage of the H2 Database Engine. Every class file it
 contains is unmodified H2 bytecode; the only file added by the Vidocq project is the
