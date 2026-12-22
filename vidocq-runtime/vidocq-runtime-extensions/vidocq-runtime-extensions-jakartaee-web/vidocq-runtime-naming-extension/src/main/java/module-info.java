@@ -25,6 +25,8 @@
 module io.vidocq.runtime.extensions.jakartaee.web.naming {
     requires transitive io.vidocq.vauban.naming;
     requires io.vidocq.runtime.spi;
+    // the generated _VaubanComponents implements VaubanComponentProvider (Vidocq/vidocq#1175)
+    requires io.vidocq.vauban.api;
     // The pools answer java:comp/DefaultDataSource and java:comp/env/<name> (PoolNames).
     requires java.sql;
     // Optional: with transactions, a pool answers its name through Mansart's JtaDataSource (Enlisting).

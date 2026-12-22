@@ -35,6 +35,8 @@ module io.vidocq.runtime.extensions.essentials.devconsole {
     requires io.vidocq.chappe.files;
     // DotName and TypeInfo: the descriptors the console's own cdi panel reads name their classes with them
     requires io.vidocq.vauban.indexer;
+    // the cdi panel and the config panel read the running container's bean model (Vidocq/vidocq#1175)
+    requires io.vidocq.vauban.core;
     // the config panel's types and value checks, from the key descriptions the jars ship
     requires io.vidocq.runtime.config.keys;
     // the platform MXBeans the console's own jvm panel reads
