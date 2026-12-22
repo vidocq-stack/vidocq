@@ -65,7 +65,7 @@ Lite-profile specifics worth knowing before migrating:
 * **`@Alternative` + `@Priority`** — supported; check existing priorities.
 * **Producer methods with `@Disposes`** — supported.
 * **`@Inject` field on a normal scope** — correctly resolves the client proxy (see fix VAU-INJ-001 in link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/vauban/BUG.md[BUG.md]).
-* **`InjectionPoint` metadata** — supported.
+* **`InjectionPoint` metadata** — supported, in a `@Dependent` bean only, as CDI requires.
 
 [#upgrading]
 [#upgrading-from-0-5-0]
@@ -79,6 +79,7 @@ What an application built on Vauban `0.5.0` may notice on the `{project-version}
 * **A binding an extension removes from a class is removed.** `ClassConfig.removeAnnotation` and `removeAllAnnotations` left the bean intercepted; its interceptors no longer run.
 * **A synthetic observer is notified once per event** in a packaged application, where the processor and the freeze each gave it.
 * **An extension that asks `ExtensionPhase.isBuildTime()` in `@Enhancement` runs again at each start on every type the compilation showed it**, interfaces included, and what it registered at compile gives way to what it registers at start. An archive built by 0.5.0 behaves as before: build and run with the same Vauban.
+* **`InjectionPoint` injected into a bean that is not `@Dependent` is a definition error.** A bean of another scope, `@Singleton` included, with an `@Inject InjectionPoint` field, or an `InjectionPoint` parameter of its constructor, an initializer or an observer, its own or inherited, fails the build, and the start with a `DefinitionException`; so does a producer method of another scope with such a parameter. Such a bean serves many injection points, so the one it was given meant nothing. Make the bean or the producer `@Dependent` (BUG-20261222-60).
 * **A frozen record written by 0.5.0 is still read**: its format did not change, and the bindings it records get the behaviour above with the new container.
 
 == Upgrading from Vauban 0.3.0

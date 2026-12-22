@@ -25,7 +25,7 @@
 - Zero external bytecode dependency — generation via the JDK 25 Class-File API
 - Virtual threads — `ScopedValue` (JEP 487) instead of `ThreadLocal` everywhere
 - Build Compatible Extensions — 5 phases, compile-time + runtime + replay
-- CDI TCK 4.1 Lite: **774/774 tests (100%)**
+- CDI TCK 4.1 Lite: **775/775 tests (100%)**
 
 ---
 

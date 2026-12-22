@@ -795,7 +795,7 @@ public class VaubanProcessor extends AbstractProcessor {
 
         warnUnloadableBces();
 
-        var validationErrors = validateDeployment(beans, observerPoints, index, discoveryResult);
+        var validationErrors = validateDeployment(beans, observerPoints, index, discoveryResult, discovery);
         if (reportValidationErrors(validationErrors, dependencyTypes)) {
             return;
         }
@@ -965,7 +965,7 @@ public class VaubanProcessor extends AbstractProcessor {
      */
     private List<DeploymentValidator.ValidationError> validateDeployment(List<BeanDescriptor> beans,
             Map<DotName, List<InjectionPointInfo>> observerPoints, io.vidocq.vauban.indexer.VaubanIndex index,
-            BceProcessor.DiscoveryResult discoveryResult) {
+            BceProcessor.DiscoveryResult discoveryResult, BeanDiscovery discovery) {
         if (!validationEnabled()) {
             processingEnv.getMessager().printMessage(Diagnostic.Kind.NOTE,
                     "[Vauban] Static deployment validation skipped (vauban.validation=false). "
@@ -983,6 +983,7 @@ public class VaubanProcessor extends AbstractProcessor {
         var resolver = new BeanResolver(candidates, List.of(), assignability,
                 new io.vidocq.vauban.core.bean.resolution.QualifierMatcher(annotationTypes));
         var validator = new DeploymentValidator(beans, resolver, index).otherObserverInjectionPoints(observerPoints)
+                .undescribedInjectionPoints(discovery.undescribedInjectionPoints(beans))
                 .finalMethodBeyondTheIndex(this::finalMethodOnElements);
         return validator.validate();
     }

@@ -2,7 +2,7 @@
 :description: Conformance status of the Vauban container against the official CDI 4.1 TCK.
 
 [.lead]
-This page consolidates the state of the official CDI 4.1 TCK runs against Vauban. The source of truth is the `vauban-tck-runner`, run under its `tck` profile: **774/774 CDI Lite tests pass (100%)**.
+This page consolidates the state of the official CDI 4.1 TCK runs against Vauban. The source of truth is the `vauban-tck-runner`, run under its `tck` profile: **775/775 CDI Lite tests pass (100%)**.
 
 == Summary
 
@@ -18,7 +18,7 @@ This page consolidates the state of the official CDI 4.1 TCK runs against Vauban
 | Where it runs
 | `TCK nightly`
 | Once a day on `main`, on demand on a branch, and for a release
-| Vauban's `ci.tck.modules`: `vauban-tck-runner` (CDI Lite 774/774) and `vauban-atinject-tck-runner` (AtInject 1/1), each under `-Ptck`. The workflow's runs are the record of the latest result: Vauban keeps no `TCK.md`.
+| Vauban's `ci.tck.modules`: `vauban-tck-runner` (CDI Lite 775/775) and `vauban-atinject-tck-runner` (AtInject 1/1), each under `-Ptck`. The workflow's runs are the record of the latest result: Vauban keeps no `TCK.md`.
 
 | Language model TCK
 | 63 run
@@ -26,12 +26,12 @@ This page consolidates the state of the official CDI 4.1 TCK runs against Vauban
 | xref:#language-model-tck[At start, in the processor and frozen], type annotation checks on.
 
 | CDI Lite tests (non-skipped)
-| 774
+| 775
 |
 | Official CDI Lite subset.
 
 | Passed
-| 774
+| 775
 | 100%
 | Full Lite profile.
 
@@ -58,7 +58,7 @@ This page consolidates the state of the official CDI 4.1 TCK runs against Vauban
 Start     ~12%   ██████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░
 Session 1 38.2%  ████████████████░░░░░░░░░░░░░░░░░░░░░░░░  (+200)
 Session 2 52.5%  █████████████████████░░░░░░░░░░░░░░░░░░░  (+113)
-Current   100%   ████████████████████████████████████████  (774/774)
+Current   100%   ████████████████████████████████████████  (775/775)
 ----
 
 == Major features covered
@@ -129,7 +129,7 @@ Current   100%   █████████████████████
 | Out of the Lite profile.
 
 | `PassivationCapable` / passivation
-| Out of the Lite profile: passivation is a CDI Full feature, and Vauban is not certified for it. Vauban does not validate passivating scopes at deployment. Every managed bean is `PassivationCapable`, though, producer and synthetic beans included (the built-in beans are not), and the `@SessionScoped` instances, their client proxies and the built-in `Event`, `Instance` and `BeanManager` they hold move to another container when written, for Foy's session move across a Vidocq dev swap (xref:internals.adoc#session-swap[Session entries across a container swap]). CDI Lite stays at 774/774.
+| Out of the Lite profile: passivation is a CDI Full feature, and Vauban is not certified for it. Vauban does not validate passivating scopes at deployment. Every managed bean is `PassivationCapable`, though, producer and synthetic beans included (the built-in beans are not), and the `@SessionScoped` instances, their client proxies and the built-in `Event`, `Instance` and `BeanManager` they hold move to another container when written, for Foy's session move across a Vidocq dev swap (xref:internals.adoc#session-swap[Session entries across a container swap]). CDI Lite stays at 775/775.
 
 | EL wired into managed beans
 | Out of the Lite profile. `jakarta.el` is required only as a spec dependency, not activated on application beans.
@@ -201,6 +201,8 @@ Through Maven, from the root of the monorepo:
 ----
 ./mvnw -ntp -Ptck -pl vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/vauban/vauban-tck-runner -am verify
 ----
+
+The runner selects the TCK's tests as its official suite file, `tck-tests.xml` in `cdi-tck-core-impl`, does: every class of the packages `org.jboss.cdi.tck.tests` and `org.jboss.cdi.tck.interceptors.tests`, whatever its name, without the groups of CDI Full and of a Jakarta EE platform. Until 2026-12-22 it selected the classes named `*Test` and ran 774 of the 775 tests: it left out `NormalScopedBeanWithInjectionPoint`, which Vauban failed (BUG-20261222-60 in link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/vauban/BUG.md[BUG.md]).
 
 The runner uses Arquillian + TestNG. The Surefire report lands in `vauban-tck-runner/target/surefire-reports/`.
 

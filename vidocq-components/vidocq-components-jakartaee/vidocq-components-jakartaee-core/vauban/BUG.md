@@ -40,6 +40,34 @@ suspected cause, status. Updated on every investigation.
   removes them.
 
 ---
+## BUG-20261222-60 — `InjectionPoint` injected into a bean that is not `@Dependent` starts, and the TCK runner never ran the test
+
+- **Date**: 2026-12-22
+- **Status**: FIXED on `fix/vauban-normal-scope-injection-point`
+- **Module**: `vauban-core` (`DeploymentValidator`, `BeanDiscovery.undescribedInjectionPoints`), `vauban-processor`
+  (`VaubanProcessor.validateDeployment`), `vauban-tck-runner` (`pom.xml`)
+- **Symptom**: a `@RequestScoped` bean with `@Inject InjectionPoint ip` compiles and starts. CDI 4.1, "Injection point
+  metadata": "If a bean that declares any scope other than `@Dependent` has an injection point of type `InjectionPoint`
+  and qualifier `@Default`, the container automatically detects the problem and treats it as a definition error." The
+  CDI TCK 4.1.0 checks it in `org.jboss.cdi.tck.tests.lookup.injectionpoint.broken.normal.scope`
+  `.NormalScopedBeanWithInjectionPoint` (assertion f, no TestNG group, so part of Lite), which fails: "Expected
+  exception of type DefinitionException during deployment, but no exception was thrown". The runner reported 774/774
+  and never ran it.
+- **Minimal repro**: `InjectionPointMetadataScopeTest` (start) and `InjectionPointMetadataScopeCompileTest` (build,
+  frozen).
+- **Cause**: two. `DeploymentValidator` skips the injection points of a built-in type, `InjectionPoint` among them, and
+  read no scope. And `vauban-tck-runner` included `**/*Test.java` since it exists (2026-03-29), where the official suite
+  file `tck-tests.xml` selects by package: of the Lite classes, this one alone has another name, and a class not
+  selected leaves no trace, neither failed nor skipped.
+- **Fix**: the validator refuses the injection point, with a definition error, in a bean of any scope but `@Dependent`:
+  `@Singleton` too, as the specification says; in a field, the constructor, an initializer or an observer, declared or
+  inherited; in a producer method, by the producer's scope, not its class's. The scope an extension adds counts. The
+  processor fails the build; the start throws the `DefinitionException`, the extensions run at start or frozen. The
+  freeze itself validates no deployment, as before: the start does. The runner includes the two packages of the suite
+  file.
+- **Verification**: CDI Lite TCK 775/775 and AtInject 1/1. The methods the runner ran and those a TestNG dry run of the
+  official `tck-tests.xml` selects, without the groups `integration`, `javaee-full`, `se` and `cdi-full`, are the same:
+  775 tests of 337 classes.
 
 ## BUG-20261222-21 — In Eclipse, the test round writes a second `_VaubanComponents`, which Eclipse rejects
 

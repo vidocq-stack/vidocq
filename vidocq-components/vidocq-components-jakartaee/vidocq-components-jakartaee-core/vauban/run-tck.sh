@@ -2,7 +2,7 @@
 # The CDI Lite and AtInject TCKs. They FAIL when a suite does: the runner used to carry
 # surefire's testFailureIgnore, so a red TCK still printed BUILD SUCCESS and the
 # only way to know was to read target/surefire-reports/TestSuite.txt by hand
-# (Vidocq/vauban#85). The suite is 774/774; a failure here is a regression.
+# (Vidocq/vauban#85). The suite is 775/775; a failure here is a regression.
 set -euo pipefail
 cd "$(dirname "$0")"
 # The Maven wrapper, so the run uses the Maven the repository pins (.mvn/wrapper), whatever

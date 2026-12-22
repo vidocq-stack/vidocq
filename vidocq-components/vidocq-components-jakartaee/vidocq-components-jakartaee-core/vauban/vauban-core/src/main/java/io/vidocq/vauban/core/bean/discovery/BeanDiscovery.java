@@ -1601,6 +1601,74 @@ public final class BeanDiscovery {
         return points;
     }
 
+    /**
+     * By class of the managed beans of {@code beans} of a scope other than {@code @Dependent}, the injection points
+     * the bean descriptor leaves out: those the class inherits ({@link #inheritedInjectionPoints}) and those of its
+     * static and inherited observers ({@link #otherObserverInjectionPoints}). A class without any is not a key.
+     *
+     * <p>Every start runs it: it is written with loops, and reads the points only of a class that has some
+     * (vauban#347).
+     */
+    public Map<DotName, List<InjectionPointInfo>> undescribedInjectionPoints(List<BeanDescriptor> beans) {
+        var points = new HashMap<DotName, List<InjectionPointInfo>>();
+        for (var bean : beans) {
+            if (bean.kind() != BeanDescriptor.BeanKind.MANAGED || bean.scope() == null
+                    || ScopeInfo.DEPENDENT.annotationName().equals(bean.scope().annotationName())) {
+                continue;
+            }
+            var type = index.getClassByName(bean.beanClass()).orElse(null);
+            if (type != null && leavesPointsOut(type)) {
+                var found = new ArrayList<>(inheritedInjectionPoints(type));
+                found.addAll(otherObserverInjectionPoints(type, lookup::find));
+                points.put(bean.beanClass(), found);
+            }
+        }
+        return points;
+    }
+
+    /** Whether the class declares a static observer, or a superclass outside the JDK an injection point. */
+    private boolean leavesPointsOut(ClassInfo beanClass) {
+        for (var method : beanClass.methods()) {
+            if (method.isStatic() && isObserver(method)) {
+                return true;
+            }
+        }
+        for (var name = beanClass.superName(); name != null && !name.value().startsWith("java.");) {
+            var superclass = lookup.find(name).orElse(null);
+            if (superclass == null) {
+                return false;
+            }
+            if (declaresInjectionPoint(superclass)) {
+                return true;
+            }
+            name = superclass.superName();
+        }
+        return false;
+    }
+
+    private static boolean declaresInjectionPoint(ClassInfo type) {
+        for (var field : type.fields()) {
+            if (hasAnnotation(field.annotations(), INJECT)) {
+                return true;
+            }
+        }
+        for (var method : type.methods()) {
+            if (!method.isConstructor() && (hasAnnotation(method.annotations(), INJECT) || isObserver(method))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isObserver(MethodInfo method) {
+        for (var parameter : method.parameters()) {
+            if (hasObserverAnnotation(parameter.annotations())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void addInheritedInitializer(ClassInfo declaring, MethodInfo method, Map<String, TypeInfo> given,
             List<InjectionPointInfo> points) {
         for (int i = 0; i < method.parameters().size(); i++) {
@@ -1715,12 +1783,7 @@ public final class BeanDiscovery {
         if (method.isConstructor() || method.isStatic()) {
             return false;
         }
-        for (var p : method.parameters()) {
-            if (hasObserverAnnotation(p.annotations())) {
-                return true;
-            }
-        }
-        return false;
+        return isObserver(method);
     }
 
     private void addObserverParameterInjectionPoint(ClassInfo classInfo, MethodInfo method, int index,

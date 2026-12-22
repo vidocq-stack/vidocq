@@ -1511,7 +1511,7 @@ public final class VaubanContainerBuilder {
 
             // Validate deployment — throw if there are errors
             validateDeployment(new Discovered(descriptors, observers, interceptors), index, qualifierMatcher,
-                    loadTimeWeaving);
+                    loadTimeWeaving, discovery);
 
             var beanClassLoader = discoveryClassLoader;
             var vaubanLookup = getBuilderLookup();
@@ -2048,12 +2048,13 @@ public final class VaubanContainerBuilder {
     /** Deployment validation: a definition error first, then a deployment error, then any other error. */
     private static void validateDeployment(Discovered discovered, VaubanIndex index,
             io.vidocq.vauban.core.bean.resolution.QualifierMatcher qualifierMatcher,
-            io.vidocq.vauban.core.weaving.LoadTimeWeaving.Result loadTimeWeaving) {
+            io.vidocq.vauban.core.weaving.LoadTimeWeaving.Result loadTimeWeaving, BeanDiscovery discovery) {
         var descriptors = discovered.descriptors();
         var assignability = new AssignabilityRules(index);
         var tempResolver = new BeanResolver(descriptors, discovered.interceptors(), assignability, qualifierMatcher);
         var validator = new DeploymentValidator(
                 descriptors, tempResolver, index)
+                .undescribedInjectionPoints(discovery.undescribedInjectionPoints(descriptors))
                 .loadTimeWoven(loadTimeWeaving.planned())
                 .loadTimeUnwoven(loadTimeWeaving.unwoven(), loadTimeWeaving.failure());
         var errors = validator.validate();

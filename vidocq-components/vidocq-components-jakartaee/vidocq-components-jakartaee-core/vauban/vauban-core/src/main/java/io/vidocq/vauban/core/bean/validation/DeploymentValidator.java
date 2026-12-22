@@ -21,6 +21,8 @@ package io.vidocq.vauban.core.bean.validation;
 
 import io.vidocq.vauban.core.bean.model.BeanDescriptor;
 import io.vidocq.vauban.core.bean.model.InjectionPointInfo;
+import io.vidocq.vauban.core.bean.model.QualifierInstance;
+import io.vidocq.vauban.core.bean.model.ScopeInfo;
 import io.vidocq.vauban.core.bean.resolution.BeanResolver;
 import io.vidocq.vauban.core.bean.resolution.DependencyGraph;
 import io.vidocq.vauban.core.codegen.ClassTypeView;
@@ -47,6 +49,7 @@ public final class DeploymentValidator {
     private static final String JAVA_LANG_OBJECT = "java.lang.Object";
     private static final String PREFIX_NORMAL_SCOPED = "Normal-scoped bean ";
     private static final String BEAN_TYPE_NAME = "jakarta.enterprise.inject.spi.Bean";
+    private static final DotName INJECTION_POINT = DotName.of("jakarta.enterprise.inject.spi.InjectionPoint");
     private static final DotName INTERCEPTOR_ANNOTATION = DotName.of("jakarta.interceptor.Interceptor");
     private static final String MSG_UNPROXYABLE_CTOR =
             " must have a non-private no-arg constructor, or declare a non-private constructor"
@@ -81,6 +84,12 @@ public final class DeploymentValidator {
     private Map<DotName, List<InjectionPointInfo>> otherObserverPoints = Map.of();
 
     /**
+     * By class of a managed bean of a scope other than {@code @Dependent}, the injection points its bean descriptor
+     * leaves out, those it inherits among them (BUG-20261222-60).
+     */
+    private Map<DotName, List<InjectionPointInfo>> undescribedPoints = Map.of();
+
+    /**
      * The name of the first final method a subclass of the named class would have to override
      * ({@link io.vidocq.vauban.core.proxy.ForwardedMethods#firstFinalMethod}), read where the index walk of a
      * proxyable class stops at a superclass the index does not hold: by reflection by default, on the compiler's
@@ -110,6 +119,16 @@ public final class DeploymentValidator {
      */
     public DeploymentValidator otherObserverInjectionPoints(Map<DotName, List<InjectionPointInfo>> points) {
         this.otherObserverPoints = Map.copyOf(points);
+        return this;
+    }
+
+    /**
+     * Declares, by bean class, the injection points the descriptors of the managed beans leave out
+     * ({@link io.vidocq.vauban.core.bean.discovery.BeanDiscovery#undescribedInjectionPoints}), for the rule on
+     * {@code InjectionPoint}; returns {@code this}.
+     */
+    public DeploymentValidator undescribedInjectionPoints(Map<DotName, List<InjectionPointInfo>> points) {
+        this.undescribedPoints = Map.copyOf(points);
         return this;
     }
 
@@ -157,6 +176,7 @@ public final class DeploymentValidator {
 
         for (var bean : beans) {
             validateInjectionPoints(bean, errors);
+            validateInjectionPointMetadata(bean, errors);
         }
 
         // Unproxyable beans with normal scope
@@ -249,6 +269,32 @@ public final class DeploymentValidator {
                 if (!isBuiltInType(ip)) {
                     validateResolution(ip, bean, errors);
                 }
+            }
+        }
+    }
+
+    /**
+     * CDI 4.1, "Injection point metadata": "If a bean that declares any scope other than {@code @Dependent} has an
+     * injection point of type {@code InjectionPoint} and qualifier {@code @Default}, the container automatically
+     * detects the problem and treats it as a definition error", {@code @Singleton} included, and an injection point
+     * the bean class inherits (BUG-20261222-60). A producer counts with its own scope, not its class's.
+     */
+    private void validateInjectionPointMetadata(BeanDescriptor bean, List<ValidationError> errors) {
+        if (bean.scope() == null || ScopeInfo.DEPENDENT.annotationName().equals(bean.scope().annotationName())) {
+            return;
+        }
+        var points = new ArrayList<>(bean.injectionPoints());
+        if (bean.kind() == BeanDescriptor.BeanKind.MANAGED) {
+            points.addAll(undescribedPoints.getOrDefault(bean.beanClass(), List.of()));
+        }
+        for (var ip : points) {
+            if (ip.requiredType() instanceof TypeInfo.ClassType(var name) && name.equals(INJECTION_POINT)
+                    && ip.qualifiers().contains(QualifierInstance.DEFAULT)) {
+                errors.add(new ValidationError(
+                        ValidationError.Kind.DEFINITION_ERROR,
+                        "Illegal injection of InjectionPoint into a bean that is not @Dependent: " + ip.description()
+                                + ", bean " + bean.id().value() + ", scope @" + bean.scope().annotationName(),
+                        bean));
             }
         }
     }

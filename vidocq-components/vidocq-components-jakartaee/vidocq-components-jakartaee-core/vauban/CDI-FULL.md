@@ -15,7 +15,7 @@
 
 ## 1. What CDI Full adds over CDI Lite
 
-Vauban implements CDI 4.1 Lite today (774/774 TCK — see `README.md`). Jakarta EE
+Vauban implements CDI 4.1 Lite today (775/775 TCK — see `README.md`). Jakarta EE
 Web Profile 11 requires CDI 4.1 **Full**, which adds:
 
 | Feature | Static generation possible? |

@@ -205,9 +205,13 @@
                                 <org.jboss.cdi.tck.libraryDirectory>${project.build.directory}/dependency/lib</org.jboss.cdi.tck.libraryDirectory>
                             </systemPropertyVariables>
                             <excludedGroups>integration,javaee-full,se,cdi-full</excludedGroups>
-                            <!-- Override the default includes to pick up TCK test classes -->
+                            <!-- The runner's own tests, and the TCK's: every class of the two packages its suite file
+                                 (tck-tests.xml, in cdi-tck-core-impl) selects, whatever its name. The pattern
+                                 *Test.java missed NormalScopedBeanWithInjectionPoint (BUG-20261222-60). -->
                             <includes combine.self="override">
-                                <include>**/*Test.java</include>
+                                <include>io/vidocq/vauban/tck/**/*Test.java</include>
+                                <include>org/jboss/cdi/tck/tests/**/*.java</include>
+                                <include>org/jboss/cdi/tck/interceptors/tests/**/*.java</include>
                             </includes>
                             <dependenciesToScan>
                                 <dependency>jakarta.enterprise:cdi-tck-core-impl</dependency>

@@ -28,7 +28,7 @@ Vauban is an implementation of [Jakarta CDI 4.1](https://jakarta.ee/specificatio
 - **Build-time generation**: factories, proxies and interceptors are generated at compile time with the JDK 25 Class-File API.
 - **Java Modules native**: every component is a named Java module.
 - **No bytecode dependency**: no ASM, no ByteBuddy, only the JDK.
-- **CDI Lite TCK**: 774/774 tests of the CDI 4.1 Lite TCK pass (see the [TCK status](docs/en/modules/ROOT/pages/tck.adoc)).
+- **CDI Lite TCK**: 775/775 tests of the CDI 4.1 Lite TCK pass (see the [TCK status](docs/en/modules/ROOT/pages/tck.adoc)).
 
 ### Philosophy
 
@@ -225,7 +225,7 @@ graph TB
     end
     subgraph "Testing"
         JUNIT[vauban-junit<br/><i>JUnit 6</i>]
-        TCK[vauban-tck-runner<br/><i>774/774</i>]
+        TCK[vauban-tck-runner<br/><i>775/775</i>]
     end
     PROC --> CORE
     PLUGIN --> CORE
@@ -247,7 +247,7 @@ vauban/
 ├── vauban-weaver             ProxyLink constructor weaving (javac plugin, load-time agent)
 ├── vauban-sjar               In-JAR AES-256-GCM encryption (SPI implementation)
 ├── vauban-junit              JUnit 6 extension for CDI tests
-├── vauban-tck-runner         CDI TCK 4.1 runner (774/774)
+├── vauban-tck-runner         CDI TCK 4.1 runner (775/775)
 ├── vauban-test-suite         Placeholder module, currently empty
 └── vauban-examples           Runnable examples: plain, encrypted, every proxying case, modularize, enhance-dependencies
 ```
@@ -515,7 +515,7 @@ Full documentation: [vauban-sjar/README.md](vauban-sjar/README.md)
 ./run-tck.sh -Dtest=EventMetadataTest
 ```
 
-**Current result**: **774/774 CDI Lite tests (100%)**
+**Current result**: **775/775 CDI Lite tests (100%)**
 
 ---
 
@@ -547,7 +547,7 @@ Full documentation: [vauban-sjar/README.md](vauban-sjar/README.md)
 The container is validated against the official [CDI TCK 4.1](https://github.com/jakartaee/cdi-tck).
 
 ```
-CDI Lite TCK :  774/774 tests (100%)
+CDI Lite TCK :  775/775 tests (100%)
 CDI Full TCK :  not targeted yet — planning in CDI-FULL.md (future vauban-full module)
 ```
 
