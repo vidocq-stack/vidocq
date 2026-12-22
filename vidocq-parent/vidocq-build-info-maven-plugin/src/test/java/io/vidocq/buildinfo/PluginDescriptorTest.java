@@ -35,33 +35,49 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
- * The plugin descriptor is written by hand: it names the mojo and every parameter {@link BuildInfoMojo} declares, and
- * no other.
+ * The plugin descriptor is written by hand: it names each mojo and every parameter its class declares, and no other.
  */
 class PluginDescriptorTest {
 
     @Test
-    void theDescriptorNamesTheParametersOfTheMojo() throws Exception {
+    void theDescriptorNamesTheParametersOfTheBuildInfoMojo() throws Exception {
+        assertDescribes("build-info", BuildInfoMojo.class);
+    }
+
+    @Test
+    void theDescriptorNamesTheParametersOfTheApiScopeMojo() throws Exception {
+        assertDescribes("api-scope", ApiScopeMojo.class);
+    }
+
+    private static void assertDescribes(String goal, Class<?> mojo) throws Exception {
         Document descriptor;
-        try (InputStream in = getClass().getResourceAsStream("/META-INF/maven/plugin.xml")) {
+        try (InputStream in = PluginDescriptorTest.class.getResourceAsStream("/META-INF/maven/plugin.xml")) {
             assertNotNull(in, "META-INF/maven/plugin.xml");
             descriptor = DocumentBuilderFactory.newDefaultInstance().newDocumentBuilder().parse(in);
         }
-        assertEquals(BuildInfoMojo.class.getName(),
-                descriptor.getElementsByTagName("implementation").item(0).getTextContent());
-        Set<String> described = new TreeSet<>();
-        NodeList parameters = descriptor.getElementsByTagName("parameter");
-        for (int i = 0; i < parameters.getLength(); i++) {
-            described.add(((Element) parameters.item(i)).getElementsByTagName("name").item(0).getTextContent());
+        Element described = null;
+        NodeList mojos = descriptor.getElementsByTagName("mojo");
+        for (int i = 0; i < mojos.getLength(); i++) {
+            Element candidate = (Element) mojos.item(i);
+            if (goal.equals(candidate.getElementsByTagName("goal").item(0).getTextContent())) {
+                described = candidate;
+            }
+        }
+        assertNotNull(described, "the mojo " + goal);
+        assertEquals(mojo.getName(), described.getElementsByTagName("implementation").item(0).getTextContent());
+        Set<String> parameters = new TreeSet<>();
+        NodeList elements = described.getElementsByTagName("parameter");
+        for (int i = 0; i < elements.getLength(); i++) {
+            parameters.add(((Element) elements.item(i)).getElementsByTagName("name").item(0).getTextContent());
         }
         Set<String> declared = new TreeSet<>();
-        for (Field field : BuildInfoMojo.class.getDeclaredFields()) {
+        for (Field field : mojo.getDeclaredFields()) {
             boolean collaborator = field.getType() == GitStatus.class || field.getType() == GitCommitTime.class;
             if (!Modifier.isStatic(field.getModifiers()) && !collaborator) {
                 declared.add(field.getName());
             }
         }
 
-        assertEquals(declared, described);
+        assertEquals(declared, parameters);
     }
 }

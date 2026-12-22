@@ -15,7 +15,13 @@
     <name>Vidocq :: Build identity plugin</name>
     <description>Writes the build identity of a jar built with io.vidocq:vidocq-parent,
         META-INF/vidocq/build-info/&lt;artifactId&gt;.properties, read from .git as git reads it, in a linked worktree as
-        well (Vidocq/vidocq#713). Build tooling: it never ships in a brick.</description>
+        well (Vidocq/vidocq#713), and computes what its API compatibility gate compares (japicmp, Vidocq/vidocq#288).
+        Build tooling: it never ships in a brick.</description>
+
+    <properties>
+        <!-- A Maven plugin has no module descriptor and no API of its own to freeze. -->
+        <japicmp.skip>true</japicmp.skip>
+    </properties>
 
     <dependencies>
         <!-- Maven Plugin API (provided by Maven at runtime). Nothing else: the plugin is plain JDK code. -->
@@ -97,6 +103,10 @@
                 <executions>
                     <execution>
                         <id>vidocq-build-info</id>
+                        <phase>none</phase>
+                    </execution>
+                    <execution>
+                        <id>vidocq-api-scope</id>
                         <phase>none</phase>
                     </execution>
                 </executions>

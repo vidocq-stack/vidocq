@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
     How Eclipse's Maven integration (m2e: Eclipse, VS Code's Java extension) treats build-info, which
-    io.vidocq:vidocq-parent binds at initialize: it writes the identity of a Maven build, the IDE ignores it instead of
-    flagging it on every pom ("Plugin execution not covered by lifecycle configuration").
+    io.vidocq:vidocq-parent binds at initialize (it writes the identity of a Maven build), and api-scope, which its
+    quality profile binds at process-classes (it computes what the API compatibility gate compares): the IDE ignores them instead of
+    flagging them on every pom ("Plugin execution not covered by lifecycle configuration").
 -->
 <lifecycleMappingMetadata>
     <pluginExecutions>
@@ -10,6 +11,7 @@
             <pluginExecutionFilter>
                 <goals>
                     <goal>build-info</goal>
+                    <goal>api-scope</goal>
                 </goals>
             </pluginExecutionFilter>
             <action>

@@ -3,7 +3,7 @@
      parameters (PluginDescriptorTest). -->
 <plugin>
     <name>Vidocq :: Build identity plugin</name>
-    <description>Writes the build identity of a jar built with io.vidocq:vidocq-parent (Vidocq/vidocq#713)</description>
+    <description>Writes the build identity of a jar built with io.vidocq:vidocq-parent (Vidocq/vidocq#713) and computes the scope of its API compatibility gate (Vidocq/vidocq#288)</description>
     <groupId>io.vidocq</groupId>
     <artifactId>vidocq-build-info-maven-plugin</artifactId>
     <version>@project.version@</version>
@@ -40,6 +40,36 @@
                 <buildTime implementation="boolean" default-value="true"/>
                 <dirty implementation="boolean" default-value="true">${vidocq.build-info.dirty}</dirty>
                 <outputTimestamp implementation="java.lang.String" default-value="${project.build.outputTimestamp}"/>
+            </configuration>
+        </mojo>
+        <mojo>
+            <goal>api-scope</goal>
+            <description>Compute what the API compatibility gate (japicmp, Vidocq/vidocq#288) compares for this module and hand it to japicmp-maven-plugin through project properties: vidocq.japicmp.includes (the packages module-info.class exports to every module, those named internal left out), vidocq.japicmp.excludes (the reviewed japicmp-excludes.txt of the module), vidocq.japicmp.old-version-pattern (the latest release, or japicmp.baseline) and japicmp.skip (true when there is nothing to compare).</description>
+            <requiresDependencyResolution>none</requiresDependencyResolution>
+            <requiresDirectInvocation>false</requiresDirectInvocation>
+            <requiresProject>true</requiresProject>
+            <requiresOnline>false</requiresOnline>
+            <aggregator>false</aggregator>
+            <phase>process-classes</phase>
+            <implementation>io.vidocq.buildinfo.ApiScopeMojo</implementation>
+            <language>java</language>
+            <instantiationStrategy>per-lookup</instantiationStrategy>
+            <threadSafe>true</threadSafe>
+            <parameters>
+                <parameter><name>project</name><type>org.apache.maven.project.MavenProject</type><required>true</required><editable>false</editable><description>The Maven project</description></parameter>
+                <parameter><name>classesDirectory</name><type>java.io.File</type><required>true</required><editable>true</editable><description>The classes the module compiled, where module-info.class is</description></parameter>
+                <parameter><name>excludesFile</name><type>java.io.File</type><required>true</required><editable>true</editable><description>The reviewed exclusions of the module</description></parameter>
+                <parameter><name>skip</name><type>boolean</type><required>false</required><editable>true</editable><description>Compare nothing: japicmp itself skips with the same property</description></parameter>
+                <parameter><name>outOfScope</name><type>java.lang.String</type><required>false</required><editable>true</editable><description>The artifactIds outside the 1.x promise, separated by commas</description></parameter>
+                <parameter><name>baseline</name><type>java.lang.String</type><required>false</required><editable>true</editable><description>The version to compare with; empty, the latest release</description></parameter>
+            </parameters>
+            <configuration>
+                <project implementation="org.apache.maven.project.MavenProject" default-value="${project}"/>
+                <classesDirectory implementation="java.io.File" default-value="${project.build.outputDirectory}"/>
+                <excludesFile implementation="java.io.File" default-value="${project.basedir}/japicmp-excludes.txt"/>
+                <skip implementation="boolean" default-value="false">${japicmp.skip}</skip>
+                <outOfScope implementation="java.lang.String" default-value="">${japicmp.out-of-scope}</outOfScope>
+                <baseline implementation="java.lang.String" default-value="">${japicmp.baseline}</baseline>
             </configuration>
         </mojo>
     </mojos>
