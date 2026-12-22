@@ -1016,7 +1016,7 @@ The pools open in `beforeStart`, before the container, so that the extensions af
 [source,java]
 ----
 @Override
-public void beforeStart(VaubanContainerBuilder builder) {
+public void beforeStart(ContainerCustomizer container) {
     List<PoolView> opened = new ArrayList<>();
     if (poolConfig != null) {
         this.pool = MansartDataSource.of(poolConfig);
@@ -1359,7 +1359,7 @@ class PoolsLivePanelTest {
     /** Configures the extension and opens its pools, as Vidocq does before the container starts: publishes them. */
     private void boot(String... keysAndValues) {
         ext.configure(config(keysAndValues));
-        ext.beforeStart(new VaubanContainerBuilder());
+        ext.beforeStart(new VaubanCustomizer());
     }
 
     private RecordedSample sample() {

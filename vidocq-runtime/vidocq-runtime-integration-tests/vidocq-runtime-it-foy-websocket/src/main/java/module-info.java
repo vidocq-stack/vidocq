@@ -25,7 +25,6 @@ module io.vidocq.runtime.it.foywebsocket {
     requires io.vidocq.runtime.extensions.jakartaee.web.foy;
     requires io.vidocq.runtime.extensions.jakartaee.web.websocket;
     requires io.vidocq.chappe.api;
-    requires io.vidocq.vauban.api;
 
     // Foy creates the programmatic endpoint (EchoEndpoint extends Endpoint), a class no processor generates a
     // factory for, through its Class-File tier: a hidden class defined in this package. The package is open to Foy's

@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.extensions.microprofile.knock;
 
+import jakarta.enterprise.inject.spi.BeanManager;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.config.VidocqConfig;
@@ -31,6 +32,11 @@ import io.vidocq.vauban.core.container.VaubanContainer;
  * @param container the started container
  */
 record FakeExtensionContext(VaubanContainer container) implements ExtensionContext {
+
+    @Override
+    public BeanManager beanManager() {
+        return container.getBeanManager();
+    }
 
     @Override
     public VidocqConfiguration configuration() {

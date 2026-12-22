@@ -71,7 +71,7 @@ class MansartPoolExtensionTest {
         assertNull(ext.poolConfig(), "extension must stay idle without vidocq.pool.url");
 
         VaubanContainerBuilder builder = new VaubanContainerBuilder();
-        assertDoesNotThrow(() -> ext.beforeStart(builder));
+        assertDoesNotThrow(() -> ext.beforeStart(new VaubanCustomizer(builder)));
         assertNull(ext.pool(), "no pool must be opened when extension is idle");
     }
 
@@ -87,7 +87,7 @@ class MansartPoolExtensionTest {
         assertEquals(Duration.ofSeconds(5), cfg.acquireTimeout());
 
         VaubanContainerBuilder builder = new VaubanContainerBuilder();
-        ext.beforeStart(builder);
+        ext.beforeStart(new VaubanCustomizer(builder));
         assertNotNull(ext.pool(), "pool must be opened");
 
         // Round-trip a query through the registered DataSource to prove it actually works.
@@ -108,7 +108,7 @@ class MansartPoolExtensionTest {
         ext.configure(MapConfig.of(Map.of(
                 "vidocq.pool.url", "jdbc:h2:mem:vid-pool-factory-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1")));
         VaubanContainerBuilder builder = new VaubanContainerBuilder();
-        ext.beforeStart(builder);
+        ext.beforeStart(new VaubanCustomizer(builder));
 
         Object factory = registeredFactory(builder, MansartPoolHolder.class);
         assertNotNull(factory, "a factory is registered for MansartPoolHolder");
@@ -251,7 +251,7 @@ class MansartPoolExtensionTest {
         ext.configure(MapConfig.of(Map.of(
                 "vidocq.pool.url", "jdbc:h2:mem:vid-pool-stop-" + UUID.randomUUID()
         )));
-        ext.beforeStart(new VaubanContainerBuilder());
+        ext.beforeStart(new VaubanCustomizer());
         assertNotNull(ext.pool());
         ext.onStop();
         assertNull(ext.pool(), "pool reference cleared after stop");
@@ -274,7 +274,7 @@ class MansartPoolExtensionTest {
         assertEquals(5, ext.namedConfigs().get("analytics").maxSize(), "per-name suffix honoured");
         assertNotNull(ext.poolConfig(), "@Default pool still configured alongside named pools");
 
-        ext.beforeStart(new VaubanContainerBuilder());
+        ext.beforeStart(new VaubanCustomizer());
 
         DataSource analytics = NamedDataSourceRegistry.require("analytics");
         DataSource audit     = NamedDataSourceRegistry.require("audit");

@@ -30,7 +30,6 @@ import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.devconsole.Chart;
 import io.vidocq.runtime.spi.devconsole.Series;
 import io.vidocq.runtime.spi.devconsole.Unit;
-import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -98,7 +97,7 @@ class PoolsLivePanelTest {
     /** Configures the extension and opens its pools, as Vidocq does before the container starts: publishes them. */
     private void boot(String... keysAndValues) {
         ext.configure(config(keysAndValues));
-        ext.beforeStart(new VaubanContainerBuilder());
+        ext.beforeStart(new VaubanCustomizer());
     }
 
     private RecordedSample sample() {

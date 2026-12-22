@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.extensions.microprofile.humboldt;
 
+import io.vidocq.runtime.spi.ContainerCustomizer;
 import io.opentelemetry.api.GlobalOpenTelemetry;
 import io.opentelemetry.api.OpenTelemetry;
 import io.vidocq.humboldt.otel.interop.OtelSpiAutoConfiguration;
@@ -29,7 +30,6 @@ import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.Suspendable;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.VidocqExtension;
-import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
@@ -98,7 +98,7 @@ public final class HumboldtExtension implements VidocqExtension, Suspendable {
     }
 
     @Override
-    public void beforeStart(VaubanContainerBuilder builder) {
+    public void beforeStart(ContainerCustomizer container) {
         if (disabled) {
             LOG.log(Level.INFO,
                     "Humboldt disabled via MP_TELEMETRY_SDK_DISABLED=true - "
@@ -111,7 +111,7 @@ public final class HumboldtExtension implements VidocqExtension, Suspendable {
         // does), which requires the container to be up.
         // A bean of the runtime, created by a plain constructor call: the extensions the build froze stay frozen
         // whether the SDK is enabled or not (Vidocq/vauban#288).
-        builder.addHostBean(HumboldtHolder.class, HumboldtHolder::new);
+        container.addHostBean(HumboldtHolder.class, HumboldtHolder::new);
     }
 
     @Override

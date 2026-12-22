@@ -15,17 +15,17 @@
     <description>Extension SPI for Vidocq server</description>
 
     <dependencies>
+        <!-- The CDI API, and nothing of the container: the module requires it transitively, so an extension
+             written against this SPI alone compiles (Vidocq/vidocq#1175). -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
-            <artifactId>vauban-core</artifactId>
+            <groupId>jakarta.enterprise</groupId>
+            <artifactId>jakarta.enterprise.cdi-api</artifactId>
         </dependency>
-
-        <!-- vauban-core requires io.vidocq.vauban.classloader.spi but declares it optional:
-             the tests run on the module path, where it must be present. -->
+        <!-- Vauban's public API, re-exported: the classes Vauban generates for the beans of an extension or of an
+             application implement its types, and the module reads it through its extensions (Vidocq/vidocq#1175). -->
         <dependency>
             <groupId>io.vidocq.vauban</groupId>
-            <artifactId>vauban-classloader-spi</artifactId>
-            <scope>test</scope>
+            <artifactId>vauban-api</artifactId>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>

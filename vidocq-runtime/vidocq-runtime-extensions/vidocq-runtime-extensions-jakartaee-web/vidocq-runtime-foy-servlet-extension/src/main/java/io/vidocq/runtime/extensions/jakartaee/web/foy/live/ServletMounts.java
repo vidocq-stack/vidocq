@@ -24,7 +24,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 
 /**
- * The servlet deployments of each live boot, keyed by the boot's container, for the {@code servlet}
+ * The servlet deployments of each live boot, keyed by the boot's bean manager, for the {@code servlet}
  * live panel of the {@code -dev} companion. Two live boots (parallel tests, a reload that starts the
  * new boot before stopping the old) never see each other's; the extension forgets a boot when it stops.
  */

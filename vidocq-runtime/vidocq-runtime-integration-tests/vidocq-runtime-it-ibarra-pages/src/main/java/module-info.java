@@ -23,7 +23,6 @@ module io.vidocq.runtime.it.ibarrapages {
     requires io.vidocq.runtime.extensions.jakartaee.web.ibarra;
     // Read by the generated servlet factory and bean provider.
     requires io.vidocq.foy.api;
-    requires io.vidocq.vauban.api;
 
     // The test boots the runtime without the application layer that `Vidocq.run` creates, so the module
     // declares the servlet factory and the bean provider itself; vidocq:generate adds the page index.

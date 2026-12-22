@@ -37,7 +37,7 @@ class HumboldtHolderFactoryTest {
     @Test
     void theHolderIsCreatedByItsFactoryNotByReflection() throws Exception {
         VaubanContainerBuilder builder = new VaubanContainerBuilder();
-        new HumboldtExtension().beforeStart(builder);
+        new HumboldtExtension().beforeStart(new VaubanCustomizer(builder));
 
         Object factory = registeredFactory(builder, HumboldtHolder.class);
         assertNotNull(factory, "a factory is registered for HumboldtHolder");

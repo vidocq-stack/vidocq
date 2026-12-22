@@ -59,7 +59,7 @@ application's parent):
 
 Extensions implement `io.vidocq.runtime.spi.VidocqExtension`, registered via
 `provides VidocqExtension with …` in `module-info.java` (or `META-INF/services`). Lifecycle:
-`configure` → `beforeStart` (enrich `VaubanContainerBuilder`) → `onStart` (container ready) →
+`configure` → `beforeStart` (its own beans, through `ContainerCustomizer`) → `onStart` (container ready) →
 `onStop` (reverse priority order). `priority()` orders extensions.
 
 An extension whose section of the startup report should be live in the dev console splits that live half —
@@ -201,7 +201,7 @@ application once and records what they did; the packaged application loads that 
 - add annotations, never remove them; carry data in parameters, never in fields of the extension;
 - ask `ExtensionPhase.isBuildTime()` only as a last resort, in a class of its own: an extension that asks runs again
   at each start (Heisenberg's `InterceptorPriorityExtension`);
-- the brick's Vidocq runtime extension adds its own beans with `VaubanContainerBuilder.addHostBean`, never
+- the brick's Vidocq runtime extension adds its own beans with `ContainerCustomizer.addHostBean`, never
   `addBeanClass`, and its `-codegen` bundle brings the brick's CDI jar to the processor path;
 - list in `@io.vidocq.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
   normal scope (`@ApplicationScoped`, `@TransactionScoped`, ...). Vauban generates client proxies at build from the

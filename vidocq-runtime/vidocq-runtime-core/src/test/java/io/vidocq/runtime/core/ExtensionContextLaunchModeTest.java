@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.core;
 
-import io.vidocq.vauban.core.container.VaubanContainer;
+import jakarta.enterprise.inject.spi.BeanManager;
 import io.vidocq.runtime.core.banner.LaunchModeResolver;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.VidocqConfiguration;
@@ -59,7 +59,7 @@ class ExtensionContextLaunchModeTest {
         // an extension's test double implements the three original methods only
         ExtensionContext context = new ExtensionContext() {
             @Override
-            public VaubanContainer container() {
+            public BeanManager beanManager() {
                 return null;
             }
 

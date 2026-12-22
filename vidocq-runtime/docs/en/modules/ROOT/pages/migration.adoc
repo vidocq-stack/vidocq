@@ -625,6 +625,61 @@ coordinates, and no relocation points from them to the new ones: an application 
 
 See xref:modules/vidocq-runtime-extensions.adoc#repackaged[Third-party jars made Java modules].
 
+[#spi-without-vauban]
+== The extension SPI no longer names Vauban
+
+From 1.0.0 `vidocq-runtime-spi` names no type of the container (Vidocq/vidocq#1175): the container Vidocq
+starts is an implementation detail, outside the compatibility promise of the 1.x SPI. Up to 0.5.0 the SPI re-exported
+`io.vidocq.vauban.core`, so every extension, and every application that required one, read the container's
+implementation. It now re-exports the Jakarta CDI API and Vauban's public API, `io.vidocq.vauban.api`, which the
+classes Vauban generates for the beans implement: an application still requires its extensions only. This is not binary compatible for an extension: it compiles again with the changes
+below.
+
+[cols="1,1"]
+|===
+| Up to 0.5.0 | From 1.0.0
+
+| `beforeStart(VaubanContainerBuilder builder)`
+| `beforeStart(ContainerCustomizer container)`
+
+| `builder.addHostBean(type, factory)`, with a Vauban `BeanFactory`
+| `container.addHostBean(type, supplier)`, with a `java.util.function.Supplier`: a constructor reference such as
+`Holder::new` stays as it is
+
+| `builder.addSyntheticArchiveClass(type)`
+| `container.addSyntheticArchiveClass(type)`
+
+| any other method of the builder
+| `container.engine(VaubanContainerBuilder.class).orElseThrow()`, and `requires io.vidocq.vauban.core` in the
+extension's `module-info.java`
+
+| `context.container().getBeanManager()`
+| `context.beanManager()`
+
+| `context.container().select(type)`
+| `context.beanManager().createInstance().select(type).get()`
+
+| `context.container()`, to hand the container to an engine adapter or read its bean model
+| `context.engine(VaubanContainer.class).orElseThrow()`, and `requires io.vidocq.vauban.core`
+
+| a test double of `ExtensionContext` implements `container()`
+| it implements `beanManager()`, which is abstract now; `engine(Class)` answers empty unless it overrides it
+|===
+
+A module that asks `engine(Class)` for a Vauban type declares `requires io.vidocq.vauban.core` itself, never
+`requires transitive`: its application must not read the container through it. The types it gets that way change
+with Vauban, and the API compatibility checks of the 1.x line leave `vauban-core` out
+(xref:modules/vidocq-runtime-spi.adoc#reaching-the-container[Reaching the container]).
+
+*An application requires its extensions, and no Vauban module, for the classes Vauban generates for its beans.* The
+extensions that give `io.vidocq.vauban.api` give it as before, now through the SPI; `vidocq create` and
+`vidocq doctor --fix` still write `requires io.vidocq.vauban.api` for an application whose extensions do not give it.
+
+*A module that read Vauban only through the SPI* requires it itself. That is the case of a module whose beans have
+interceptors: the class Vauban generates for such a bean, `<Bean>$$Intercepted`, calls the container's interceptor
+manager, so the module declares `requires io.vidocq.vauban.core`, as the examples of the runtime do. The compiler
+names it when it is missing: `package io.vidocq.vauban.core.interceptor is not visible`.
+
 == Next steps
 
 * xref:getting-started.adoc[Getting started]

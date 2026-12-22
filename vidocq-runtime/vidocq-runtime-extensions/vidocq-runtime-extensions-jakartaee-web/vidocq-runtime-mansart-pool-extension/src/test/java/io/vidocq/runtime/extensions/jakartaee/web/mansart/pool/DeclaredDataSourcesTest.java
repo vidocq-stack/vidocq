@@ -20,7 +20,6 @@
 package io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
 
 import io.vidocq.runtime.spi.config.VidocqConfig;
-import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -104,7 +103,7 @@ class DeclaredDataSourcesTest {
 
         assertEquals(Set.of("audit"), extension.namedConfigs().keySet());
         assertEquals(3, extension.namedConfigs().get("audit").maxSize());
-        extension.beforeStart(new VaubanContainerBuilder());
+        extension.beforeStart(new VaubanCustomizer());
         assertAnswers("audit");
     }
 
@@ -140,7 +139,7 @@ class DeclaredDataSourcesTest {
         declare(application, "audit");
         var variables = new HashMap<>(Map.of("VIDOCQ_POOL_AUDIT_URL", "jdbc:h2:mem:declared-before"));
         extension.configure(new Environment(variables));
-        extension.beforeStart(new VaubanContainerBuilder());
+        extension.beforeStart(new VaubanCustomizer());
         extension.suspend();
         variables.put("VIDOCQ_POOL_AUDIT_URL", "jdbc:h2:mem:declared-after");
         extension.resume();

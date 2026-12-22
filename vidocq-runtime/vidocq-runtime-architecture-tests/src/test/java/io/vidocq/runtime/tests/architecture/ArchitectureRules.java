@@ -53,10 +53,13 @@ final class ArchitectureRules {
     private static final String CORE = "io.vidocq.runtime.core..";
     private static final String EXTENSIONS = "io.vidocq.runtime.extensions..";
 
-    /** Module descriptor of vidocq-runtime-spi: it requires Vauban's core transitively, and CDI through it. */
+    /**
+     * Module descriptor of vidocq-runtime-spi: the Jakarta CDI API and the SPI's own types, never the container Vidocq
+     * starts, which stays an implementation detail (Vidocq/vidocq#1175).
+     */
     static final ArchRule SPI_DEPENDENCIES = VidocqArchRules.dependOnlyOn(
             new String[] {SPI},
-            Packages.of(Jdk.RUNTIME, "io.vidocq.vauban..", "jakarta.enterprise..", "jakarta.inject..", SPI),
+            Packages.of(Jdk.RUNTIME, "jakarta.enterprise..", "jakarta.inject..", SPI),
             "module-info.java of vidocq-runtime-spi; CLAUDE.md, zero runtime dependency");
 
     /**

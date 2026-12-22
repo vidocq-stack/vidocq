@@ -22,10 +22,13 @@ List indexed from the existing sources:
 | Type | Role
 
 | `VidocqExtension`
-| The extension point — lifecycle interface with `name()`, `priority()` (lower runs first, default 1000), `configure(VidocqConfig)`, `beforeStart(VaubanContainerBuilder)`, `onStart(ExtensionContext)`, `onStop()` and `configKeys()`. Discovered via `ServiceLoader`.
+| The extension point — lifecycle interface with `name()`, `priority()` (lower runs first, default 1000), `configure(VidocqConfig)`, `beforeStart(ContainerCustomizer)`, `onStart(ExtensionContext)`, `onStop()` and `configKeys()`. Discovered via `ServiceLoader`.
+
+| `ContainerCustomizer`
+| Handed to `beforeStart` — what the extension adds to the container before it starts: `addHostBean(type, supplier)`, `addSyntheticArchiveClass(type)`, and the container's own builder through `engine(Class)` (<<reaching-the-container>>).
 
 | `ExtensionContext`
-| Handed to `onStart` — `container()` (Vauban), `beanManager()`, `config()`, `launchMode()`(<<launch-mode-api>>), `startupReport()`(<<startup-report-view>>), `suspendables()`(<<suspendable>>).
+| Handed to `onStart` — `beanManager()`, `engine(Class)`(<<reaching-the-container>>), `config()`, `launchMode()`(<<launch-mode-api>>), `startupReport()`(<<startup-report-view>>), `suspendables()`(<<suspendable>>).
 
 | `Suspendable`
 |Implemented by an extension that holds what a process snapshot cannot: `suspend()` before a CRaC checkpoint, `resume()` after the restore (<<suspendable>>).
@@ -99,7 +102,7 @@ public class GreetingExtension implements VidocqExtension {
     @Override
     public void onStart(ExtensionContext ctx) {
         // the CDI container is up — resolve beans, mount handlers
-        Greeter greeter = ctx.container().select(Greeter.class);
+        Greeter greeter = ctx.beanManager().createInstance().select(Greeter.class).get();
         greeter.setPrefix(prefix);
     }
 
@@ -123,6 +126,20 @@ module com.example.greeting {
 ----
 
 That is all. At startup the runtime's `ExtensionLoader` discovers the `provides` directive through `java.util.ServiceLoader`, sorts all extensions by ascending `priority()`, and `VidocqBootstrap` drives the lifecycle: `configure` → `beforeStart` → `onStart`, then `onStop` in reverse order at shutdown.
+
+[#reaching-the-container]
+== Reaching the container
+
+The SPI names no type of the container Vidocq starts (Vidocq/vidocq#1175): `io.vidocq.runtime.spi` re-exports the Jakarta CDI API and Vauban's public API, `io.vidocq.vauban.api`, which the classes Vauban generates for the beans implement, and never `io.vidocq.vauban.core`. An extension, and the application that requires it, read the container only when they say so. An extension works with three things:
+
+* the CDI `BeanManager` of the started container, `ExtensionContext.beanManager()`, for every lookup: `beanManager.createInstance().select(type).get()`;
+* in `beforeStart`, the `ContainerCustomizer`: `addHostBean(type, supplier)` adds a bean of the runtime, a holder the extension fills before the start, which leaves the build's record of frozen extensions valid (never `addBeanClass`, xref:internals.adoc#frozen-bce[build compatible extensions work at build only]); `addSyntheticArchiveClass(type)` makes a class without a bean defining annotation a bean, as `SeContainerInitializer.addBeanClasses` does;
+* the container itself, for what the CDI API does not give, handing the container to an engine adapter (`cassini-cdi-vauban`) or reading its bean model (the dev console): `context.engine(VaubanContainer.class)` in `onStart`, `container.engine(VaubanContainerBuilder.class)` in `beforeStart`. Both answer an `Optional`, empty for a context without a container, a test double for instance.
+
+[WARNING]
+====
+The types `engine(Class)` answers belong to `io.vidocq.vauban.core`, which is outside the SPI and outside its 1.x compatibility promise: they change with Vauban. A module that asks for them declares `requires io.vidocq.vauban.core` itself, and never `requires transitive`, so that its application does not read Vauban through it (`ExtensionReExportsTest` checks it).
+====
 
 [#configuration-spi]
 == Reading the configuration, adding a source

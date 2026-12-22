@@ -29,7 +29,6 @@ module io.vidocq.runtime.it.noether {
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
     requires io.vidocq.runtime.extensions.jakartaee.web.naming;
     requires java.naming;
-    requires io.vidocq.vauban.api;
     // the generated $$Intercepted classes call the container's InterceptorManager (Vidocq/vidocq#1175)
     requires io.vidocq.vauban.core;
 

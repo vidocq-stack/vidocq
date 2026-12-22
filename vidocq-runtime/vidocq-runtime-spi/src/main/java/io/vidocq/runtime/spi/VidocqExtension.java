@@ -20,7 +20,6 @@
 package io.vidocq.runtime.spi;
 
 import io.vidocq.runtime.spi.config.VidocqConfig;
-import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 
 /**
  * Vidocq's main extension point.
@@ -30,7 +29,7 @@ import io.vidocq.vauban.core.container.VaubanContainerBuilder;
  * from the server:
  * <ol>
  *   <li>{@link #configure} — configuration before CDI boot</li>
- *   <li>{@link #beforeStart} — enrichment of the container builder</li>
+ *   <li>{@link #beforeStart} — what the extension adds to the container before it starts</li>
  *   <li>{@link #onStart} — the CDI container is ready</li>
  *   <li>{@link #onStop} — server shutdown (reverse order)</li>
  * </ol>
@@ -69,9 +68,11 @@ public interface VidocqExtension {
     default void configure(VidocqConfiguration config) {}
 
     /**
-     * Pre-start phase: enrich the {@link VaubanContainerBuilder}.
+     * Pre-start phase: add the extension's own beans to the container, through {@code container}.
+     *
+     * @param container what an extension adds to the container before it starts
      */
-    default void beforeStart(VaubanContainerBuilder builder) {}
+    default void beforeStart(ContainerCustomizer container) {}
 
     /**
      * Start phase: the CDI container is initialized.

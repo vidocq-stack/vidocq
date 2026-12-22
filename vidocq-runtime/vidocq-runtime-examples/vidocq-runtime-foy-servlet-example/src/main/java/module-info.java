@@ -26,7 +26,6 @@ module io.vidocq.runtime.examples.servlet {
     requires io.vidocq.runtime.extensions.jakartaee.web.foy;
     // JSP pages: vidocq:generate compiles them into this module, which reads what they use.
     requires io.vidocq.runtime.extensions.jakartaee.web.ibarra;
-    requires io.vidocq.vauban.api;
 
     // No exports, no opens, no hand-written provides: the processors write
     // META-INF/services files and the Vauban application layer promotes them to

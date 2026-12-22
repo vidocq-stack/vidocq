@@ -20,7 +20,6 @@
 package io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
 
 import io.vidocq.runtime.spi.Suspendable;
-import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -57,7 +56,7 @@ class MansartPoolSuspendTest {
         ext.configure(new TestContexts.MapConfig(Map.of(
                 "vidocq.pool.url", h2("default"), "vidocq.pool.username", "sa",
                 "vidocq.pool.audit.url", h2("audit"), "vidocq.pool.audit.username", "sa")));
-        ext.beforeStart(new VaubanContainerBuilder());
+        ext.beforeStart(new VaubanCustomizer());
     }
 
     @Test
@@ -113,7 +112,7 @@ class MansartPoolSuspendTest {
                 "vidocq.pool.url", h2("before"), "vidocq.pool.username", "sa",
                 "vidocq.pool.audit.url", h2("audit-before"), "vidocq.pool.audit.username", "sa"));
         ext.configure(new TestContexts.MapConfig(settings));
-        ext.beforeStart(new VaubanContainerBuilder());
+        ext.beforeStart(new VaubanCustomizer());
         var urlBefore = ext.poolConfig().jdbcUrl();
 
         ext.suspend();

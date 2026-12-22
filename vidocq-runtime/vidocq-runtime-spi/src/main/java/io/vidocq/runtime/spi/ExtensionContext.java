@@ -19,7 +19,6 @@
  */
 package io.vidocq.runtime.spi;
 
-import io.vidocq.vauban.core.container.VaubanContainer;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.report.LaunchMode;
 import io.vidocq.runtime.spi.report.StartupReportView;
@@ -37,9 +36,28 @@ import java.util.function.Supplier;
 public interface ExtensionContext {
 
     /**
-     * The initialized Vauban CDI container.
+     * The {@link BeanManager} of the started container: what an extension reads the beans of the application with.
+     *
+     * @return the bean manager, never {@code null} in the context Vidocq passes to {@link VidocqExtension#onStart}
      */
-    VaubanContainer container();
+    BeanManager beanManager();
+
+    /**
+     * The container that Vidocq started, for an extension that must reach the container itself, to hand it to an
+     * engine adapter for instance.
+     *
+     * <p>Vidocq starts Vauban: {@code engine(io.vidocq.vauban.core.container.VaubanContainer.class)} answers it. That
+     * type is not part of this SPI, and its compatibility is the container's: a module that asks for it requires
+     * {@code io.vidocq.vauban.core} itself (Vidocq/vidocq#1175). This default answers empty, for contexts that have
+     * no container, such as a test double.
+     *
+     * @param type the type of the container asked for
+     * @param <E>  that type
+     * @return the container, or empty when it is not a {@code type}
+     */
+    default <E> Optional<E> engine(Class<E> type) {
+        return Optional.empty();
+    }
 
     /**
      * The configuration of the application, in its form before 0.6.0.
@@ -67,13 +85,6 @@ public interface ExtensionContext {
      * The configuration of the application: MicroProfile Config's, read without depending on MicroProfile.
      */
     VidocqConfig config();
-
-    /**
-     * Shortcut to the CDI {@link BeanManager}.
-     */
-    default BeanManager beanManager() {
-        return container().getBeanManager();
-    }
 
     /**
      * How this JVM was launched, as Vidocq resolved it for this boot: what an extension reads to

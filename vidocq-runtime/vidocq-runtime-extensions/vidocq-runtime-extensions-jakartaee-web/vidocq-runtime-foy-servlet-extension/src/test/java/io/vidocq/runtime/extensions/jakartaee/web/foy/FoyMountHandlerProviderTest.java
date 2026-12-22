@@ -25,7 +25,6 @@ import io.vidocq.runtime.spi.DevHandover;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.config.VidocqConfig;
-import io.vidocq.vauban.core.container.VaubanContainer;
 import jakarta.enterprise.inject.spi.BeanManager;
 import io.vidocq.runtime.extensions.jakartaee.web.foy.fixture.LifecycleListener;
 import org.junit.jupiter.api.AfterEach;
@@ -135,10 +134,6 @@ class FoyMountHandlerProviderTest {
     /** The context of a boot of the reload loop, without a container, as the other fakes of the runtime. */
     private static ExtensionContext contextHanding(DevHandover handover) {
         return new ExtensionContext() {
-            @Override
-            public VaubanContainer container() {
-                return null;
-            }
 
             @Override
             public BeanManager beanManager() {

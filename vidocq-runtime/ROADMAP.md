@@ -136,7 +136,8 @@ door open to CDI 5 later, with the Jakarta EE 12 Web Profile.
   schedule, on the CycloneDX SBOMs of the released versions (#270), so a CVE published after a
   release is caught between releases; Trivy on the `jlink` and Docker images; ArchUnit for the
   ecosystem's own rules (no reflection in the cores, zero dependency, layering, virtual threads;
-  #289); japicmp for the API compatibility the 1.x line promises (#288). Nightly: Infer/RacerD for
+  #289); japicmp for the API compatibility the 1.x line promises (#288), without `vauban-core`, which
+  the extension SPI no longer names (#1175). Nightly: Infer/RacerD for
   data races on Chappe and Foy, OWASP ZAP against the reference deployment. **Nothing blocks a
   pull request yet**: every analysis starts in report mode (decided 2026-10-20) while the rules
   are calibrated and the existing findings cleaned up (#285, bugs and security hotspots first, in

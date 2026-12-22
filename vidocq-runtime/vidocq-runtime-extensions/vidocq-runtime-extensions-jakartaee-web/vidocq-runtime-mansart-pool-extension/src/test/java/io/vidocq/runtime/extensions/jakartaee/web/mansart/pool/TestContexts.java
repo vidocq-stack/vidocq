@@ -25,7 +25,6 @@ import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.report.LaunchMode;
 import io.vidocq.runtime.spi.report.StartupReportContext;
 import io.vidocq.runtime.spi.report.Verbosity;
-import io.vidocq.vauban.core.container.VaubanContainer;
 import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.inject.Named;
 
@@ -134,11 +133,6 @@ final class TestContexts {
         /** The names the bean manager was asked for, in order. */
         List<String> asked() {
             return List.copyOf(asked);
-        }
-
-        @Override
-        public VaubanContainer container() {
-            throw new UnsupportedOperationException("no container in this test");
         }
 
         @Override

@@ -22,5 +22,4 @@ module acme.servlet {
     requires io.vidocq.runtime.extensions.jakartaee.web.foy;
     // Read by the code the Servlet codegen bundle generates: the $$FoyComponent factories.
     requires io.vidocq.foy.api;
-    requires io.vidocq.vauban.api;
 }

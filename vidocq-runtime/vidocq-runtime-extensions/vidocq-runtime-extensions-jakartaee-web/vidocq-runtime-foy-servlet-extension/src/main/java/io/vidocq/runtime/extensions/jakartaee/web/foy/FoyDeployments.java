@@ -48,7 +48,7 @@ import java.util.function.IntSupplier;
  * Deploys the application with Foy and keeps the live deployments of one boot: the startup report
  * reads them, {@link FoyExtension#onStop()} closes them (an in-JVM hot reload then starts from a
  * fresh deployment on the new class loader). The extension and the declarative mounts of a boot
- * share one instance, found by {@link #forBoot} with the boot's container: two live boots (parallel
+ * share one instance, found by {@link #forBoot} with the boot's bean manager: two live boots (parallel
  * tests, a reload that starts the new boot before stopping the old) never see each other's.
  */
 final class FoyDeployments {
@@ -60,7 +60,7 @@ final class FoyDeployments {
     private static final System.Logger LOG = System.getLogger(FoyDeployments.class.getName());
 
     private final List<Live> live = new ArrayList<>();
-    /** The boot's container, under which the mounts are published for the dev panel; null in tests. */
+    /** The boot's bean manager, under which the mounts are published for the dev panel; null in tests. */
     private final Object boot;
 
     FoyDeployments() {

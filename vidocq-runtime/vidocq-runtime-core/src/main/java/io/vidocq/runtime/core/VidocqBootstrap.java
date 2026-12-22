@@ -39,6 +39,7 @@ import io.vidocq.runtime.core.report.StartupContributors;
 import io.vidocq.runtime.core.report.StartupRecorder;
 import io.vidocq.runtime.core.report.StartupReport;
 import io.vidocq.runtime.core.report.VerbosityResolver;
+import io.vidocq.runtime.spi.ContainerCustomizer;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.config.StartProperties;
 import io.vidocq.runtime.spi.VidocqConfiguration;
@@ -75,7 +76,7 @@ import java.util.function.Predicate;
  *   <li>Loading configuration</li>
  *   <li>Discovery of extensions (ServiceLoader, sorted by priority)</li>
  *   <li>{@code extension.configure(config)}</li>
- *   <li>Creation of the {@link VaubanContainerBuilder}, {@code extension.beforeStart(builder)}</li>
+ *   <li>Creation of the {@link VaubanContainerBuilder}, {@code extension.beforeStart(customizer)}</li>
  *   <li>Build the {@link VaubanContainer} (CDI boot)</li>
  *   <li>{@code extension.onStart(context)}</li>
  *   <li>The audit of the configuration keys, then the startup report and its contributors</li>
@@ -519,10 +520,11 @@ public final class VidocqBootstrap {
         recorder.end();
 
         recorder.begin("beforeStart");
+        ContainerCustomizer customizer = new VaubanContainerCustomizer(builder);
         for (VidocqExtension ext : extensions) {
             recorder.step("beforeStart " + nameOf(ext));
             beforeStartCalled++;
-            ext.beforeStart(builder);
+            ext.beforeStart(customizer);
         }
         recorder.end();
 

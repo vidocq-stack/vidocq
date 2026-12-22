@@ -20,7 +20,7 @@
 package io.vidocq.runtime.spi;
 
 import io.vidocq.runtime.spi.config.VidocqConfig;
-import io.vidocq.vauban.core.container.VaubanContainer;
+import jakarta.enterprise.inject.spi.BeanManager;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
@@ -31,9 +31,19 @@ class ExtensionContextTest {
 
     @Test
     void aContextWithoutAReloadLoopHandsNothingOver() {
-        ExtensionContext context = new ExtensionContext() {
+        assertEquals(Optional.empty(), minimal().devHandover());
+    }
+
+    /** A context that does not know the container, a test double for one, answers no engine (Vidocq/vidocq#1175). */
+    @Test
+    void aContextWithoutAContainerAnswersNoEngine() {
+        assertEquals(Optional.empty(), minimal().engine(Object.class));
+    }
+
+    private static ExtensionContext minimal() {
+        return new ExtensionContext() {
             @Override
-            public VaubanContainer container() {
+            public BeanManager beanManager() {
                 return null;
             }
 
@@ -47,7 +57,5 @@ class ExtensionContextTest {
                 return null;
             }
         };
-
-        assertEquals(Optional.empty(), context.devHandover());
     }
 }

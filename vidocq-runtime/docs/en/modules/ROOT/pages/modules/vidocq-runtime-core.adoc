@@ -20,7 +20,7 @@
 * Run the lifecycle in order (`VidocqBootstrap`):
 
 . **configure** — each extension reads its keys: `ext.configure(configuration)`.
-. **beforeStart** — create the `VaubanContainerBuilder` (bean index from `META-INF/vauban-beans.list`, no classpath scanning) and let each extension enrich it: `ext.beforeStart(builder)`. The Mansart pool extension opens its JDBC pools here, so that the extensions after it and the container find them open.
+. **beforeStart** — create the `VaubanContainerBuilder` (bean index from `META-INF/vauban-beans.list`, no classpath scanning) and let each extension add to it through the SPI's `ContainerCustomizer`: `ext.beforeStart(customizer)`. The Mansart pool extension opens its JDBC pools here, so that the extensions after it and the container find them open.
 . **CDI start** — `builder.build()` boots xref:vauban::index.adoc[Vauban].
 . **onStart** — each extension receives the `ExtensionContext` (container, bean manager, config): Cassini mounts the REST routes, and the Chappe extension opens the HTTP listeners last.
 

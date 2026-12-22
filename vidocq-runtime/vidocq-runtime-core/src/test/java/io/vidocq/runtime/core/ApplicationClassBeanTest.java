@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.core;
 
+import io.vidocq.runtime.spi.ContainerCustomizer;
 import io.vidocq.runtime.spi.VidocqApp;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.vauban.core.container.VaubanContainerBuilder;
@@ -162,7 +163,8 @@ class ApplicationClassBeanTest {
                     }
 
                     @Override
-                    public void beforeStart(VaubanContainerBuilder builder) {
+                    public void beforeStart(ContainerCustomizer container) {
+                        VaubanContainerBuilder builder = container.engine(VaubanContainerBuilder.class).orElseThrow();
                         builder.addComponentProvider(new _VaubanComponents())
                                 .addBeanClass(ApplicationCollaborator.class);
                         for (Class<?> applicationClass : applicationClasses) {

@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.core;
 
+import io.vidocq.runtime.spi.ContainerCustomizer;
 import io.vidocq.runtime.core.report.ContributorFixtures;
 import io.vidocq.runtime.core.report.Section;
 import io.vidocq.runtime.core.report.StartupReport;
@@ -28,7 +29,6 @@ import io.vidocq.runtime.spi.report.StartupReportContext;
 import io.vidocq.runtime.spi.report.StartupReportContributor;
 import io.vidocq.runtime.spi.report.StartupReportSection;
 import io.vidocq.runtime.spi.report.Verbosity;
-import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 import jakarta.enterprise.inject.spi.BeanManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -230,11 +230,11 @@ class StartupReportContributorBootTest {
                 seen.put("bean manager", context.lookup(BeanManager.class).isPresent());
             }) {
                 @Override
-                public void beforeStart(VaubanContainerBuilder builder) {
-                    builder.addSyntheticArchiveClass(counted);
+                public void beforeStart(ContainerCustomizer container) {
+                    container.addSyntheticArchiveClass(counted);
                     for (String bean : List.of(ProbeBeans.SHARED_ONE, ProbeBeans.SHARED_TWO, ProbeBeans.EXPLODING)) {
                         try {
-                            builder.addSyntheticArchiveClass(beans.loadClass(bean));
+                            container.addSyntheticArchiveClass(beans.loadClass(bean));
                         } catch (ClassNotFoundException e) {
                             throw new IllegalStateException(e);
                         }

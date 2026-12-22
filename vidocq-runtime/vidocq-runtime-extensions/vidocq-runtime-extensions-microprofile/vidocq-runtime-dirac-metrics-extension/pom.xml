@@ -129,6 +129,18 @@
                     </dependency>
                 </dependencies>
             </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!--
+                        DiracMetricsExtensionTest starts a Vauban container, which the module itself never names: the
+                        runtime SPI no longer makes it readable (Vidocq/vidocq#1175), so the test reads it. @{argLine}
+                        keeps the JaCoCo agent of the quality profile (vidocq-parent).
+                    -->
+                    <argLine>@{argLine} --add-reads io.vidocq.runtime.extensions.microprofile.dirac=io.vidocq.vauban.core</argLine>
+                </configuration>
+            </plugin>
         </plugins>
     </build>
 </project>

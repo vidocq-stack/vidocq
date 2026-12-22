@@ -111,7 +111,7 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
 
     @Override
     public Handler create(MountConfig cfg) {
-        VaubanContainer container = cfg.extensionContext().container();
+        VaubanContainer container = CassiniExtension.container(cfg.extensionContext());
         BeanProvider base = new VaubanBeanProvider(container);
 
         List<String> include = cfg.properties("include-packages", String.class);
@@ -149,7 +149,7 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
         boolean stripPrefix = cfg.property("strip-prefix", Boolean.class, true);
         RestMounts.register(RestMount.of(cfg.name(), cfg.listener(), cfg.prefix(), stripPrefix,
                 beanProvider.getResourceClasses(), stack.routes(), stack.statistics().orElse(null)));
-        ChappeHttpAdapter adapter = CassiniExtension.adapter(stack, cfg.extensionContext().container());
+        ChappeHttpAdapter adapter = CassiniExtension.adapter(stack, CassiniExtension.container(cfg.extensionContext()));
         // Shares its prefix (vidocq#802): a path no resource matches goes to the next mount of the prefix.
         return ChainableHandler.of(adapter, adapter::serves);
     }

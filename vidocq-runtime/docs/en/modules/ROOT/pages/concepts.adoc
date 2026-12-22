@@ -24,7 +24,7 @@ Reflection-heavy work is pushed to compile time through APT and the Class-File A
 Four are lifecycle hooks, all with empty default implementations so an extension overrides only what it needs:
 
 1. `configure(VidocqConfig)` — called before CDI boot. The extension reads its configuration keys (`config.getValue("vidocq.rest.context-path").orElse("/")`, `config.getValue("vidocq.rest.order", Integer.class)`, …).
-2. `beforeStart(VaubanContainerBuilder)` — enrich the Vauban container builder before the container exists: add synthetic beans, packages or interceptors.
+2. `beforeStart(ContainerCustomizer)` — add the extension's own beans before the container exists: `addHostBean(type, supplier)` for a holder the extension fills, `addSyntheticArchiveClass(type)` for a class that has no bean defining annotation (xref:modules/vidocq-runtime-spi.adoc#reaching-the-container[Reaching the container]).
 3. `onStart(ExtensionContext)` — the CDI container is up. The extension resolves beans, mounts HTTP handlers, opens listeners.
 4. `onStop()` — server shutdown; release resources. Extensions are stopped in **reverse** priority order.
 
@@ -37,8 +37,8 @@ The seventh method, `configKeys()`, lets an extension declare the `vidocq.*` key
 
 `ExtensionContext` is handed to `onStart` and gives the extension:
 
-* `container()` — the initialized Vauban `VaubanContainer`;
-* `beanManager()` — shortcut to the CDI `BeanManager`;
+* `beanManager()` — the CDI `BeanManager` of the started container;
+* `engine(Class)` — the container itself, for an extension that hands it to an engine adapter: outside the SPI and its compatibility promise (xref:modules/vidocq-runtime-spi.adoc#reaching-the-container[Reaching the container]);
 * `config()` — `VidocqConfig`, the configuration of the application (`Optional`-returning `getValue(key, type)`): the MicroProfile `Config` the application's implementation builds (`config-ravel`: Ravel), read without depending on MicroProfile;
 * `launchMode()`— how this JVM was launched, `DEV`, `TEST` or `PROD` (xref:modules/vidocq-runtime-core.adoc#launch-mode[Launch mode]);
 * `startupReport()`— the startup report of this boot, read-only, once it is written (xref:modules/vidocq-runtime-spi.adoc#startup-report-view[Reading the startup report]).

@@ -30,7 +30,6 @@ module io.vidocq.runtime.extensions.microprofile.grimm.openapi {
     requires io.vidocq.runtime.spi;
     requires io.vidocq.runtime.extensions.essentials.chappe;
     requires io.vidocq.chappe.api;
-    requires io.vidocq.vauban.core;
     // OpenApiResource and GrimmModelCache. A named module: an automatic one let cassini-maven-plugin
     // split its package into the application module (Vidocq/grimm#15).
     requires io.vidocq.grimm.cdi.vauban;

@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.core;
 
+import io.vidocq.runtime.spi.ContainerCustomizer;
 import io.vidocq.runtime.spi.Suspendable;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.event.Checkpoint;
@@ -89,7 +90,8 @@ class ApplicationCheckpointEventsTest {
     private static VidocqBootstrap started() {
         Holder pool = new Holder("pool", 200) {
             @Override
-            public void beforeStart(VaubanContainerBuilder builder) {
+            public void beforeStart(ContainerCustomizer container) {
+                VaubanContainerBuilder builder = container.engine(VaubanContainerBuilder.class).orElseThrow();
                 // The provider the Vauban indexer generated for this package's test beans, as an application's module
                 // declares it with `provides`: the container creates the bean and calls its observers without reflection.
                 builder.addComponentProvider(new _VaubanComponents()).addBeanClass(CheckpointObservers.class);

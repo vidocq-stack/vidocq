@@ -53,7 +53,7 @@ public final class FoyMountHandlerProvider implements MountHandlerProvider {
 
     @Override
     public Handler create(MountConfig cfg) {
-        return create(cfg, FoyDeployments.forBoot(cfg.extensionContext().container()),
+        return create(cfg, FoyDeployments.forBoot(cfg.extensionContext().beanManager()),
                 cfg.extensionContext().beanManager(), Thread.currentThread().getContextClassLoader(),
                 cfg.extensionContext().devHandover());
     }

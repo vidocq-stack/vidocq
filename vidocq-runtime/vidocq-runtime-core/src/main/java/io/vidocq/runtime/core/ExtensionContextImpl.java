@@ -27,6 +27,7 @@ import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.report.LaunchMode;
 import io.vidocq.runtime.spi.report.StartupReportView;
+import jakarta.enterprise.inject.spi.BeanManager;
 
 import java.util.List;
 import java.util.Optional;
@@ -35,7 +36,7 @@ import java.util.function.Supplier;
 /**
  * Implementation of the extension context provided during {@code onStart}.
  *
- * @param container     the built container
+ * @param container     the built container, which an extension reaches through {@link #engine(Class)} only
  * @param configuration the configuration in its form before 0.6.0
  * @param config        the configuration
  * @param launchMode    the launch mode the bootstrap resolved for this boot
@@ -60,6 +61,16 @@ record ExtensionContextImpl(
         // The type witness matters: without it an Eclipse (JDT) build types Optional::empty as Optional<Object>.
         suspendables = suspendables == null ? List.of() : List.copyOf(suspendables);
         startupReport = startupReport == null ? Optional::<StartupReportView>empty : startupReport;
+    }
+
+    @Override
+    public BeanManager beanManager() {
+        return container.getBeanManager();
+    }
+
+    @Override
+    public <E> Optional<E> engine(Class<E> type) {
+        return type.isInstance(container) ? Optional.of(type.cast(container)) : Optional.empty();
     }
 
     ExtensionContextImpl(VaubanContainer container, VidocqConfiguration configuration, VidocqConfig config,

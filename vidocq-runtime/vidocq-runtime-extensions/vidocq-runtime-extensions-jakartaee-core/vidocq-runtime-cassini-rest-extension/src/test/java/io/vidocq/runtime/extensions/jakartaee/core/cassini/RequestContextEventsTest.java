@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.core.cassini;
 
+import jakarta.enterprise.inject.spi.BeanManager;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeEngineExtension;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeListener;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeMountPoint;
@@ -222,6 +223,16 @@ class RequestContextEventsTest {
     /** The context of a boot whose only setting is a listener on a port the system gives; ChappeApplicationTest
      *  boots with it too. */
     record StartedContext(VaubanContainer container) implements ExtensionContext {
+
+        @Override
+        public BeanManager beanManager() {
+            return container.getBeanManager();
+        }
+
+        @Override
+        public <E> Optional<E> engine(Class<E> type) {
+            return type.isInstance(container) ? Optional.of(type.cast(container)) : Optional.empty();
+        }
 
         private static final Map<String, String> SETTINGS = Map.of("vidocq.http.port", "0", "vidocq.http.host",
                 "127.0.0.1");

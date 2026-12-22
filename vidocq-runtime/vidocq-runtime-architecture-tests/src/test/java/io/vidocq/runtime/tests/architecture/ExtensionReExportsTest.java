@@ -45,6 +45,11 @@ import org.junit.jupiter.api.Test;
  * application names the extension alone (Vidocq/vidocq#1241): the descriptor of the extension re-exports them, and its
  * {@code extension.properties} no longer asks the application for a {@code module-info.requires} of them.
  *
+ * <p>It never re-exports the container Vidocq starts: {@code io.vidocq.vauban.core} is an implementation detail of the
+ * runtime, which an application does not read through its extensions (Vidocq/vidocq#1175). Vauban's public API,
+ * {@code io.vidocq.vauban.api}, which the classes Vauban generates for the beans implement, reaches the application
+ * through the runtime SPI: an application does not name it either.</p>
+ *
  * <p>The descriptors are read from the sources of this repository, as the architecture rules read its classes.</p>
  */
 class ExtensionReExportsTest {
@@ -52,6 +57,8 @@ class ExtensionReExportsTest {
     private static final Pattern MODULE = Pattern.compile("^\\s*(?:open\\s+)?module\\s+([\\w.]+)\\s*\\{", Pattern.MULTILINE);
     private static final Pattern REQUIRES_TRANSITIVE =
             Pattern.compile("^\\s*requires\\s+transitive\\s+([\\w.]+)\\s*;", Pattern.MULTILINE);
+    private static final Pattern REQUIRES =
+            Pattern.compile("^\\s*requires\\s+(?:(?:transitive|static)\\s+)*([\\w.]+)\\s*;", Pattern.MULTILINE);
 
     /** The Vidocq modules an application of each extension used to require, by the extension's folder. */
     private static final Map<String, Set<String>> BROUGHT = Map.ofEntries(
@@ -76,6 +83,12 @@ class ExtensionReExportsTest {
 
     private static final Pattern MODULE_NAME = Pattern.compile("[^,\\s]+");
 
+    /** The module of the container: an extension may require it, never re-export it. */
+    private static final String CONTAINER = "io.vidocq.vauban.core";
+
+    /** Vauban's public API, which the runtime SPI re-exports. */
+    private static final String VAUBAN_API = "io.vidocq.vauban.api";
+
     @Test
     void anExtensionReExportsTheModulesItsApplicationNoLongerRequires() {
         Map<String, Set<String>> reExports = transitiveRequiresByModule();
@@ -86,6 +99,48 @@ class ExtensionReExportsTest {
                     entry.getKey() + " must re-export " + entry.getValue() + " with requires transitive, reaches "
                             + reached);
         }
+    }
+
+    @Test
+    void noExtensionReExportsTheContainer() {
+        Map<String, Set<String>> reExports = transitiveRequiresByModule(repositoryRoot(), Integer.MAX_VALUE);
+        Set<String> extensions = transitiveRequiresByModule(extensionsRoot(), 6).keySet();
+        assertTrue(extensions.size() > 20, "the extensions of this repository, found: " + extensions);
+        Set<String> leaking = new TreeSet<>();
+        for (String extension : extensions) {
+            if (closure(extension, reExports).contains(CONTAINER)) {
+                leaking.add(extension);
+            }
+        }
+        assertEquals(Set.of(), leaking, "these extensions make their application read " + CONTAINER
+                + " through a requires transitive");
+    }
+
+    /**
+     * The applications of this repository, its examples and the modules of its integration tests, fixtures included:
+     * none names {@code io.vidocq.vauban.api} when another of its {@code requires} gives it already.
+     */
+    @Test
+    void anApplicationDoesNotRequireTheVaubanApiItsExtensionsGive() {
+        Map<String, Set<String>> reExports = transitiveRequiresByModule(repositoryRoot(), Integer.MAX_VALUE);
+        Path runtime = extensionsRoot().getParent();
+        Set<String> redundant = new TreeSet<>();
+        int applications = 0;
+        for (Path root : List.of(runtime.resolve("vidocq-runtime-examples"),
+                runtime.resolve("vidocq-runtime-integration-tests"))) {
+            for (Path file : mainDescriptors(root, Integer.MAX_VALUE)) {
+                applications++;
+                Set<String> requires = new TreeSet<>();
+                REQUIRES.matcher(read(file)).results().forEach(r -> requires.add(r.group(1)));
+                if (requires.remove(VAUBAN_API)
+                        && requires.stream().anyMatch(m -> closure(m, reExports).contains(VAUBAN_API))) {
+                    redundant.add(runtime.relativize(file).toString());
+                }
+            }
+        }
+        assertTrue(applications > 30, "the applications of this repository, found: " + applications);
+        assertEquals(Set.of(), redundant, "these applications require " + VAUBAN_API + ", which their other requires"
+                + " give: drop the line");
     }
 
     @Test
@@ -109,6 +164,11 @@ class ExtensionReExportsTest {
         return Path.of("").toAbsolutePath().getParent().resolve("vidocq-runtime-extensions");
     }
 
+    /** The root of the monorepo: this module sits in {@code vidocq-runtime/}. */
+    private static Path repositoryRoot() {
+        return Path.of("").toAbsolutePath().getParent().getParent();
+    }
+
     private static String moduleName(Path folder) {
         Matcher m = MODULE.matcher(read(folder.resolve("src/main/java/module-info.java")));
         assertTrue(m.find(), "no module declaration in " + folder);
@@ -117,25 +177,36 @@ class ExtensionReExportsTest {
 
     /** Module name → the modules it re-exports, for every extension of this repository. */
     private static Map<String, Set<String>> transitiveRequiresByModule() {
+        return transitiveRequiresByModule(extensionsRoot(), 6);
+    }
+
+    /** Module name → the modules it re-exports, for every main descriptor under {@code root}, build outputs aside. */
+    private static Map<String, Set<String>> transitiveRequiresByModule(Path root, int depth) {
         Map<String, Set<String>> byModule = new HashMap<>();
-        try (Stream<Path> walk = Files.walk(extensionsRoot(), 6)) {
-            for (Path file : walk.filter(p -> p.endsWith("src/main/java/module-info.java")).toList()) {
-                String source = read(file);
-                Matcher name = MODULE.matcher(source);
-                if (!name.find()) {
-                    continue;
-                }
-                Set<String> transitive = new HashSet<>();
-                Matcher requires = REQUIRES_TRANSITIVE.matcher(source);
-                while (requires.find()) {
-                    transitive.add(requires.group(1));
-                }
-                byModule.put(name.group(1), transitive);
+        for (Path file : mainDescriptors(root, depth)) {
+            String source = read(file);
+            Matcher name = MODULE.matcher(source);
+            if (!name.find()) {
+                continue;
             }
+            Set<String> transitive = new HashSet<>();
+            Matcher requires = REQUIRES_TRANSITIVE.matcher(source);
+            while (requires.find()) {
+                transitive.add(requires.group(1));
+            }
+            byModule.put(name.group(1), transitive);
+        }
+        return byModule;
+    }
+
+    /** The main descriptors under {@code root}, build outputs aside. */
+    private static List<Path> mainDescriptors(Path root, int depth) {
+        try (Stream<Path> walk = Files.walk(root, depth)) {
+            return walk.filter(p -> p.endsWith("src/main/java/module-info.java"))
+                    .filter(p -> !root.relativize(p).toString().contains("target")).sorted().toList();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        return byModule;
     }
 
     /** What a module that requires {@code module} reads through it: its {@code requires transitive}, followed. */

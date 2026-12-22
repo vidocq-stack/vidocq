@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe;
 
+import io.vidocq.vauban.core.container.VaubanContainer;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.settings.MountSettings;
 import io.vidocq.chappe.websocket.WebSocketHandler;
@@ -178,7 +179,7 @@ public final class ChappeMountConfigExtension implements VidocqExtension {
                 .orElseThrow(() -> new IllegalStateException(
                         MOUNT + m.name() + "' (type=websocket) requires " + PREFIX + m.name()
                                 + ".handler=<fully-qualified WebSocketHandler bean>"));
-        var container = m.extensionContext().container();
+        var container = m.extensionContext().engine(VaubanContainer.class).orElseThrow();
         Class<?> beanClass;
         try {
             beanClass = Class.forName(handlerClass, false, container.classLoader());

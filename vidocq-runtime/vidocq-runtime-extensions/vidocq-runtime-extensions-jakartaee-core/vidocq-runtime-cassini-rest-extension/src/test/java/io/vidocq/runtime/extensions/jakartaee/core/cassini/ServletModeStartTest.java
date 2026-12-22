@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.core.cassini;
 
+import jakarta.enterprise.inject.spi.BeanManager;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.config.ConfigSource;
 import io.vidocq.runtime.spi.config.VidocqConfig;
@@ -120,6 +121,16 @@ class ServletModeStartTest {
     /** The context of a boot with {@code settings} as its whole configuration. */
     private record SettingsContext(VaubanContainer container, Map<String, String> settings)
             implements ExtensionContext {
+
+        @Override
+        public BeanManager beanManager() {
+            return container.getBeanManager();
+        }
+
+        @Override
+        public <E> Optional<E> engine(Class<E> type) {
+            return type.isInstance(container) ? Optional.of(type.cast(container)) : Optional.empty();
+        }
 
         @Override
         public VidocqConfig config() {

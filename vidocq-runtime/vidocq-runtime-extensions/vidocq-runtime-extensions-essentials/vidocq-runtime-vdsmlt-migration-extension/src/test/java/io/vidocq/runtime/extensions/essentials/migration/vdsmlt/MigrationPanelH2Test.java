@@ -19,13 +19,13 @@
  */
 package io.vidocq.runtime.extensions.essentials.migration.vdsmlt;
 
+import jakarta.enterprise.inject.spi.BeanManager;
 import io.vidocq.runtime.extensions.essentials.migration.MigrationExtension;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.devconsole.LivePanel;
 import io.vidocq.runtime.spi.devconsole.PanelAction;
 import io.vidocq.runtime.spi.report.LaunchMode;
-import io.vidocq.vauban.core.container.VaubanContainer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -209,7 +209,7 @@ class MigrationPanelH2Test {
     }
 
     private record DevContext() implements ExtensionContext {
-        @Override public VaubanContainer container() { return null; }
+        @Override public BeanManager beanManager() { return null; }
         @Override public VidocqConfig config() { return null; }
         @Override public LaunchMode launchMode() { return LaunchMode.DEV; }
     }

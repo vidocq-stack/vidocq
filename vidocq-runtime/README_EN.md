@@ -19,7 +19,7 @@ Extensions implement `VidocqExtension` and are discovered via `ServiceLoader`.
 Lifecycle:
 
 1. **configure** — configuration before CDI boot
-2. **beforeStart** — enrich the `VaubanContainerBuilder`
+2. **beforeStart** — add the extension's own beans through the SPI's `ContainerCustomizer`
 3. **onStart** — CDI container is ready, start services
 4. **onStop** — shutdown (reverse priority order)
 

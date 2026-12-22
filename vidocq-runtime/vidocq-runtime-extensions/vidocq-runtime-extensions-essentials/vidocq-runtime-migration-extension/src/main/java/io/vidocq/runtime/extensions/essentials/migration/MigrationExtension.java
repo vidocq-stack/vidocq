@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.extensions.essentials.migration;
 
+import io.vidocq.runtime.spi.ContainerCustomizer;
 import io.vidocq.runtime.extensions.essentials.migration.live.MigrationControl;
 import io.vidocq.runtime.extensions.essentials.migration.live.MigrationLive;
 import io.vidocq.runtime.spi.ExtensionContext;
@@ -30,7 +31,6 @@ import io.vidocq.runtime.spi.report.StartupReportContext;
 import io.vidocq.runtime.spi.report.StartupReportContributor;
 import io.vidocq.runtime.spi.report.StartupReportSection;
 import io.vidocq.runtime.spi.report.Verbosity;
-import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -201,7 +201,7 @@ public final class MigrationExtension implements VidocqExtension, StartupReportC
     }
 
     @Override
-    public void beforeStart(VaubanContainerBuilder builder) {
+    public void beforeStart(ContainerCustomizer container) {
         if (migrator == null || targets.isEmpty()) {
             return;
         }

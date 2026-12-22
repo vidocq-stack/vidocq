@@ -40,6 +40,7 @@ import io.vidocq.runtime.core.archfixture.CoreReachingIntoExtensions;
 import io.vidocq.runtime.core.archfixture.CoreUsingALibrary;
 import io.vidocq.runtime.extensions.archfixture.ExtensionReachingIntoCore;
 import io.vidocq.runtime.spi.archfixture.SpiReachingIntoCore;
+import io.vidocq.runtime.spi.archfixture.SpiReachingIntoVauban;
 
 import io.vidocq.archrules.VidocqArchRules;
 
@@ -62,6 +63,7 @@ class ArchitectureRulesSelfTest {
     static Stream<Arguments> moduleRuleBreaches() {
         return Stream.of(
                 ruleWith("SPI_DEPENDENCIES", ArchitectureRules.SPI_DEPENDENCIES, SpiReachingIntoCore.class),
+                ruleWith("SPI_DEPENDENCIES", ArchitectureRules.SPI_DEPENDENCIES, SpiReachingIntoVauban.class),
                 ruleWith("LAYERS", ArchitectureRules.LAYERS, SpiReachingIntoCore.class),
                 ruleWith("CORE_DEPENDENCIES", ArchitectureRules.CORE_DEPENDENCIES, CoreUsingALibrary.class),
                 ruleWith("CORE_DEPENDENCIES", ArchitectureRules.CORE_DEPENDENCIES, CoreReachingIntoExtensions.class),

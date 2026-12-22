@@ -26,7 +26,6 @@ import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.live.MansartPools
 import io.vidocq.runtime.spi.report.LaunchMode;
 import io.vidocq.runtime.spi.report.StartupReportContributor;
 import io.vidocq.runtime.spi.report.Verbosity;
-import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -65,7 +64,7 @@ class MansartPoolSectionTest {
     /** Configures the extension and opens its pools, as Vidocq does before the container starts. */
     private void boot(String... keysAndValues) {
         ext.configure(TestContexts.config(keysAndValues));
-        ext.beforeStart(new VaubanContainerBuilder());
+        ext.beforeStart(new VaubanCustomizer());
     }
 
     private RecordedSection facts(LaunchMode mode) {

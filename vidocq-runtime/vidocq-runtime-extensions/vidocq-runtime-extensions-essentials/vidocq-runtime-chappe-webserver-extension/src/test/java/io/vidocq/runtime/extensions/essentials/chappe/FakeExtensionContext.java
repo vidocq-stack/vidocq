@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe;
 
-import io.vidocq.vauban.core.container.VaubanContainer;
+import jakarta.enterprise.inject.spi.BeanManager;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 
@@ -35,7 +35,7 @@ final class FakeExtensionContext implements ExtensionContext {
     }
 
     @Override
-    public VaubanContainer container() {
+    public BeanManager beanManager() {
         return null;
     }
 

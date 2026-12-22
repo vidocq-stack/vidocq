@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.core;
 
+import io.vidocq.runtime.spi.ContainerCustomizer;
 import io.vidocq.runtime.core.report.Phase;
 import io.vidocq.runtime.core.report.Section;
 import io.vidocq.runtime.core.report.StartupReport;
@@ -253,7 +254,8 @@ class StartupReportBootTest {
         System.setProperty(REPORT_KEY, "detailed");
         VidocqExtension unsatisfied = new Named("unsatisfied", 10) {
             @Override
-            public void beforeStart(VaubanContainerBuilder builder) {
+            public void beforeStart(ContainerCustomizer container) {
+                VaubanContainerBuilder builder = container.engine(VaubanContainerBuilder.class).orElseThrow();
                 builder.addBeanClass(UnsatisfiedBean.load());
             }
         };

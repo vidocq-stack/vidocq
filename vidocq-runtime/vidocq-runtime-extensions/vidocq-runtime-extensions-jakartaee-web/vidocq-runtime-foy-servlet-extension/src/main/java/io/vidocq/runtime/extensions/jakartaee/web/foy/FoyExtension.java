@@ -57,7 +57,7 @@ public final class FoyExtension implements VidocqExtension, StartupReportContrib
     /** {@code vidocq.servlet.confidential-port} as configured, for the startup report; {@code null} when unset. */
     private String confidentialPort;
     private FoyDeployments deployments;
-    /** The container of the boot this extension started in: the key of its deployments. */
+    /** The bean manager of the boot this extension started in: the key of its deployments. */
     private Object boot;
     /** The handover of a {@code vidocq:dev} swap: present in the reload loop only. */
     private Optional<DevHandover> handover = Optional.empty();
@@ -112,7 +112,8 @@ public final class FoyExtension implements VidocqExtension, StartupReportContrib
 
     @Override
     public void onStart(ExtensionContext context) {
-        begin(context.container(), context.devHandover());
+        // The bean manager of the boot is the key of its deployments: one per boot, as the container is.
+        begin(context.beanManager(), context.devHandover());
         start(context.beanManager(), context.config(), Thread.currentThread().getContextClassLoader());
     }
 

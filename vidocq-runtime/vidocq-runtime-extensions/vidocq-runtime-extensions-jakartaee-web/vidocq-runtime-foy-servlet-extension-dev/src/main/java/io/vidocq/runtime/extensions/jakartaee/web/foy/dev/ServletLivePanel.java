@@ -46,7 +46,7 @@ public final class ServletLivePanel implements LivePanel {
     static final List<Chart> CHARTS = List.of(
             new Chart(SESSIONS, "Active sessions", List.of(Series.area(SESSIONS))));
 
-    /** The boot's container, the key of its mounts; set by {@link #start}. */
+    /** The boot's bean manager, the key of its mounts; set by {@link #start}. */
     private final AtomicReference<Object> boot = new AtomicReference<>();
 
     /** Created by the service loader. */
@@ -63,7 +63,7 @@ public final class ServletLivePanel implements LivePanel {
 
     @Override
     public void start(ExtensionContext context) {
-        boot.set(context.container());
+        boot.set(context.beanManager());
     }
 
     @Override

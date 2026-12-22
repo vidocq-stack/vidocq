@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.core;
 
+import io.vidocq.runtime.spi.ContainerCustomizer;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.vauban.core.container.VaubanContainerBuilder;
@@ -169,7 +170,8 @@ class ProgrammaticShutdownTest {
         VidocqBootstrap bootstrap = VidocqBootstrap.create().banner(BannerMode.OFF)
                 .extensions(List.of(new Counting() {
                     @Override
-                    public void beforeStart(VaubanContainerBuilder builder) {
+                    public void beforeStart(ContainerCustomizer container) {
+                        VaubanContainerBuilder builder = container.engine(VaubanContainerBuilder.class).orElseThrow();
                         builder.addComponentProvider(new _VaubanComponents()).addBeanClass(ShutdownObserver.class);
                     }
                 })).configure();
@@ -207,7 +209,8 @@ class ProgrammaticShutdownTest {
         VidocqBootstrap bootstrap = VidocqBootstrap.create().banner(BannerMode.OFF)
                 .extensions(List.of(new Counting() {
                     @Override
-                    public void beforeStart(VaubanContainerBuilder builder) {
+                    public void beforeStart(ContainerCustomizer container) {
+                        VaubanContainerBuilder builder = container.engine(VaubanContainerBuilder.class).orElseThrow();
                         builder.addComponentProvider(new _VaubanComponents()).addBeanClass(ShutdownObserver.class);
                     }
                 })).configure();

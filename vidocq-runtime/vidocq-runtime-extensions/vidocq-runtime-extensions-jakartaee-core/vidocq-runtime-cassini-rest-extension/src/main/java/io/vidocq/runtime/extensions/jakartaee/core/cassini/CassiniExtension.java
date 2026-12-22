@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.core.cassini;
 
+import io.vidocq.runtime.spi.ContainerCustomizer;
 import io.vidocq.cassini.cdi.vauban.VaubanBeanProvider;
 import io.vidocq.cassini.chappe.ChappeHttpAdapter;
 import io.vidocq.cassini.spi.bean.BeanProvider;
@@ -36,7 +37,6 @@ import io.vidocq.runtime.spi.report.StartupReportContext;
 import io.vidocq.runtime.spi.report.StartupReportContributor;
 import io.vidocq.runtime.spi.report.StartupReportSection;
 import io.vidocq.vauban.core.container.VaubanContainer;
-import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 import jakarta.ws.rs.core.Application;
 
 import java.util.List;
@@ -132,7 +132,7 @@ public final class CassiniExtension implements VidocqExtension, StartupReportCon
     }
 
     @Override
-    public void beforeStart(VaubanContainerBuilder builder) {
+    public void beforeStart(ContainerCustomizer container) {
         // Nothing to add to the container: the REST stack is mounted by onStart, once the container runs.
     }
 
@@ -159,12 +159,12 @@ public final class CassiniExtension implements VidocqExtension, StartupReportCon
             return;
         }
 
-        BeanProvider beanProvider = new VaubanBeanProvider(context.container());
+        BeanProvider beanProvider = new VaubanBeanProvider(container(context));
         Set<Class<?>> resourceClasses = beanProvider.getResourceClasses();
         // The Application whose @ApplicationPath is mounted: the stack serves what it lists, its providers and its
         // features; built from the beans alone, it ignored them (vidocq-security-scans#101).
         Application application = ApplicationPaths.mountedApplication(Thread.currentThread().getContextClassLoader(),
-                context.container().getBeanManager());
+                context.beanManager());
         if (resourceClasses.isEmpty() && !ApplicationPaths.lists(application)) {
             LOG.log(System.Logger.Level.INFO,
                     "No @Path beans discovered — Cassini REST extension inactive");
@@ -175,7 +175,7 @@ public final class CassiniExtension implements VidocqExtension, StartupReportCon
         if (application != null) builder.application(application);
         CassiniStack stack = builder.build();
 
-        ChappeHttpAdapter bridge = adapter(stack, context.container());
+        ChappeHttpAdapter bridge = adapter(stack, container(context));
 
         // JAX-RS §2.3: an Application subclass's @ApplicationPath defines the
         // base URI of the resources. Honour it when the mount prefix was not
@@ -183,7 +183,7 @@ public final class CassiniExtension implements VidocqExtension, StartupReportCon
         String effectiveContextPath = contextPath;
         if ("/".equals(contextPath)) {
             String applicationPath = ApplicationPaths.resolve(Thread.currentThread().getContextClassLoader(),
-                    context.container().getBeanManager());
+                    context.beanManager());
             if (applicationPath != null) {
                 effectiveContextPath = applicationPath;
             }
@@ -214,15 +214,24 @@ public final class CassiniExtension implements VidocqExtension, StartupReportCon
      */
     private boolean checkServletMode(ExtensionContext context) {
         List<Class<?>> applications = ApplicationPaths.applications(Thread.currentThread().getContextClassLoader(),
-                context.container().getBeanManager());
+                context.beanManager());
         List<Class<?>> notExported = ServletModeApplications.notExportedToServletModule(applications);
         if (!notExported.isEmpty()) {
             throw new IllegalStateException(ServletModeApplications.notExportedMessage(notExported));
         }
         var unserved = ServletModeApplications.unserved(applications,
-                new VaubanBeanProvider(context.container()).getResourceClasses());
+                new VaubanBeanProvider(container(context)).getResourceClasses());
         unserved.ifPresent(warning);
         return unserved.isEmpty();
+    }
+
+    /**
+     * The Vauban container of the boot, which Cassini hands to its engine adapter, {@code cassini-cdi-vauban}: a type of
+     * the container, outside the runtime SPI (Vidocq/vidocq#1175).
+     */
+    static VaubanContainer container(ExtensionContext context) {
+        return context.engine(VaubanContainer.class).orElseThrow(
+                () -> new IllegalStateException("Cassini runs on the Vauban container, and this boot has none"));
     }
 
     /**

@@ -536,10 +536,13 @@ Source: `vidocq-runtime-spi/src/main/java/io/vidocq/runtime/spi/`.
 | Type | Role
 
 | `VidocqExtension`
-| Lifecycle interface — `name()`, `priority()` (lower runs first, default 1000), `configure(VidocqConfig)`, `beforeStart(VaubanContainerBuilder)`, `onStart(ExtensionContext)`, `onStop()`, `configKeys()`. Registered with `provides … with …` in `module-info.java` (or `META-INF/services`), discovered via `ServiceLoader`.
+| Lifecycle interface — `name()`, `priority()` (lower runs first, default 1000), `configure(VidocqConfig)`, `beforeStart(ContainerCustomizer)`, `onStart(ExtensionContext)`, `onStop()`, `configKeys()`. Registered with `provides … with …` in `module-info.java` (or `META-INF/services`), discovered via `ServiceLoader`.
 
 | `ExtensionContext`
-| Passed to `onStart` — `container()`, `beanManager()`, `config()`, `launchMode()`, `startupReport()`; `configuration()` is deprecated.
+| Passed to `onStart` — `beanManager()`, `engine(Class)`, `config()`, `launchMode()`, `startupReport()`; `configuration()` is deprecated.
+
+| `ContainerCustomizer`
+| Passed to `beforeStart` — `addHostBean(Class, Supplier)`, `addSyntheticArchiveClass(Class)`, `engine(Class)`.
 
 | `VidocqConfiguration`
 | Deprecated since 1.0.0: the configuration as text, `property(key)`. Read `config.VidocqConfig`.

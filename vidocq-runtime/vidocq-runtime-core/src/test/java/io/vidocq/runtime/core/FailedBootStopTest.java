@@ -19,10 +19,10 @@
  */
 package io.vidocq.runtime.core;
 
+import io.vidocq.runtime.spi.ContainerCustomizer;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.vauban.core.container.VaubanContainer;
-import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -69,7 +69,7 @@ class FailedBootStopTest {
         IllegalStateException boom = new IllegalStateException("boom");
         VidocqExtension failing = new Probe("second", 20) {
             @Override
-            public void beforeStart(VaubanContainerBuilder builder) {
+            public void beforeStart(ContainerCustomizer container) {
                 throw boom;
             }
         };
@@ -130,7 +130,7 @@ class FailedBootStopTest {
         VidocqExtension first = new Probe("first", 10) {
             @Override
             public void onStart(ExtensionContext context) {
-                built.set(context.container());
+                built.set(context.engine(VaubanContainer.class).orElseThrow());
             }
         };
         VidocqExtension failing = new Probe("second", 20) {

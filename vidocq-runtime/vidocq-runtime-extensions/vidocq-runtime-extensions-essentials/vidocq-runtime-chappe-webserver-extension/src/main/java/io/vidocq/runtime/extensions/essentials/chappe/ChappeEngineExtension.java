@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe;
 
-import io.vidocq.vauban.core.container.VaubanContainerBuilder;
+import io.vidocq.runtime.spi.ContainerCustomizer;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.report.StartupReportContext;
@@ -139,7 +139,7 @@ public final class ChappeEngineExtension implements VidocqExtension, StartupRepo
     }
 
     @Override
-    public void beforeStart(VaubanContainerBuilder builder) {
+    public void beforeStart(ContainerCustomizer container) {
         // Nothing: the instance is statically exposed via ChappeMountPoint.instance().
         // A CDI integration by @Produces can be added without changing the API.
     }

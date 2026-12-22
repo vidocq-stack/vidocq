@@ -33,9 +33,9 @@ import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.report.StartupReportContext;
 import io.vidocq.runtime.spi.report.StartupReportContributor;
 import io.vidocq.runtime.spi.report.StartupReportSection;
+import jakarta.enterprise.inject.spi.BeanManager;
 import org.eclipse.microprofile.openapi.models.OpenAPI;
 import org.eclipse.microprofile.openapi.models.PathItem;
-import io.vidocq.vauban.core.container.VaubanContainer;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -112,7 +112,7 @@ public final class GrimmOpenApiExtension implements VidocqExtension, StartupRepo
         // It is only present if grimm-cdi-vauban is active as a vauban bean archive (vauban index +
         // BCE registration). When grimm is not wired that way, we log and skip the mount rather than
         // exposing an endpoint that would fail — see the class javadoc.
-        GrimmModelCache cache = tryResolve(context.container());
+        GrimmModelCache cache = tryResolve(context.beanManager());
         if (cache == null) {
             LOG.log(System.Logger.Level.WARNING,
                     "Grimm is not active in the container (grimm-cdi-vauban is not a vauban bean "
@@ -202,9 +202,9 @@ public final class GrimmOpenApiExtension implements VidocqExtension, StartupRepo
         }
     }
 
-    private static GrimmModelCache tryResolve(VaubanContainer container) {
+    private static GrimmModelCache tryResolve(BeanManager beanManager) {
         try {
-            return container.select(GrimmModelCache.class);
+            return beanManager.createInstance().select(GrimmModelCache.class).get();
         } catch (RuntimeException _) {
             return null;
         }

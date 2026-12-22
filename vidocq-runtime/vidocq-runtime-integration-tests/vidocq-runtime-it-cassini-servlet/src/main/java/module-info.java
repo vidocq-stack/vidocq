@@ -27,7 +27,6 @@ module io.vidocq.runtime.it.restservlet {
     requires io.vidocq.runtime.extensions.microprofile.knock;
     // REST as a Servlet of the Foy deployment: with Foy, vidocq.rest.mode=auto resolves to servlet.
     requires io.vidocq.cassini.servlet;
-    requires io.vidocq.vauban.api;
 
     // cassini-servlet creates the @ApplicationPath application by reflection, for the Servlet it registers.
     exports io.vidocq.runtime.it.restservlet to io.vidocq.cassini.servlet;

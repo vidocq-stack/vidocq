@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.extensions.essentials.devconsole;
 
+import io.vidocq.vauban.core.container.VaubanContainer;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.files.StaticFileHandler;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeListener;
@@ -327,13 +328,13 @@ public final class DevConsoleExtension implements VidocqExtension, StartupReport
         ClassLoader loader = Thread.currentThread().getContextClassLoader();
         return ConfigTypes.orNone(() -> ConfigTypes.read(
                 loader != null ? loader : DevConsoleExtension.class.getClassLoader(),
-                ConfigTypes.injected(context.container())));
+                ConfigTypes.injected(context.engine(VaubanContainer.class).orElseThrow())));
     }
 
     /** The {@code cdi} panel, its metadata read now; one that says it has none when reading it fails. */
     private static CdiPanel cdiPanel(ExtensionContext context) {
         try {
-            return CdiPanel.of(context.container());
+            return CdiPanel.of(context.engine(VaubanContainer.class).orElseThrow());
         } catch (RuntimeException | LinkageError failed) {
             LOG.log(System.Logger.Level.DEBUG, "Dev console panel 'cdi' could not read the container", failed);
             return new CdiPanel(null);

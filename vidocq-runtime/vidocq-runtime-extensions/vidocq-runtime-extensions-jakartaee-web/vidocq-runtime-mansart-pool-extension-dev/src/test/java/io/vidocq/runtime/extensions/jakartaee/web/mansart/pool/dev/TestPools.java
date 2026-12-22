@@ -22,7 +22,6 @@ package io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.dev;
 import io.vidocq.mansart.pool.core.MansartDataSource;
 import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.MansartPoolExtension;
 import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.live.MansartPoolsLive;
-import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -89,7 +88,7 @@ final class TestPools implements AutoCloseable {
                 return data.keySet();
             }
         });
-        pools.extension.beforeStart(new VaubanContainerBuilder());
+        pools.extension.beforeStart(new VaubanCustomizer());
         return pools;
     }
 

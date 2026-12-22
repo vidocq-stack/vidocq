@@ -18,7 +18,12 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 module io.vidocq.runtime.spi {
-    requires transitive io.vidocq.vauban.core;
+    // The CDI API an extension is written with (BeanManager): never the container Vidocq starts, which stays an
+    // implementation detail (Vidocq/vidocq#1175).
+    requires transitive jakarta.cdi;
+    // Vauban's public API, never its implementation: what Vauban generates for the beans of a module that reads this
+    // SPI, _VaubanComponents, implements its VaubanComponentProvider. The module then needs no line of its own for it.
+    requires transitive io.vidocq.vauban.api;
 
     exports io.vidocq.runtime.spi;
     exports io.vidocq.runtime.spi.config;

@@ -27,7 +27,6 @@ module io.vidocq.runtime.it.ravelconfig {
     requires jakarta.inject;
     requires org.eclipse.microprofile.config;
     requires io.vidocq.runtime.core;
-    requires io.vidocq.vauban.api;
 
     exports io.vidocq.runtime.it.ravelconfig;
 

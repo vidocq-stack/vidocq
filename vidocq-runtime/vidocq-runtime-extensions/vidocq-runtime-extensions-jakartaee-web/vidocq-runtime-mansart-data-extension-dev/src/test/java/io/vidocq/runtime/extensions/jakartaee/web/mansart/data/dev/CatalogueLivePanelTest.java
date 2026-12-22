@@ -34,7 +34,6 @@ import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.devconsole.PanelAction;
 import io.vidocq.runtime.spi.devconsole.PanelLanguage;
 import io.vidocq.runtime.spi.devconsole.PanelSample;
-import io.vidocq.vauban.core.container.VaubanContainer;
 import jakarta.enterprise.inject.spi.BeanManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -295,11 +294,6 @@ class CatalogueLivePanelTest {
 
     /** What {@code start} reads: the bean manager only. */
     private record FakeContext(BeanManager beanManager) implements ExtensionContext {
-
-        @Override
-        public VaubanContainer container() {
-            throw new UnsupportedOperationException("start reads the bean manager only");
-        }
 
         @Override
         public VidocqConfiguration configuration() {
