@@ -5,7 +5,9 @@
 #
 # The log of this job is public: it names the targets and their results, and nothing else. A crashing input, its stack
 # trace and the corpus stay in /fuzz-findings, a directory of the host mounted into the one runner labelled fuzz-private.
-# Nothing is uploaded as an artifact. Without that runner the job waits in the queue.
+# Nothing is uploaded as an artifact. Without that runner the job waits in the queue. The host directory holds an empty
+# file .fuzz-findings, without which the script refuses to run. No other runner mounts it, and no other workflow is to
+# run on the label: what runs there can read the unfixed findings.
 name: Fuzz nightly
 
 on:

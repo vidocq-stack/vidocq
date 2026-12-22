@@ -19,11 +19,15 @@
  */
 package io.vidocq.chappe.http;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 import io.vidocq.chappe.fuzz.FragmentedChannel;
 
@@ -42,18 +46,31 @@ class ChunkedInputStreamFuzzTest {
         if (input.length == 0) {
             return;
         }
-        var channel = new FragmentedChannel(Arrays.copyOfRange(input, 1, input.length), 1 + (input[0] & 0x3F));
+        var bytes = Arrays.copyOfRange(input, 1, input.length);
+        assertEquals(
+                transcript(bytes, Integer.MAX_VALUE),
+                transcript(bytes, FragmentedChannel.chunkSize(input[0])),
+                "the size of the reads changes what is read");
+    }
+
+    private static List<String> transcript(byte[] bytes, int chunk) {
+        var channel = new FragmentedChannel(bytes, chunk);
         var buffer = ByteBuffer.allocate(16 * 1024).flip();
-        long total = 0;
-        try (var body = new ChunkedInputStream(buffer, channel, _ -> {}, MAX_BODY)) {
+        var seen = new ArrayList<String>();
+        var content = new ByteArrayOutputStream();
+        try (var body = new ChunkedInputStream(
+                buffer, channel, trailers -> trailers.forEach(t -> seen.add(t.name() + ":" + t.value())), MAX_BODY)) {
             var sink = new byte[512];
             for (int n = body.read(sink); n >= 0; n = body.read(sink)) {
                 assertTrue(n > 0, "a read of a chunked body made no progress");
-                total += n;
-                assertTrue(total <= MAX_BODY, "more bytes than the limit of the body");
+                content.write(sink, 0, n);
+                assertTrue(content.size() <= MAX_BODY, "more bytes than the limit of the body");
             }
-        } catch (IOException _) {
+            seen.add("end " + content.size() + " " + Arrays.hashCode(content.toByteArray()));
+        } catch (IOException e) {
             // the documented refusals: malformed framing, too large a body, truncation
+            seen.add("refused " + e.getClass().getSimpleName());
         }
+        return seen;
     }
 }

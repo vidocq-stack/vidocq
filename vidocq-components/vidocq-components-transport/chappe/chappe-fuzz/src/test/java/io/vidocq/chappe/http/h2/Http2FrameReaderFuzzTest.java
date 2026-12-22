@@ -19,11 +19,14 @@
  */
 package io.vidocq.chappe.http.h2;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 import io.vidocq.chappe.fuzz.FragmentedChannel;
 
@@ -43,20 +46,36 @@ class Http2FrameReaderFuzzTest {
         if (input.length == 0) {
             return;
         }
-        var channel = new FragmentedChannel(Arrays.copyOfRange(input, 1, input.length), 1 + (input[0] & 0x3F));
-        var reader =
-                new Http2FrameReader(ByteBuffer.allocate(2 * MAX_FRAME_SIZE).flip(), channel);
-        int frames = 0;
+        var bytes = Arrays.copyOfRange(input, 1, input.length);
+        assertEquals(
+                transcript(bytes, Integer.MAX_VALUE),
+                transcript(bytes, FragmentedChannel.chunkSize(input[0])),
+                "the size of the reads changes what is read");
+    }
+
+    private static List<String> transcript(byte[] bytes, int chunk) {
+        var reader = new Http2FrameReader(
+                ByteBuffer.allocate(2 * MAX_FRAME_SIZE).flip(), new FragmentedChannel(bytes, chunk));
+        var frames = new ArrayList<String>();
         try {
             while (true) {
                 var frame = reader.readFrame(MAX_FRAME_SIZE);
-                assertTrue(++frames <= input.length / FRAME_HEADER_SIZE, "more frames than the input holds");
+                if (frame == null) { // a PRIORITY frame, skipped
+                    frames.add("priority " + reader.priorityError() + " " + reader.priorityStream());
+                    continue;
+                }
+                var seen = frame.getClass().getSimpleName() + " " + frame.streamId() + " " + frame.flags();
                 if (frame instanceof Http2Frame.DataFrame data) {
                     assertTrue(data.data().remaining() <= MAX_FRAME_SIZE, "DATA larger than a frame");
+                    seen += " " + data.data().remaining() + " " + data.data().hashCode();
                 }
+                frames.add(seen);
+                assertTrue(frames.size() <= bytes.length / FRAME_HEADER_SIZE, "more frames than the input holds");
             }
-        } catch (IOException _) {
+        } catch (IOException e) {
             // the documented refusals, and the end of the stream
+            frames.add(e.getClass().getSimpleName());
         }
+        return frames;
     }
 }

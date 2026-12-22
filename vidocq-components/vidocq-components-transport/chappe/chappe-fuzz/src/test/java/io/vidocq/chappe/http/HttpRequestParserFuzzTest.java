@@ -19,10 +19,14 @@
  */
 package io.vidocq.chappe.http;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import java.io.EOFException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 import io.vidocq.chappe.api.ServerConfig;
 import io.vidocq.chappe.fuzz.FragmentedChannel;
@@ -41,17 +45,35 @@ class HttpRequestParserFuzzTest {
         if (input.length == 0) {
             return;
         }
-        var channel = new FragmentedChannel(Arrays.copyOfRange(input, 1, input.length), 1 + (input[0] & 0x3F));
+        var bytes = Arrays.copyOfRange(input, 1, input.length);
+        assertEquals(
+                transcript(bytes, Integer.MAX_VALUE),
+                transcript(bytes, FragmentedChannel.chunkSize(input[0])),
+                "the size of the reads changes what is read");
+    }
+
+    private static List<String> transcript(byte[] bytes, int chunk) throws IOException {
+        var channel = new FragmentedChannel(bytes, chunk);
         var buffer = ByteBuffer.allocate(16 * 1024).flip();
         var parser = new HttpRequestParser();
         var request = new HttpRequestImpl();
+        var heads = new ArrayList<String>();
         try {
             while (parser.parse(buffer, channel, request, ServerConfig.DEFAULT) == ParseResult.COMPLETE) {
+                var head = new StringBuilder(request.method() + " " + request.rawUri + " " + request.version());
+                request.headers()
+                        .forEach(h ->
+                                head.append('|').append(h.name()).append(':').append(h.value()));
+                heads.add(head.toString());
                 parser.reset();
                 request.reset();
             }
-        } catch (ParseException | EOFException _) {
-            // the documented refusals
+            heads.add("closed");
+        } catch (ParseException e) {
+            heads.add("refused " + e.statusCode().code());
+        } catch (EOFException _) {
+            heads.add("eof");
         }
+        return heads;
     }
 }

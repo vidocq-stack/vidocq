@@ -12,6 +12,8 @@ set -euo pipefail
 [ $# -eq 2 ] || { echo "usage: $0 <total-seconds> <private-dir>" >&2; exit 2; }
 total=$1
 cd "$(dirname "$0")/../.."
+# The marker proves the directory is the prepared one, not an empty path of a container without its volume.
+[ -f "$2/.fuzz-findings" ] || { echo "$2/.fuzz-findings is missing: is the volume mounted?" >&2; exit 2; }
 mkdir -p "$2/corpus"
 private=$(cd "$2" && pwd)
 logs="$private/$(date -u +%Y-%m-%d)"

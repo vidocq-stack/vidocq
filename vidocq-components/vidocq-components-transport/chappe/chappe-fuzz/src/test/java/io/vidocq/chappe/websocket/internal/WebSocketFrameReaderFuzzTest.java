@@ -19,11 +19,14 @@
  */
 package io.vidocq.chappe.websocket.internal;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 import io.vidocq.chappe.fuzz.FragmentedChannel;
 
@@ -42,18 +45,31 @@ class WebSocketFrameReaderFuzzTest {
         if (input.length == 0) {
             return;
         }
-        var channel = new FragmentedChannel(Arrays.copyOfRange(input, 1, input.length), 1 + (input[0] & 0x3F));
+        var bytes = Arrays.copyOfRange(input, 1, input.length);
+        assertEquals(
+                transcript(bytes, Integer.MAX_VALUE),
+                transcript(bytes, FragmentedChannel.chunkSize(input[0])),
+                "the size of the reads changes what is read");
+    }
+
+    private static List<String> transcript(byte[] bytes, int chunk) {
+        var channel = new FragmentedChannel(bytes, chunk);
         var buffer = ByteBuffer.allocate(8 * 1024).flip();
         var reader = new WebSocketFrameReader(MAX_PAYLOAD);
+        var frames = new ArrayList<String>();
         try {
             while (true) {
                 var frame = reader.readFrame(buffer, channel);
                 int length = frame.payload().remaining();
                 assertTrue(length <= MAX_PAYLOAD, "payload past the maximum");
                 assertTrue(frame.opcode() < 0x8 || length <= 125, "control frame past 125 bytes");
+                frames.add(frame.fin() + " " + frame.opcode() + " " + length + " "
+                        + frame.payload().hashCode());
             }
-        } catch (IOException _) {
+        } catch (IOException e) {
             // a protocol error, or the end of the stream
+            frames.add(e.getClass().getSimpleName());
         }
+        return frames;
     }
 }

@@ -33,6 +33,11 @@ public final class FragmentedChannel implements ReadableByteChannel {
         this.chunk = chunk;
     }
 
+    /** A size of read picked by a byte of the input: a power of two from 1 to 32 KiB. */
+    public static int chunkSize(byte pick) {
+        return 1 << (pick & 0x0F);
+    }
+
     @Override
     public int read(ByteBuffer dst) {
         if (!source.hasRemaining()) {

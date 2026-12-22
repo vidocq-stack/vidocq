@@ -305,7 +305,7 @@ Each classpath source of a handler reads the index of its class loader at its fi
 
 The parsers that read the network are fuzzed with https://github.com/CodeIntelligenceTesting/jazzer[Jazzer] (`com.code-intelligence:jazzer-junit`, Apache-2.0), a coverage-guided fuzzer. It is a test dependency of the `chappe-fuzz` module alone, which is never published: Chappe's runtime dependencies do not change. The module has no `module-info.java`, as Jazzer cannot be on the module path.
 
-The targets cover the HTTP/1.1 request head, chunked bodies, HTTP/2 frames, the HPACK decoder, WebSocket frames, gRPC framing and gzip messages, gRPC-Web trailers, and the TLS handshake and read loop (the JDK decodes the records themselves). A target accepts the documented refusal of its parser and fails on anything else.
+The targets cover the HTTP/1.1 request head, chunked bodies, HTTP/2 frames, the HPACK decoder, WebSocket frames, gRPC framing and gzip messages, the HTTP/1.1 gRPC-Web request body, and the TLS handshake and read loop (the JDK decodes the records themselves). A target accepts the documented refusal of its parser and fails on anything else.
 
 [source,bash]
 ----

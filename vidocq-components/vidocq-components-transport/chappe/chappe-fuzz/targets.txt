@@ -4,6 +4,6 @@ ChunkedInputStreamFuzzTest#readChunked
 Http2FrameReaderFuzzTest#readFrames
 WebSocketFrameReaderFuzzTest#readFrames
 GrpcFrameReaderFuzzTest#readMessages
-GrpcWebFramingFuzzTest#readTrailers
+GrpcWebBufferedCallFuzzTest#receive
 SslHandlerFuzzTest#handshake
 SslHandlerFuzzTest#afterHandshake

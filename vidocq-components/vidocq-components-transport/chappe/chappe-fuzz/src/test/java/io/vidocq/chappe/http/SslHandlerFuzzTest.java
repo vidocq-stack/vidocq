@@ -19,14 +19,17 @@
  */
 package io.vidocq.chappe.http;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.nio.channels.SocketChannel;
 import java.time.Duration;
+import java.util.Arrays;
 
 import javax.net.ssl.SSLEngine;
 import javax.net.ssl.SSLSocket;
@@ -39,7 +42,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The server side of TLS over a real loopback socket: the handshake fed with any bytes, and the read loop fed with any
- * bytes once a real client has shaken hands. The records themselves are the JDK's to decode; what is fuzzed is the loop
+ * real records then any bytes once a real client has shaken hands. The records themselves are the JDK's to decode; what is fuzzed is the loop
  * that moves them. Both may only end, or refuse with an {@link IOException}.
  */
 class SslHandlerFuzzTest {
@@ -74,16 +77,29 @@ class SslHandlerFuzzTest {
 
     @FuzzTest(maxDuration = "1m")
     void afterHandshake(byte[] input) throws IOException, InterruptedException {
+        exchange(input);
+    }
+
+    /**
+     * Shakes hands, sends the start of the input through TLS and the rest raw on the socket, and returns what the server
+     * read. The first byte of the input, times 128, is the length of the part sent through TLS.
+     */
+    private static byte[] exchange(byte[] input) throws IOException, InterruptedException {
+        int split = input.length == 0 ? 0 : Math.min(1 + 128 * (input[0] & 0xFF), input.length);
+        var valid = Arrays.copyOfRange(input, Math.min(1, split), split);
+        var junk = Arrays.copyOfRange(input, split, input.length);
+        var received = new ByteArrayOutputStream();
         // Connected through a channel: a java.net.Socket connecting inside a target is what Jazzer reports as SSRF.
         try (var connected = loopback.connect();
                 var channel = loopback.listener.accept();
                 var server = new SslHandler(channel, serverEngine(), HANDSHAKE_TIMEOUT)) {
             var plain = connected.socket();
-            var client = Thread.ofVirtual().start(() -> shakeHandsThenSend(plain, input));
+            var client = Thread.ofVirtual().start(() -> shakeHandsThenSend(plain, valid, junk));
             try {
                 server.doHandshake(HANDSHAKE_TIMEOUT);
                 var sink = ByteBuffer.allocate(4096);
                 while (server.read(sink) >= 0) {
+                    received.write(sink.array(), 0, sink.position());
                     sink.clear();
                 }
             } catch (IOException _) {
@@ -92,6 +108,12 @@ class SslHandlerFuzzTest {
                 client.join();
             }
         }
+        return received.toByteArray();
+    }
+
+    @Test
+    void whatIsSentThroughTlsReachesTheRead() throws Exception {
+        assertArrayEquals("hello".getBytes(), exchange("\u0001hello".getBytes()));
     }
 
     @Test
@@ -107,7 +129,7 @@ class SslHandlerFuzzTest {
         assertTrue(left < 50, () -> left + " descriptors left open");
     }
 
-    private SSLEngine serverEngine() {
+    private static SSLEngine serverEngine() {
         var engine = loopback.context.createSSLEngine();
         engine.setUseClientMode(false);
         return engine;
@@ -121,13 +143,18 @@ class SslHandlerFuzzTest {
         client.shutdownOutput();
     }
 
-    private static void shakeHandsThenSend(Socket plain, byte[] input) {
+    private static void shakeHandsThenSend(Socket plain, byte[] valid, byte[] junk) {
         try {
-            var tls = (SSLSocket)
-                    loopback.context.getSocketFactory().createSocket(plain, "localhost", plain.getPort(), false);
-            tls.startHandshake();
-            plain.getOutputStream().write(input);
-            plain.shutdownOutput();
+            try {
+                var tls = (SSLSocket)
+                        loopback.context.getSocketFactory().createSocket(plain, "localhost", plain.getPort(), false);
+                tls.startHandshake();
+                tls.getOutputStream().write(valid);
+                tls.getOutputStream().flush();
+                plain.getOutputStream().write(junk);
+            } finally {
+                plain.shutdownOutput(); // whatever failed, the server's read must end
+            }
         } catch (IOException _) {
             // the server refused first
         }

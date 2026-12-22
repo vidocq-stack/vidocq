@@ -27,6 +27,12 @@ STUB
 chmod +x "$tmp"/failing "$tmp"/passing "$tmp"/matching-nothing
 targets=$(find . -name targets.txt -path '*-fuzz/*' -not -path '*/target/*' -exec cat {} + | grep -c '#')
 
+# A private directory nobody prepared is a volume that is not mounted: the findings would vanish with the job.
+mkdir "$tmp/unmounted"
+if FUZZ_MAVEN="$tmp/passing" etc/fuzz/run.sh 80 "$tmp/unmounted" > "$tmp/out" 2>&1; then fail "a directory without its marker must be refused"; fi
+if grep -q ' PASS ' "$tmp/out"; then fail "targets ran without a place to keep findings"; fi
+for d in private private2 private3; do mkdir "$tmp/$d" && touch "$tmp/$d/.fuzz-findings"; done
+
 if FUZZ_MAVEN="$tmp/failing" etc/fuzz/run.sh 80 "$tmp/private" > "$tmp/out" 2>&1; then fail "a failing target must fail the run"; fi
 [ "$(grep -c ' FAIL ' "$tmp/out")" -eq "$targets" ] || fail "one FAIL line per target expected"
 if grep -q SECRET-INPUT "$tmp/out"; then fail "the input reached the public output"; fi
