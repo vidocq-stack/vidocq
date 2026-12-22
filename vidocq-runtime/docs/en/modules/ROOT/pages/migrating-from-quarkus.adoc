@@ -7,20 +7,131 @@ time. Code written against the standard APIs moves as it is. The work is in what
 shortcuts, RESTEasy Reactive's annotations, Mutiny, Panache, the `quarkus.*` keys and the build. This page lists
 them, area by area, and says plainly where Vidocq has nothing yet.
 
-The page was written against Quarkus 3.x. No tool rewrites the code for you yet: the analysis command and the
-automated rewrites are planned for 1.0.0 (Vidocq/vidocq#792).
+The page was written against Quarkus 4.0, released on 2026-11-25; where Quarkus 3.x behaves differently, the text says
+so. The Vidocq side was checked on `main` after the 0.5.0 release (`0.6.0-SNAPSHOT`, 2026-12-22): its snippets come
+from a sample application, `shop`, that was compiled and tested against it, and a snippet that nothing exercised is
+marked *(not run)*. The Quarkus snippets are written from the Quarkus 4.0 guides: no Quarkus application was built for
+this page. No tool rewrites the code for you yet: the analysis command and the automated rewrites are planned for
+1.0.0 (Vidocq/vidocq#792).
+
+[#expect]
+== Who this is for, and what to expect
+
+This guide is for a team that owns a Quarkus service of the usual shape and wants to run it on Vidocq:
+
+* Quarkus REST (RESTEasy Reactive) resources, JSON through Jackson or JSON-B;
+* beans wired with ArC: `@ApplicationScoped`, `@Inject`, `@ConfigProperty`, `@ConfigMapping`, `@Startup`;
+* a relational database, through Hibernate ORM, with or without Panache, `@Transactional` and Flyway;
+* SmallRye Health, Micrometer or SmallRye Metrics, SmallRye OpenAPI, Fault Tolerance, JWT, a REST Client;
+* `@QuarkusTest` tests, dev mode and Dev Services.
+
+=== What moves one to one
+
+The standard CDI, Jakarta REST, Jakarta Transactions and MicroProfile code: scopes, `@Inject`, producers, interceptors,
+events, `@Path` resources, `ExceptionMapper`, `@RolesAllowed`, health checks, `@Retry`, `@Fallback`, `@RegisterRestClient`,
+`@ConfigProperty`. The `quarkus.*` keys have to be rewritten (<<config-keys>>), the `@Rest*` annotations and Mutiny
+types too (<<rest>>).
+
+=== What has no equivalent today
+
+Each one is a row of <<gaps>>, with the ticket that covers it when there is one:
+
+* *Bean Validation* (`@Valid`, constraints): not available. Check the input by hand.
+* *`@Scheduled`*, *`@CacheResult`*, messaging (`@Incoming`, `@Channel`), YAML configuration, Qute, gRPC, reactive routes.
+* *`@IfBuildProfile`, `@IfBuildProperty` and the other conditional bean annotations*, *`@InjectSpy`*, *`@TestTransaction`*.
+* *The authorization code flow of `quarkus-oidc`* (a service that checks bearer tokens is covered).
+* *A native image.* A jlink image, the JDK's AOT cache and CRaC take its place.
+* *A migration tool.* `vidocq migrate analyze` and the automated rewrites are planned for 1.0.0 and not started:
+  nothing reads your project for you today. The checklist at the end of this page is the substitute.
+
+=== What bites first
+
+These differences compile, or fail without saying why. Most were reproduced in the sample; they are explained where they
+belong and listed here so you can look for them in your code first.
+
+// BUG-20261222-02 was fixed on main (Vidocq/vidocq#1290): remove its last row below once a release carries the fix.
+[cols="3,4,1",options="header"]
+|===
+| Difference | What to do | See
+
+| *A field with a qualifier and no `@Inject`* (`@ConfigProperty String name;`, `@RestClient Client client;`) is injected
+  by ArC. Here it stays `null`, with no message, and the startup report says `anomalies none` (Vidocq/vidocq#1291).
+| Put `@Inject` on every injection point.
+| <<no-inject>>
+
+| *A constructor with parameters and no `@Inject`* (ArC: injected when it is the only constructor). Here the class is
+  not a bean, and Vauban says `Unsatisfied dependency` at the first injection point that wants it (at compile for a
+  main class, at start for a test).
+| `@Inject` on the constructor.
+| <<no-inject>>
+
+| *A class without a bean defining annotation* is not a bean, and its producer methods are ignored (the build fails with
+  `Unsatisfied dependency`). ArC accepts producers and observers in such a class.
+| A scope annotation on every class that holds a producer or an observer.
+| <<discovery>>
+
+| *`%test.` keys are not read by a test.* Quarkus runs the tests in the `test` profile; `@VidocqTest` runs with no
+  profile. The same for `%prod.` in a packaged application.
+| `@VidocqTest(properties = "vidocq.profile=test")`, `vidocq.profile=prod` where the application runs. The value of such
+  a key stays silent: it is the default key that answers.
+| <<profiles>>
+
+| *`application-<profile>.properties`* is read by Quarkus, not by Vidocq. `META-INF/microprofile-config-<profile>.properties` is.
+| Move the keys under `%<profile>.` in one file.
+| <<profiles>>
+
+| *`@RolesAllowed("**")` is not "any authenticated user".* Quarkus gives that meaning to `**` (and to `@Authenticated`).
+  Here every caller gets `403`.
+| A `@NameBinding` filter that refuses a request with no principal (in the sample).
+| <<security>>
+
+| *A `Duration` written `5s`, `2m` or `150ms`* does not convert: the application does not start
+  (`Cannot convert '5s' to Duration`). Only the ISO-8601 form (`PT5S`) does.
+| A `Converter<Duration>` of your own (in the sample), or ISO-8601 values.
+| <<config>>
+
+| *A `@ConfigMapping` with a nested group or a `Map`* has no `@ConfigProperties` equivalent: a field of a group type is
+  read as one key. A `List<String>` member of a `@ConfigProperties` class fails when the bean is first used
+  (BUG-20261223-05).
+| Flat fields with `@ConfigProperty(name = "log.enabled")`, a `String[]` for a list, `Config.getPropertyNames()` for a map.
+| <<config-mapping>>
+
+| *The resource class is `@RequestScoped`* when it has no scope annotation: one instance per request, so a field that
+  keeps state starts from zero each time.
+| A scope annotation on the resource that keeps state.
+| <<rest>>
+
+| *JSON-B is not Jackson.* It leaves out the properties that are `null`, orders the properties of a class
+  alphabetically, answers `400` with an empty body to malformed JSON.
+| Check what your clients read (<<json>>).
+| <<json>>
+
+| *`@Inject DataSource` for the default pool* fails the build with `Unsatisfied dependency` (Vidocq/vidocq#1292). A
+  data source and a persistence unit that carry the same name stop the start with `Duplicate bean name`
+  (Vidocq/vidocq#1293).
+| `@Inject Instance<DataSource>` for the default pool; two different names.
+| <<datasources>>
+
+| *A record with an explicit constructor that calls a method* does not compile in a module with a REST resource, in a
+  release built before the fix (BUG-20261222-02). It is fixed on `main`.
+| Put the checks in a `validate()` method of the record, called from the resource, until a release carries the fix.
+| <<validation>>
+|===
 
 [#before-you-start]
 == Before you start
 
-* *Java 25.* Vidocq needs Java 25. Quarkus 3.x runs on 17.
+* *Java 25.* Vidocq needs Java 25. Quarkus 4 needs Java 21 and recommends 25; Quarkus 3.x runs on 17.
 * *A named Java module.* A Vidocq application has a `src/main/java/module-info.java`. A Quarkus application has
   none. `vidocq extension add` writes the lines each extension needs, and the build tells you the `opens` that are
-  missing (xref:java-modules.adoc[Java modules in a Vidocq application]).
+  missing (xref:java-modules.adoc[Java modules in a Vidocq application]). The file the CLI writes is shown in
+  <<module-info>>.
 * *Virtual threads, no event loop.* Each REST request runs on a virtual thread. `@Blocking`, `@NonBlocking` and
   `@RunOnVirtualThread` have no meaning here: remove them, and write blocking code.
 * *Standard APIs first.* Every Vidocq extension implements a Jakarta EE or MicroProfile specification. What Quarkus
   adds on top of a specification is where the changes are.
+* *No profile is active unless you name it.* Quarkus' `dev`, `test` and `prod` profiles are implied by how the
+  application is launched. `vidocq dev` sets `dev`; nothing else sets one (<<profiles>>).
 
 [#at-a-glance]
 == At a glance
@@ -28,49 +139,74 @@ automated rewrites are planned for 1.0.0 (Vidocq/vidocq#792).
 The mapping table. *Same* means the code moves as it is, or with a mechanical change of names. *Change* means the
 code changes shape. *None yet* means Vidocq has no equivalent today; the section gives the workaround.
 
-[cols="3,3,1,3",options="header"]
+[cols="3,3,1,2",options="header"]
 |===
 | Quarkus | Vidocq | Status | See
 
-| `@ApplicationScoped`, `@Inject`, `@Produces`, interceptors, events
+| `@ApplicationScoped`, `@RequestScoped`, `@Dependent`, `@Inject`, `@Produces`, `@Disposes`, interceptors, events
 | The same CDI annotations
 | Same
-| <<cdi>>
+| <<cdi-same>>
 
-| `@Singleton`, `@RequestScoped`, `@Dependent`
-| The same
+| `@Singleton`
+| `@Singleton`: created when it is injected, no client proxy
 | Same
-| <<cdi>>
+| <<cdi-same>>
 
-| Injection without `@Inject` (a qualifier alone, a single constructor)
+| `private` injected fields, constructors, observers
+| Supported, no `opens`, no reflection
+| Same
+| <<cdi-same>>
+
+| Intercepted self-invocation
+| Supported
+| Same
+| <<cdi-same>>
+
+| `@Unremovable`, `quarkus.arc.remove-unused-beans`
+| Not needed: no bean is removed
+| Same
+| <<cdi-same>>
+
+| Injection without `@Inject`
 | `@Inject` on every injection point
 | Change
-| <<cdi>>
+| <<no-inject>>
 
-| `private` injected fields
-| Supported, no reflection
-| Same
-| <<cdi>>
-
-| `@io.quarkus.runtime.Startup`, `StartupEvent`, `ShutdownEvent`
-| `@Observes Startup`, `@Observes Shutdown` (CDI 4.1)
+| Beans, producers and observers in a class with no scope annotation
+| A scope annotation on the class
 | Change
-| <<cdi>>
+| <<discovery>>
 
-| `@DefaultBean`
-| `@Alternative @Priority` on the replacement
+| `@io.quarkus.runtime.Startup`, `StartupEvent`, `ShutdownEvent`; `@Eager` (Quarkus 4)
+| `@Observes Startup`, `@Observes Shutdown`, with `@Priority` to order them
 | Change
-| <<cdi>>
+| <<startup>>
+
+| `@DefaultBean`; `@Reserve` (Quarkus 4)
+| A plain bean, and an `@Alternative @Priority` that replaces it
+| Change
+| <<default-bean>>
 
 | `@IfBuildProfile`, `@UnlessBuildProfile`, `@IfBuildProperty`, `@LookupIfProperty`
 | A producer that reads the configuration
 | Change
-| <<cdi>>
+| <<conditional-beans>>
 
-| `@Unremovable`
-| Not needed
-| Same
-| <<cdi>>
+| `@All List<T>`, `@Identifier`
+| `Instance<T>` (iterated in `@Priority` order in the sample), a qualifier annotation
+| Change
+| <<cdi-change>>
+
+| `Arc.container()`, `InstanceHandle`
+| `CDI.current()`, `Instance<T>`
+| Change
+| <<cdi-change>>
+
+| Build steps, recorders, `BuildItem`s
+| `VidocqExtension` hooks, CDI build compatible extensions, annotation processors
+| Change
+| <<extensions-authoring>>
 
 | Jakarta REST resources (`@Path`, `@GET`, `ExceptionMapper`, filters)
 | The same, on Cassini
@@ -82,13 +218,13 @@ code changes shape. *None yet* means Vidocq has no equivalent today; the section
 | Change
 | <<rest>>
 
-| `@RestPath`, `@RestQuery`, `@RestHeader`, `@RestForm`
-| `@PathParam("x")`, `@QueryParam("x")`, `@HeaderParam("x")`, `@FormParam("x")`
+| `@RestPath`, `@RestQuery`, `@RestHeader`, `@RestForm`, `@RestCookie`
+| `@PathParam("x")`, `@QueryParam("x")`, `@HeaderParam("x")`, `@FormParam("x")`, `@CookieParam("x")`
 | Change
 | <<rest>>
 
 | `@ServerRequestFilter`, `@ServerResponseFilter`, `@ServerExceptionMapper`
-| `ContainerRequestFilter`, `ContainerResponseFilter`, `ExceptionMapper` classes
+| `ContainerRequestFilter`, `ContainerResponseFilter`, `ExceptionMapper` classes with `@Provider`
 | Change
 | <<rest>>
 
@@ -97,15 +233,30 @@ code changes shape. *None yet* means Vidocq has no equivalent today; the section
 | Change
 | <<mutiny>>
 
+| `@Blocking`, `@NonBlocking`, `@RunOnVirtualThread`, `quarkus.rest.blocking.signatures.execution.mode`
+| Nothing: every request is on a virtual thread
+| Same
+| <<mutiny>>
+
 | `quarkus-rest-jackson`
 | JSON-B (Champollion)
 | Change
-| <<rest>>
+| <<json>>
 
 | `application.properties`, `%dev.`, `%test.`, `%prod.`
-| `vidocq.properties` (`application.properties` is read too, `vidocq.properties` wins), the same prefixes
+| `vidocq.properties` (`application.properties` is read too, `vidocq.properties` wins), the same `%` prefix
 | Same
-| <<config>>
+| <<profiles>>
+
+| Profile `test` in a test, `prod` in a packaged application
+| None: name it with `vidocq.profile`
+| Change
+| <<profiles>>
+
+| `application-<profile>.properties`
+| `META-INF/microprofile-config-<profile>.properties`, or `%<profile>.` keys
+| Change
+| <<profiles>>
 
 | `@ConfigProperty`
 | The same, with `@Inject`
@@ -113,13 +264,18 @@ code changes shape. *None yet* means Vidocq has no equivalent today; the section
 | <<config>>
 
 | `@ConfigMapping` interfaces
-| `@ConfigProperties` classes (MicroProfile Config)
+| `@ConfigProperties` classes, flat
 | Change
-| <<config>>
+| <<config-mapping>>
 
 | `application.yaml` (`quarkus-config-yaml`)
 | None: properties files only
-| Change
+| None yet
+| <<config>>
+
+| `.env` file
+| None
+| None yet
 | <<config>>
 
 | `quarkus.*` keys
@@ -127,20 +283,30 @@ code changes shape. *None yet* means Vidocq has no equivalent today; the section
 | Change
 | <<config-keys>>
 
+| `@Inject DataSource`
+| `@Inject Instance<DataSource>` for the default pool, `@Named("orders") DataSource` for a named one
+| Change
+| <<datasources>>
+
 | Hibernate ORM, `EntityManager`
 | Jakarta Persistence on Noether (preview)
 | Change
 | <<data>>
 
-| Panache (active record, repository)
+| Panache (active record, repository), Quarkus Data
 | Jakarta Data repositories (Mansart), or `EntityManager`
 | Change
 | <<panache>>
 
-| `@Transactional` (Narayana)
-| `@jakarta.transaction.Transactional` (Mansart Transactions)
+| `@Transactional`
+| `@jakarta.transaction.Transactional`
 | Same
 | <<data>>
+
+| `@TestTransaction`
+| None
+| None yet
+| <<tests>>
 
 | Flyway
 | `migration-vdsmlt`
@@ -157,6 +323,46 @@ code changes shape. *None yet* means Vidocq has no equivalent today; the section
 | Change
 | <<extensions>>
 
+| SmallRye Health (`/q/health`)
+| MicroProfile Health (`/health`)
+| Same
+| <<operations>>
+
+| Micrometer (`/q/metrics`)
+| MicroProfile Metrics (`/metrics`)
+| Change
+| <<operations>>
+
+| SmallRye OpenAPI (`/q/openapi`)
+| MicroProfile OpenAPI (`/openapi`)
+| Same
+| <<operations>>
+
+| SmallRye Fault Tolerance
+| MicroProfile Fault Tolerance (no SmallRye extras)
+| Same
+| <<fault-tolerance>>
+
+| SmallRye JWT, `@Authenticated`, `@RolesAllowed("**")`
+| MicroProfile JWT; `@Authenticated` is a filter of your own
+| Change
+| <<security>>
+
+| `@RestClient`, `@ClientExceptionMapper`
+| MicroProfile Rest Client, `ResponseExceptionMapper`
+| Change
+| <<rest-client>>
+
+| `@Scheduled`
+| None yet
+| None yet
+| <<gaps>>
+
+| `quarkus-cache`
+| None yet
+| None yet
+| <<gaps>>
+
 | `quarkus-maven-plugin`, `quarkus-bom`
 | `vidocq-runtime-maven-plugin`, `vidocq-runtime-bom`
 | Change
@@ -167,9 +373,14 @@ code changes shape. *None yet* means Vidocq has no equivalent today; the section
 | Change
 | <<tests>>
 
-| `@InjectMock`, `@TestProfile`, `@QuarkusTestResource`
-| `@InjectMock` (`vidocq-runtime-junit-mockito`), `@VidocqTest(properties)`, dev services
+| `@InjectMock`, `@Mock`, `@TestHTTPResource`, `@TestProfile`
+| `@InjectMock`, an alternative in the test sources, `@VidocqUrl`, `@VidocqTest(properties)`
 | Change
+| <<tests>>
+
+| `@InjectSpy`, `QuarkusMock`, `@QuarkusTestResource`
+| None
+| None yet
 | <<tests>>
 
 | `quarkus dev`, Dev UI, continuous testing, Dev Services
@@ -178,31 +389,103 @@ code changes shape. *None yet* means Vidocq has no equivalent today; the section
 | <<dev-mode>>
 
 | Native image
-| None yet: jlink image and the JDK's AOT cache
+| None yet: jlink image, the JDK's AOT cache, CRaC
 | None yet
 | <<native>>
 |===
 
+[#path]
+== The migration path, step by step
+
+Move the application in small steps, and keep it building after each one. The order keeps the risky part, the rewrite
+of the annotations, away from the build and the configuration, which are mechanical.
+
+[cols="1,4"]
+|===
+| Step | What you do
+
+| 1
+| *Install the CLI and create an empty application* next to yours, with the extensions your Quarkus extensions map to
+  (<<extensions>>). It gives you the pom and the `module-info.java` to copy, and it builds.
+
+| 2
+| *Move the build* (<<build>>): the BOM, the plugin as a build extension, one dependency per extension. Keep your own
+  libraries.
+
+| 3
+| *Move the configuration* (<<config>>): `application.properties` to `vidocq.properties`, the `quarkus.*` keys, the
+  profiles, `@ConfigMapping`.
+
+| 4
+| *Move the beans* (<<cdi>>): `@Inject` everywhere, `@Startup`, the conditional annotations. The application compiles
+  when the container can satisfy every injection point: the build says which one cannot.
+
+| 5
+| *Move the web layer* (<<rest>>): the `@Rest*` annotations, `RestResponse`, Mutiny types, the filters and mappers, the
+  JSON annotations.
+
+| 6
+| *Move the data layer* (<<data>>), *the security, clients and operations* (<<operations>>, <<security>>, <<rest-client>>).
+
+| 7
+| *Move the tests* (<<tests>>), then run (<<dev-mode>>) and package (<<native>>).
+|===
+
+Go through the <<checklist>> before step 2 and again before step 7: it lists what the first pass of a Quarkus project
+usually finds.
+
 [#cdi]
 == CDI: ArC to Vauban
 
-Vidocq's container is xref:{page-component-version}@vauban::index.adoc[Vauban], an implementation of CDI 4.1 Lite
-that builds the beans at compile time, as ArC does. Code that uses the standard CDI API moves as it is: scopes,
-`@Inject`, producers and `@Disposes`, qualifiers, `Instance<T>`, events and `@ObservesAsync`, interceptors,
-`@Alternative` with `@Priority`, build compatible extensions.
+Vidocq's container is xref:{page-component-version}@vauban::index.adoc[Vauban], an implementation of CDI 4.1 Lite that
+builds the beans when the application compiles, as ArC does. Code that uses the standard CDI API moves as it is:
+scopes, `@Inject`, producers and `@Disposes`, qualifiers, `Instance<T>`, events and `@ObservesAsync`, interceptors,
+`@Alternative` with `@Priority`, build compatible extensions. The differences are in what ArC adds around the standard.
 
+[#cdi-same]
 === What maps one to one
 
-* *`private` injected fields* work, and need no `opens`: Vauban generates the access at compile time. Quarkus'
-  advice to make them package-private does not apply.
-* *`@Unremovable`* is not needed: Vauban removes no bean that nothing injects. Delete the annotation.
-* *A constructor with parameters* on an `@ApplicationScoped` bean needs no constructor without parameters for the
-  client proxy: the build adds the one the proxy uses.
+These were checked in the sample:
 
-=== What maps with a change
+* *`private` members work, with no `opens` and no reflection setting.* The sample has a bean with a `private` injected
+  field, a `private @PostConstruct` method and a `private` observer (`PrivateMembers`), and a `@Singleton` with a
+  `private @Inject` constructor (`Hidden`). Quarkus advises against private members and suggests package-private ones
+  (the 4.0 CDI reference says its container "has to use reflection" for them); the advice does not apply here.
++
+A normal-scoped bean (`@ApplicationScoped`) still needs a constructor the proxy can use: a non-private one without
+parameters, or an `@Inject` constructor with parameters, which the build handles. *(a private-only constructor on a
+normal-scoped bean: not run)*
+* *No bean is removed.* ArC removes the unused beans (`quarkus.arc.remove-unused-beans`) unless they are
+  `@Unremovable`. Vauban keeps them: a bean nothing injects is found by `BeanManager.getBeans(Unused.class)` and
+  `CDI.current().select(Unused.class)`. Delete `@Unremovable` and `quarkus.arc.unremovable-types`.
+* *Beans are created when first used.* An `@ApplicationScoped` bean is created by the first call through its client
+  proxy, not when it is injected (the sample counts the constructor calls: zero after the injection, one after the
+  call). A `@Singleton` is created when it is injected. The 4.0 reference says the same of ArC ("Lazy By Default").
+* *Self-invocation is intercepted.* ArC documents "intercepted self-invocation", a non-standard feature; so does the
+  sample's result: with `@Audited` on both `place()` and `cancel()`, and `place()` calling `cancel()`, the interceptor
+  ran twice (`audit place`, `audit cancel`).
+* *A constructor with parameters* on an `@ApplicationScoped` bean needs no extra constructor for its client proxy,
+  as in Quarkus: `BookService` of the sample has only its `@Inject` constructor.
+* *`@Mock`* (an `@Alternative`, `@Priority(1)`, `@Dependent` stereotype in the test sources) is written out: an
+  `@Alternative @Priority(1)` class in `src/test/java` replaces the bean everywhere, `TestRates` in the sample.
+* *Observers and `@Priority`.* Two `@Observes Startup` methods with `@Priority(10)` and `@Priority(2000)` ran in that
+  order (<<startup>>).
 
-*Injection without `@Inject`.* ArC lets a field with a qualifier, such as `@ConfigProperty` or `@RestClient`, go
-without `@Inject`, and a single constructor too. Vauban follows the CDI rules: put `@Inject` on each.
+[#no-inject]
+=== Injection without `@Inject`
+
+ArC injects a field that carries a qualifier (`@ConfigProperty`, `@RestClient`, `@Named`, ...) and a constructor that is
+the only one; the 4.0 CDI reference says so ("Fields with at least one qualifier need no `@Inject`", "It's also not
+necessary to add `@Inject` if there is only one constructor present"). Vauban follows the CDI rules, and the two cases
+fail differently, which is why they are worth a search of your code:
+
+* *The field is silently `null`.* `@ConfigProperty(name = "greeting.name") String name;` with no `@Inject` compiles,
+  the application starts, and `name` is `null`. Nothing logs it. A missing `@RestClient` `@Inject` is the same, and
+  fails later with a `NullPointerException`.
+* *The constructor makes the class no bean.* A class whose only constructor has parameters and no `@Inject` has no
+  valid bean constructor, so it is not a bean. The first injection point that wants it fails: `Unsatisfied dependency:
+  field ... of type ClassType[name=com.acme.shop.NoInject]`. A class that nothing injects, such as a holder of observers, has no injection point to
+  fail: it would be dropped without a message *(not run)*.
 
 [source,java]
 ----
@@ -222,7 +505,7 @@ public class Greeter {
 
 [source,java]
 ----
-// After (Vidocq)
+// After (Vidocq), as in Greeter and BookService of the sample
 @ApplicationScoped
 public class Greeter {
     @Inject
@@ -238,16 +521,51 @@ public class Greeter {
 }
 ----
 
-*`@Startup` and the lifecycle events.* `@io.quarkus.runtime.Startup` on a bean, and an observer of `StartupEvent` or
-`ShutdownEvent`, become observers of the CDI 4.1 events `jakarta.enterprise.event.Startup` and `Shutdown`. The
-container fires `Startup` once every bean and context is ready.
+A start warning for both is proposed in Vidocq/vidocq#1291, which also lists what else compiles and starts without
+effect (a `@Resource` field, which stays `null` the same way). Until it exists, search your code for them.
+
+[#discovery]
+=== What is a bean
+
+Vauban discovers the classes that carry a bean defining annotation (a scope, a stereotype, an interceptor binding on an
+interceptor, ...). A class with none is not a bean, and its producers and observers are ignored. The 4.0 CDI reference
+says ArC discovers them: "Producer and observer methods in such a class are treated as `@Dependent`".
+
+The sample was first written with `Clocks`, a class with one `@Produces Clock clock()` and no scope annotation. The
+compilation failed with `Unsatisfied dependency: field PrivateMembers.clock of type java.time.Clock`, and a scope on
+`Clocks` fixed it. Likewise an unscoped class injected by type: `Unsatisfied dependency: field Holder.plain of type ...Plain`.
+Put `@ApplicationScoped` (or `@Dependent`) on each of them.
+
+[source,java]
+----
+@ApplicationScoped
+public class Clocks {
+    @Produces
+    @Singleton
+    Clock clock() {
+        return Clock.systemUTC();
+    }
+}
+----
+
+A producer without `@Produces` is not a producer: ArC's "simplified producer declaration" (a scope annotation alone
+is enough) does not apply, write `@Produces`.
+
+[#startup]
+=== `@Startup`, `StartupEvent`, `ShutdownEvent`
+
+`@io.quarkus.runtime.Startup` on a bean, and observers of `StartupEvent` and `ShutdownEvent`, become observers of the
+CDI 4.1 events `jakarta.enterprise.event.Startup` and `Shutdown`. Quarkus 4 adds `@Eager`, which marks an
+`@ApplicationScoped` or `@Singleton` bean for creation at startup (the 4.0 migration guide calls it a simplified
+replacement of `@Startup`). Vauban has no `@Eager`: an observer of `Startup` creates the bean too. `@Priority` orders the observers, `@PostConstruct`
+runs when the bean is created.
 
 [source,java]
 ----
 // Before (Quarkus)
 @Startup
 @ApplicationScoped
-public class Warmup {
+public class Boot {
     @PostConstruct
     void init() { /* ... */ }
 
@@ -257,21 +575,57 @@ public class Warmup {
 
 [source,java]
 ----
-// After (Vidocq)
+// After (Vidocq): Boot of the sample
 @ApplicationScoped
-public class Warmup {
-    void onStart(@Observes Startup event) { /* ... */ }
+public class Boot {
+    @PostConstruct
+    void init() { /* ... */ }
+
+    void early(@Observes @Priority(10) Startup event) { /* ... */ }
+
+    void late(@Observes @Priority(2000) Startup event) { /* ... */ }
 
     void onStop(@Observes Shutdown event) { /* ... */ }
 }
 ----
 
-*`@DefaultBean`.* The standard way to let an application replace a bean: the replacement is an `@Alternative` with a
-`@Priority`, and wins over the default bean, which carries nothing special.
+In the sample the order is `init`, `early`, `late`. `Shutdown` is delivered when the packaged application is
+stopped with a signal (`kill`), and at the end of a `@VidocqTest` run: the observer wrote a line to `target/shutdown.txt`
+in both cases (observed by hand, not asserted by a test).
 
-*`@IfBuildProfile`, `@UnlessBuildProfile`, `@IfBuildProperty`, `@LookupIfProperty`.* Vidocq has no annotation that
-keeps a bean out of the application by profile or by property, and no build profile: its profiles are read when the
-application starts. Make the choice in a producer that reads the configuration:
+The Vauban reference (xref:{page-component-version}@vauban::migration.adoc[From Quarkus ArC]) maps `@Startup` to
+`@Observes @Initialized(ApplicationScoped.class)`. Both are standard; `Startup` fires once the container is complete.
+
+[#default-bean]
+=== `@DefaultBean` and `@Reserve`
+
+`@DefaultBean` lets a library provide a bean that an application replaces. In CDI the replacement is the one with
+the extra: an `@Alternative` with a `@Priority`. The default bean is a plain bean, with nothing special:
+
+[source,java]
+----
+// the default, in the library
+@ApplicationScoped
+public class DefaultRates implements Rates { /* ... */ }
+
+// the replacement: here a test double, in src/test/java
+@Alternative
+@Priority(1)
+@ApplicationScoped
+public class TestRates implements Rates { /* ... */ }
+----
+
+Quarkus 4 adds `@Reserve`, the opposite of `@Alternative`: a bean used only when no other one qualifies, which the 4.0
+migration guide presents as the replacement of `@DefaultBean`. Vauban implements CDI 4.1 and has neither `@Reserve` nor
+`@Eager`. Put the `@Alternative` on the bean that must win.
+
+[#conditional-beans]
+=== `@IfBuildProfile`, `@UnlessBuildProfile`, `@IfBuildProperty`, `@LookupIfProperty`
+
+Vidocq has no annotation that keeps a bean out of the application by profile or by property, and no build profile:
+profiles are read when the application starts (<<profiles>>). A bean you wrote yourself moves to a producer that reads
+the configuration (checked in the sample; with `%dev.mail.fake=true` the
+`dev` profile gets the fake):
 
 [source,java]
 ----
@@ -310,82 +664,204 @@ public class Mailers {
 }
 ----
 
-[source,properties]
+Both implementations exist in the container; the producer chooses. A bean that must not exist at all, because its
+class cannot load without a library, has no equivalent: keep it out of the module (a Maven profile).
+
+[#cdi-change]
+=== What maps with a change
+
+* *`@All List<T>`.* Inject `Instance<T>` and iterate. In the sample, `Sms` (`@Priority(20)`) and `Push`
+  (`@Priority(10)`) came out as `push`, `sms`: the order of their priority, as `@All` documents ("sorted by priority").
+  The CDI specification does not promise that order for `Instance`; test it if you depend on it.
+* *`@Identifier("x")`* (SmallRye's `io.smallrye.common.annotation.Identifier`, the 4.0 reference's advice over
+  `@Named`) becomes a qualifier annotation of your own, or `@Named`.
+* *`Arc.container()`, `InstanceHandle`, `InjectableInstance`* become `CDI.current()` and `Instance<T>` /
+  `Instance.Handle<T>`.
+* *Decorators* (`@Decorator`) are not part of CDI Lite and Vauban does not apply them (Vidocq/vidocq#691). ArC does.
+  Use an interceptor or composition.
+* *Interceptors* written with `@InterceptorBinding`, `@Interceptor`, `@Priority` and `@AroundInvoke` move as they are
+  (`AuditInterceptor` of the sample). Interceptors on producers and on synthetic beans were not tried here.
+
+More: xref:{page-component-version}@vauban::migration.adoc#from-quarkus-arc[From Quarkus ArC], the Vauban side of
+the same mapping.
+
+[#extensions-authoring]
+=== Build steps and extensions
+
+A Quarkus extension author writes build steps (`@BuildStep`), which consume and produce build items, and recorders
+that replay code at start. Vidocq has no build-step graph and no bytecode recording
+(xref:concepts.adoc[Concepts]). The work is shared between three tools:
+
+[cols="2,3",options="header"]
+|===
+| Quarkus | Vidocq
+
+| `AdditionalBeanBuildItem`, `SyntheticBeanBuildItem`, `AnnotationsTransformerBuildItem`, `BeanDefiningAnnotationBuildItem`
+| A CDI build compatible extension (`@Enhancement`, `@Registration`, `@Synthesis`)
+
+| A `@Recorder` run at `RUNTIME_INIT`, `ConfigRoot` / `@ConfigMapping` of the extension, `ShutdownContextBuildItem`
+| The hooks of `VidocqExtension`: `configure`, `beforeStart`, `onStart`, `onStop`, and `configKeys()` for the keys it reads
+
+| `ReflectiveClassBuildItem`, `@RegisterForReflection`
+| Nothing: the processors generate the code, and an `opens` line is written when reflection is left
+|===
+
+*A build compatible extension* runs on the classes of the application when it compiles, and `vidocq:generate` freezes
+what it did: the packaged application does not run it. It computes from the classes only: no configuration value, no
+environment variable. The sample's `ShopBuildExtension` counts the `Notifier` beans and registers a synthetic bean with
+that number, which a test reads (value `2`).
+
+[source,java]
 ----
-%dev.mail.fake=true
+public class ShopBuildExtension implements BuildCompatibleExtension {
+    private final AtomicInteger notifiers = new AtomicInteger();
+
+    @Registration(types = Notifier.class)
+    public void count(BeanInfo bean) {
+        notifiers.incrementAndGet();
+    }
+
+    @Synthesis
+    public void synthesize(SyntheticComponents components) {
+        components.addBean(BuildInfo.class)
+                .type(BuildInfo.class)
+                .scope(Singleton.class)
+                .withParam("notifiers", notifiers.get())
+                .createWith(BuildInfoCreator.class);
+    }
+
+    public static class BuildInfoCreator implements SyntheticBeanCreator<BuildInfo> {
+        @Override
+        public BuildInfo create(Instance<Object> lookup, Parameters params) {
+            return new BuildInfo(params.get("notifiers", Integer.class));
+        }
+    }
+}
 ----
 
-=== What has no equivalent
+It is registered by the file `META-INF/services/jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension`.
+Such an extension works at build, and only there: it computes from the classes of the deployment alone (no
+configuration value, no environment variable, no outside file), it adds annotations and never removes them, it
+carries its data in parameters (`withParam`) and not in fields, and it lists in `@io.vidocq.vauban.api.ClientProxies`
+every public interface it registers as a synthetic bean of a normal scope, so that the container does not build a
+`java.lang.reflect.Proxy` at each start.
 
-* *Decorators* (`@Decorator`) are not part of CDI Lite, and Vauban does not apply them (Vidocq/vidocq#691). ArC
-  supports them; use an interceptor or composition.
-* *ArC's own API* (`io.quarkus.arc.Arc`, `InjectableInstance`, `@All`, `@Identified`) has no equivalent. `Instance<T>`
-  and `CDI.current()` are the standard ways.
+// BUG-20261223-06: remove this block when the bug is fixed.
+NOTE: *An interceptor binding that an extension adds is woven at start, not at build* (BUG-20261223-06). An
+`@Enhancement` that adds an `@InterceptorBinding` annotation to the classes of an interface, as an ArC
+`AnnotationsTransformer` does for `@Transactional`-like bindings, works in the tests. In a packaged application, the
+annotation processor has not seen the annotation, which exists only in the record that `vidocq:generate` froze: the
+intercepted subclasses are generated when the application starts, and the start prints `VAUBAN -- RUNTIME CODE
+GENERATION FALLBACK` (observed in a sample application). The advice of that warning, to add `vauban-processor`, does
+not apply: the processor ran. Until the bug is fixed, write the annotation in the source.
 
-See xref:{page-component-version}@vauban::migration.adoc#from-quarkus-arc[From Quarkus ArC].
+*A Vidocq extension* is a class that implements `VidocqExtension`, declared by `provides` in the `module-info.java` of
+its module, which can be the application's. The sample's `ShopExtension` reads a key in `configure`, and in `onStart`
+the launch mode and the beans of the container:
+
+[source,java]
+----
+public class ShopExtension implements VidocqExtension {
+    @Override public String name() { return "shop"; }
+    @Override public int priority() { return 2000; }
+
+    @Override
+    public void configure(VidocqConfig config) {
+        currency = config.getValue("shop.currency").orElse("none");
+    }
+
+    @Override
+    public void onStart(ExtensionContext context) {
+        // context.launchMode() is DEV, TEST or PROD; context.beanManager() is the container's
+    }
+
+    @Override public void onStop() { /* release what you opened */ }
+
+    @Override public Set<String> configKeys() { return Set.of("shop.currency"); }
+}
+----
+
+Under `@VidocqTest` the hooks ran in this order with these values: `configure EUR`, `start TEST 1`. The Chappe documentation uses the same shape to turn on the access log and gzip:
+`ChappeMountPoint.instance().router("default").filter(Filter.accessLog())`
+(xref:{page-component-version}@chappe::configuration.adoc[the Chappe configuration page, "Compression and access log"]).
+Writing one in full: xref:modules/vidocq-runtime-spi.adoc[SPI].
 
 [#rest]
-== REST: RESTEasy Reactive to Cassini
+== REST: Quarkus REST to Cassini
 
 The `rest-cassini` extension serves Jakarta REST 4.0 resources through
 xref:{page-component-version}@cassini::index.adoc[Cassini], with the dispatch generated at compile time. A resource
 written with the standard annotations moves as it is, with its `ExceptionMapper`, its filters (`@Provider`,
 `@NameBinding`, `@PreMatching`), `@Suspended AsyncResponse`, Server-Sent Events and `EntityPart` multipart.
 
+=== The scope of a resource
+
+A resource class without a scope annotation is `@RequestScoped` in Vidocq: one instance per request. In a sample
+application, a field incremented by each call answered `hits=1` twice. Quarkus' RESTEasy Classic documents a
+singleton by default (`quarkus.resteasy.singleton-resources`). Write the scope you mean: the sample's `BookResource` is
+`@ApplicationScoped` and its `AdminResource` is `@RequestScoped`.
+
+NOTE: Not verified: the default scope of a Quarkus REST resource. Look at your resources that keep state in a field.
+
 === What maps with a change
 
-*The `@Rest*` parameter annotations* become the standard ones, with the name written out:
+*The `@Rest*` parameter annotations* become the standard ones, with the name written out (Quarkus' name defaults to
+the Java parameter name):
 
 [cols="1,1",options="header"]
 |===
-| RESTEasy Reactive | Jakarta REST
+| Quarkus REST | Jakarta REST
 
 | `@RestPath String id` | `@PathParam("id") String id`
-| `@RestQuery String q` | `@QueryParam("q") String q`
+| `@RestQuery String q` | `@QueryParam("q") String q`, with `@DefaultValue("none")` for a default
 | `@RestHeader("X-Id") String id` | `@HeaderParam("X-Id") String id`
-| `@RestForm String name` | `@FormParam("name") String name`
+| `@RestForm String name` | `@FormParam("name") String name`, with `@Consumes(MediaType.APPLICATION_FORM_URLENCODED)`
 | `@RestCookie String id` | `@CookieParam("id") String id`
 | `RestResponse<T>` | `Response`
 |===
 
+All of them, and a `List<String>` query parameter, ran in the sample:
+
+[source,java]
+----
+@GET
+@Path("/echo/{id}")
+@Produces(MediaType.TEXT_PLAIN)
+public String echo(@PathParam("id") String id,
+                   @QueryParam("q") @DefaultValue("none") String q,
+                   @QueryParam("tag") List<String> tags,
+                   @HeaderParam("X-Id") String header,
+                   @CookieParam("session") String session,
+                   @Context UriInfo uri) { /* ... */ }
+----
+
+*`RestResponse<T>`.* There is no `RestResponse` in Vidocq: write `Response`.
+
 [source,java]
 ----
 // Before (Quarkus)
-@Path("/orders")
-public class OrderResource {
-    @GET
-    @Path("/{id}")
-    public RestResponse<Order> find(@RestPath Long id) {
-        return service.find(id)
-                .map(RestResponse::ok)
-                .orElse(RestResponse.notFound());
-    }
+@GET
+@Path("/{id}")
+public RestResponse<Book> find(@RestPath Long id) {
+    return service.find(id).map(RestResponse::ok).orElse(RestResponse.notFound());
 }
 ----
 
 [source,java]
 ----
-// After (Vidocq)
-@Path("/orders")
-@Produces(MediaType.APPLICATION_JSON)
-public class OrderResource {
-    @Inject
-    OrderService service;
-
-    @GET
-    @Path("/{id}")
-    public Response find(@PathParam("id") Long id) {
-        return service.find(id)
-                .map(order -> Response.ok(order).build())
-                .orElse(Response.status(Response.Status.NOT_FOUND).build());
-    }
+// After (Vidocq): BookResource of the sample throws, a mapper answers (see the filters and mappers below)
+@GET
+@Path("/{id}")
+public Response find(@PathParam("id") Long id) {
+    return service.find(id)
+            .map(book -> Response.ok(book).build())
+            .orElseThrow(() -> new BookNotFound(id));
 }
 ----
 
-A resource class without a scope annotation is `@RequestScoped`.
-
 *Annotated filters and mappers.* `@ServerRequestFilter`, `@ServerResponseFilter` and `@ServerExceptionMapper` on a
-method become classes annotated `@Provider`:
+method become classes annotated `@Provider`. The sample's filter adds a header to every answer of a matched resource;
+the mappers answer `400` and `404`:
 
 [source,java]
 ----
@@ -395,7 +871,7 @@ public class Filters {
     public void requestId(ContainerRequestContext context) { /* ... */ }
 
     @ServerExceptionMapper
-    public RestResponse<String> notFound(OrderNotFound e) {
+    public RestResponse<String> notFound(BookNotFound e) {
         return RestResponse.status(Response.Status.NOT_FOUND, e.getMessage());
     }
 }
@@ -405,42 +881,119 @@ public class Filters {
 ----
 // After (Vidocq)
 @Provider
-public class RequestIdFilter implements ContainerRequestFilter {
+public class RequestIdFilter implements ContainerRequestFilter, ContainerResponseFilter {
     @Override
-    public void filter(ContainerRequestContext context) { /* ... */ }
+    public void filter(ContainerRequestContext request) { /* ... */ }
+
+    @Override
+    public void filter(ContainerRequestContext request, ContainerResponseContext response) {
+        response.getHeaders().putSingle("X-Request-Id", String.valueOf(request.getProperty("request-id")));
+    }
 }
 
 @Provider
-public class OrderNotFoundMapper implements ExceptionMapper<OrderNotFound> {
+public class BookNotFoundMapper implements ExceptionMapper<BookNotFound> {
     @Override
-    public Response toResponse(OrderNotFound e) {
-        return Response.status(Response.Status.NOT_FOUND).entity(e.getMessage()).build();
+    public Response toResponse(BookNotFound e) {
+        return Response.status(Response.Status.NOT_FOUND).entity(e.getMessage()).type(MediaType.TEXT_PLAIN).build();
     }
 }
 ----
 
-*JSON.* Vidocq binds JSON with JSON-B, through xref:{page-component-version}@champollion::index.adoc[Champollion],
-which `rest-cassini` brings. An application on `quarkus-rest-jsonb` moves as it is. One on `quarkus-rest-jackson`
-rewrites its Jackson annotations: `@JsonProperty` becomes `@JsonbProperty`, `@JsonIgnore` becomes `@JsonbTransient`
-(the whole table: xref:{page-component-version}@champollion::migration.adoc#from-jackson[From Jackson]).
+A request that no resource matches (`404`, `405`, `406`) goes through the global response filters but not through the
+ones bound by `@NameBinding` or by a dynamic feature: the sample's `X-Request-Id` is on the matched answers only
+(Cassini `usage.adoc`, "Filters and interceptors"). A Quarkus mapper can be a method of any bean
+(`@ServerExceptionMapper`); here it is always a class.
 
-*Bean Validation.* `quarkus-hibernate-validator` has no counterpart: Vidocq checks no `@Valid` and no constraint yet
-(Vidocq/vidocq#64). Check the input in the resource, or in the constructor of the DTO.
+*Unmapped exceptions.* An exception no mapper handles is a `500` with an empty body.
+Quarkus answers with an error page in dev mode and a JSON or plain error in production, per its configuration.
+
+*CORS.* `quarkus.http.cors=true` and its keys have no counterpart: write a `@Provider` filter (the Cassini
+`usage.adoc` shows a `@PreMatching` `CorsFilter`; the global response filters also see the automatic answer to a preflight
+`OPTIONS`) *(not run)*.
+
+*Compression, access log.* Neither has a key: a Vidocq extension adds the Chappe filters `Filter.accessLog()` and
+`Filter.gzip()` (<<extensions-authoring>>).
+
+*The management interface.* Quarkus' `quarkus.management.*` serves health and metrics on a port of their own. Vidocq
+serves them on the listener you choose: a second listener (`vidocq.chappe.listeners=default,internal`,
+`vidocq.chappe.listener.internal.port=9000`) and a mount for the health resource on it
+(`vidocq.http.mount.health.listener=internal`; Knock `configuration.adoc` shows the lines) *(not run)*.
+
+[#json]
+=== JSON
+
+Vidocq binds JSON with JSON-B, through xref:{page-component-version}@champollion::index.adoc[Champollion], which
+`rest-cassini` brings. An application on `quarkus-rest-jsonb` moves as it is. One on `quarkus-rest-jackson` rewrites its
+Jackson annotations: `@JsonProperty` becomes `@JsonbProperty`, `@JsonIgnore` becomes `@JsonbTransient` (the whole table:
+xref:{page-component-version}@champollion::migration.adoc#from-jackson[From Jackson]). Quarkus 4 moved to Jackson 3
+(`tools.jackson.databind`), which matters only until you drop it.
+
+The defaults differ, and clients notice. Observed in the sample:
+
+* *`null` properties are left out.* The `nickname` of a `Dto` that holds `null` is not in the answer. Jackson writes
+  `"nickname":null` unless configured.
+* *Properties of a class are ordered alphabetically* (`author`, `id`, `published`, `title` for a `Book`); those of a
+  record follow the record's components (`name`, `day`, `at`, `level`, `price`).
+* *Unknown properties in a request are ignored*; an enum value that does not exist (`"level":"MID"`) is a `400`
+  with an empty body, and so is malformed JSON.
+* `LocalDate` and `Instant` are written as ISO-8601 text (`"2026-12-22"`, `"2026-12-22T21:00:00Z"`), a `BigDecimal` as
+  a number (`9.90`).
+
+[#validation]
+=== Bean Validation
+
+`quarkus-hibernate-validator` has no counterpart: Vidocq checks no `@Valid` and no constraint yet (Vidocq/vidocq#64,
+1.1.0). Check the input by hand, in a method that throws, and map the exception:
+
+[source,java]
+----
+public record NewBook(String title, String author, int published) {
+    void validate() {
+        if (title == null || title.isBlank()) {
+            throw new InvalidInput("title must not be blank");
+        }
+        if (published < 0) {
+            throw new InvalidInput("published must be positive");
+        }
+    }
+}
+----
+
+The `validate()` method compiles on every version. A compact or canonical constructor that calls a method
+(`title.isBlank()`, `Objects.requireNonNull(title)`) did not compile in a module with a REST resource before the fix:
+`invalid canonical constructor in record ... (canonical constructor must not contain explicit constructor
+invocation)`. That is BUG-20261222-02, fixed on `main` (Vidocq/vidocq#1290) and not in a release yet. The bug was wider
+than the constructor: a method call in any method of such a record, or in a class that nests or extends it, broke the
+compile as well.
+
+The fix leaves one cost. A type that holds, nests or inherits (from the same compilation) a record with an explicit
+canonical constructor, and that calls `Response.ok`, `Response.accepted` or `ResponseBuilder.entity`, keeps the
+reflective JSON-B mapping for the entities it hands to a `Response`: Champollion does not ask the compiler about such a
+type, because javac then refuses the record. The compiler prints a note that names the type. Moving the record to a
+top-level type of its own, or the `Response` calls to another class, brings the generated binding back
+(xref:{page-component-version}@champollion::reference.adoc#rest-bindings[Bindings for the types REST resources
+exchange]).
+
+`@Valid` on a resource parameter, and `@ConfigMapping` validation, have no effect.
 
 [#mutiny]
-=== Mutiny: `Uni` and `Multi`
+=== Mutiny, the event loop and virtual threads
 
-Vidocq has no Mutiny and no event loop. A resource method runs on a virtual thread, where a blocking call is cheap.
-So a method returns its value directly.
+Vidocq has no Mutiny and no event loop. A resource method runs on a virtual thread, where a blocking call is cheap, so
+a method returns its value directly (`ShopResource.thread` answered `virtual=true`). `@Blocking`, `@NonBlocking`
+and `@RunOnVirtualThread` have no meaning here: remove them. Quarkus 4 added a single property for what Vidocq does
+by default (`quarkus.rest.blocking.signatures.execution.mode=virtual-thread`, per the 4.0 virtual threads guide, which
+also recommends JDK 24 or later against pinning).
 
 [cols="1,1",options="header"]
 |===
 | Quarkus | Vidocq
 
-| `Uni<T>` | `T`, or `CompletionStage<T>` when the result comes from an asynchronous API
-| `Uni<Void>` | `void`, or a `Response` with `204`
+| `Uni<T>` | `T`, or `CompletionStage<T>` when the result comes from an asynchronous API (`ShopResource.async` ran)
+| `Uni<Void>` | `void`: the answer is `204` (`ShopResource.noop` of the sample)
 | `Multi<T>` collected by the client | `List<T>`
-| `Multi<T>` streamed as `text/event-stream` | An `SseEventSink` parameter, events sent with `Sse`
+| `Multi<T>` as `text/event-stream` | An `SseEventSink` parameter, events sent with `Sse`
 | A reactive client (Vert.x, reactive SQL) | Its blocking counterpart: JDBC through `pool-mansart`, a Rest Client
 |===
 
@@ -456,56 +1009,124 @@ public Multi<Price> prices() {
 
 [source,java]
 ----
-// After (Vidocq)
+// After (Vidocq): ShopResource.sse of the sample, three events
 @GET
 @Produces(MediaType.SERVER_SENT_EVENTS)
-public void prices(@Context SseEventSink sink, @Context Sse sse) throws InterruptedException {
+public void sse(@Context SseEventSink sink, @Context Sse sse) throws IOException {
     try (sink) {
-        while (!sink.isClosed()) {
-            sink.send(sse.newEventBuilder().data(Price.class, feed.next())
-                    .mediaType(MediaType.APPLICATION_JSON_TYPE).build());
-            Thread.sleep(Duration.ofSeconds(1));
+        for (int i = 1; i <= 3; i++) {
+            sink.send(sse.newEvent("tick", "n" + i));
         }
     }
 }
 ----
+
+The sample's answer is `event: tick`, `data: n1`, ... with the content type `text/event-stream;charset=utf-8`. `throws IOException` is
+not optional: `SseEventSink.close()` throws it in Jakarta REST 4.0 (`javap` on `jakarta.ws.rs-api-4.0.0`), so the
+`try (sink)` needs it.
 
 Cassini sends each event as it is emitted.
 
 [#config]
 == Configuration
 
-Vidocq reads its configuration with MicroProfile Config, as Quarkus does, through the `config-ravel` extension for
-`@ConfigProperty` injection, which every application declares and `vidocq create` adds.
+Vidocq reads its configuration with MicroProfile Config, as Quarkus does, through `config-ravel` (SmallRye Config in
+Quarkus), which every application declares and `vidocq create` adds. The sources, highest priority first: system
+properties, environment variables, an external `vidocq.properties` (`VIDOCQ_CONFIG_DIR`, or `conf/` of a jlink image),
+then `vidocq.properties` in the resources of the application, then `META-INF/microprofile-config.properties`
+(xref:configuration.adoc#where[Where to write a setting]). Quarkus' order is system properties, environment variables,
+`.env`, `config/application.properties`, `application.properties`, `META-INF/microprofile-config.properties` (the 4.0
+configuration reference).
 
 === What maps one to one
 
-* *The file.* `src/main/resources/application.properties` is read. Rename it to `vidocq.properties` when you can. A
-  key in `vidocq.properties` wins over it, with or without `config-ravel`.
-* *Profiles.* `%dev.`, `%test.` and `%prod.` prefixes work as in Quarkus (xref:usage.adoc#profiles[Profiles]).
-* *`@ConfigProperty`*, `Config`, `ConfigProvider.getConfig()`, custom `ConfigSource` and `Converter`: the standard
-  API, unchanged. Add `@Inject` where ArC did without it (<<cdi>>).
+* *`@ConfigProperty`*, `Config`, `ConfigProvider.getConfig()`, a custom `ConfigSource` and `Converter` are the standard
+  API. Add `@Inject` where ArC did without it (<<no-inject>>). `Optional<String>` (`greeting.suffix`) and a comma-separated
+  `List<String>` (`greeting.langs`) injected with `@ConfigProperty` ran in the sample.
+* *`application.properties`* is read: rename it to `vidocq.properties` when you can; a key of `vidocq.properties` wins
+  over it, with or without `config-ravel`. A packaged application reads `vidocq.properties` from its resources and
+  from `conf/` or `VIDOCQ_CONFIG_DIR`, which is where Quarkus' `config/application.properties` goes.
 * *Expressions*, `+${key}+` and `+${key:default}+`.
+* *Environment variables*: the MicroProfile rule, `shop.pageSize` is looked up as itself, then `shop_pageSize`, then
+  `SHOP_PAGESIZE` (xref:configuration.adoc#environment-explained[Environment variables]); `VIDOCQ_HTTP_PORT=18082` set the
+  port of the packaged sample.
+* *A missing required value stops the start*, with every problem listed at once.
 
-=== What maps with a change
+=== What changes
 
-*Which profile is active.* `vidocq.profile` names it (`-Dvidocq.profile=prod`, `VIDOCQ_PROFILE=prod`), in place of
-`quarkus.profile`; `mp.config.profile` works too. The defaults differ:
+* *`.env` is not read.* No `.env` reader was found (a search of the runtime and of Ravel); put the values in the environment
+  of the process, or in a `vidocq.properties` next to it.
+* *YAML is not read.* `quarkus-config-yaml` has no counterpart (Vidocq/vidocq#1283, to decide): convert `application.yaml`
+  to properties.
+* *`Duration` accepts ISO-8601 only.* SmallRye accepts the short forms (`5s`, `2m`); Ravel's standard converter does
+  not: a `greeting.timeout=5s` stops the start with `Invalid @ConfigProperty for key 'greeting.timeout': Cannot convert '5s'
+  to Duration`. A converter of your own, registered like the sample's in
+  `META-INF/services/org.eclipse.microprofile.config.spi.Converter`, takes them (`ShortDurations` in the sample):
+
+[source,java]
+----
+public class ShortDurations implements Converter<Duration> {
+    @Override
+    public Duration convert(String value) {
+        String text = value.strip().toLowerCase(Locale.ROOT);
+        if (text.startsWith("p")) {
+            return Duration.parse(text);
+        }
+        if (text.endsWith("ms")) {
+            return Duration.ofMillis(Long.parseLong(text.substring(0, text.length() - 2)));
+        }
+        long amount = Long.parseLong(text.substring(0, text.length() - 1));
+        return switch (text.charAt(text.length() - 1)) {
+            case 's' -> Duration.ofSeconds(amount);
+            case 'm' -> Duration.ofMinutes(amount);
+            case 'h' -> Duration.ofHours(amount);
+            case 'd' -> Duration.ofDays(amount);
+            default -> throw new IllegalArgumentException("not a duration: " + value);
+        };
+    }
+}
+----
+
+[#profiles]
+=== Profiles
+
+`%dev.`, `%test.` and `%prod.` prefixes work as in Quarkus (xref:usage.adoc#profiles[Profiles]); what is different is *which
+profile is active*, and nothing here is implied:
 
 [cols="1,1,1",options="header"]
 |===
 | Launch | Quarkus | Vidocq
 
-| Dev mode | `dev` | `dev` (`vidocq dev`)
-| Tests | `test` | None: set it with `@VidocqIntegrationTest(properties = "vidocq.profile=test")`
-| A packaged application | `prod` | None: set `vidocq.profile=prod` where it runs
+| Dev mode | `dev` | `dev` (`vidocq dev` shows `dev (profile dev)` in its banner)
+| `@QuarkusTest` / `@VidocqTest` | `test` | None. The sample reads `profile.name` and gets `none`; with `@VidocqTest(properties = "vidocq.profile=test")` it gets `test`
+| `@VidocqIntegrationTest` | (see the Quarkus testing guide for `@QuarkusIntegrationTest`) | None: `@VidocqIntegrationTest(properties = "vidocq.profile=test")` (as in the sample)
+| A packaged application | `prod` | None. The packaged sample answered `none`; with `VIDOCQ_PROFILE=prod` it answered `prod`
 |===
 
-So `%prod.` keys apply only once `vidocq.profile=prod` is set. One profile at a time: Quarkus' list of profiles
-(`quarkus.profile=staging,prod`) has no equivalent.
+So `%test.` and `%prod.` keys do not apply until `vidocq.profile` names the profile. The test launch mode is `test` and
+the packaged one `prod` (`ExtensionContext.launchMode()`, the startup report: "launch prod (auto: no dev or test signal)"),
+but that is the launch mode, not the profile. `vidocq.profile` names the active profile (`-Dvidocq.profile=prod`,
+`VIDOCQ_PROFILE=prod`), in place of `quarkus.profile`; `mp.config.profile` works too. One profile at a time:
+`quarkus.profile=staging,prod` and `quarkus.config.profile.parent` have no equivalent.
 
-*`@ConfigMapping` interfaces become `@ConfigProperties` classes*, the MicroProfile Config grouping. The class has
-fields, not final; nested groups and `Map` members have no equivalent.
+Which files are read (checked in the sample, under the `test` profile):
+
+[cols="2,1",options="header"]
+|===
+| File | Read by Vidocq
+
+| `vidocq.properties`, `application.properties` | yes
+| `META-INF/microprofile-config.properties` | yes
+| `META-INF/microprofile-config-<profile>.properties` | yes, under that profile
+| `application-<profile>.properties` (a file "named for a profile", per the 4.0 reference) | *no*
+| `application.yaml`, `.env` | no
+|===
+
+[#config-mapping]
+=== `@ConfigMapping`
+
+`@ConfigMapping` is SmallRye's. The MicroProfile Config grouping is `@ConfigProperties`: a class with fields (not an
+interface, no `final` fields). What the sample checked:
 
 [source,java]
 ----
@@ -514,20 +1135,44 @@ fields, not final; nested groups and `Map` members have no equivalent.
 public interface ShopConfig {
     String currency();
 
+    @WithName("page-size")
     @WithDefault("20")
     int pageSize();
+
+    Optional<String> motto();
+
+    Log log();                       // a nested group
+
+    interface Log {
+        @WithDefault("false") boolean enabled();
+        @WithDefault("WARN") String level();
+    }
+
+    List<String> tags();
+    Map<String, Integer> limits();
 }
 ----
 
 [source,java]
 ----
-// After (Vidocq)
+// After (Vidocq): ShopConfig, Catalog and Limits of the sample
 @ConfigProperties(prefix = "shop")
 public class ShopConfig {
     public String currency;
 
     @ConfigProperty(name = "page-size", defaultValue = "20")
     public int pageSize;
+
+    public Optional<String> motto;
+
+    @ConfigProperty(name = "log.enabled", defaultValue = "false")
+    public boolean logEnabled;
+
+    @ConfigProperty(name = "log.level", defaultValue = "WARN")
+    public String logLevel;
+
+    @ConfigProperty(name = "tags")
+    public String[] tags;
 }
 
 @ApplicationScoped
@@ -536,12 +1181,37 @@ public class Catalog {
     @ConfigProperties
     ShopConfig shop;
 }
+
+@ApplicationScoped
+public class Limits {
+    @Inject
+    Config config;
+
+    public Map<String, Integer> perCustomer() {
+        Map<String, Integer> limits = new TreeMap<>();
+        String prefix = "shop.limits.";
+        for (String name : config.getPropertyNames()) {
+            if (name.startsWith(prefix)) {
+                limits.put(name.substring(prefix.length()), config.getValue(name, Integer.class));
+            }
+        }
+        return limits;
+    }
+}
 ----
 
-The key of a field is its name; SmallRye's kebab-case naming does not apply, so `@ConfigProperty(name = "page-size")`
-keeps the key `shop.page-size`.
-
-*YAML is not read.* `quarkus-config-yaml` has no counterpart: convert `application.yaml` to a properties file.
+* *Names.* SmallRye's kebab-case naming does not apply: the key of a field is its Java name (`shop.pageSize`), so
+  `@ConfigProperty(name = "page-size")` keeps `shop.page-size`.
+* *Nested groups are not bound.* A field `public Log log;` makes the application fail at start with `@ConfigProperties:
+  missing required property 'shop.log'`: the field is read as one key. Flatten the group, as above.
+// BUG-20261223-05: remove this bullet when the bug is fixed.
+* *A `List<String>` member fails* when the bean is first used: `IllegalArgumentException: No Converter found for
+  java.util.List`, even with `@ConfigProperty(name = "tags")` on the field, although `@Inject @ConfigProperty
+  List<String>` on a bean works. A `String[]` member works. This is BUG-20261223-05, a bug of Ravel: the start does
+  not report it, and the natural rewrite of a `@ConfigMapping` with a `List` member meets it.
+* *`Map` members* have no equivalent: read the keys under a prefix from `Config.getPropertyNames()`.
+* *`Optional` members* and defaults work (`motto`, `pageSize`). A missing required member stops the start.
+* *`@InjectMock` of a mapping, `@WithConverter`, `@WithParentName`, `@WithUnnamedKey`, `ConfigInstanceBuilder`* have no counterpart.
 
 [#config-keys]
 === `quarkus.*` keys that have a Vidocq key
@@ -552,9 +1222,9 @@ Vidocq ignores the `quarkus.*` keys. Those with a Vidocq key:
 |===
 | Quarkus | Vidocq | Note
 
-| `quarkus.http.port` | `vidocq.http.port` | `8080` by default in both.
+| `quarkus.http.port` | `vidocq.http.port` | `8080` by default in both. Quarkus tests listen on `8081` (`quarkus.http.test-port`); `@VidocqTest` picks a free port.
 | `quarkus.http.host` | `vidocq.http.host` | `0.0.0.0` by default in Vidocq.
-| `quarkus.rest.path` | `vidocq.rest.context-path` | The prefix of the REST resources.
+| `quarkus.rest.path`, `quarkus.http.root-path` | `vidocq.rest.context-path` | The prefix of the REST resources. `@ApplicationPath` is read too; the key wins.
 | `quarkus.datasource.jdbc.url` | `vidocq.pool.url` |
 | `quarkus.datasource.username`, `quarkus.datasource.password` | `vidocq.pool.username`, `vidocq.pool.password` |
 | `quarkus.datasource.jdbc.max-size` | `vidocq.pool.maxSize` | `10` by default.
@@ -562,46 +1232,80 @@ Vidocq ignores the `quarkus.*` keys. Those with a Vidocq key:
 | `quarkus.datasource.db-kind` | None | The driver follows the URL; add the driver's jar.
 | `quarkus.flyway.migrate-at-start` | `vidocq.migration.enabled` | Vidocq migrates at start by default; Quarkus does not.
 | `quarkus.flyway.locations` | `vidocq.migration.locations` | `classpath:db/migration` by default, `classpath:` locations only.
-| `quarkus.hibernate-orm.database.generation` | `vidocq.persistence.<unit>.properties.jakarta.persistence.schema-generation.database.action` | `create`, `drop-and-create` or `none`. `update` and `validate` have no equivalent.
+| `quarkus.hibernate-orm.schema-management.strategy` (4.0; `quarkus.hibernate-orm.database.generation` before, deprecated since 3.22) | `vidocq.persistence.<unit>.properties.jakarta.persistence.schema-generation.database.action` | `create`, `drop-and-create` or `none`. `update` and `validate` have no equivalent.
 | `quarkus.profile` | `vidocq.profile` | One profile only.
 | `quarkus.application.name` | `otel.service.name` | For telemetry.
-| `quarkus.otel.exporter.otlp.endpoint` | `otel.exporter.otlp.endpoint` | OTLP over HTTP only, see <<extensions>>.
-| `quarkus.rest-client."stock".url` | `stock/mp-rest/url` | The MicroProfile key, with the client's `configKey`.
-| `mp.jwt.*`, `mp.openapi.*`, `otel.*` | The same | Keys of the MicroProfile specifications, read as they are.
+| `quarkus.otel.exporter.otlp.endpoint` | `otel.exporter.otlp.endpoint` | `http/protobuf`, `http/json` or `grpc` with `otel.exporter.otlp.protocol`.
+| `quarkus.rest-client."stock".url` | `stock/mp-rest/url` | The MicroProfile key, with the client's `configKey` (it drove the client of the sample).
+| `quarkus.smallrye-jwt.*`, `mp.jwt.*`, `mp.openapi.*`, `otel.*` | The `mp.*` and `otel.*` ones: the same | Keys of the specifications, read as they are.
 | `quarkus.http.ssl-port` | `vidocq.https.port` | `8443` by default in both. xref:modules/vidocq-runtime-extensions.adoc#https[HTTPS] is a second listener.
 | `quarkus.http.ssl.certificate.*` | `vidocq.tls.cert` and `vidocq.tls.key`, or `vidocq.tls.key-store` | PEM files (the key in PKCS#8) or a key store.
 | `quarkus.http.insecure-requests` | `vidocq.http.insecure-requests` | `enabled`, `redirect` or `disabled`.
+| `quarkus.http.cors.*` | None | A `@Provider` filter (<<rest>>).
+| `quarkus.http.limits.max-body-size` | None | Fixed at 10 MiB (`413` past it). Five limits have a key (`vidocq.http.max-connections`, `.http2-stream-window`, ...): Chappe `configuration.adoc`, "Limits and timeouts".
+| `quarkus.http.access-log.*`, `quarkus.http.enable-compression` | None | A Vidocq extension with `Filter.accessLog()` and `Filter.gzip()` (<<extensions-authoring>>).
+| `quarkus.management.*` | A second listener and a mount | <<rest>>.
 | `quarkus.log.*` | None | The runtime logs through `System.Logger` and `java.util.logging`: set the levels the `java.util.logging` way.
+| `quarkus.arc.*`, `quarkus.index-dependency.*`, `quarkus.native.*` | None | No counterpart (`scanDependencies` for the index).
 |===
 
-The other keys of the runtime: xref:configuration.adoc[Configuration].
+The other keys of the runtime: xref:configuration.adoc[Configuration]. `vidocq doctor` checks the keys of your
+`vidocq.properties` against the descriptions the extensions ship.
 
 [#data]
 == Data
 
+[#datasources]
+=== Data sources
+
+Quarkus injects its default data source with `@Inject DataSource` (or `AgroalDataSource`). In Vidocq the pool
+extension adds the bean of the default pool when the application starts, after the build has checked the injections,
+so a plain `@Inject DataSource` fails the build with `Unsatisfied dependency` (Vidocq/vidocq#1292). Inject it through
+`Instance` and call `get()`; a named pool, set by `vidocq.pool.<name>.*` keys (<<config-keys>>), is injected as it is
+on a server:
+
+[source,java]
+----
+// After (Vidocq)
+@Inject
+Instance<DataSource> pool;                 // the default pool: pool.get()
+
+@Inject
+@Named("orders")
+DataSource orders;                         // vidocq.pool.orders.url
+----
+
+Quarkus applications often give a data source and a persistence unit the same name (`orders`). In Vidocq the start
+stops with `Duplicate bean name` when a pool and a persistence unit carry the same name (Vidocq/vidocq#1293). Rename
+one of them: the pool (`vidocq.pool.<name>.*`) or the unit (`vidocq.persistence.<unit>.*`). *(not run here: the
+injection forms are those of the Jakarta EE server migration page)*
+
 === Hibernate ORM to Noether
 
-Code that uses the `EntityManager` moves to the `persistence-noether` extension, which runs Jakarta Persistence 3.2
-on xref:{page-component-version}@noether::index.adoc[Noether]. Noether is a *preview*: usable, not certified.
+Code that uses the `EntityManager` moves to the `persistence-noether` extension, which runs Jakarta Persistence 3.2 on
+xref:{page-component-version}@noether::index.adoc[Noether]. Noether is a *preview*: usable, not certified. The
+repository's example `vidocq-runtime-noether-persistence-example` (`@PersistenceContext EntityManager` in an
+`@ApplicationScoped` bean, `@Transactional` methods, named queries) passes its 5 tests on this `main`; it is not part of
+the sample. Noether documents `@Inject EntityManager`; it was not run here.
 
-* `@Inject EntityManager em;` works, as in Quarkus, and so does `@PersistenceContext`.
 * Without a `persistence.xml`, the application's entities form a unit named `default` on the default pool, set with
   `vidocq.persistence.<unit>.*` keys
-  (xref:modules/vidocq-runtime-extensions.adoc#noether-persistence-keys[Units declared with keys]).
-* `@Transactional` is `jakarta.transaction.Transactional`, as in Quarkus; `transactions-mansart` handles it.
-* Noether supports H2 and PostgreSQL. It implements the standard API only: Hibernate's annotations, its `Session`,
-  `@Formula` or `@NaturalId`, have no equivalent. `@GeneratedValue` with `AUTO` does not use Hibernate's sequences.
+  (xref:modules/vidocq-runtime-extensions.adoc#noether-persistence-keys[Units declared with keys]). Quarkus refuses to mix
+  `persistence.xml` and `quarkus.hibernate-orm.*` (the 4.0 guide); the rule is not written for Vidocq.
+* Noether supports H2 and PostgreSQL, and implements the standard API only: Hibernate's annotations, its `Session`,
+  `@Formula` or `@NaturalId` have no equivalent. `@GeneratedValue` with `AUTO` does not use Hibernate's sequences.
+* `import.sql`, loaded by Quarkus in dev and test modes (the 4.0 guide calls it deprecated), is not loaded: put the rows
+  in a versioned VDSMLT script (`V1__books.sql` of the sample does).
 
-What changes, property by property: xref:{page-component-version}@noether::migration.adoc#from-hibernate-orm[From
-Hibernate ORM].
+What changes, property by property: xref:{page-component-version}@noether::migration.adoc#from-hibernate-orm[From Hibernate ORM].
 
 [#panache]
-=== Panache
+=== Panache and Quarkus Data
 
-Panache has no equivalent. Its two styles become standard code.
-
-*The repository style* is closest to Jakarta Data. The `data-mansart` extension implements it, with repositories
-generated at compile time:
+Panache has no equivalent. Its two styles become standard code. *The repository style* is closest to Jakarta Data, which
+the `data-mansart` extension implements with repositories generated at compile time. Quarkus 4's new `quarkus-data`
+(Panache combined with Jakarta Data repositories, per the 4.0 release post) is the nearest in spirit. The sample's repository and what it
+ran:
 
 [source,java]
 ----
@@ -619,70 +1323,259 @@ public class BookRepository implements PanacheRepository<Book> {
 // After (Vidocq)
 @Repository
 public interface BookRepository extends CrudRepository<Book, Long> {
+    long count();
+
     List<Book> findByAuthor(String author);
 
-    @Query("FROM Book WHERE year > :year ORDER BY title")
+    List<Book> findByAuthorOrderByTitle(String author);
+
+    Page<Book> findByAuthorLike(String pattern, PageRequest page);
+
+    @Query("FROM Book WHERE published > :year ORDER BY title")
     List<Book> publishedAfter(@Param("year") int year);
+
+    long deleteByAuthor(String author);
 }
 ----
 
-*The active record style* (`PanacheEntity`, `Book.findAll()`, `book.persist()`) moves to a plain entity and a
-repository, or to the `EntityManager`:
+[cols="1,1",options="header"]
+|===
+| Panache | Jakarta Data (Mansart)
+
+| `count()`, `Book.count("author", a)` | `long count();` declared on the repository, `countByAuthor`
+| `findById(id)` (nullable) | `findById(id)`, an `Optional`
+| `list("author", a)`, `find("author", a).list()` | `findByAuthor(a)`, `@Query`
+| `persist(book)`, `persistAndFlush` | `save(book)` or `insert(book)`; the generated key is on the returned entity
+| `Sort.by("title")` | `findByAuthorOrderByTitle`, `@OrderBy`; a `Sort` parameter is not supported yet
+| `.page(Page.of(0, 10))` | `PageRequest.ofPage(1).size(10)`: *pages count from 1*; the result is a `Page` with `hasNext()`
+| `deleteAll()`, `delete("author", a)` | `deleteAll()`, `deleteByAuthor(a)`
+| `findAll()` (a `PanacheQuery`) | `findAll()`, a `Stream`: `.toList()`
+|===
+
+*The active record style* (`PanacheEntity`, `Book.findAll()`, `book.persist()`) moves to a plain entity and a repository,
+or to the `EntityManager`. Panache turns public fields into accessors at build time; nothing does that here, so give
+the entity private fields and accessors, and an `@Id`. Mansart's default table name is the plural snake case (`books`), where a
+Jakarta Persistence provider such as Hibernate names the table after the entity (`book`) (Mansart reference):
+`@Table(name = "book")` on an existing schema, as the sample's `Book` has it. `findAll()` of a Jakarta Data repository
+returns a `Stream`, not a `List`: call `.toList()`. Mansart Data maps basic
+attributes, embeddables and to-one references, on H2 and PostgreSQL; a `@OneToMany` collection needs Jakarta Persistence
+(Noether). A column named `year` fails on H2 (a reserved word): the sample's is `published`.
+
+*Transactions.* `@Transactional` is `jakarta.transaction.Transactional`, handled by `transactions-mansart`. A method that
+throws a `RuntimeException` rolls back (in the sample, the book saved before the exception is not
+there afterwards); a checked exception commits. `@TestTransaction` has no counterpart: a test cleans up after itself.
+
+[#schema-migrations]
+=== Flyway and Liquibase, with VDSMLT
+
+`quarkus-flyway` becomes `migration-vdsmlt`; `quarkus-liquibase` has no extension in 1.0.0: move to `migration-vdsmlt`,
+or write a `SchemaMigrator` (xref:schema-migration.adoc#liquibase-removed[Liquibase: removed in 1.0.0]). The
+`V<n>__*.sql` scripts stay in `src/main/resources/db/migration`, and the same files work (the sample's `V1__books.sql`
+ran at start: `vdsmlt: default applied V1 (books)`). Four differences:
+
+* Vidocq migrates the default data source at start, whenever `vidocq.pool.url` is set: `vidocq.migration.enabled=false` turns
+  it off. Quarkus waits for `quarkus.flyway.migrate-at-start=true`.
+* A named Java module opens its scripts to VDSMLT: `vidocq extension add migration-vdsmlt` writes `opens db.migration;`.
+* VDSMLT has no repeatable (`R__`) scripts, no Java migrations and no undo scripts: move what they do into versioned SQL
+  scripts first.
+* VDSMLT keeps its own history table, `vdsmlt_schema_history`: a database that Flyway migrated needs it filled in before
+  the first start (xref:schema-migration.adoc#vdsmlt-from-flyway[From Flyway to VDSMLT]).
+
+[#operations]
+== Operations: health, metrics, OpenAPI
+
+[cols="1,1,2",options="header"]
+|===
+| Quarkus (4.0 guides) | Vidocq | Observed in the sample
+
+| `/q/health`, `/q/health/live`, `/q/health/ready`, `/q/health/started`
+| `/health`, `/health/live`, `/health/ready`, `/health/started`
+| `200` on each; `/q/health` is `404`. `@Liveness`, `@Readiness` and the MicroProfile `@Startup` checks move as they are,
+  with their data (`{"name":"stock","status":"UP","data":{"warehouses":3}}`). `quarkus.smallrye-health.root-path` has no key.
+
+| `/q/metrics` (Micrometer, Prometheus format)
+| `/metrics` (MicroProfile Metrics 5.1, content type `text/plain;charset=utf-8;version=0.0.4`)
+| `/q/metrics` is `404`. The names are the MicroProfile ones: `visits_total`, `pricing_quotes_total`,
+  `pricing_quote_time_seconds_count`, and the fault tolerance metrics `ft_circuitbreaker_*`, `ft_invocations_total`.
+
+| `/q/openapi`, `/q/swagger-ui`
+| `/openapi`, `/openapi/ui` (`openapi-ui-grimm`)
+| `/openapi` answers `200`, YAML by default (`openapi: "3.1.0"`), with the resources as paths; `/q/openapi` is `404`.
+|===
+
+*Micrometer.* The Micrometer API (`MeterRegistry`, `@Counted`, `@Timed` of `io.micrometer`) has no equivalent; a compatibility
+layer is tracked by Vidocq/vidocq#1286, with no decision yet. A counter
+becomes a MicroProfile one:
 
 [source,java]
 ----
 // Before (Quarkus)
-@Entity
-public class Book extends PanacheEntity {
-    public String title;
-    public String author;
-}
+@Inject MeterRegistry registry;
+...
+registry.counter("visits").increment();
+----
 
-List<Book> books = Book.list("author", author);
+[source,java]
+----
+// After (Vidocq): Visits of the sample
+@Inject
+MetricRegistry registry;
+...
+Counter counter = registry.counter("visits");
+counter.inc();
+----
+
+`@Counted` and `@Timed` come from `org.eclipse.microprofile.metrics.annotation`. With `absolute = true` the name is the one
+you wrote (`pricing.quotes`); without it, the name is prefixed by the class. The `base` metrics are at `/metrics` too.
+
+*Telemetry.* `@WithSpan` and the `otel.*` keys: see <<extensions>> *(not run)*.
+
+[#fault-tolerance]
+== Fault tolerance
+
+The MicroProfile annotations move as they are: `@Retry`, `@Timeout`, `@Fallback`, `@CircuitBreaker`, `@Bulkhead`,
+`@Asynchronous` on a virtual thread. The sample's `Pricing.quote` (retry, timeout, fallback) answered the fallback, and
+the circuit breaker of `fragile` opened after four failures (the metrics list one opening and two
+refused calls). SmallRye's own `@RateLimit`, `@ExponentialBackoff`, `@BeforeRetry`, `@ApplyGuard` have no equivalent; rate limiting is
+tracked by Vidocq/vidocq#1287.
+
+[#security]
+== Security
+
+*JWT.* `quarkus-smallrye-jwt` and the bearer-token side of `quarkus-oidc` become `jwt-cervantes`. The keys are the
+MicroProfile ones. The sample verifies tokens with `mp.jwt.verify.publickey` (the key itself) and
+`mp.jwt.verify.issuer`; the test makes its key pair when it starts, signs its tokens with the JDK's `Signature`, and
+sends them with `application.get(path, Map.of("Authorization", "Bearer " + token))`. A production application writes
+`mp.jwt.verify.publickey.location` (an address or a PEM file) instead. What the sample answered:
+
+[cols="2,1,1,1",options="header"]
+|===
+| Endpoint | No token | Role `USER` | Role `ADMIN`
+
+| `@RolesAllowed("ADMIN")` | `401` | `403` | `200`
+| `@RolesAllowed("**")` | `401` | `403` | `403`
+| `@Authenticated` (a filter of the sample) | `401` | `200` | `200`
+| `@PermitAll` | `200` | `200` | `200`
+| no annotation | `200` | `200` | `200`
+|===
+
+* *`@RolesAllowed("**")` is not any authenticated user.* In Quarkus, "the `**` role is a special role that means any
+  authenticated user", and `@Authenticated` is "equivalent to `@RolesAllowed("**")`" (the 4.0 authorization reference).
+  Vidocq takes `**` as a role name: every caller gets `403`. The sample's `@Authenticated` is a `@NameBinding` and a
+  filter that aborts with `401` when the request has no principal:
+
+[source,java]
+----
+@Authenticated
+@Provider
+@Priority(Priorities.AUTHORIZATION)
+public class AuthenticatedFilter implements ContainerRequestFilter {
+    @Override
+    public void filter(ContainerRequestContext request) {
+        if (request.getSecurityContext().getUserPrincipal() == null) {
+            request.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());
+        }
+    }
+}
+----
+
+* *Open by default, as in Quarkus.* A method without an annotation answers everybody; Quarkus does the same unless
+  `quarkus.security.jaxrs.deny-unannotated-endpoints=true` (default `false`, the 4.0 reference). Vidocq has no such key:
+  annotate every method, or put `@DenyAll` on the class and open the methods. With no verification key configured,
+  MicroProfile JWT is off and every caller is anonymous.
+* *Roles come from the `groups` claim only.* A provider that writes roles elsewhere (Keycloak's `realm_access`) must be
+  configured to add `groups`.
+* *`SecurityIdentity`, `@Inject JsonWebToken`.* `JsonWebToken` is injected (`AdminResource.whoami` answered the `upn`);
+  Quarkus' `SecurityIdentity` and the HTTP permission keys (`quarkus.http.auth.permission.*`) have no counterpart.
+* *A wrong signature or issuer is a `401`* (`badSignatureAndWrongIssuerAreRefused`).
+* *The authorization code flow, sessions, `quarkus-oidc` for web applications* have no equivalent; `security-kerckhoffs`
+  (preview) covers Jakarta Security for servlets only.
+
+[#rest-client]
+== The REST client
+
+`@RegisterRestClient(configKey = "stock")` and `@Inject @RestClient` are the MicroProfile Rest Client. What changes is
+the rest of Quarkus' client API. The sample calls a stub service (a socket on a free port, started by the test
+configuration source) and checks the real request: the client interface registers `@ClientHeaderParam` and an error
+mapper:
+
+[source,java]
+----
+// Before (Quarkus)
+@RegisterRestClient(configKey = "stock")
+@ClientHeaderParam(name = "X-Client", value = "shop")
+@Path("/items")
+public interface StockClient {
+    @GET @Path("/{sku}") Item item(@PathParam("sku") String sku);
+
+    @ClientExceptionMapper
+    static UnknownSku map(Response response) {
+        return response.getStatus() == 404 ? new UnknownSku("unknown sku") : null;
+    }
+}
 ----
 
 [source,java]
 ----
 // After (Vidocq)
-@Entity
-public class Book {
-    @Id
-    @GeneratedValue
-    private Long id;
-    private String title;
-    private String author;
-    // getters and setters
+@RegisterRestClient(configKey = "stock")
+@RegisterProvider(StockErrors.class)
+@ClientHeaderParam(name = "X-Client", value = "shop")
+@Path("/items")
+public interface StockClient {
+    @GET @Path("/{sku}") Item item(@PathParam("sku") String sku);
 }
 
-List<Book> books = bookRepository.findByAuthor(author);
+public class StockErrors implements ResponseExceptionMapper<UnknownSku> {
+    @Override
+    public boolean handles(int status, MultivaluedMap<String, Object> headers) {
+        return status == 404;
+    }
+
+    @Override
+    public UnknownSku toThrowable(Response response) {
+        return new UnknownSku("unknown sku");
+    }
+}
 ----
 
-Panache turns public fields into accessors at build time; nothing does that in Vidocq, so give the entity private
-fields and accessors.
+The URL is `stock/mp-rest/url` (here set from the test; `quarkus.rest-client."stock".url` moves there). The stub saw
+`GET /items/a` and `X-Client: shop`, a `404` became `UnknownSku`. The `@RestClient` field needs `@Inject` (<<no-inject>>).
 
-Mansart Data maps basic attributes, embeddables and to-one references, on H2 and PostgreSQL. A `@OneToMany`
-collection needs Jakarta Persistence (Noether). The queries are JDQL, where the leading `SELECT` is implicit.
+[#schedule]
+== `@Scheduled`
 
-[#schema-migrations]
-=== Flyway and Liquibase, with VDSMLT
+No scheduler exists yet (Jakarta Concurrency, Vidocq/vidocq#72, 1.1.0; nothing in the monorepo). Quarkus'
+`@Scheduled(every = "10s")` and `@Scheduled(cron = "...")` become a `ScheduledExecutorService` that a bean starts in an
+observer of `Startup` and stops in `@PreDestroy`. The sample's `Reports` runs its job every 50 ms on a virtual thread:
 
-`quarkus-flyway` becomes `migration-vdsmlt`. `quarkus-liquibase` has no extension in 1.0.0: move to `migration-vdsmlt`,
-or write a `SchemaMigrator` (xref:schema-migration.adoc#liquibase-removed[Liquibase: removed in 1.0.0]). The `V<n>__*.sql` scripts
-stay in `src/main/resources/db/migration`, and the same files work. Four differences:
+[source,java]
+----
+@ApplicationScoped
+public class Reports {
+    private ScheduledExecutorService scheduler;
 
-* Vidocq migrates the default data source at start, whenever `vidocq.pool.url` is set: `vidocq.migration.enabled=false`
-  turns it off. Quarkus waits for `quarkus.flyway.migrate-at-start=true`.
-* A named Java module opens its scripts to VDSMLT: `vidocq extension add migration-vdsmlt` writes `opens db.migration;`.
-* VDSMLT has no repeatable (`R__`) scripts, no Java migrations and no undo scripts: move what they do into versioned SQL scripts first. VDSMLT is a simple tool; a more complete migration tool is in development.
-* VDSMLT keeps its own history table, `vdsmlt_schema_history`: a database that Flyway migrated needs it filled in before the first start (xref:schema-migration.adoc#vdsmlt-from-flyway[From Flyway to VDSMLT]).
+    void start(@Observes Startup event) {
+        scheduler = Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().factory());
+        scheduler.scheduleAtFixedRate(this::run, 0, 50, TimeUnit.MILLISECONDS);
+    }
 
-Keys: xref:modules/vidocq-runtime-extensions.adoc#schema-migration-keys[Schema migration].
+    @PreDestroy
+    void stop() {
+        scheduler.shutdownNow();
+    }
+
+    void run() { /* ... */ }
+}
+----
+
+No `cron` expression, no `concurrentExecution` or `skipExecutionIf`: write the schedule in Java.
 
 [#extensions]
-== Extensions
+== Quarkus extensions to Vidocq extensions
 
 Each Quarkus extension an application uses maps to a Vidocq runtime extension, or to none. The ids are those of
-`vidocq extension add` (xref:modules/vidocq-runtime-cli.adoc#extension-ids[Extension ids]).
+`vidocq extension list --available` (checked on the CLI of this `main`; xref:modules/vidocq-runtime-cli.adoc#extension-ids[Extension ids]).
 
 [cols="2,2,3",options="header"]
 |===
@@ -692,34 +1585,29 @@ Each Quarkus extension an application uses maps to a Vidocq runtime extension, o
 | None needed
 | CDI is built into `vidocq-runtime-core`.
 
-| `quarkus-rest`, `quarkus-rest-jsonb`
+| `quarkus-rest`, `quarkus-rest-jsonb`, `quarkus-rest-jackson`
 | `rest-cassini`
-| <<rest>>.
-
-| `quarkus-rest-jackson`
-| `rest-cassini`
-| JSON-B only: rewrite the Jackson annotations.
+| <<rest>>. JSON-B only: rewrite the Jackson annotations.
 
 | `quarkus-rest-client`, `quarkus-rest-client-jsonb`
 | `rest-client-cyrano`
-| MicroProfile Rest Client: `@RegisterRestClient`, `@Inject @RestClient`.
+| <<rest-client>>.
 
 | `quarkus-smallrye-health`
 | `health-knock`
-| `/health`, `/health/live`, `/health/ready`, `/health/started` instead of `/q/health/...`.
+| `/health` and its three sub-paths instead of `/q/health/...` (<<operations>>).
 
-| `quarkus-micrometer`
+| `quarkus-micrometer`, `quarkus-micrometer-registry-prometheus`
 | `metrics-dirac`
-| MicroProfile Metrics 5.1 at `/metrics`: the Micrometer API (`MeterRegistry`) has no equivalent; use `@Counted`,
-  `@Timed` or `MetricRegistry`.
+| MicroProfile Metrics 5.1 at `/metrics`: the Micrometer API (`MeterRegistry`) has no equivalent (Vidocq/vidocq#1286,
+  <<operations>>).
 
 | `quarkus-opentelemetry`
 | `telemetry-humboldt`
-| The OpenTelemetry API and `@WithSpan`. The SDK is off until `otel.sdk.disabled=false`, which
-  `vidocq extension add telemetry-humboldt` writes. The exporter sends OTLP over HTTP to port `4318` of a standard
-  collector, protobuf-encoded with the `otel.exporter.otlp.protocol=http/protobuf` the same command writes
-  (`http/json` also works). Quarkus exports over gRPC by default: `otel.exporter.otlp.protocol=grpc` keeps that,
-  with the endpoint on the collector's gRPC port, `4317`.
+| The OpenTelemetry API and `@WithSpan`. The SDK is off until `otel.sdk.disabled=false`, which `vidocq extension add
+  telemetry-humboldt` writes. The protocol is `http/protobuf` (port `4318`), `http/json` or `grpc` (port `4317`),
+  the key `otel.exporter.otlp.protocol` (Humboldt `configuration.adoc`). Quarkus 4 also defaults to `http/protobuf`
+  on `4318`; Quarkus 3.x defaulted to gRPC. *(not run)*
 
 | `quarkus-smallrye-openapi`
 | `openapi-grimm`, `openapi-ui-grimm`
@@ -728,16 +1616,19 @@ Each Quarkus extension an application uses maps to a Vidocq runtime extension, o
 | `quarkus-smallrye-fault-tolerance`
 | `fault-tolerance-heisenberg`
 | The MicroProfile annotations move as they are; SmallRye's own (`@RateLimit`, `@ExponentialBackoff`, ...) have no
-  equivalent.
+  equivalent (rate limiting: Vidocq/vidocq#1287).
 
 | `quarkus-smallrye-jwt`
 | `jwt-cervantes`
-| The `mp.jwt.*` keys and `@RolesAllowed` move as they are.
+| The `mp.jwt.*` keys and `@RolesAllowed` move as they are. `@Authenticated` and `@RolesAllowed("**")` do not (<<security>>).
 
-| `quarkus-oidc`
-| `jwt-cervantes`, for a service that checks bearer tokens
-| Set `mp.jwt.verify.issuer` and `mp.jwt.verify.publickey.location`; the roles come from the `groups` claim. The
-  authorization code flow of a web application has no equivalent.
+| `quarkus-oidc` (bearer tokens)
+| `jwt-cervantes`
+| Set `mp.jwt.verify.issuer` and `mp.jwt.verify.publickey.location`; the roles come from the `groups` claim.
+
+| `quarkus-oidc` (authorization code flow), `quarkus-oidc-client`
+| None
+| A web application that logs a user in through an identity provider has no equivalent.
 
 | `quarkus-agroal` and a `quarkus-jdbc-*` driver
 | `pool-mansart` and the driver's jar
@@ -751,7 +1642,7 @@ Each Quarkus extension an application uses maps to a Vidocq runtime extension, o
 | `persistence-noether` (preview)
 | <<data>>.
 
-| `quarkus-hibernate-orm-panache`
+| `quarkus-hibernate-orm-panache`, `quarkus-data`
 | `data-mansart`, or `persistence-noether`
 | <<panache>>.
 
@@ -773,8 +1664,7 @@ Each Quarkus extension an application uses maps to a Vidocq runtime extension, o
 
 | `quarkus-elytron-security-*`, form login
 | `security-kerckhoffs` (preview)
-| Jakarta Security 4.0, for the servlets of `servlet-foy` only
-  (xref:modules/vidocq-runtime-extensions.adoc#kerckhoffs-security[Jakarta Security (Kerckhoffs)]).
+| Jakarta Security 4.0, for the servlets of `servlet-foy` only.
 
 | `quarkus-hibernate-validator`
 | None yet
@@ -782,24 +1672,33 @@ Each Quarkus extension an application uses maps to a Vidocq runtime extension, o
 
 | `quarkus-scheduler`, `quarkus-quartz`
 | None yet
-| Jakarta Concurrency, Vidocq/vidocq#72. Until then, a `ScheduledExecutorService` started in an observer of `Startup`
-  and stopped in `@PreDestroy`.
+| Jakarta Concurrency, Vidocq/vidocq#72 (1.1.0). Until then, a `ScheduledExecutorService` started in an observer of
+  `Startup` and stopped in `@PreDestroy` (<<gaps>>).
 
 | `quarkus-cache`
-| None
-| Keep a map in an `@ApplicationScoped` bean, or an interceptor of your own.
+| None yet
+| Vidocq/vidocq#1285 (to decide). Until then, a map in an `@ApplicationScoped` bean, or an interceptor of your own.
 
-| `quarkus-messaging-*` (Kafka, AMQP), `quarkus-websockets-next`, `quarkus-grpc`, `quarkus-qute`
+| `quarkus-messaging-*` (Kafka, AMQP)
 | None
-| Use the library's own client from a bean, where one exists.
+| Vidocq/vidocq#1288 (to decide).
 
-| `quarkus-hibernate-reactive`, `quarkus-reactive-*-client`, `quarkus-vertx`
+| `quarkus-config-yaml`
+| None
+| Vidocq/vidocq#1283 (to decide). Convert the file to properties.
+
+| `quarkus-qute`, `quarkus-grpc`, `quarkus-vertx`, reactive routes (`@Route`)
+| None
+| `pages-ibarra` and `jstl-bodoni` serve Jakarta Pages, the nearest to a template engine. Use the library's own
+  client from a bean for the rest.
+
+| `quarkus-hibernate-reactive`, `quarkus-reactive-*-client`
 | None
 | JDBC on virtual threads (<<mutiny>>).
 
 | `quarkus-container-image-*`
 | `vidocq:docker` goal
-| <<build>>.
+| <<native>>.
 
 | `quarkus-kubernetes`, `quarkus-openshift`
 | None
@@ -807,12 +1706,14 @@ Each Quarkus extension an application uses maps to a Vidocq runtime extension, o
 |===
 
 [#build]
-== Build
+== The build
 
 A Vidocq application imports `vidocq-runtime-bom` and declares `vidocq-runtime-maven-plugin` as a build extension,
-which binds the goals, as `quarkus-maven-plugin` does.
+which binds the goals, as `quarkus-maven-plugin` does. It has no parent; a company parent can stay, with the plugin
+declared under it with `<extensions>true</extensions>`
+(xref:modules/vidocq-runtime-maven-plugin.adoc#parentless[An application without the parent]).
 
-Before:
+Before (the Quarkus 4.0 pom `quarkus create app` writes, trimmed):
 
 [source,xml]
 ----
@@ -847,7 +1748,7 @@ Before:
 </build>
 ----
 
-After:
+After (what `vidocq create` writes, trimmed to one extension):
 
 [source,xml,subs=attributes+]
 ----
@@ -893,12 +1794,22 @@ After:
 </build>
 ----
 
-`vidocq.mainModule` names the application's Java module, which the runtime boots: no main class is needed, as in
-Quarkus. A `@QuarkusMain` class becomes an `@VidocqMain` trampoline that calls `Vidocq.run(args)`
-(xref:usage.adoc#vidocq-main-trampoline[When to add a `@VidocqMain` trampoline]).
+The rest of your pom (your own libraries, test dependencies) is copied as is. Two things to know:
 
-The quickest way to get this pom is `vidocq create --name shop --group-id com.acme -x rest-cassini` in an empty
-folder, then moving the sources in. `vidocq pom convert` works on Vidocq poms only: it does not read a Quarkus pom.
+* *Libraries without a `module-info.class`* run as automatic modules; `vidocq:jlink` gives them a descriptor when it
+  builds an image (<<native>>). A library that reads its resources through a class loader may need `opens`, or a pin in
+  the parent layer (xref:usage.adoc#app-layer-dependencies[Dependencies in the application layer]).
+* *Beans in another jar.* ArC finds them through a Jandex index, a `beans.xml` or `quarkus.index-dependency`. Vidocq
+  asks `vidocq:generate` to scan the jar: `<scanDependencies>`
+  (xref:usage.adoc[Usage: multi-module applications]). A library that is a Vidocq
+  brick, or compiled with the Vauban processor, needs nothing.
+
+*The main class.* `vidocq.mainModule` names the module the runtime boots, so no main class is needed, as in
+Quarkus. A `@QuarkusMain` class becomes an `@VidocqMain` trampoline that calls `Vidocq.run(args)` (xref:usage.adoc#vidocq-main-trampoline[When to add a trampoline]).
+The sample has none.
+
+The quickest way to get this pom is `vidocq create --name shop --group-id com.acme -x rest-cassini,config-ravel` in an
+empty folder, then moving the sources in. `vidocq pom convert` works on Vidocq poms only: it does not read a Quarkus pom.
 
 *The CLI.*
 
@@ -910,81 +1821,160 @@ folder, then moving the sources in. `vidocq pom convert` works on Vidocq poms on
 | `quarkus extension add` | `vidocq extension add`
 | `quarkus dev`, `mvn quarkus:dev` | `vidocq dev`, `mvn vidocq:dev`
 | `quarkus test` | `vidocq test`
-| `quarkus build`, `mvn package` | `vidocq build`, `mvn package`
+| `quarkus build`, `mvn package` | `vidocq build`, `mvn package`: `target/<artifactId>-<version>/bin/<artifactId>.sh` and a `-dist.zip`
 | `java -jar target/quarkus-app/quarkus-run.jar` | `target/<artifactId>-<version>/bin/<artifactId>.sh`, or `vidocq run`
-| `-Dquarkus.container-image.build=true` | `vidocq build docker`
+| `-Dquarkus.container-image.build=true` | `vidocq build jlink` then `vidocq build docker` (`mvn package vidocq:jlink vidocq:docker`)
+| `quarkus build --native` | None yet: a jlink image, the JDK's AOT cache, CRaC (<<native>>)
 |===
 
-[#native]
-=== Native image
+[#module-info]
+=== The `module-info.java` of the application
 
-Vidocq does not build a GraalVM native image yet. Two things are in place instead:
+A Quarkus application has none. A Vidocq application has one, and *you do not write it from scratch*: `vidocq create`
+and `vidocq extension add` write the `requires` of each extension and mark each line `// vidocq:<extension id>`. The
+one of the sample, after the extensions of <<extensions>> (the CLI's lines, then the two lines of the application's own
+Vidocq extension, <<extensions-authoring>>):
+
+[source,java]
+----
+module com.acme.shop {
+    requires io.vidocq.runtime.extensions.microprofile.ravel; // vidocq:config-ravel
+    requires io.vidocq.runtime.extensions.jakartaee.core.cassini; // vidocq:rest-cassini
+    requires jakarta.cdi; // vidocq:rest-cassini
+    requires jakarta.inject; // vidocq:rest-cassini
+    requires jakarta.ws.rs; // vidocq:rest-cassini
+    requires jakarta.json.bind; // vidocq:rest-cassini
+    opens com.acme.shop; // vidocq:rest-cassini
+    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions; // vidocq:transactions-mansart
+    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool; // vidocq:pool-mansart
+    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data; // vidocq:data-mansart
+    requires io.vidocq.runtime.extensions.microprofile.knock; // vidocq:health-knock
+    requires io.vidocq.runtime.extensions.microprofile.dirac; // vidocq:metrics-dirac
+    requires io.vidocq.runtime.extensions.microprofile.heisenberg; // vidocq:fault-tolerance-heisenberg
+    requires io.vidocq.runtime.extensions.microprofile.cyrano; // vidocq:rest-client-cyrano
+    requires io.vidocq.runtime.extensions.microprofile.cervantes; // vidocq:jwt-cervantes
+    requires io.vidocq.runtime.extensions.microprofile.grimm.openapi; // vidocq:openapi-grimm
+    requires io.vidocq.runtime.extensions.essentials.migration.vdsmlt; // vidocq:migration-vdsmlt
+    opens db.migration; // vidocq:migration-vdsmlt
+
+    // written by hand: the application's own Vidocq extension (ShopExtension)
+    requires io.vidocq.runtime.spi;
+    provides io.vidocq.runtime.spi.VidocqExtension with com.acme.shop.ShopExtension;
+}
+----
+
+What the application writes by hand:
+
+* *Nothing for the APIs the extensions bring.* The sample imports `jakarta.transaction`, `jakarta.data`,
+  `jakarta.persistence`, `jakarta.annotation`, `jakarta.interceptor` and the MicroProfile Config, Health, Metrics,
+  Fault Tolerance, JWT and Rest Client APIs with the `requires` above and no other.
+* *Nothing for the generated classes.* The processors write `META-INF/services` files and the application layer promotes
+  them to `provides` when the module is resolved. The two classes the sample registers through `META-INF/services`
+  (a build compatible extension and a `Converter<Duration>`) needed no `provides` either.
+* *`opens` lines, only where the runtime reflects.* The CLI writes `opens <your package>` for `rest-cassini`, and
+  `opens db.migration` for VDSMLT. The build fails with the exact line to add when a package must be opened; `vidocq
+  doctor --fix` writes it, `vidocq dev` writes it on its own. If you would rather never think about it, make the
+  application an `open module` (`vidocq create --open-module`; xref:java-modules.adoc#open-module[Or: an open module]).
+  *The `private` members of a bean need none* (<<cdi-same>>).
+* *`provides` of your own extension*, when the application has one (<<extensions-authoring>>).
+
+[#native]
+=== Packaging and native image
+
+The sample's `./mvnw package` wrote the distribution, started with `VIDOCQ_HTTP_PORT` and `VIDOCQ_PROFILE` set (both read
+from the environment), and answered; `kill` stopped it and the `Shutdown` observer ran.
 
 * *A jlink image* (`vidocq build jlink`): the application and the JDK modules it needs, in one folder, with no `java`
   needed on the target.
 * *The JDK's AOT cache* (JEP 483, 514, 515): a training run records the loaded classes, and the next runs start from
-  them. No Vidocq goal records it yet: pass the JDK's options (xref:usage.adoc#aot-cache[Ahead of time]).
+  them. No Vidocq goal records it yet: pass `-XX:AOTCacheOutput=app.aot`, then `-XX:AOTCache=app.aot`, in `JAVA_OPTS`
+  (distribution) or `JDK_JAVA_OPTIONS` (jlink image) (xref:usage.adoc#aot-cache[Ahead of time]).
+* *CRaC*: `vidocq extension add crac`, on a CRaC JDK, Linux only: start once, warm up, write a snapshot, start every
+  next instance from it (xref:crac.adoc[Checkpoint and restore]). It is the closest thing to a fast start while there is
+  no native image.
+* *No native image.* The groundwork is in place (no reflection where code can be generated, no dynamic proxy); the
+  reachability metadata and the build goal are not done (xref:usage.adoc#aot-graalvm[Ahead of time]). `@RegisterForReflection`
+  has no counterpart: delete the annotation.
 
 [#tests]
 == Tests
 
-*`@QuarkusTest`* becomes `@VidocqTest`. It starts the application in the JVM of the test, on a free port, once for
-every test class of the same properties, and the test class is a bean: `@Inject` and `@ConfigProperty` work in it. The
-test sends HTTP requests through the `VidocqApplication` parameter. *`@QuarkusIntegrationTest`* becomes
-`@VidocqIntegrationTest`, which starts the application in a JVM of its own and tests it over HTTP only.
+*`@QuarkusTest`* becomes `@VidocqTest` (`io.vidocq.runtime.junit.VidocqTest`, from the test dependency
+`vidocq-runtime-junit`, which `vidocq create` adds). It starts the application in the JVM of the test, on a free port,
+once for every test class with the same properties, and the test class is a bean: `@Inject` and `@ConfigProperty` work
+in it. HTTP goes through a `VidocqApplication` parameter. *`@QuarkusIntegrationTest`* becomes `@VidocqIntegrationTest`,
+which starts the application in a JVM of its own and tests it over HTTP only (the sample's integration test ran).
 
 [source,java]
 ----
 // Before (Quarkus)
 @QuarkusTest
-class GreetingResourceTest {
+class BookResourceTest {
+    @Inject
+    BookRepository books;
+
     @Test
-    void hello() {
-        given().when().get("/hello")
-                .then().statusCode(200).body(is("Hello"));
+    void finds() {
+        given().when().get("/books/1").then().statusCode(200).body("title", is("Dune"));
     }
 }
 ----
 
 [source,java]
 ----
-// After (Vidocq)
+// After (Vidocq): the sample, REST Assured kept
 @VidocqTest
-class GreetingResourceTest {
+class BookResourceTest {
     @Inject
-    GreetingService service;
+    BookRepository books;
 
     @Test
-    void greets() {
-        assertEquals("Hello", service.greet());
-    }
-
-    @Test
-    void hello(VidocqApplication application) {
-        VidocqResponse response = application.get("/hello");
-        assertEquals(200, response.status(), application.log());
-        assertEquals("Hello", response.body());
+    void finds(@VidocqUrl URI base) {
+        given().baseUri(base.toString())
+                .when().get("/books/1")
+                .then().statusCode(200).body("title", is("Dune"));
     }
 }
 ----
+
+REST Assured works as a test dependency (version 6.3.0 in the sample): Quarkus configures its default port, here the base
+URI comes from `@VidocqUrl`. Without REST Assured, `VidocqApplication.get(path)`, `post(path, contentType, body)` and
+`get(path, headers)` return a `VidocqResponse`.
 
 [cols="1,1",options="header"]
 |===
 | Quarkus | Vidocq
 
-| `@TestHTTPResource URL url` | A `@VidocqUrl URI base` parameter
-| `@TestProfile` | `@VidocqTest(properties = "key=value")`
-| `%test.` keys | Apply once `vidocq.profile=test` is passed in `properties`
-| `@QuarkusTestResource`, Testcontainers | Dev services (<<dev-mode>>)
-| `@Inject` in the test | The same, under `@VidocqTest`; none under `@VidocqIntegrationTest`, which talks HTTP only
-| `@InjectMock` | `@InjectMock` of `vidocq-runtime-junit-mockito`, normal-scoped beans only (xref:testing.adoc#inject-mock[Mocking a bean])
-| `QuarkusMock.installMockForType` | None: an `@InjectMock` field per mocked bean
+| `@TestHTTPResource URL url`, `@TestHTTPEndpoint` | `@VidocqUrl URI base` (or `String`), `VidocqApplication.url(path)`. The test port is free (`http://127.0.0.1:<port>`), not `8081`.
+| `@TestProfile(MyProfile.class)` | `@VidocqTest(properties = "key=value")`, above every other source, scoped to that start.
+| `%test.` keys | Apply once `vidocq.profile=test` is passed in `properties` (<<profiles>>).
+| `@InjectMock` | `@InjectMock` of `vidocq-runtime-junit-mockito`: a new Mockito mock for each test method, normal-scoped beans only.
+| `@Mock` | An `@Alternative @Priority(1)` bean in `src/test/java` (`TestRates`).
+| `@InjectSpy`, `QuarkusMock.installMockForType` | None.
+| `@QuarkusTestResource`, `QuarkusTestResourceLifecycleManager`, Testcontainers | Dev services (<<dev-mode>>), or a test `ConfigSource`.
+| `@TestTransaction` | None.
+| `@QuarkusIntegrationTest` | `@VidocqIntegrationTest`; no `@Inject` in the test, HTTP only.
 |===
 
-For a bean alone, without HTTP, `@VaubanTest` (`vauban-junit`) starts a CDI container with the beans the test names,
-without the runtime's extensions
-(xref:{page-component-version}@vauban::usage.adoc#junit-tests-with-vaubantest[JUnit tests with `@VaubanTest`]).
-The setup of both annotations is in xref:testing.adoc[Testing an application].
+*A test configuration source* replaces most test resources. The sample registers one in
+`src/test/resources/META-INF/services/org.eclipse.microprofile.config.spi.ConfigSource` (`TestSources`): when the tests
+start it makes an RSA key pair in memory, which gives the public key to `mp.jwt.verify.publickey`, and a stub of the
+stock service on a free port, which gives its address to `stock/mp-rest/url`. The key pair is never written to disk: it
+lives in the JVM of the tests only.
+
+Two limits met while writing the sample:
+
+* *The test is patched into the application module*, which does not read `java.net.http` or `jdk.httpserver`: an
+  `HttpClient` or an `HttpServer` in a test fails with `IllegalAccessError`
+  (xref:testing.adoc#parameters[the note in Testing an application]). The stub of the sample is a `ServerSocket`, and
+  the requests go through `VidocqApplication`.
+* *The client proxy of a bean has no `equals`* for another reference to the same bean: `assertEquals(ledger, other)`
+  failed with two proxies that printed the same instance. Compare what the bean holds.
+
+Dev services (a PostgreSQL for `pool-mansart`, a Keycloak for `jwt-cervantes`, an OpenTelemetry collector for
+`telemetry-humboldt`) start under `vidocq dev`, `vidocq test` and `mvn test` when the extension was added by the CLI.
+A test that sets `vidocq.pool.url` itself (an in-memory H2, as the sample) needs none, and the sample removed the two
+dependencies the CLI wired for them (xref:dev-services.adoc[Dev services]).
 
 [#dev-mode]
 == Dev mode
@@ -993,16 +1983,201 @@ The setup of both annotations is in xref:testing.adoc[Testing an application].
 |===
 | Quarkus | Vidocq
 
-| `quarkus dev` | `vidocq dev`: restarts the application on each change, a debug agent on port `5005`
-| Dev UI, `/q/dev-ui` | The xref:dev-console.adoc[dev console], `http://127.0.0.1:8888/`, in dev mode only
-| Continuous testing | Continuous testing, paused at start: `r` then Enter runs the tests
-  (xref:continuous-testing.adoc[Continuous testing])
-| Dev Services | Dev services: PostgreSQL for `pool-mansart`, Keycloak for `jwt-cervantes`, an OpenTelemetry
-  collector with Grafana for `telemetry-humboldt` (xref:dev-services.adoc[Dev services])
+| `quarkus dev`, `mvn quarkus:dev` | `vidocq dev`, `mvn vidocq:dev`: a child JVM, a debug agent on port `5005`, the profile `dev`
+| Live reload of user code | A file watcher: the change is seen, recompiled, then applied (a method body is hot swapped)
+| Dev UI, `/q/dev-ui` | The xref:dev-console.adoc[dev console], `http://127.0.0.1:8888/`, in dev mode only, with an MCP endpoint
+| Continuous testing | Continuous testing, paused at start: start it from the console's tests panel or with `-Dvidocq.dev.continuousTesting=true` (xref:continuous-testing.adoc[Continuous testing])
+| Dev Services | Dev services (xref:dev-services.adoc[Dev services])
+| Remote dev | None found
 |===
+
+What `mvn vidocq:dev` did on the sample (log of the run): it logged `Watching` the `src/main/java` and `src/main/resources`
+folders, `Debug agent (JDWP) on port 5005`, `Continuous testing: paused`, `Child JVM started`, and the banner `dev (profile
+dev)`. After a change to a string in `ShopResource`, the watcher logged `Changes detected — recompiling`, then `Hot reload -
+redefined 1 class`, `the application keeps running`, and the next request answered the new text. Hot swap applies a
+change of method bodies; another change swaps the layer, which restarts the application (xref:usage.adoc[Usage], the
+"Hot swap" and "Why a change reloads" notes). JDWP has no authentication: `-Dvidocq.dev.debug=false` turns it off.
 
 The dev services start under `vidocq dev`, `vidocq test` and `mvn test`, and set the keys the application reads,
 `vidocq.pool.url` or `mp.jwt.verify.issuer` for instance. Other databases and brokers have no dev service.
+
+[#gaps]
+== What has no equivalent yet
+
+What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap that nobody has opened a ticket for.
+A bug is tracked by its id in the `BUG.md` of its component.
+
+// The rows that cite BUG-20261222-02, BUG-20261223-05 and BUG-20261223-06 go when the bug is fixed and released. The
+// "migrate analyze" row goes when the tooling ships.
+[cols="2,3,2",options="header"]
+|===
+| Quarkus | Today | Tracked by
+
+| Bean Validation (`@Valid`, constraints, `@ConfigMapping` validation)
+| Not available. Validate by hand (<<validation>>).
+| Vidocq/vidocq#64 (1.1.0)
+
+| `@Scheduled`, `quarkus-quartz`
+| A `ScheduledExecutorService` of your own (<<schedule>>).
+| Vidocq/vidocq#72, Jakarta Concurrency 3.1 (1.1.0)
+
+| `quarkus-config-yaml`
+| Convert to properties by hand (<<config>>).
+| Vidocq/vidocq#1283
+
+| Relaxed binding, `application-<profile>.properties`
+| Exact keys, one file with `%<profile>.` keys, or `META-INF/microprofile-config-<profile>.properties` (<<profiles>>).
+| Vidocq/vidocq#1284
+
+| `.env` file, `quarkus.profile` lists, `quarkus.config.profile.parent`
+| The environment of the process; one profile.
+| No ticket yet
+
+| `quarkus-cache` (`@CacheResult`)
+| A map in a bean, or an interceptor of your own.
+| Vidocq/vidocq#1285
+
+| Micrometer API (`MeterRegistry`)
+| MicroProfile Metrics (<<operations>>).
+| Vidocq/vidocq#1286
+
+| SmallRye Fault Tolerance `@RateLimit`
+| Not in MicroProfile Fault Tolerance (<<fault-tolerance>>).
+| Vidocq/vidocq#1287
+
+| Messaging (`@Incoming`, `@Channel`, Kafka, AMQP)
+| The broker's own client from a bean. Tassis (Jakarta Messaging 3.1) is not in a release.
+| Vidocq/vidocq#1288
+
+| A `@ConfigProperty` or `@RestClient` field without `@Inject`, a `@Resource` field: they stay `null` and the startup
+  report says nothing
+| `@Inject` on every injection point (<<no-inject>>).
+| Vidocq/vidocq#1291
+
+| `@Inject DataSource` of the default pool
+| `@Inject Instance<DataSource>`; a named pool is injected as `@Inject @Named("orders") DataSource` (<<data>>).
+| Vidocq/vidocq#1292
+
+| A data source and a persistence unit with the same name
+| Give them different names (<<data>>).
+| Vidocq/vidocq#1293
+
+| `@ConfigMapping` nested groups, `Map` members, `@WithConverter`
+| Flat `@ConfigProperties`, `Config.getPropertyNames()`, a `Converter` (<<config-mapping>>).
+| No ticket yet
+
+| A `List<String>` member of a `@ConfigProperties` class
+| A `String[]` member, or `@Inject @ConfigProperty List<String>` on a bean (<<config-mapping>>).
+| BUG-20261223-05
+
+| `Duration` short forms (`5s`, `2m`)
+| ISO-8601 values, or a `Converter<Duration>` of your own (<<config>>).
+| No ticket yet
+
+| An interceptor binding that a build compatible extension adds
+| Written in the source (<<extensions-authoring>>).
+| BUG-20261223-06
+
+| Decorators
+| An interceptor, or composition.
+| Vidocq/vidocq#691, CDI Full (1.1.0)
+
+| `@Reserve` (Quarkus 4)
+| An `@Alternative` on the bean that must win.
+| No ticket yet
+
+| `@IfBuildProfile`, `@UnlessBuildProfile`, `@IfBuildProperty`, `@LookupIfProperty`
+| A producer that reads the configuration (<<conditional-beans>>).
+| No ticket yet
+
+| `@Observes(during = ...)` of a transactional observer
+| Every observer is notified at once.
+| Vidocq/vidocq#1239 (1.0.0)
+
+| Annotated WebSocket endpoints (`@ServerEndpoint`)
+| `websocket-foy`: the programmatic API only.
+| Vidocq/vidocq#65 (1.1.0)
+
+| `@Authenticated`, `@RolesAllowed("**")`, `SecurityIdentity`, `quarkus.http.auth.*`
+| A `@NameBinding` filter (<<security>>).
+| No ticket yet
+
+| The authorization code flow of `quarkus-oidc`
+| None.
+| No ticket yet
+
+| `@InjectSpy`, `QuarkusMock`, `@TestTransaction`, `@QuarkusTestResource`
+| Mockito by hand, a test `ConfigSource` (<<tests>>).
+| No ticket yet
+
+| Liquibase, Flyway repeatable and Java migrations
+| `migration-vdsmlt` with versioned SQL, or a `SchemaMigrator` (<<schema-migrations>>).
+| Vidocq/vidocq#181 (backlog)
+
+| Qute, gRPC, reactive routes, Vert.x, Mutiny
+| `pages-ibarra` and `jstl-bodoni` serve Jakarta Pages; blocking code on virtual threads (<<mutiny>>).
+| By design
+
+| A native image
+| A jlink image, the JDK's AOT cache, CRaC (<<native>>).
+| On the roadmap (`vidocq-runtime/ROADMAP.md`), no ticket yet
+
+| Records with an explicit constructor that calls a method, in a module with a REST resource
+| Fixed on `main`; in a release built before the fix, a `validate()` method (<<validation>>).
+| BUG-20261222-02, fixed by Vidocq/vidocq#1290
+
+| `vidocq migrate analyze`, automated rewrites
+| This page and its <<checklist>>.
+| Vidocq/vidocq#792 (1.0.0), not started
+|===
+
+[#checklist]
+== Checklist
+
+Go through your project with these questions. Each "yes" is a task; the section says what to do.
+
+*Build and structure*
+
+* [ ] Does the pom use `quarkus-bom`, `quarkus-maven-plugin`, `@QuarkusMain`? (<<build>>)
+* [ ] Which Quarkus extensions does it declare, and which Vidocq extension does each map to? (<<extensions>>)
+* [ ] Is the Java release 25? A dependency without a `module-info.class` that reads resources by itself? Beans in another jar (Jandex, `quarkus.index-dependency`)? (<<build>>)
+* [ ] `@RegisterForReflection`, native image settings? (<<native>>)
+
+*Beans*
+
+* [ ] A field with a qualifier and no `@Inject`: `@ConfigProperty`, `@RestClient`, `@Named`? (<<no-inject>>)
+* [ ] A constructor with parameters and no `@Inject`? (<<no-inject>>)
+* [ ] A class with a producer or an observer and no scope annotation? A producer without `@Produces`? (<<discovery>>)
+* [ ] `@Startup`, `StartupEvent`, `ShutdownEvent`, `@Eager`? (<<startup>>)
+* [ ] `@DefaultBean`, `@Reserve`, `@IfBuildProfile`, `@UnlessBuildProfile`, `@IfBuildProperty`, `@LookupIfProperty`, `@Unremovable`? (<<default-bean>>, <<conditional-beans>>)
+* [ ] `@All`, `@Identifier`, `Arc.container()`, decorators? (<<cdi-change>>)
+* [ ] A build step, a recorder, a `BuildItem` of your own? (<<extensions-authoring>>)
+
+*Configuration*
+
+* [ ] `application.yaml`, `application-<profile>.properties`, `.env`? (<<config>>, <<profiles>>)
+* [ ] `%test.` or `%prod.` keys? `quarkus.profile`, `quarkus.config.profile.parent`? (<<profiles>>)
+* [ ] `@ConfigMapping` with nested groups, `Map`, `List`, `@WithConverter`? `Duration` written `5s`? (<<config-mapping>>, <<config>>)
+* [ ] `quarkus.*` keys? (<<config-keys>>)
+
+*Web, data, operations*
+
+* [ ] `@Rest*` annotations, `RestResponse`, `@ServerRequestFilter`, `@ServerExceptionMapper`? (<<rest>>)
+* [ ] `Uni`, `Multi`, `@Blocking`, `@NonBlocking`, `@RunOnVirtualThread`, reactive routes? (<<mutiny>>)
+* [ ] Resources with state in a field and no scope annotation? (<<rest>>)
+* [ ] Clients that read `null`, ordering of properties, dates in the JSON? Jackson annotations? (<<json>>)
+* [ ] `@Valid`, constraints, records with a validating constructor? (<<validation>>)
+* [ ] `@Inject DataSource` or `AgroalDataSource`, a data source and a persistence unit with the same name? (<<datasources>>)
+* [ ] Panache (entity or repository), Hibernate-specific mappings, `import.sql`, table names, reserved words? (<<panache>>)
+* [ ] `@Scheduled`, `@CacheResult`, messaging? (<<schedule>>, <<gaps>>)
+* [ ] `/q/...` paths in probes, dashboards, Kubernetes manifests, `MeterRegistry`? (<<operations>>)
+* [ ] `@Authenticated`, `@RolesAllowed("**")`, `SecurityIdentity`, code flow? (<<security>>)
+* [ ] `@ClientExceptionMapper`, `@RestClient` without `@Inject`? (<<rest-client>>)
+
+*Tests and delivery*
+
+* [ ] `@QuarkusTest`, `@TestProfile`, `@InjectSpy`, `@QuarkusTestResource`, `@TestTransaction`, `@Mock`? (<<tests>>)
+* [ ] A native image or a container image build? (<<native>>)
 
 [#next-steps]
 == Next steps
@@ -1010,4 +2185,6 @@ The dev services start under `vidocq dev`, `vidocq test` and `mvn test`, and set
 * xref:getting-started.adoc[Getting started]: a first Vidocq service, to compare with yours.
 * xref:concepts.adoc[Concepts]: the extension model, beside Quarkus'.
 * xref:java-modules.adoc[Java modules in a Vidocq application]: the `module-info.java` the migration adds.
+* xref:migrating-from-spring-boot.adoc[Migrating from Spring Boot]: the other migration, its pitfalls overlap.
 * xref:migration.adoc[Migration]: the other sources, and the changes between Vidocq versions.
+
