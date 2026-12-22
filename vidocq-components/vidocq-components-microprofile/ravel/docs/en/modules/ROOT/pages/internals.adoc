@@ -27,7 +27,8 @@ side is in xref:cdi-integration.adoc#generated-code[CDI integration — Generate
 | `_RavelConverters`, a `GeneratedConverters`: the implicit converter the specification picks for each type injected
   with `@ConfigProperty` or held by a `@ConfigProperties` field (`of`, `valueOf`, `parse`, a `String` constructor,
   or an enum constant by name), called directly
-| `ravel-processor`, one per compilation, in one of the application's packages
+| `ravel-processor`, one per compilation, in one of the application's packages; a compilation of test sources over
+  a main output that holds the class writes `_RavelConvertersTests`, found next to it
 | `RavelConfig`, which loads them through `ServiceLoader` before looking for an implicit converter
 | The implicit converter is found and called by reflection on the type's public members.
 

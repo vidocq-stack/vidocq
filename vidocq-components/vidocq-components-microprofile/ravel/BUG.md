@@ -1,3 +1,24 @@
+## BUG-20261222-31 — A test compilation wrote a second `_RavelConverters`, which hid the main one
+
+- **Date**: 2026-12-22 (found while fixing Vauban's BUG-20261222-21, same cause)
+- **Status**: FIXED on `fix/processor-test-round-names`
+- **Symptom**: Maven compiles the main sources, then the tests, each with the processor. A test class injecting a
+  converted type (`@ConfigProperty URI home`) from a package whose main classes inject one too made the test
+  compilation write `pkg._RavelConverters` again, with the test types only. When the tests ran, the test-classes
+  copy hid the main class: the main types lost their generated converters (the reflective path took over). Eclipse,
+  which compiles the tests apart with the main classes on the path, refuses the class as already defined.
+- **Minimal reproduction**: `TestRoundConvertersTest` (ravel-processor): main sources into `classes`, tests into
+  `test-classes` with `classes` on the class path, with javac and with an Eclipse-like wrapper whose
+  `Elements.getFileObjectOf` answers `null` for a class file (JDT 3.47). Red before the fix: no
+  `_RavelConvertersTests`, and no generated converter for the main `Duration` on the tests' class path.
+- **Cause**: `RavelProcessor` named its class `_RavelConverters` in every compilation.
+- **Fix**: `RavelProcessor.mainHolds` tells a test compilation the way Vauban does: the class exists as a class file
+  outside the compilation's own output, or, when the compiler gives no file for it (Eclipse), in the main output
+  beside it (`test-classes` → `classes`, Gradle's `classes/java/test` → `classes/java/main`). That compilation writes
+  `_RavelConvertersTests`, listed in its own services file: the class path and Vidocq's test layer find both. On a
+  plain module path the main `module-info.java` names only the main class: test types take the reflective path.
+  javac's main output is unchanged.
+
 ## BUG-20261209-141 — `META-INF/microprofile-config.properties` written in UTF-8 reads `SÃ©bastien` (Vidocq/vidocq#1005)
 
 - **Date**: 2026-12-09
