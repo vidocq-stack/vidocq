@@ -5,6 +5,25 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261222-01 — An application started by `@VidocqTest` logs in the JDK format, not Vidocq's
+
+- **Date**: 2026-12-22
+- **Status**: FIXED (`fix/vidocq-test-examples-layer`, commit `fix(runtime): @VidocqTest logs through Vidocq's
+  console handler`).
+- **Module**: `vidocq-runtime-junit` (`InProcessApplications.start`)
+- **Symptom**: the log of an application a `@VidocqTest` starts, under Maven and IntelliJ alike, comes in the two
+  lines per record of the JDK (`déc. 22, 2026 12:35:52 PM io.vidocq.runtime.core.banner.StartupBanner show` then
+  `INFOS: ...`), where a test that calls `VidocqBootstrap.create()...start()` itself gets Vidocq's aligned line
+  (`[INFO ][2026-12-22 12:32:50.122][main ][i.v.r.c.b.StartupBanner#show ] : ...`). Seen on an application made by
+  `vidocq create` with REST and a `@VidocqTest` test, nothing else configured.
+- **Minimal repro**: `ConsoleLoggingTest` (`vidocq-runtime-it-inprocess-test`): after the start, the root handlers are
+  `[ConsoleHandler, LogCapture, ModuleAccessDiagnostics]`, without `ConsoleLogHandler`.
+- **Cause**: `InProcessApplications.start` added its `LogCapture` to the root logger before
+  `VidocqBootstrap.create()`. `ConsoleLogging.installIfDefault()` replaces the JDK console handler only when it is the
+  root logger's one handler; with the capture next to it, it took the application for one that configured logging
+  itself, and kept the JDK default.
+- **Fix**: the bootstrap is created before the capture starts. `create()` logs nothing, so the capture loses no line.
+
 ## BUG-20261221-55 — A test that starts Vidocq itself gets no `VIDOCQ-GEN-004` nor `VIDOCQ-GEN-002` warning
 
 - **Date**: 2026-12-21

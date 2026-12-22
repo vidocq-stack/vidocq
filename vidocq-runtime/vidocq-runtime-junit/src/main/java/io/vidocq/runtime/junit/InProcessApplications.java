@@ -153,9 +153,12 @@ final class InProcessApplications {
         properties.putAll(configuration.asMap());
         String host = properties.get("vidocq.chappe.listener.default.host").strip();
         layer.activate();
+        // create() puts Vidocq's console handler over the JDK default only while the root logger has that default
+        // alone: the capture comes after it, or the application logs in the JDK format (BUG-20261222-01).
+        VidocqBootstrap created = VidocqBootstrap.create();
         LogCapture log = LogCapture.start();
         try {
-            VidocqBootstrap bootstrap = VidocqBootstrap.create().properties(properties).configure().start();
+            VidocqBootstrap bootstrap = created.properties(properties).configure().start();
             URI url = url(portFile, host);
             Running started = new Running(configuration, layer, bootstrap, log, null, portFile);
             VidocqApplication application = VidocqApplication.inProcess(url, log::text,
