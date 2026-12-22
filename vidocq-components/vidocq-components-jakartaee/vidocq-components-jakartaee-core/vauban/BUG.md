@@ -5,6 +5,47 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261223-06 — An interceptor binding a build compatible extension adds is woven at start: `RUNTIME CODE GENERATION FALLBACK` in the packaged application
+
+- **Date**: 2026-12-23
+- **Status**: OPEN
+- **Module**: `vauban-processor` (`InterceptedSourceRenderer`, the weave plan), `vauban-core` (`RuntimeGeneration`, `InterceptedEmitter`)
+- **Symptom**: an `@Enhancement` that adds an interceptor binding to a class (`ClassConfig.addAnnotation(Audited.class)`)
+  works: the interceptor runs, in `@VidocqTest` and in the packaged application. But the packaged application prints,
+  at each start,
+  ```
+  VAUBAN — RUNTIME CODE GENERATION FALLBACK
+  1 class is generated at boot instead of at build time:
+    - intercepted subclass com.acme.bce.Sms$$Intercepted
+  ```
+  and `target/classes` holds no `Sms$$Intercepted.class`. The boot is slower, the generation cannot run ahead of time
+  (native image, CDS), and it needs deep access to the bean's package on the module path. The advice the warning gives
+  (add `vauban-processor` to the annotation processor path) is wrong here: the processor ran. A Quarkus
+  `AnnotationsTransformer` that adds a binding is a common thing to migrate. Found while writing a migration guide;
+  reproduced on `main` at `ae80c0b53` (2026-12-23).
+- **Minimal reproduction**: an application made by `vidocq create --name bce -g com.acme -x rest-cassini`, with
+  `@InterceptorBinding @interface Audited`, an `@Audited @Interceptor @Priority(APPLICATION) AuditInterceptor` (an
+  `@AroundInvoke` that prints), `interface Notifier { String channel(); }`, `@ApplicationScoped class Sms implements
+  Notifier` and
+  ```java
+  public class AuditExtension implements BuildCompatibleExtension {
+      @Enhancement(types = Notifier.class, withSubtypes = true)
+      public void audit(ClassConfig config) { config.addAnnotation(Audited.class); }
+  }
+  ```
+  declared in `module-info.java` (`provides jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension with
+  com.acme.bce.AuditExtension;`) and in `META-INF/services/`. `./mvnw package` (a `@VidocqTest` that calls
+  `sms.channel()` passes and prints `AUDIT channel`), then `target/bce-1.0.0-SNAPSHOT/bin/bce.sh`: the warning above.
+- **Suspected cause (hypothesis, not investigated)**: the processor generates the `$$Intercepted` subclasses from the
+  bindings it reads in the sources of the compilation. The annotation the extension adds exists only in the record
+  `vidocq:generate` freezes, which the container applies at start, so the weave plan lists no class for it and the
+  container emits the subclass at boot. Either `vidocq:generate` (or the processor, when it runs the extensions) must
+  write the subclasses for the bindings the frozen extensions add, or the warning must say that an extension
+  adding bindings is the cause. See BUG-20261205-74 and -75 (the bindings an `@Enhancement` adds).
+- **Investigations**:
+  - 2026-12-23: re-run on current `main`, built into a scratch repository: the test passes, the packaged application
+    prints the warning for `Sms$$Intercepted`, `target/classes/com/acme/bce/` holds no `$$Intercepted` class.
+
 ## BUG-20261222-40 — An incremental IDE build drops the beans of the files it does not recompile
 
 - **Date**: 2026-12-22
