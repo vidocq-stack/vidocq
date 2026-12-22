@@ -63,6 +63,8 @@ public final class DiracMetricsProcessor extends AbstractProcessor {
     private static final String INTERCEPTOR_FQN = "jakarta.interceptor.Interceptor";
 
     private final Set<String> companionFqns = new TreeSet<>();
+    /** The top-level classes this compilation compiled, by binary name: it decides on their companions itself. */
+    private final Set<String> compiled = new TreeSet<>();
     private boolean servicesWritten;
 
     @Override
@@ -82,6 +84,7 @@ public final class DiracMetricsProcessor extends AbstractProcessor {
         for (Element root : roundEnv.getRootElements()) {
             if (root.getKind() != ElementKind.CLASS) continue;
             TypeElement type = (TypeElement) root;
+            compiled.add(processingEnv.getElementUtils().getBinaryName(type).toString());
             try {
                 generateCompanion(type);
             } catch (SkipGeneration skip) {
@@ -572,12 +575,19 @@ public final class DiracMetricsProcessor extends AbstractProcessor {
         return sb.append('"').toString();
     }
 
+    /**
+     * Writes the companions of this compilation, and those an earlier build listed that still hold: an IDE compiles
+     * the changed sources only, over the output of its previous build (BUG-20261222-54). Under Maven the file is gone.
+     */
     private void writeServicesFile() {
-        if (servicesWritten || companionFqns.isEmpty()) return;
+        if (servicesWritten) return;
         servicesWritten = true;
+        String file = "META-INF/services/io.vidocq.dirac.spi.gen.MetricsCompanion";
+        List<String> previous = previousLines(file);
+        previous.stream().filter(this::stillGenerated).forEach(companionFqns::add);
+        if (companionFqns.isEmpty() && previous.isEmpty()) return;
         try {
-            var resource = processingEnv.getFiler().createResource(StandardLocation.CLASS_OUTPUT, "",
-                    "META-INF/services/io.vidocq.dirac.spi.gen.MetricsCompanion");
+            var resource = processingEnv.getFiler().createResource(StandardLocation.CLASS_OUTPUT, "", file);
             try (Writer w = resource.openWriter()) {
                 for (String fqn : companionFqns) {
                     w.write(fqn);
@@ -589,6 +599,24 @@ public final class DiracMetricsProcessor extends AbstractProcessor {
                     "Could not write MetricsCompanion services file (naming-convention "
                             + "resolution still applies): " + e);
         }
+    }
+
+    /** The lines of {@code file} in the class output before this compilation, comments and blanks left out. */
+    private List<String> previousLines(String file) {
+        try {
+            return processingEnv.getFiler().getResource(StandardLocation.CLASS_OUTPUT, "", file).getCharContent(true)
+                    .toString().lines().map(String::strip).filter(l -> !l.isEmpty() && !l.startsWith("#")).toList();
+        } catch (IOException | IllegalArgumentException _) {
+            return List.of(); // a first build
+        }
+    }
+
+    /** A companion stays while its class exists and its bean was not compiled again, when it can be found. */
+    private boolean stillGenerated(String companion) {
+        var elements = processingEnv.getElementUtils();
+        if (!companion.endsWith(SUFFIX) || elements.getTypeElement(companion) == null) return false;
+        TypeElement bean = elements.getTypeElement(companion.substring(0, companion.length() - SUFFIX.length()));
+        return bean == null || !compiled.contains(elements.getBinaryName(bean).toString());
     }
 
     private void note(Element element, String message) {

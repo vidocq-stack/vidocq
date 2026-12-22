@@ -85,6 +85,7 @@ public final class FaultTolerancePoliciesProcessor extends AbstractProcessor {
     }
 
     private final Set<String> companions = new TreeSet<>();
+    /** The classes this compilation inspected, nested ones included, by binary name. */
     private final Set<String> seen = new TreeSet<>();
     private DefinitionValidator validator;
 
@@ -406,8 +407,27 @@ public final class FaultTolerancePoliciesProcessor extends AbstractProcessor {
         return element.getQualifiedName() + ".class";
     }
 
+    /**
+     * Writes the companions of this compilation, and those an earlier build listed whose class exists and whose bean
+     * this compilation did not inspect: an IDE compiles the changed sources only, over the output of its previous build
+     * (BUG-20261222-56). Under Maven the file is gone first.
+     */
     private void writeServicesFile() {
-        if (companions.isEmpty()) return;
+        List<String> previous;
+        try {
+            previous = processingEnv.getFiler().getResource(StandardLocation.CLASS_OUTPUT, "", "META-INF/services/"
+                    + COMPANION).getCharContent(true).toString().lines().map(String::strip).toList();
+        } catch (IOException | IllegalArgumentException _) {
+            previous = List.of(); // a first build
+        }
+        var elements = processingEnv.getElementUtils();
+        for (String companion : previous) {
+            if (companion.endsWith(SUFFIX) && elements.getTypeElement(companion) != null
+                    && !seen.contains(companion.substring(0, companion.length() - SUFFIX.length()))) {
+                companions.add(companion);
+            }
+        }
+        if (companions.isEmpty() && previous.isEmpty()) return;
         try {
             FileObject file = processingEnv.getFiler().createResource(StandardLocation.CLASS_OUTPUT, "",
                     "META-INF/services/" + COMPANION);

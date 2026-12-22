@@ -90,6 +90,8 @@ public final class GrimmModelProcessor extends AbstractProcessor {
     private static final String JAVAX_CONSTRAINTS_PREFIX = "javax.validation.constraints.";
 
     private final Set<String> companionFqns = new TreeSet<>();
+    /** The top-level types this compilation compiled, by binary name: it decides on what they contribute itself. */
+    private final Set<String> compiled = new TreeSet<>();
     private boolean servicesWritten;
 
     private static final String OPENAPI_DEFINITION = "org.eclipse.microprofile.openapi.annotations.OpenAPIDefinition";
@@ -131,6 +133,9 @@ public final class GrimmModelProcessor extends AbstractProcessor {
     }
 
     private void processRound(RoundEnvironment roundEnv) {
+        for (TypeElement root : ElementFilter.typesIn(roundEnv.getRootElements())) {
+            compiled.add(processingEnv.getElementUtils().getBinaryName(root).toString());
+        }
         TypeElement pathAnnotation = processingEnv.getElementUtils().getTypeElement("jakarta.ws.rs.Path");
         if (pathAnnotation != null) {
             for (Element e : roundEnv.getElementsAnnotatedWith(pathAnnotation)) {
@@ -492,12 +497,25 @@ public final class GrimmModelProcessor extends AbstractProcessor {
         return sb.append('"').toString();
     }
 
+    /**
+     * Writes the contributions of this compilation, and those an earlier build listed that still hold: an IDE
+     * compiles the changed sources only, over the output of its previous build (BUG-20261222-55). Under Maven the
+     * file is gone first.
+     */
     private void writeServicesFile() {
-        if (servicesWritten || companionFqns.isEmpty()) return;
+        if (servicesWritten) return;
         servicesWritten = true;
+        String file = "META-INF/services/io.vidocq.grimm.spi.gen.OpenApiContribution";
+        List<String> previous = previousLines(file);
+        for (String companion : previous) {
+            if (companion.endsWith(SUFFIX) && stillThere(companion, companion.substring(0,
+                    companion.length() - SUFFIX.length()))) {
+                companionFqns.add(companion);
+            }
+        }
+        if (companionFqns.isEmpty() && previous.isEmpty()) return;
         try {
-            var resource = processingEnv.getFiler().createResource(StandardLocation.CLASS_OUTPUT, "",
-                    "META-INF/services/io.vidocq.grimm.spi.gen.OpenApiContribution");
+            var resource = processingEnv.getFiler().createResource(StandardLocation.CLASS_OUTPUT, "", file);
             try (Writer w = resource.openWriter()) {
                 for (String fqn : companionFqns) {
                     w.write(fqn);
@@ -529,7 +547,11 @@ public final class GrimmModelProcessor extends AbstractProcessor {
      * scanned (grimm BUG-20261030-02, BUG-20261123-49).
      */
     private void writeDefinitionsFile() {
-        if (definitionClasses.isEmpty()) return;
+        List<String> previous = previousLines(io.vidocq.grimm.spi.gen.OpenApiContribution.DEFINITIONS);
+        for (String name : previous) {
+            if (stillThere(name, name)) definitionClasses.add(name);
+        }
+        if (definitionClasses.isEmpty() && previous.isEmpty()) return;
         try {
             var resource = processingEnv.getFiler().createResource(StandardLocation.CLASS_OUTPUT, "",
                     io.vidocq.grimm.spi.gen.OpenApiContribution.DEFINITIONS);
@@ -544,6 +566,30 @@ public final class GrimmModelProcessor extends AbstractProcessor {
                     "Could not list the @OpenAPIDefinition classes; in annotated discovery mode their definition"
                             + " is not read: " + e);
         }
+    }
+
+    /** The lines of {@code file} in the class output before this compilation, comments and blanks left out. */
+    private List<String> previousLines(String file) {
+        try {
+            return processingEnv.getFiler().getResource(StandardLocation.CLASS_OUTPUT, "", file).getCharContent(true)
+                    .toString().lines().map(String::strip).filter(l -> !l.isEmpty() && !l.startsWith("#")).toList();
+        } catch (IOException | IllegalArgumentException _) {
+            return List.of(); // a first build
+        }
+    }
+
+    /**
+     * Whether an entry of an earlier build stays: its class {@code listed} exists, and the class it was made from,
+     * {@code origin} (a binary name), was not compiled again, then this compilation decided on it.
+     */
+    private boolean stillThere(String listed, String origin) {
+        var elements = processingEnv.getElementUtils();
+        if (elements.getTypeElement(listed) == null && elements.getTypeElement(listed.replace('$', '.')) == null) {
+            return false;
+        }
+        TypeElement type = elements.getTypeElement(origin.replace('$', '.'));
+        while (type != null && type.getEnclosingElement() instanceof TypeElement outer) type = outer;
+        return type == null || !compiled.contains(elements.getBinaryName(type).toString());
     }
 
     private boolean verbose() {

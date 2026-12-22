@@ -62,6 +62,7 @@ import java.io.Writer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -96,6 +97,7 @@ public final class CyranoClientProcessor extends AbstractProcessor {
     private static final String REGISTER_REST_CLIENT =
             "org.eclipse.microprofile.rest.client.inject.RegisterRestClient";
     private static final String SUFFIX = "$$CyranoClient";
+    private static final String FACTORY = "$Factory";
     /** Vauban's list of the interfaces whose client proxies its processor writes at build. */
     private static final String CLIENT_PROXIES = "io.vidocq.vauban.api.ClientProxies";
     private static final Pattern TEMPLATE_PARAM_PATTERN = Pattern.compile("\\{([^}/]+)}");
@@ -113,6 +115,8 @@ public final class CyranoClientProcessor extends AbstractProcessor {
 
     private final Set<String> generatedFqns = new LinkedHashSet<>();
     private final Set<String> factoryFqns = new TreeSet<>();
+    /** The top-level types this compilation compiled, by binary name: it decides on their clients itself. */
+    private final Set<String> compiled = new HashSet<>();
     /** The client interface being generated: its package is where the generated code reads fields and methods. */
     private TypeElement generating;
     private boolean servicesWritten;
@@ -138,6 +142,8 @@ public final class CyranoClientProcessor extends AbstractProcessor {
 
     @Override
     public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
+        ElementFilter.typesIn(roundEnv.getRootElements())
+                .forEach(type -> compiled.add(elements.getBinaryName(type).toString()));
         TypeElement marker = elements.getTypeElement(REGISTER_REST_CLIENT);
         if (marker != null) {
             Deque<TypeElement> queue = new ArrayDeque<>();
@@ -683,7 +689,7 @@ public final class CyranoClientProcessor extends AbstractProcessor {
             note(iface, "skipping duplicate generation of " + generatedFqn + ": " + e.getMessage());
             return;
         }
-        factoryFqns.add(generatedFqn + "$Factory");
+        factoryFqns.add(generatedFqn + FACTORY);
     }
 
     /**
@@ -897,12 +903,20 @@ public final class CyranoClientProcessor extends AbstractProcessor {
         return sb.append(")").toString();
     }
 
+    /**
+     * Writes the factories of this compilation and those an earlier build listed that still hold. An IDE compiles the
+     * changed sources only, over the output of its previous build (BUG-20261222-53): a factory stays while its class
+     * exists and its interface was not compiled again (then this compilation decided). Under Maven the file is gone.
+     */
     private void writeServicesFile() {
-        if (servicesWritten || factoryFqns.isEmpty()) return;
+        if (servicesWritten) return;
         servicesWritten = true;
+        String file = "META-INF/services/io.vidocq.cyrano.spi.gen.ClientProxyFactory";
+        List<String> previous = previousLines(file);
+        previous.stream().filter(this::stillGenerated).forEach(factoryFqns::add);
+        if (factoryFqns.isEmpty() && previous.isEmpty()) return;
         try {
-            var resource = filer.createResource(StandardLocation.CLASS_OUTPUT, "",
-                    "META-INF/services/io.vidocq.cyrano.spi.gen.ClientProxyFactory");
+            var resource = filer.createResource(StandardLocation.CLASS_OUTPUT, "", file);
             try (Writer w = resource.openWriter()) {
                 for (String fqn : factoryFqns) {
                     w.write(fqn);
@@ -914,6 +928,28 @@ public final class CyranoClientProcessor extends AbstractProcessor {
                     "Could not write ClientProxyFactory services file (naming-convention "
                             + "resolution still applies): " + e);
         }
+    }
+
+    private List<String> previousLines(String file) {
+        try {
+            return filer.getResource(StandardLocation.CLASS_OUTPUT, "", file).getCharContent(true).toString()
+                    .lines().map(String::strip).filter(line -> !line.isEmpty() && !line.startsWith("#")).toList();
+        } catch (IOException | IllegalArgumentException _) {
+            return List.of(); // a first build
+        }
+    }
+
+    private boolean stillGenerated(String factory) {
+        String suffix = SUFFIX + FACTORY;
+        if (!factory.endsWith(suffix) || elements.getTypeElement(factory.replace(FACTORY, ".Factory")) == null) {
+            return false;
+        }
+        TypeElement iface = elements.getTypeElement(factory.substring(0, factory.length() - suffix.length())
+                .replace('$', '.'));
+        while (iface != null && iface.getEnclosingElement() instanceof TypeElement owner) {
+            iface = owner;
+        }
+        return iface == null || !compiled.contains(elements.getBinaryName(iface).toString());
     }
 
     // ------------------------------------------------------------------

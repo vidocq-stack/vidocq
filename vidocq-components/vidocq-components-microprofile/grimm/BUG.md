@@ -771,3 +771,17 @@ Track reproducible bugs with:
   stable order (fields by name, then setters by name, from the class up to its superclasses, then the constructor
   parameters), so the document is the same from one start to the next; a parameter declared twice is published
   once, the first met (the method's declarations, then the arguments in order) wins.
+
+## BUG-20261222-55 — An IDE build of one class dropped the other contributions and definitions
+
+- **Date**: 2026-12-22
+- **Status**: FIXED (fix/processor-incremental-services)
+- **Severity**: low (medium for the definitions list: in `annotated` discovery mode a lost `@OpenAPIDefinition` or `@ApplicationPath` class is not read)
+- **Symptom**: after a full build, an edit of one source in Eclipse or VS Code (an incremental build, over the output
+  of the previous one) rewrote `META-INF/services/io.vidocq.grimm.spi.gen.OpenApiContribution` and the definitions list (`OpenApiContribution.DEFINITIONS`) with the contributions of the recompiled sources only.
+- **Minimal repro**: `IncrementalBuildTest.aBuildOfOneClassKeepsTheOthers` and `aBuildOfAResourceKeepsTheApplicationInTheDefinitions` (compile two classes, then one of them again over the same output, with it on the
+  class path: the file listed one).
+- **Cause**: `GrimmModelProcessor` wrote both files at the last round from what this compilation generated.
+- **Fix**: the file holds this compilation's entries, then those the previous file listed whose class still resolves
+  and whose source class this compilation did not compile (it then decided on it). Maven deletes the file before a
+  compilation, so a full build writes the same file as before. A compilation with none of the processor's annotations does not call it (javac and JDT), so an entry of a removed class stays until the next compilation that holds one; the run time then finds no class.

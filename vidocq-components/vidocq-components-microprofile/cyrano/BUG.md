@@ -951,3 +951,17 @@ package, so Vauban's processor writes the client proxy next to it, whatever the 
 (listed; not listed without `vauban-api`; in a named module, listed when it requires `vauban-api`, not
 listed when it does not read it; not listed for a package-private interface) and `ClientScopeFromConfigTest`.
 
+
+## BUG-20261222-53 — An IDE build of one class dropped the other client factories from `META-INF/services/io.vidocq.cyrano.spi.gen.ClientProxyFactory`
+
+- **Date**: 2026-12-22
+- **Status**: FIXED (fix/processor-incremental-services)
+- **Severity**: low (the runtime still finds a factory by its name)
+- **Symptom**: after a full build, an edit of one source in Eclipse or VS Code (an incremental build, over the output
+  of the previous one) rewrote `META-INF/services/io.vidocq.cyrano.spi.gen.ClientProxyFactory` with the client factories of the recompiled sources only.
+- **Minimal repro**: `IncrementalBuildTest.aBuildOfOneClassKeepsTheOthers` (compile two classes, then one of them again over the same output, with it on the
+  class path: the file listed one).
+- **Cause**: `CyranoClientProcessor` wrote the file at the last round from what this compilation generated.
+- **Fix**: the file holds this compilation's entries, then those the previous file listed whose class still resolves
+  and whose source class this compilation did not compile (it then decided on it). Maven deletes the file before a
+  compilation, so a full build writes the same file as before. A compilation with none of the processor's annotations does not call it (javac and JDT), so an entry of a removed class stays until the next compilation that holds one; the run time then finds no class.

@@ -964,3 +964,17 @@ and `anInheritedMethodCountedThroughAnApplicationBindingIsNamedAsTheScanNamesIt`
 `ApplicationBindingMetricCdiIntegrationTest` (the `@Timed` method and inherited method, the constructor, the class),
 `WeldPortabilityTest.aMethodCountedThroughAnApplicationBindingIsCounted` (red against the jars of
 `fix/gauge-registration`). The official TCK: 127 tests, 0 failures.
+
+## BUG-20261222-54 — An IDE build of one class dropped the other metrics companions from `META-INF/services/io.vidocq.dirac.spi.gen.MetricsCompanion`
+
+- **Date**: 2026-12-22
+- **Status**: FIXED (fix/processor-incremental-services)
+- **Severity**: low (the runtime still finds a companion by its name)
+- **Symptom**: after a full build, an edit of one source in Eclipse or VS Code (an incremental build, over the output
+  of the previous one) rewrote `META-INF/services/io.vidocq.dirac.spi.gen.MetricsCompanion` with the metrics companions of the recompiled sources only.
+- **Minimal repro**: `IncrementalBuildTest.aBuildOfOneClassKeepsTheOthers` (compile two classes, then one of them again over the same output, with it on the
+  class path: the file listed one).
+- **Cause**: `DiracMetricsProcessor` wrote the file at the last round from what this compilation generated.
+- **Fix**: the file holds this compilation's entries, then those the previous file listed whose class still resolves
+  and whose source class this compilation did not compile (it then decided on it). Maven deletes the file before a
+  compilation, so a full build writes the same file as before. The processor reads every root class (`*`), so a removed class leaves the file at the next build.
