@@ -1,3 +1,74 @@
+## BUG-20261223-03 — `@ConfigProperty` on the parameter of a producer method fails at the first call: "metadata is required on injection point"
+
+- **Date**: 2026-12-23
+- **Status**: OPEN
+- **Module**: `ravel-cdi-vauban` (`RavelConfigPropertyResolver.resolve`, `ConfigPropertySyntheticCreator`); possibly
+  Vauban (the injection point it gives for a producer parameter)
+- **Symptom**: the application compiles and starts, then the first lookup of the produced bean throws
+  `java.lang.IllegalArgumentException: @ConfigProperty metadata is required on injection point`
+  (`RavelConfigPropertyResolver.resolve:69`, from `ConfigPropertySyntheticCreator.create:43`). `@ConfigProperty` on a
+  field, and on the parameter of a bean constructor, work. A migration from Quarkus or Jakarta EE servers meets it,
+  as injecting the configuration into a producer is common there. Found while writing a migration guide;
+  reproduced on `main` at `ae80c0b53` (2026-12-23).
+- **Minimal reproduction**: in an application made by `vidocq create -x rest-cassini,config-ravel`:
+  ```java
+  @ApplicationScoped
+  public class Producers {
+      @Produces @Singleton @Named("currency")
+      String currency(@ConfigProperty(name = "shop.currency", defaultValue = "EUR") String value) { return value; }
+  }
+
+  @VidocqTest
+  class ProducerParamTest {
+      @Inject @Named("currency") String currency;
+      @Test void producerParameter() { assertEquals("EUR", currency); }
+  }
+  ```
+  `./mvnw test`: `TestInstantiationException ... @ConfigProperty metadata is required on injection point`. Control:
+  `@Inject Bean(@ConfigProperty(name = "shop.currency", defaultValue = "EUR") String value)` on a bean constructor passes.
+- **Suspected cause (hypothesis, not investigated)**: `resolve` reads `injectionPoint.getAnnotated().getAnnotation(ConfigProperty.class)`.
+  For the parameter of a producer method the injection point the synthetic creator receives through
+  `lookup.select(InjectionPoint.class)` has no `@ConfigProperty` on its `Annotated` (an injection point built without the
+  parameter's annotations, or the one of another member), where a constructor parameter has it. To find out which side
+  builds it (`VaubanInjectionPoint` for producer parameters, or the synthetic bean's own lookup).
+- **Investigations**:
+  - 2026-12-23: re-run on current `main` with the producer above (red) and with a constructor parameter (green).
+
+## BUG-20261223-05 — A `List<String>` member of a `@ConfigProperties` class fails at first use: "No Converter found for java.util.List"
+
+- **Date**: 2026-12-23
+- **Status**: OPEN
+- **Module**: `ravel-processor` (`RavelProcessor`, the generated `$$RavelConfigProperties`)
+- **Symptom**: the start succeeds and the first use of the `@ConfigProperties` bean throws
+  `java.lang.IllegalArgumentException: No Converter found for java.util.List` (`RavelConfig.findConverter:361`, from
+  `RavelConfig.getOptionalValue:170`, from `Tags$$RavelConfigProperties.create`). `@Inject @ConfigProperty List<String>`
+  on a field works, and a `String[]` member of the same class works. A `List<String>` member is the natural rewrite
+  of a Quarkus `@ConfigMapping` list. Found while writing a migration guide; reproduced on `main` at `ae80c0b53` (2026-12-23).
+- **Minimal reproduction**: in an application made by `vidocq create -x rest-cassini,config-ravel`:
+  ```java
+  @ConfigProperties(prefix = "shop")   // org.eclipse.microprofile.config.inject.ConfigProperties
+  public class Tags { public List<String> tags; }
+
+  @ApplicationScoped
+  public class Holder {
+      @Inject @ConfigProperties Tags tags;
+      public String describe() { return String.valueOf(tags.tags); }
+  }
+
+  @VidocqTest(properties = "shop.tags=a,b")
+  class ListMemberTest { @Inject Holder holder; @Test void list() { assertEquals("[a, b]", holder.describe()); } }
+  ```
+  `./mvnw test`: `No Converter found for java.util.List`.
+- **Suspected cause (hypothesis)**: the generated factory reads the member with
+  `config.getOptionalValue(name(prefix, "tags"), java.util.List.class)` (see
+  `target/generated-sources/annotations/com/acme/mini/Tags$$RavelConfigProperties.java`), where the field injection of
+  `RavelConfigPropertyResolver` splits the value and converts each element (`resolveCollection`). `RavelProcessor`
+  (the `default` branch of the switch that builds `lookup`, around lines 267-277) passes the raw erasure of a `List`
+  or `Set` member, for which there is no converter. Expected: the same conversion as for a field injection (the
+  MicroProfile Config 3.1 text was not re-read, and the TCK not run).
+- **Investigations**:
+  - 2026-12-23: re-run on current `main`: red with `List<String>`, as described.
+
 ## BUG-20261222-57 — An IDE build of one source dropped the factories and converters of the others
 
 - **Date**: 2026-12-22

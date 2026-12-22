@@ -5,6 +5,29 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261223-07 — The Dockerfile of `vidocq:docker` says `EXPOSE 8080` even when `vidocq.http.port` is 9080
+
+- **Date**: 2026-12-23
+- **Status**: OPEN
+- **Module**: `vidocq-runtime-maven-plugin` (`VidocqDockerMojo`, the `exposedPort` parameter)
+- **Symptom**: with `vidocq.http.port=9080` in `vidocq.properties`, `target/Dockerfile` holds `EXPOSE 8080`, and the
+  `docker run -p 8080:8080` the goal prints (with `-Dvidocq.docker.build=true`) maps the wrong port. The application
+  listens on the configured port, so the image documents a port nothing serves, and a copied `docker run` line fails.
+  Found while writing a migration guide; reproduced on `main` at `ae80c0b53` (2026-12-23).
+- **Minimal reproduction**:
+  ```
+  vidocq create --name mini -g com.acme -x rest-cassini
+  echo 'vidocq.http.port=9080' >> src/main/resources/vidocq.properties
+  ./mvnw package vidocq:docker -Dvidocq.docker.kind=jdk
+  grep EXPOSE target/Dockerfile        # EXPOSE 8080
+  ```
+- **Suspected cause (hypothesis)**: `exposedPort` is a plain parameter (`vidocq.docker.exposedPort`, default 8080) that
+  nothing derives from the application's configuration: both Dockerfile recipes (`jlink` and `jdk`) and the `docker run`
+  line print it. Reading `vidocq.http.port` from the project's `vidocq.properties` (the key the HTTP listener reads)
+  when the parameter is not set would give the right port; the parameter would still win when given.
+- **Investigations**:
+  - 2026-12-23: re-run on current `main` (`jdk` kind; the `jlink` kind prints the same field): `EXPOSE 8080`, no `9080`.
+
 ## BUG-20261222-22 — Under Eclipse's JUnit runner, every `@VidocqTest` class fails: "loaded by VaubanClassLoader, outside the application layer"
 
 - **Date**: 2026-12-22

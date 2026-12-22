@@ -6,6 +6,72 @@
 
 Reproducible implementation defects. Status: OPEN → INVESTIGATING → FIXED → CLOSED.
 
+## BUG-20261223-01 — A `META-INF/persistence.xml` under `@VidocqTest` stops every test class: "declared 2 times"
+
+- **Date**: 2026-12-23
+- **Status**: OPEN
+- **Affected module**: `noether-jpa-core` (`PersistenceUnits.files`), with `vidocq-runtime-junit` (the test layer)
+- **Symptom**: an application whose `src/main/resources/META-INF/persistence.xml` declares a unit makes every
+  `@VidocqTest` class fail at start with `jakarta.persistence.PersistenceException: Persistence unit default is declared
+  2 times, in file:.../target/classes/META-INF/persistence.xml, file:.../target/vidocq-test-layer/<hash>/META-INF/persistence.xml:
+  a persistence unit name must be unique among the persistence.xml files of the application and the units its runtime
+  declares`. The same file works in a packaged application (`1 persistence unit, 1 entity`) and under
+  `@VidocqIntegrationTest` (a JVM of its own). No `@VidocqTest` test of the monorepo has a persistence unit, so nothing
+  caught it. Found while writing a migration guide; reproduced on `main` at `ae80c0b53` (2026-12-23).
+- **Minimal reproduction**: `vidocq create --name mini -g com.acme -x rest-cassini,config-ravel,persistence-noether`, one
+  `@Entity` (`Thing`, with a protected constructor), H2 through `vidocq.pool.url=jdbc:h2:mem:m;DB_CLOSE_DELAY=-1`
+  and `vidocq.pool.username=sa`. Delete the `vidocq.persistence.default.*` keys and add
+  `src/main/resources/META-INF/persistence.xml`:
+  ```xml
+  <persistence xmlns="https://jakarta.ee/xml/ns/persistence" version="3.2">
+      <persistence-unit name="default" transaction-type="JTA">
+          <properties>
+              <property name="jakarta.persistence.schema-generation.database.action" value="create"/>
+          </properties>
+      </persistence-unit>
+  </persistence>
+  ```
+  Then a test `@VidocqTest class T { @PersistenceContext EntityManager em; @Test @Transactional void persists() { em.persist(new Thing()); } }`
+  and `./mvnw test`: the class fails at start with the message above. Changing `@VidocqTest` to
+  `@VidocqIntegrationTest` (an HTTP call to a resource that persists) passes.
+- **Suspected cause (hypothesis, not investigated)**: the test layer merges the test and main outputs into
+  `target/vidocq-test-layer/<hash>/` (`TestLayerDirectory.merge`), a copy that carries the module's
+  `META-INF/persistence.xml`, while `target/classes` stays visible to the class loader. `PersistenceUnits.files` removes
+  a file the loader lists twice by URL only, so the two copies of one file are two declarations, and `duplicate` throws
+  (a duplicate name became an error with the Noether entry of 2026-11-13).
+- **Investigations**:
+  - 2026-12-23: re-run on current `main` (build into a scratch repository): `@VidocqTest` red with the message above,
+    `@VidocqIntegrationTest` green. The same application with the unit declared by keys instead reports
+    BUG-20261223-02.
+
+## BUG-20261223-02 — A persistence unit declared by keys manages 0 entities under `@VidocqTest`
+
+- **Date**: 2026-12-23
+- **Status**: OPEN
+- **Affected module**: `noether-jpa-core` (`NoetherPersistenceProvider.mapping`, `ManagedAccessProvider` lookup), with
+  `vidocq-runtime-junit` (the test layer)
+- **Symptom**: a unit declared by `vidocq.persistence.default.*` keys, with no `classes` or `packages` key (the
+  documented way for one unit), reports `noether-persistence  1 persistence unit, 0 entities` under `@VidocqTest`,
+  and the first `persist` throws `java.lang.IllegalArgumentException: com.acme.mini.Thing is not an entity of
+  persistence unit default`. The same sources packaged (`./mvnw package`, then `bin/mini.sh`) report `1 persistence
+  unit, 1 entity`, and `@VidocqIntegrationTest` passes. Adding the `provides ...ManagedAccessProvider with ..._NoetherJpaAccess`
+  line and the `requires io.vidocq.noether.jpa.core` the build warning asks for changes nothing. Found while writing a
+  migration guide; reproduced on `main` at `ae80c0b53` (2026-12-23).
+- **Minimal reproduction**: the application of BUG-20261223-01 with its keys: `vidocq.persistence.default.properties.jakarta.persistence.schema-generation.database.action=create`
+  and no `persistence.xml`. `@VidocqTest class T { @PersistenceContext EntityManager em; @Test @Transactional void persists() { em.persist(new Thing()); } }`
+  then `./mvnw test`: `IllegalArgumentException: com.acme.mini.Thing is not an entity of persistence unit default`.
+  Workaround: `@VidocqTest(properties = "vidocq.persistence.default.classes=com.acme.mini.Thing")` gives `1 entity`
+  and a green test.
+- **Suspected cause (hypothesis, not investigated)**: the entities of a unit with no list come from the accesses the
+  processor generated (`_NoetherJpaAccess`, handed over through `ServiceLoader.load(ManagedAccessProvider.class, loader)`
+  and the class-file source), read from the module the loader holds. In the test layer the loader is not the one of
+  the packaged application, and the provider or the entity classes are not found there. The compilation of the tests
+  writes its own provider (`_NoetherJpaAccessTests`, BUG-20261222-32), which may be related. Probably the same family
+  as BUG-20261223-01 (both come with the test layer).
+- **Investigations**:
+  - 2026-12-23: re-run on current `main`: 0 entities and the exception above under `@VidocqTest`, 1 entity with the
+    `classes` key, 1 entity packaged.
+
 ## BUG-20261222-32 — Eclipse refused the provider a test compilation wrote, `_NoetherJpaAccess` being already defined
 
 - **Date**: 2026-12-22 (found while fixing Vauban's BUG-20261222-21, same cause)

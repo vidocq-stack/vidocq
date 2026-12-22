@@ -1,5 +1,25 @@
 # BUG.md — Ibarra
 
+## BUG-20261223-04 · 2026-12-23 · A `requires` of an automatic module makes `vidocq:generate` fail with "module not found" while compiling the JSP pages
+
+- Status: OPEN
+- Module: `ibarra-compiler` (`PagePrecompiler`), called by `vidocq-runtime-maven-plugin` (`IbarraPagePrecompilation`)
+- Symptom: with `pages-ibarra`, an application whose `module-info.java` requires an automatic module (a dependency
+  jar with no `module-info`, here `slf4j-api` 1.7.36) and that holds a JSP page fails `vidocq:generate`: `Cannot compile
+  the JSP pages of module com.acme.pg: .../target/ibarra-precompile-<id>/compiled:-1: module not found: org.slf4j`.
+  The same application without a page compiles, and so does the page without the `requires`. Found while writing a
+  migration guide (a JMS client jar with no descriptor); reproduced on `main` at `ae80c0b53` (2026-12-23).
+- Repro: `vidocq create --name pg -g com.acme -x rest-cassini,pages-ibarra`; add `org.slf4j:slf4j-api:1.7.36` to the
+  `<dependencies>`, `requires org.slf4j;` to `module-info.java` and `src/main/resources/META-INF/resources/hello.jsp`
+  (`<%@ page contentType="text/html" %><html><body>hello ${1 + 1}</body></html>`), then `./mvnw package`.
+- Cause (hypothesis): `IbarraPagePrecompilation.explicitModules` keeps explicit modules only ("Ibarra refuses automatic
+  modules"), and `PagePrecompiler` throws `Automatic dependency modules are unsupported` for an automatic module on its
+  path. The compilation of the page classes patches the application module (`--patch-module`), whose `requires`
+  names a module that is no longer on the module path, hence `module not found`. The user's own module needs it.
+- Investigations:
+  - 2026-12-23: re-run on current `main`: red with the page, green without the page and green with the page and no
+    `requires` of the automatic module.
+
 ## BUG-20261216-18 · 2026-12-16 · A tag file's jsp:element wrote two attributes of the same name and rewrote "/ >"
 
 - Symptom: in a tag file, `<jsp:element name='p'><jsp:attribute name='a'>1</jsp:attribute><jsp:attribute
