@@ -120,6 +120,14 @@ final class InProcessCompilation {
         return compile(writeSources(out, fqnAndSourcePairs), out, List.of(), List.of(), others);
     }
 
+    /**
+     * Writes each {@code fqn -> source} pair under {@code out/src} and compiles them with {@code processor} in place
+     * of a new {@link MansartProcessor}: a wrapper that drives Mansart's processor the way an IDE does.
+     */
+    static Result compileSourcesUsing(Path out, Processor processor, String... fqnAndSourcePairs) throws IOException {
+        return compile(writeSources(out, fqnAndSourcePairs), out, List.of(), List.of(), processor, List.of());
+    }
+
     private static List<Path> writeSources(Path out, String... fqnAndSourcePairs) throws IOException {
         List<Path> sources = new ArrayList<>();
         for (int i = 0; i < fqnAndSourcePairs.length; i += 2) {
@@ -137,6 +145,11 @@ final class InProcessCompilation {
 
     private static Result compile(List<Path> sources, Path out, List<String> options, List<Path> extraClassPath,
                                   List<Processor> others) throws IOException {
+        return compile(sources, out, options, extraClassPath, new MansartProcessor(), others);
+    }
+
+    private static Result compile(List<Path> sources, Path out, List<String> options, List<Path> extraClassPath,
+                                  Processor mansart, List<Processor> others) throws IOException {
         Path classes = Files.createDirectories(out.resolve("classes"));
         Path generated = Files.createDirectories(out.resolve("generated"));
         JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
@@ -153,7 +166,7 @@ final class InProcessCompilation {
                     null,
                     files.getJavaFileObjectsFromPaths(sources));
             List<Processor> processors = new ArrayList<>();
-            processors.add(new MansartProcessor());
+            processors.add(mansart);
             processors.addAll(others);
             task.setProcessors(processors);
             boolean success = task.call();

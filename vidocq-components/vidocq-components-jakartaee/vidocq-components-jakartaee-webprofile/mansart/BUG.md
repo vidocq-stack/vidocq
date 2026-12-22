@@ -9,6 +9,26 @@ short id, date, symptom, minimal repro, cause hypothesis, status. Update on each
 
 ---
 
+## BUG-20261222-20 — In Eclipse, the Data processor wrote each entity's and repository's files twice
+
+- **Date**: 2026-12-22 (found by the IDE matrix of Vidocq/vidocq#1241, Eclipse 4.42 with JDT APT and m2e)
+- **Status**: FIXED on `fix/mansart-processor-idempotent`
+- **Severity**: medium (every Vidocq application with Mansart Data shows errors in Eclipse; Maven and javac build
+  it without error)
+- **Symptom**: Eclipse reports one "Annotation Problem" error per entity and per repository of the petstore example:
+  `[mansart-data] Failed to write metamodel for …Category: Source file already created: …` and
+  `[mansart-data] Failed to write repository impl for …CategoryRepository: Source file already created`. The files of
+  the first write are there; the errors stay in the Problems view.
+- **Minimal repro**: `ProcessorHandedTwiceTest` (mansart-data-tests): a processor wrapper hands `MansartProcessor`
+  the first round's `@Entity` and `@Repository` elements again in the second round. javac's Filer refused both
+  writes (`Attempt to recreate a file for type demo._Book`, `… demo.BooksImpl`).
+- **Cause**: JDT APT can hand an element again in a later round of the same build. The processor wrote
+  `_Entity` and `<Repository>Impl` each time it was handed one, and the Filer refuses a second file of a name it
+  already created (the `Filer` contract). Vauban, Cassini and Champollion already remember what they wrote.
+- **Fix**: `MansartProcessor` remembers the entities and repositories it handled and skips one it is handed again:
+  no second write, no duplicate entry in `_MansartComponents`, the repositories index or `META-INF/services`. It
+  still claims no annotation (BUG-20261128-90). What javac generates is unchanged.
+
 ## BUG-20261215-09 — The pool printed the JDBC URL, and with it the password the URL may carry
 
 - **Date**: 2026-12-15

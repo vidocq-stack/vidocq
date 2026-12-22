@@ -82,6 +82,12 @@ public final class MansartProcessor extends AbstractProcessor {
     /** The application's migrations, read on the first entity; {@code null} when the check is off or there are none. */
     private MigrationTables migrationTables;
     private boolean migrationTablesRead;
+    /**
+     * The entities and repositories this processor already handled. Eclipse's compiler (JDT APT) can hand an element
+     * again in a later round of the same build, and the Filer refuses a second file of the same name
+     * (BUG-20261222-20): such an element is skipped, its files are already written.
+     */
+    private final Set<String> handled = new java.util.HashSet<>();
 
     @Override
     public synchronized void init(ProcessingEnvironment env) {
@@ -145,6 +151,7 @@ public final class MansartProcessor extends AbstractProcessor {
 
     /** Writes the Jakarta Data metamodel {@code _Entity}; the JPA metamodel {@code Entity_} is the provider's. */
     private void writeMetamodel(TypeElement type) {
+        if (!handled.add(type.getQualifiedName().toString())) return;
         EntityScanner.EntityDescriptor descriptor = scanner.scan(type);
         if (descriptor == null) return;
         // M8-3i — register the entity facet so RepositoryWriter can resolve
@@ -205,6 +212,7 @@ public final class MansartProcessor extends AbstractProcessor {
     }
 
     private void writeRepository(TypeElement repo) {
+        if (!handled.add(repo.getQualifiedName().toString())) return;
         String provider = foreignProvider(repo);
         if (provider != null) {
             // Jakarta Data §4: @Repository(provider) names the provider that implements the repository.
