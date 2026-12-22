@@ -47,7 +47,7 @@ The startup report says what ran. The first start applies the script, the next o
 
 Do not edit a script that ran: VDSMLT compares it with the checksum it recorded, and stops the start. The next change of the schema goes in a new one, `V2__add_author.sql`.
 
-Vidocq ships one backend, <<vdsmlt,VDSMLT>> [.tag-new]#NEW#, a simple one with no dependency. The Flyway extension, `migration-flyway`, and the Liquibase one, `migration-liquibase`, are removed in 0.6.0 [.tag-new]#NEW#: <<flyway-removed,Flyway>>, <<liquibase-removed,Liquibase>>.
+Vidocq ships one backend, <<vdsmlt,VDSMLT>> [.tag-new]#NEW#, a simple one with no dependency. The Flyway extension, `migration-flyway`, and the Liquibase one, `migration-liquibase`, are removed in 1.0.0 [.tag-new]#NEW#: <<flyway-removed,Flyway>>, <<liquibase-removed,Liquibase>>.
 
 [#schema-migration-keys]
 == Configuration
@@ -244,7 +244,7 @@ The checksum is the SHA-256 of the script, read with its line ends turned into `
 [#vdsmlt-from-flyway]
 === From Flyway to VDSMLT
 
-The Flyway extension is removed in 0.6.0 (<<flyway-removed>>). The scripts and their folder do not change: the same `V<version>__<description>.sql` files run. The history does: VDSMLT keeps its own table, so that a database that Flyway migrated would get every script again at the first start. Before that start, create VDSMLT's table and copy Flyway's applied scripts into it:
+The Flyway extension is removed in 1.0.0 (<<flyway-removed>>). The scripts and their folder do not change: the same `V<version>__<description>.sql` files run. The history does: VDSMLT keeps its own table, so that a database that Flyway migrated would get every script again at the first start. Before that start, create VDSMLT's table and copy Flyway's applied scripts into it:
 
 [source,sql]
 ----
@@ -267,7 +267,7 @@ FROM "flyway_schema_history"
 WHERE "success" AND "type" = 'SQL' AND "version" IS NOT NULL;
 ----
 
-The quotes match the lower-case names Flyway gives its table, on H2 as on PostgreSQL. The empty checksums are filled in at the next start. Then replace the extension, in this order: on 0.5.x, `vidocq extension remove migration-flyway`, then `vidocq extension add migration-vdsmlt`; on 0.6.0, where the first id is no longer in the catalog, remove the Flyway dependency from the `pom.xml` and the `requires` of its module from `module-info.java` by hand. The scripts stay where they are, and the command opens their folder again. Flyway's repeatable scripts (`R__`), Java migrations and undo scripts have no equivalent: move what they do into versioned SQL scripts first.
+The quotes match the lower-case names Flyway gives its table, on H2 as on PostgreSQL. The empty checksums are filled in at the next start. Then replace the extension, in this order: on 0.5.x, `vidocq extension remove migration-flyway`, then `vidocq extension add migration-vdsmlt`; on 1.0.0, where the first id is no longer in the catalog, remove the Flyway dependency from the `pom.xml` and the `requires` of its module from `module-info.java` by hand. The scripts stay where they are, and the command opens their folder again. Flyway's repeatable scripts (`R__`), Java migrations and undo scripts have no equivalent: move what they do into versioned SQL scripts first.
 
 [#schema-migration-report]
 == In the startup report
@@ -350,22 +350,22 @@ A backend brings its engine into the application, with the engine's own dependen
 * `vidocq-runtime-vdsmlt-migration-extension`: nothing. It needs the JDK's `java.sql` and the application's JDBC driver.
 
 [#flyway-removed]
-== Flyway: removed in 0.6.0 [.tag-new]#NEW#
+== Flyway: removed in 1.0.0 [.tag-new]#NEW#
 
-Up to 0.5.x, the `migration-flyway` extension (`vidocq-runtime-flyway-migration-extension`) ran Flyway 13.9.0. It is removed in 0.6.0, and <<vdsmlt,VDSMLT>> is the one backend Vidocq ships. An application on 0.5.x keeps the extension until it moves to 0.6.0. `vidocq extension add migration-flyway` now answers that the id is not in the catalog and suggests `migration-vdsmlt`.
+Up to 0.5.x, the `migration-flyway` extension (`vidocq-runtime-flyway-migration-extension`) ran Flyway 13.9.0. It is removed in 1.0.0, and <<vdsmlt,VDSMLT>> is the one backend Vidocq ships. An application on 0.5.x keeps the extension until it moves to 1.0.0. `vidocq extension add migration-flyway` now answers that the id is not in the catalog and suggests `migration-vdsmlt`.
 
-An application that used it, on 0.6.0:
+An application that used it, on 1.0.0:
 
 * moves to `migration-vdsmlt` (<<add>>). Its `V<version>__<description>.sql` scripts run unchanged. A database that Flyway migrated has a history VDSMLT does not read: <<vdsmlt-from-flyway,copy it first>>, or the first start runs every script again. VDSMLT has no repeatable (`R__`) scripts, no Java migrations and no undo scripts (<<vdsmlt,what it does not do>>).
 * checks the versions it got through `flyway-core`. Flyway brought Jackson with it: without it, a Vaadin application can resolve an older `jackson-annotations`, and Vaadin's `prepare-frontend` then fails on `JsonSerializeAs`. Declare `com.fasterxml.jackson.core:jackson-annotations` at the version Vaadin needs (2.22 at the time of writing) in the application's `pom.xml`.
 * or keeps Flyway through an extension of its own that implements `SchemaMigrator`, the SPI of the `migration` extension. Flyway is a third-party dependency, so that extension lives outside the Vidocq monorepo, as the extensions of the VidocqCodeUniverse_VCU organisation do. With VDSMLT in the application too, <<engine-explained,`vidocq.migration.engine`>> picks one.
 
 [#liquibase-removed]
-== Liquibase: removed in 0.6.0 [.tag-new]#NEW#
+== Liquibase: removed in 1.0.0 [.tag-new]#NEW#
 
-Up to 0.5.x, the `migration-liquibase` extension (`vidocq-runtime-liquibase-migration-extension`) ran Liquibase changelogs. It is removed in 0.6.0. Liquibase Community moved to the Functional Source License (FSL-1.1-ALv2) with 5.0, which is not an open source licence. The extension stayed on Liquibase 4.33.0, the last release under Apache 2.0, which gets no more fixes. An application on 0.5.x keeps the extension until it moves to 0.6.0.
+Up to 0.5.x, the `migration-liquibase` extension (`vidocq-runtime-liquibase-migration-extension`) ran Liquibase changelogs. It is removed in 1.0.0. Liquibase Community moved to the Functional Source License (FSL-1.1-ALv2) with 5.0, which is not an open source licence. The extension stayed on Liquibase 4.33.0, the last release under Apache 2.0, which gets no more fixes. An application on 0.5.x keeps the extension until it moves to 1.0.0.
 
-An application that used it, on 0.6.0:
+An application that used it, on 1.0.0:
 
 * moves to `migration-vdsmlt` (<<add>>), and writes its changes as SQL scripts. A database that Liquibase migrated has tables but no VDSMLT history: <<existing-database,the first start stops>> until that database has one.
 * or keeps Liquibase through an extension of its own that implements `SchemaMigrator`, the SPI of the `migration` extension. Liquibase is a third-party dependency, so that extension lives outside the Vidocq monorepo, as the extensions of the VidocqCodeUniverse_VCU organisation do. With VDSMLT in the application too, <<engine-explained,`vidocq.migration.engine`>> picks one.

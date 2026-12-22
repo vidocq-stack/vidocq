@@ -148,7 +148,7 @@ code changes shape. *None yet* means Vidocq has no equivalent today; the section
 | <<schema-migrations>>
 
 | Liquibase
-| None in 0.6.0: `migration-vdsmlt`, or a `SchemaMigrator` of your own
+| None in 1.0.0: `migration-vdsmlt`, or a `SchemaMigrator` of your own
 | None yet
 | <<schema-migrations>>
 
@@ -666,8 +666,8 @@ collection needs Jakarta Persistence (Noether). The queries are JDQL, where the 
 [#schema-migrations]
 === Flyway and Liquibase, with VDSMLT
 
-`quarkus-flyway` becomes `migration-vdsmlt`. `quarkus-liquibase` has no extension in 0.6.0: move to `migration-vdsmlt`,
-or write a `SchemaMigrator` (xref:schema-migration.adoc#liquibase-removed[Liquibase: removed in 0.6.0]). The `V<n>__*.sql` scripts
+`quarkus-flyway` becomes `migration-vdsmlt`. `quarkus-liquibase` has no extension in 1.0.0: move to `migration-vdsmlt`,
+or write a `SchemaMigrator` (xref:schema-migration.adoc#liquibase-removed[Liquibase: removed in 1.0.0]). The `V<n>__*.sql` scripts
 stay in `src/main/resources/db/migration`, and the same files work. Four differences:
 
 * Vidocq migrates the default data source at start, whenever `vidocq.pool.url` is set: `vidocq.migration.enabled=false`
@@ -760,7 +760,7 @@ Each Quarkus extension an application uses maps to a Vidocq runtime extension, o
 | <<schema-migrations>>.
 
 | `quarkus-liquibase`
-| None in 0.6.0
+| None in 1.0.0
 | Move to `migration-vdsmlt`, or write a `SchemaMigrator` (<<schema-migrations>>).
 
 | `quarkus-undertow`

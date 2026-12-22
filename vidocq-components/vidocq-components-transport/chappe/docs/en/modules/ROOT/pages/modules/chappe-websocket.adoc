@@ -2,7 +2,7 @@
 :description: WebSocket (RFC 6455) routes and sessions for Chappe's router, with a per-route origin policy, on virtual threads and no dependency outside the JDK and Chappe.
 
 [.lead]
-`chappe-websocket` serves WebSocket (RFC 6455) endpoints on a Chappe server. A route does the handshake (version, key, origin), then Chappe runs the session on the HTTP/1.1 connection: framing, fragmentation, UTF-8 validation, the close handshake, automatic pongs, an idle timeout and a message size limit. Your code sees a `WebSocketHandler` and its events. The module is new in 0.6.0 [.tag-new]#NEW#: up to 0.5.0 these types were in `chappe-api` (xref:migration.adoc#protocol-modules[Migration]).
+`chappe-websocket` serves WebSocket (RFC 6455) endpoints on a Chappe server. A route does the handshake (version, key, origin), then Chappe runs the session on the HTTP/1.1 connection: framing, fragmentation, UTF-8 validation, the close handshake, automatic pongs, an idle timeout and a message size limit. Your code sees a `WebSocketHandler` and its events. The module is new in 1.0.0 [.tag-new]#NEW#: up to 0.5.0 these types were in `chappe-api` (xref:migration.adoc#protocol-modules[Migration]).
 
 == Getting the module
 

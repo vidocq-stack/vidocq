@@ -285,7 +285,7 @@ and **zero allocation**.
   computes `size|mtime|mime|etag` (16-hex truncated SHA-256), and writes
   `META-INF/chappe-static-index.properties` with full classpath keys (`static/index.html`).
 - 3 green unit tests (nominal indexing, missing-root skip, `skip` flag).
-- `StaticFileHandler` (chappe-api then, chappe-files since 0.6.0): new fast path in `ClasspathSource.resolve()` that consults
+- `StaticFileHandler` (chappe-api then, chappe-files since 1.0.0): new fast path in `ClasspathSource.resolve()` that consults
   the index before `URLConnection.openConnection()`. Index loaded once per ClassLoader via
   `ClassLoader.getResources()` (multi-JAR merge, first wins). **No index = transparent
   fallback** to the legacy path ⇒ zero regression. (Since CHAPPE-061 the index is read once per

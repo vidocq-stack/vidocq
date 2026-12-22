@@ -5,9 +5,9 @@
 This page collects the API mappings and the typical pitfalls when migrating an existing HTTP service to Chappe. For measured figures, see link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-transport/chappe/BENCH.md[BENCH.md].
 
 [#protocol-modules]
-== Upgrading to 0.6.0: protocols are modules of their own [.tag-new]#NEW#
+== Upgrading to 1.0.0: protocols are modules of their own [.tag-new]#NEW#
 
-Chappe's API used to hold the HTTP contract and the gRPC, WebSocket and static-file features in one package, `io.vidocq.chappe.api`. From 0.6.0 each lives in its own module, and a protocol plugs into a router through one method, `Router.Builder#add(Routes)`. A plain HTTP application changes nothing. An application that uses gRPC, WebSocket or static files changes its imports, its `pom.xml`, its `module-info.java` and the lines that register the routes. Type names, configuration keys and behaviour on the wire do not change, except where this section says so. The removed methods have no deprecated alias: code that calls them no longer compiles (Vidocq/vidocq#685).
+Chappe's API used to hold the HTTP contract and the gRPC, WebSocket and static-file features in one package, `io.vidocq.chappe.api`. From 1.0.0 each lives in its own module, and a protocol plugs into a router through one method, `Router.Builder#add(Routes)`. A plain HTTP application changes nothing. An application that uses gRPC, WebSocket or static files changes its imports, its `pom.xml`, its `module-info.java` and the lines that register the routes. Type names, configuration keys and behaviour on the wire do not change, except where this section says so. The removed methods have no deprecated alias: code that calls them no longer compiles (Vidocq/vidocq#685).
 
 [#protocol-modules-add]
 === What to add

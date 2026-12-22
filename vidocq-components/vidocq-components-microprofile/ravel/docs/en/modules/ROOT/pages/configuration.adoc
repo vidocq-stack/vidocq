@@ -57,7 +57,7 @@ The three keys of the specification are read by Ravel itself: they are the same 
 [#with-vidocq]
 == With Vidocq
 
-The files and the profile key of this section are read by Vidocq only; the keys of <<mp-keys>> work here too. [.tag-new]#NEW# From 0.6.0 the Vidocq runtime reads all its configuration through {spec-mp-config}, and the extension `config-ravel` (`vidocq-runtime-ravel-config-extension`) brings Ravel as its implementation: every application declares it, and `vidocq create` adds it (xref:{page-component-version}@vidocq::migration.adoc#one-configuration-engine[One configuration engine]). Put your settings in `src/main/resources/vidocq.properties`, read them with `@ConfigProperty`.
+The files and the profile key of this section are read by Vidocq only; the keys of <<mp-keys>> work here too. [.tag-new]#NEW# From 1.0.0 the Vidocq runtime reads all its configuration through {spec-mp-config}, and the extension `config-ravel` (`vidocq-runtime-ravel-config-extension`) brings Ravel as its implementation: every application declares it, and `vidocq create` adds it (xref:{page-component-version}@vidocq::migration.adoc#one-configuration-engine[One configuration engine]). Put your settings in `src/main/resources/vidocq.properties`, read them with `@ConfigProperty`.
 
 [#vidocq-sources]
 === Where a value comes from

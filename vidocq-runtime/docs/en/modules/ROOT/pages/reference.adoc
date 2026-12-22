@@ -542,7 +542,7 @@ Source: `vidocq-runtime-spi/src/main/java/io/vidocq/runtime/spi/`.
 | Passed to `onStart` — `container()`, `beanManager()`, `config()`, `launchMode()`, `startupReport()`; `configuration()` is deprecated.
 
 | `VidocqConfiguration`
-| Deprecated since 0.6.0: the configuration as text, `property(key)`. Read `config.VidocqConfig`.
+| Deprecated since 1.0.0: the configuration as text, `property(key)`. Read `config.VidocqConfig`.
 
 | `config.VidocqConfig`
 | Typed configuration API aligned with MicroProfile Config concepts — `getValue(key, type)` returns `Optional<T>`, `getValues(key, elementType)`, `getConfigSources()`; a facade over the MicroProfile `Config` of the application, which an extension reads without depending on MicroProfile.

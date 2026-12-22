@@ -2,7 +2,7 @@
 :description: gRPC and gRPC-Web server routes for Chappe's router, byte-level calls on virtual threads, with no dependency outside the JDK and Chappe.
 
 [.lead]
-`chappe-grpc` serves gRPC (HTTP/2) and gRPC-Web (browsers, HTTP/2 and HTTP/1.1) on a Chappe server. A route gives each call to your `GrpcHandler` as a `GrpcCall`: you read the messages, write the replies and complete the call with a status. The messages are opaque bytes: serialisation (protobuf or any other) is yours. The module is new in 0.6.0 [.tag-new]#NEW#: up to 0.5.0 these types were in `chappe-api` (xref:migration.adoc#protocol-modules[Migration]). The client side is xref:modules/chappe-grpc-client.adoc[`chappe-grpc-client`].
+`chappe-grpc` serves gRPC (HTTP/2) and gRPC-Web (browsers, HTTP/2 and HTTP/1.1) on a Chappe server. A route gives each call to your `GrpcHandler` as a `GrpcCall`: you read the messages, write the replies and complete the call with a status. The messages are opaque bytes: serialisation (protobuf or any other) is yours. The module is new in 1.0.0 [.tag-new]#NEW#: up to 0.5.0 these types were in `chappe-api` (xref:migration.adoc#protocol-modules[Migration]). The client side is xref:modules/chappe-grpc-client.adoc[`chappe-grpc-client`].
 
 == Getting the module
 

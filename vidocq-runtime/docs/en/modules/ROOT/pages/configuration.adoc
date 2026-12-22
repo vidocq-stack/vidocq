@@ -200,7 +200,7 @@ VIDOCQ_CONFIG_DIR=conf2 VIDOCQ_HTTP_PORT=9003 \
 ----
 
 [.tag-new]#NEW# Up to 0.5.0 the runtime had a configuration engine of its own, which the Config extension
-(`config-ravel`) replaced when an application declared it. From 0.6.0 there is one, and `config-ravel` no longer needs
+(`config-ravel`) replaced when an application declared it. From 1.0.0 there is one, and `config-ravel` no longer needs
 to be declared: xref:migration.adoc#one-configuration-engine[what changes for an application].
 
 [#environment-explained%collapsible]

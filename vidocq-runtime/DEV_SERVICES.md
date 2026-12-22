@@ -556,12 +556,12 @@ Add the VDSMLT backend module to your project's `<dependencies>` (`vidocq extens
 VDSMLT is a simple tool, made to start a project; a more complete migration tool is in development. It runs
 versioned `V<n>__*.sql` scripts, with no repeatable (`R__`) scripts, no Java migrations and no undo.
 
-The Liquibase backend (`migration-liquibase`) is removed in 0.6.0: Liquibase 5 moved to the Functional Source
+The Liquibase backend (`migration-liquibase`) is removed in 1.0.0: Liquibase 5 moved to the Functional Source
 License, and 4.33.0, the last Apache 2.0 release, gets no more fixes. Move to VDSMLT, or keep Liquibase through an
 extension of your own that implements `SchemaMigrator`, outside the monorepo
-(`docs/en/modules/ROOT/pages/schema-migration.adoc`, "Liquibase: removed in 0.6.0").
+(`docs/en/modules/ROOT/pages/schema-migration.adoc`, "Liquibase: removed in 1.0.0").
 
-The Flyway backend (`migration-flyway`) is removed in 0.6.0 too: its scripts run unchanged under VDSMLT, and a
+The Flyway backend (`migration-flyway`) is removed in 1.0.0 too: its scripts run unchanged under VDSMLT, and a
 database that Flyway migrated needs its history copied first (`schema-migration.adoc`, "From Flyway to VDSMLT").
 
 If the application has another `SchemaMigrator` besides VDSMLT, set `vidocq.migration.engine=vdsmlt` (or the other

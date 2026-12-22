@@ -2,7 +2,7 @@
 :description: What the Vidocq runtime adds to Ravel: injection points checked by the build, a configuration released at each reload, and its lines of the startup report.
 
 [.lead]
-What the Vidocq runtime adds to Ravel, through the extension `config-ravel` (`vidocq-runtime-ravel-config-extension`). [.tag-new]#NEW# From 0.6.0 the runtime reads all its configuration through {spec-mp-config} and brings no implementation: this extension brings Ravel, its build compatible extension and its processor, and every application declares it; `vidocq create` adds it. Where the values come from is on xref:configuration.adoc#with-vidocq[Configuration].
+What the Vidocq runtime adds to Ravel, through the extension `config-ravel` (`vidocq-runtime-ravel-config-extension`). [.tag-new]#NEW# From 1.0.0 the runtime reads all its configuration through {spec-mp-config} and brings no implementation: this extension brings Ravel, its build compatible extension and its processor, and every application declares it; `vidocq create` adds it. Where the values come from is on xref:configuration.adoc#with-vidocq[Configuration].
 
 [#ravel-config-codegen]
 == Injection points checked by the build

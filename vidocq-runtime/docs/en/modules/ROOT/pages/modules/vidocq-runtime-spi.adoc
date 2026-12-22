@@ -40,7 +40,7 @@ List indexed from the existing sources:
 | A source as `VidocqConfig.getConfigSources()` shows it: name, ordinal, values. Read-only: a source is added as a MicroProfile `ConfigSource` (<<configuration-spi>>).
 
 | `VidocqConfiguration`
-| Deprecated since 0.6.0: the same configuration as text, `property(key)`. `configure(VidocqConfiguration)` is still called, before `configure(VidocqConfig)`.
+| Deprecated since 1.0.0: the same configuration as text, `property(key)`. `configure(VidocqConfiguration)` is still called, before `configure(VidocqConfig)`.
 
 | `VidocqApp` / `@VidocqMain`
 | Application-side entry points — the class run inside the Vauban application layer by `Vidocq.run(Class, args)`, and the annotation of the optional trampoline `main` (an application needs none, see xref:usage.adoc#entry-point[The application entry point]).
@@ -131,7 +131,7 @@ An extension reads `VidocqConfig`: `configure(VidocqConfig)` before the containe
 after. It is the MicroProfile `Config` of the application behind a facade, so the extension needs no dependency on
 MicroProfile, and reads what `@Inject @ConfigProperty` reads.
 
-[.tag-new]#NEW# From 0.6.0 the runtime no longer looks for `io.vidocq.runtime.spi.config.ConfigSource` services, and
+[.tag-new]#NEW# From 1.0.0 the runtime no longer looks for `io.vidocq.runtime.spi.config.ConfigSource` services, and
 `ConfigSourceProvider` and `Converter` are gone: they belonged to the engine the runtime had before
 (xref:migration.adoc#one-configuration-engine[One configuration engine]). To add a source, provide a MicroProfile
 `org.eclipse.microprofile.config.spi.ConfigSource` (`provides … with …` and `META-INF/services`), with the ordinal

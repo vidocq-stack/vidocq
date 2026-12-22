@@ -10,14 +10,15 @@ SPI, lifecycle, packaging (fat jar / jlink via `vidocq-runtime-maven-plugin`).
 ## Release plan
 
 Decided on 2026-10-19, revised on 2026-10-27, brought up to date on 2026-12-02 after the 0.4.0 and 0.5.0
-releases (dates and the order of the plan unchanged). Each version has a milestone on
+releases (dates and the order of the plan unchanged), revised on 2026-12-22: there is no 0.6.0, the 0.6.0-SNAPSHOT
+line ships as 1.0.0-RC1; 1.0.0 is on 2027-01-31; the external audit comes after 1.0.0, in 1.0.x. Each version has a milestone on
 [Vidocq/vidocq](https://codefloe.com/Vidocq/vidocq/milestones), which gathers its issues,
 those of the bricks included; the board of all of them is the
 [ROADMAP 1.0 project](https://codefloe.com/Vidocq/-/projects/890). Production readiness — performance, robustness, security —
 comes **before** the Web Profile work.
 
-The estimates are a projection, not a commitment: they are given by quarter (Q1–Q4) or by
-half-year (S1, S2), and revisited at each release.
+The estimates are a projection, not a commitment: they are given by date where the version's milestone has one,
+else by quarter (Q1–Q4) or by half-year (S1, S2), and revisited at each release.
 
 **Shipped is not certified.** Every component ships in the first release where it works: 0.4.0
 already carries Servlet, Pages, Expression Language and the Standard Tag Library. A component
@@ -30,26 +31,28 @@ Web Profile is certified later, after the same audits and tests on the web tier.
 
 | Version | Content | Estimate |
 |---|---|---|
-| **0.4.0-RC1** | MicroProfile 7.2 on the staging artifacts; Servlet (Foy), Pages (Ibarra), Expression Language (Peano), Standard Tag Library (Bodoni) | Q4 2026 |
+| **0.4.0-RC1** | MicroProfile 7.2 on the staging artifacts; Servlet (Foy), Pages (Ibarra), Expression Language (Peano), Standard Tag Library (Bodoni) | **released on 2026-10-26** |
+| **0.4.0-RC2** | Second release candidate of 0.4.0: Checkpoint and Restore (CRaC) of an application, its Chappe listeners, Mansart pools, telemetry connections and transaction journal released and taken again; drift detection in `checkpom` for an application with its own parent | **released on 2026-11-06** |
 | **0.4.0** | **MicroProfile 7.2 ready**: every specification of the platform passes its TCK on the assembled runtime (some on release-candidate TCKs byte-identical to the finals); the certification claim waited for the platform release (published on Maven Central on 2026-11-30, see 0.5.0) and still waits for API jars with a `module-info` (see [below](#microprofile-certification-and-java-modules)); security baseline: `SECURITY.md` and a CVE process, dependency and code scanning in CI, a self-hosted SonarQube Community Build with the community branch plugin analysing every pull request (report mode), the ecosystem's architecture rules as tests, an Error Prone profile in the parent POM (inactive by default), a CycloneDX SBOM per release; the scheduled re-scan of released SBOMs, Error Prone in every module and image scans, first planned for a 0.4.1, shipped in 0.5.0 instead, and the SonarQube gate blocks pull requests since the monorepo (2026-11-20); Persistence 3.2 (Noether, Antoine's project) ships in 0.4.0 as a preview, and is certified in 1.0.0 | **released on 2026-11-24** |
 | **0.5.0** | **The application leaves the laptop**: HTTPS with the JDK alone (PEM or key store, client certificates and `CLIENT-CERT`, TLS on named listeners, plain HTTP redirected or off, HSTS, a self-signed certificate in dev), forwarding headers read from trusted reverse proxies only, static files, REST and servlets on one prefix, OTLP over gRPC through Chappe's own gRPC client and OTLP/HTTP in protobuf by default; **MicroProfile 7.2 finals** (OpenAPI 4.2, Telemetry 2.2, JWT 2.2.1; same TCK counts); migration guides from Spring Boot, Quarkus and Jakarta EE servers; patch releases (`x.y.Z` from `maintenance/x.y`, japicmp gate), one aggregate SBOM per release, released SBOMs re-scanned daily (OSV-Scanner), Trivy on the example images, Error Prone in the SonarQube analysis, the Servlet 6.1 TCK in the nightly. Dev line since: 0.6.0-SNAPSHOT | **released on 2026-12-01** |
-| **1.0.0-RC1 — production readiness** | The fixes found by the comparative benchmarks (exceptions thrown on the hot path, generated code left unused such as the static JSON-B generation); fuzzing of every parser exposed to the network; soak and chaos tests; end-to-end benchmarks on a dedicated bench with an external load generator, with a published, reproducible method and a performance regression gate in CI; threat model and internal audit; the static analysis findings fixed on the network-facing bricks; the external audit ordered | Q1 2027 |
-| **1.0.0 — ready for production** | Certified: Core Profile + MicroProfile 7.2 + Persistence 3.2 (the MicroProfile certification request itself is filed once the API jars carry a `module-info`, see below), clean, documented, fast; the other components keep shipping, not certified yet. The fixes of the release candidate and of the external security audit; transactional observer methods (`@Observes(during = ...)`) notified in their transaction phase, with a solid test suite ([#1239](https://codefloe.com/Vidocq/vidocq/issues/1239)); migration tooling from Spring Boot. The first stable line: the public APIs, configuration keys, extension SPI and Maven plugin goals stay compatible within 1.x | end of S1 2027 |
+| **1.0.0-RC1 — production readiness** | The fixes found by the comparative benchmarks (exceptions thrown on the hot path, generated code left unused such as the static JSON-B generation); fuzzing of every parser exposed to the network; soak and chaos tests; end-to-end benchmarks on a dedicated bench with an external load generator, with a published, reproducible method and a performance regression gate in CI; threat model and internal audit; the static analysis findings fixed on the network-facing bricks. It also carries everything built since 0.5.0 on the 0.6.0-SNAPSHOT line: there is no 0.6.0 | 2027-01-15 |
+| **1.0.0 — ready for production** | Certified: Core Profile + MicroProfile 7.2 + Persistence 3.2 (the MicroProfile certification request itself is filed once the API jars carry a `module-info`, see below), clean, documented, fast; the other components keep shipping, not certified yet. The fixes of the release candidate; transactional observer methods (`@Observes(during = ...)`) notified in their transaction phase, with a solid test suite ([#1239](https://codefloe.com/Vidocq/vidocq/issues/1239)); migration tooling from Spring Boot. The first stable line: the public APIs, configuration keys, extension SPI and Maven plugin goals stay compatible within 1.x | 2027-01-31 |
+| **1.0.x — external audit** | The external security audit, scoped and time-boxed ([#278](https://codefloe.com/Vidocq/vidocq/issues/278)), after 1.0.0, and its fixes as patch releases. Not ordered yet (2026-12-22) | 2027-03-31 |
 | **1.1.0 — Web Profile, part 1** | Validation 3.1, Concurrency 3.1, WebSocket 2.2, Security 4.0 + Authentication 3.1 + Authorization 3.0, Transactions full TCK and XA, Debugging Support 2.0; CDI 4.1 Full groundwork (Vauban: Full runner, failure map, deployment and archive model) | S2 2027 |
 | **1.2.0 — Web Profile, part 2** | **CDI 4.1 Full**, Enterprise Beans Lite 4.0 | S1 2028 |
 | **1.3.0 — Web Profile, part 3** | Faces 4.1, written from scratch | S2 2028 |
 | **1.4.0** | Jakarta EE Web Profile 11 certification, after the security audit and the comparative performance tests of the web tier | S2 2028 |
 
-**Why 1.0.0 at the end of S1 2027.** A 1.0 is a promise of stability, not the end of the feature
+**Why a narrow 1.0.0.** A 1.0 is a promise of stability, not the end of the feature
 list, and a rushed one would get Vidocq taken for a toy. What it certifies is kept narrow so the
 promise holds: the Core Profile, MicroProfile 7.2 and Persistence 3.2. Servlet, Pages,
 Expression Language and the Standard Tag Library ship before it and alongside it, but are not
 certified by it.
 What 1.0.0 adds is the proof that the runtime holds in production: robustness, performance and
 security, measured and published, and evidence gathered from two sides — the project's own
-certifications, and users who confirm it runs their workloads. The release candidate can come as
-early as mid-January 2027 if the performance fixes land; the time up to 1.0.0 goes to the
-external audit and to those outside validations. The Web Profile then comes as 1.x releases,
+certifications, and users who confirm it runs their workloads. The release candidate comes on 2027-01-15 and
+1.0.0 on 2027-01-31; the time between them goes to the fixes of the release candidate and to those outside
+validations. The external audit comes after 1.0.0, and its fixes ship as 1.0.x patch releases. The Web Profile then comes as 1.x releases,
 which add without breaking; a breaking change would make a 2.0. The 1.0.0 date depended on two
 outside events: the MicroProfile 7.2 platform release, which happened on 2026-11-30, and the Persistence
 certification (Noether shipped in 0.4.0 as a preview; its certification needs the unmodified official TCK or
@@ -109,12 +112,13 @@ door open to CDI 5 later, with the Jakarta EE 12 Web Profile.
   `BENCH.md`; a CI job that fails on a regression beyond an agreed threshold. Today: per-brick
   benchmarks only (`BENCH.md` of chappe, champollion, vauban, cassini, cervantes…).
 - **Security.** A threat model of the runtime and of each network-facing brick; an internal
-  audit against it; an external audit, scoped and time-boxed; every finding fixed or
+  audit against it, before 1.0.0; an external audit, scoped and time-boxed, after 1.0.0; every finding fixed or
   documented. Today (2026-12-02): signed releases and signed commits, a threat model draft
   (`THREAT-MODEL.md`, v0), one aggregate SBOM per release re-scanned every day with OSV-Scanner, Trivy on the
   example images; the internal and external audits are still to come.
-  The external audit is ordered in Q4 2026 for an execution in Q1 2027: a vendor books four to
-  eight weeks ahead. Its results and fixes ship in 1.0.0.
+  The external audit ([#278](https://codefloe.com/Vidocq/vidocq/issues/278)) is not ordered (decided on
+  2026-12-22): it runs after 1.0.0, and its fixes ship as 1.0.x patch releases (milestone 2027-03-31). 1.0.0 ships
+  on the threat model and the internal audit (#276, #277). A vendor books four to eight weeks ahead.
 - **Code quality and static analysis.** One central tool, settled on 2026-10-20 (#269, #284):
   **SonarQube Community Build** — the free, self-hosted edition of SonarQube, from SonarSource
   (Switzerland) — extended with the open-source

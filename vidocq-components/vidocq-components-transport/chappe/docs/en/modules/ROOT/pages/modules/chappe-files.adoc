@@ -2,7 +2,7 @@
 :description: A static file handler for Chappe's router: directories, class path, ETag, conditional GET, precompressed files and single-page applications.
 
 [.lead]
-`chappe-files` holds `StaticFileHandler`, a plain `Handler` that serves files from directories and from the class path, with `ETag` and conditional requests, `Cache-Control`, precompressed `.br` and `.gz` files, clean URLs and single-page-application fallback. It takes nothing over from HTTP, so it needs no protocol machinery: it depends on `chappe-api` alone. It is new as a module in 0.6.0 [.tag-new]#NEW#; up to 0.5.0 it was `io.vidocq.chappe.api.StaticFileHandler` (xref:migration.adoc#protocol-modules[Migration]).
+`chappe-files` holds `StaticFileHandler`, a plain `Handler` that serves files from directories and from the class path, with `ETag` and conditional requests, `Cache-Control`, precompressed `.br` and `.gz` files, clean URLs and single-page-application fallback. It takes nothing over from HTTP, so it needs no protocol machinery: it depends on `chappe-api` alone. It is new as a module in 1.0.0 [.tag-new]#NEW#; up to 0.5.0 it was `io.vidocq.chappe.api.StaticFileHandler` (xref:migration.adoc#protocol-modules[Migration]).
 
 == Getting the module
 

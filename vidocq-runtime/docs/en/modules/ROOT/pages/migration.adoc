@@ -410,7 +410,7 @@ settings of the application layer]. The other `vidocq.app.*` properties are what
 `vidocq.http.mount.<name>.include-packages` and `exclude-packages` filtered the `@Provider` classes as well as the
 resources. A mount that included the application's package alone, or excluded `io.vidocq`, lost the JWT filter and
 the `@RolesAllowed` checks of MicroProfile JWT, and its protected methods answered anonymous callers
-(BUG-20261204-15). From 0.6.0 the two keys choose the resources only, and every provider applies to every mount.
+(BUG-20261204-15). From 1.0.0 the two keys choose the resources only, and every provider applies to every mount.
 
 A mount that relied on the keys to keep one of the application's providers away now runs it. Check each provider
 that one mount had and another did not, in both directions:
@@ -442,7 +442,7 @@ inside Foy, behind its filters, `web.xml` security constraints and authenticatio
 `vidocq.http.mount.<name>.type=restful` mount stayed on Chappe, which asks it before Foy: a mount on `/api` answered
 the protected resources itself, to anyone (BUG-20261210-121).
 
-From 0.6.0, in servlet mode, a `restful` mount that would serve resources of the application stops the start, with a
+From 1.0.0, in servlet mode, a `restful` mount that would serve resources of the application stops the start, with a
 message naming the mount, the resources and the ways out. A mount of the operations endpoints only (MicroProfile
 Health, Metrics and OpenAPI, `include-packages=io.vidocq.knock` for instance) starts as before. An application that
 meant to serve resources on such a mount, outside the security of Foy, sets
@@ -464,7 +464,7 @@ needs].
 
 Up to 0.5.0 the runtime had two configuration engines: its own, and Ravel ({spec-mp-config}), which replaced the
 sources of the first when an application declared `config-ravel`. Each rule was written twice, and the two drifted
-apart. From 0.6.0 there is one, {spec-mp-config} (Vidocq/vidocq#925). `vidocq-runtime-core` reads it through the
+apart. From 1.0.0 there is one, {spec-mp-config} (Vidocq/vidocq#925). `vidocq-runtime-core` reads it through the
 specification's API alone and brings no implementation: the application declares one.
 
 * *Declare `config-ravel`* in every application, unless it already does: `vidocq extension add config-ravel`.
@@ -497,7 +497,7 @@ not declare `config-ravel`.
 
 [cols="2,2,2"]
 |===
-| | Up to 0.5.0, the runtime's own engine | From 0.6.0
+| | Up to 0.5.0, the runtime's own engine | From 1.0.0
 
 | A key with an empty value, `vidocq.http.host=`
 | an empty string
@@ -530,11 +530,11 @@ stops the start on a value that is neither true nor false. Two messages change: 
 `vidocq.http.port must be a port, 0 to 65535, got 'eighty'`, and a priority that is not one
 `vidocq.http.mount.ui.priority is a whole number, got 'high'`.
 
-*What changes for an extension, or for code that used the runtime's classes.* 0.6.0 is not binary compatible here.
+*What changes for an extension, or for code that used the runtime's classes.* 1.0.0 is not binary compatible here.
 
 [cols="2,3"]
 |===
-| Before | From 0.6.0
+| Before | From 1.0.0
 
 | `VidocqExtension.configure(VidocqConfiguration)`
 | `configure(VidocqConfig)`. The old method is deprecated and still called, just before the new one, so an extension
@@ -565,7 +565,7 @@ stops the start on a value that is neither true nor false. Two messages change: 
 [[tests-on-the-class-path]]
 == The tests run on the class path
 
-From 0.6.0 `vidocq-runtime-parent`, and the plugin for an application without it, run Surefire on the class path
+From 1.0.0 `vidocq-runtime-parent`, and the plugin for an application without it, run Surefire on the class path
 (`surefire.useModulePath=false`), and `vidocq:test-path` gives the test JVM the module path of the application's
 libraries, without `target/classes` (BUG-20261219-60). Under Surefire's module path, the JVM resolved the application
 module into the boot layer, and the in-process `@VidocqTest` defined it again in its layer: a `ServiceLoader` through
@@ -589,12 +589,12 @@ execution it binds.
 [#h2-repackaged-renamed]
 == The repackaged H2 artifacts lose the word `module`
 
-From 0.6.0 the artifacts that republish H2 as a named Java module no longer carry `module` in their coordinates, which
+From 1.0.0 the artifacts that republish H2 as a named Java module no longer carry `module` in their coordinates, which
 read as a Maven module. The jar is the same, and so is the Java module it declares, `com.h2database`:
 
 [cols="1,2,2"]
 |===
-| | Up to 0.5.0 | From 0.6.0
+| | Up to 0.5.0 | From 1.0.0
 
 | Group
 | `io.vidocq.runtime.extensions.module.repackaged`

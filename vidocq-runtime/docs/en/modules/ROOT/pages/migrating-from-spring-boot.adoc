@@ -156,7 +156,7 @@ changes shape. *None yet* means Vidocq has no equivalent today; the section give
 | <<schema-migrations>>
 
 | Liquibase
-| None in 0.6.0: `migration-vdsmlt`, or a `SchemaMigrator` of your own
+| None in 1.0.0: `migration-vdsmlt`, or a `SchemaMigrator` of your own
 | None yet
 | <<schema-migrations>>
 
@@ -745,8 +745,8 @@ xref:modules/vidocq-runtime-extensions.adoc#schema-migration-keys[Schema migrati
 
 Three differences. VDSMLT has no repeatable (`R__`) scripts, no Java migrations and no undo scripts: move what they do into versioned SQL scripts first. VDSMLT keeps its own history table, `vdsmlt_schema_history`, so a database that Flyway migrated needs it filled in before the first start: xref:schema-migration.adoc#vdsmlt-from-flyway[From Flyway to VDSMLT]. Flyway's own settings (`flyway.conf`, `spring.flyway.*` other than the locations) are not read. VDSMLT is a simple tool; a more complete migration tool is in development.
 
-`liquibase-core` has no extension in 0.6.0: move to `migration-vdsmlt`, or write a `SchemaMigrator`
-(xref:schema-migration.adoc#liquibase-removed[Liquibase: removed in 0.6.0]).
+`liquibase-core` has no extension in 1.0.0: move to `migration-vdsmlt`, or write a `SchemaMigrator`
+(xref:schema-migration.adoc#liquibase-removed[Liquibase: removed in 1.0.0]).
 
 [#transactions]
 === Transactions
@@ -1031,7 +1031,7 @@ right-click Run in the IDE; it is then an `@VidocqMain` trampoline that calls `V
 | `spring-cloud-starter-openfeign` | `rest-client-cyrano`
 | `springdoc-openapi-starter-webmvc-ui` | `openapi-grimm`, `openapi-ui-grimm`
 | `flyway-core` | `migration-vdsmlt` (<<schema-migrations>>)
-| `liquibase-core` | None in 0.6.0: `migration-vdsmlt`, or a `SchemaMigrator` (<<schema-migrations>>)
+| `liquibase-core` | None in 1.0.0: `migration-vdsmlt`, or a `SchemaMigrator` (<<schema-migrations>>)
 | `spring-boot-starter-websocket` | `websocket-foy` (programmatic API only, Vidocq/vidocq#65)
 | `spring-boot-starter-validation` | None yet (Vidocq/vidocq#64)
 | `spring-boot-starter-cache` | None yet
