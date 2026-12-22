@@ -1,72 +1,324 @@
 = Migrating from GlassFish
-:description: asadmin, domain.xml, glassfish-resources.xml and glassfish-web.xml mapped to a Vidocq application, and the parts of the full platform that do not run yet.
+:description: domain.xml, asadmin, glassfish-resources.xml and glassfish-web.xml mapped to a Vidocq application, what GlassFish's bundled components become, and the parts of the platform that do not run yet.
 
 [.lead]
-GlassFish runs the full Jakarta EE platform, so its applications often use more of it than Vidocq runs today. Check
-what the application uses before you start. Read
+GlassFish runs the full Jakarta EE platform in a domain that holds the configuration of every application it hosts. A
+Vidocq application is one process with its own configuration. So the work is not the code, which is standard, but
+what the domain did around it: the pools and names `asadmin` created, the files that end in `-web.xml` and
+`-resources.xml`, the components GlassFish brings (Weld, Jersey, EclipseLink, Soteria, Mojarra, Metro, OpenMQ), and a
+few things that compile and then do nothing. Check what the application uses before you start. Read
 xref:migrating-from/jakarta-ee-server.adoc[Migrating from a Jakarta EE application server] first: it covers the
-packaging, the data sources, Enterprise Beans, security and tests. This page covers what is specific to GlassFish.
+packaging, the data sources, Enterprise Beans, security and tests, and this page does not repeat it. This page covers
+what is specific to GlassFish and to Payara.
+
+The page was written against the Eclipse GlassFish 8.0.5 documentation (Jakarta EE 11, Java 21 to 25) and the Payara 7
+documentation, and against Vidocq `main` after the 0.5.0 release (`0.6.0-SNAPSHOT`). GlassFish was not run, and Payara
+was not run either: the GlassFish side comes from those documents, not from a running server. *Checked* means run in a
+sample application, `shop`, created with `vidocq create --name shop -g com.acme -x
+rest-cassini,config-ravel,servlet-foy,naming,persistence-noether,health-knock`, then compiled and tested against that
+`main`. It looks like what a team leaves GlassFish with: a REST API under a context root, a Jakarta Persistence unit on
+a named pool, a session bean, a startup bean, a timer, a managed executor, a servlet behind a role, JNDI lookups kept
+from the server. A snippet that is not from it says so.
+
+NOTE: No tool reads your project yet. The analysis command and the automatic rewrites the ticket describes
+(Vidocq/vidocq#794, milestone 1.0.0) are not started. The <<checklist>> at the end of this page is the substitute.
 
 [#check-first]
-== Check first: the full platform
+== Check first: what the application uses
 
 The APIs of the Core Profile, MicroProfile, Servlet, Pages, Data and Persistence move. These do not run yet, and an
 application that uses them cannot move that part now:
 
 [cols="2,1,3",options="header"]
 |===
-| API | Planned | Until then
+| What GlassFish brings | Planned | Until then
 
-| Enterprise Beans (`@Stateless`, `@Singleton`, `@Schedule`)
+| Enterprise Beans (`@Stateless`, `@Singleton`, `@Schedule`), `glassfish-ejb-jar.xml`
 | 1.2.0
-| CDI beans (xref:migrating-from/jakarta-ee-server.adoc#enterprise-beans[Enterprise Beans to CDI beans]).
+| CDI beans (xref:migrating-from/jakarta-ee-server.adoc#enterprise-beans[Enterprise Beans to CDI beans]). Remote
+interfaces (IIOP) and message-driven beans have no equivalent. <<ejb>> has what GlassFish added.
 
-| CDI Full (decorators, `@ConversationScoped`, portable extensions)
+| CDI Full on Weld (decorators, `@ConversationScoped`, portable extensions)
 | 1.2.0
-| xref:migrating-from/jakarta-ee-server.adoc#cdi-full[CDI Lite, not CDI Full].
+| xref:migrating-from/jakarta-ee-server.adoc#cdi-full[CDI Lite, not CDI Full]. <<weld>> lists what else changes.
 
-| Faces
+| Faces on Mojarra, Facelets
 | 1.3.0
-| Pages with the Standard Tag Library, or a REST API behind a front end.
+| <<faces>>
 
-| Validation, Concurrency
+| Validation on Hibernate Validator, Concurrency on Concurro
 | 1.1.0
-| Checks in the code; a plain executor of virtual threads.
+| Checks in the code (<<validation>>); an executor of virtual threads (<<executors>>).
 
-| Messaging, Batch, Mail, Connectors
+| Messaging on OpenMQ, JMS resources
+| Not planned; Vidocq/vidocq#1288 asks for a position
+| <<messaging>>
+
+| XML Web Services on Metro (JAX-WS, JAXB), SOAP with attachments
+| Not planned
+| <<metro>>
+
+| Jakarta MVC on Krazo, Jakarta NoSQL on JNoSQL
+| Not planned
+| Keep that part on the server, or use a REST API behind a front end for MVC.
+
+| Mail on Angus, Batch, Connectors (JCA), Application Client Container
 | Not planned
 | Keep that part on the server, or replace it with a library.
+
+| Clustering of the domain (Shoal), session replication, the Administration Console
+| Not planned
+| A Vidocq application is one process, and several replicas share nothing: keep sessions out of memory.
 |===
 
 The full list, with each workaround: xref:migrating-from/jakarta-ee-server.adoc#no-equivalent-yet[What has no
 equivalent yet].
 
+The GlassFish release notes list the components the server brings for each API. Each one has a Vidocq counterpart
+or a gap:
+
+[cols="2,2,3",options="header"]
+|===
+| GlassFish component | Vidocq | Where
+
+| Weld (CDI)
+| Vauban, CDI Lite
+| <<weld>>
+
+| Jersey (Jakarta REST, MicroProfile REST Client)
+| Cassini, Cyrano
+| <<jersey>>
+
+| Yasson, Parsson (JSON-B, JSON-P)
+| Champollion
+| <<jersey>>
+
+| EclipseLink (Persistence)
+| Noether, a preview
+| <<persistence>>
+
+| Soteria (Security), Epicyro, Exousia
+| Kerckhoffs, a preview
+| <<security>>
+
+| Grizzly (HTTP), Tyrus (WebSocket)
+| Chappe, Foy
+| <<deployment>>
+
+| WaSP (Pages, Tag Library)
+| Ibarra, Bodoni
+| xref:migrating-from/jakarta-ee-server.adoc#shape[From a WAR to a Java module]
+
+| Helidon Config (MicroProfile Config)
+| Ravel
+| <<mp>>
+
+| Concurro (Concurrency)
+| None yet
+| <<executors>>
+
+| Hibernate Validator (Validation)
+| None yet
+| <<validation>>
+
+| Mojarra (Faces)
+| None yet
+| <<faces>>
+
+| Metro (XML Web Services)
+| None
+| <<metro>>
+
+| OpenMQ (Messaging)
+| None
+| <<messaging>>
+|===
+
+[#bites-first]
+== What bites first
+
+These differences surprise a GlassFish developer at the first build or the first request. For the first three, the
+application starts, and the startup report says `anomalies none` (Vidocq/vidocq#1291 asks for a warning). Each is
+explained where it belongs, and listed here so that you look for it in your code first.
+
+[cols="3,3,2",options="header"]
+|===
+| Difference | What to do | See
+
+| A `@Resource` field stays `null`: the code compiles, the application starts, and the first use fails.
+| `@Inject @Named("orders") DataSource`.
+| <<resource-injection>>, Vidocq/vidocq#1291
+
+| `glassfish-web.xml`, `glassfish-resources.xml` and the other `glassfish-*.xml` and `sun-*.xml` descriptors are read by
+  nothing. A `<context-root>` in `glassfish-web.xml` changed nothing in the sample.
+| Move each element by hand.
+| <<glassfish-web-xml>>, Vidocq/vidocq#1291
+
+| `eclipselink.*` properties are ignored. A unit whose only schema property is `eclipselink.ddl-generation` creates no
+  table.
+| `jakarta.persistence.schema-generation.database.action`.
+| <<persistence>>, Vidocq/vidocq#1291
+
+| `beans.xml` with `bean-discovery-mode="all"` does not make every class a bean: a class with no scope that another
+  bean injects fails the build.
+| Give each class the scope it had.
+| <<weld>>, Vidocq/vidocq#1291
+
+| A plain `@Inject DataSource` for the default pool fails the build with `[Vauban] Unsatisfied dependency`.
+| `@Inject Instance<DataSource>`.
+| <<resource-injection>>, Vidocq/vidocq#1292
+
+| A persistence unit and a pool of the same name stop the start with `Duplicate bean name`. GlassFish applications often
+  call both `orders`.
+| Give them different names.
+| <<persistence>>, Vidocq/vidocq#1293
+
+| The context root is not the name of the WAR: the application answers on `/` until a key says otherwise.
+| `vidocq.servlet.context-path` and `vidocq.rest.context-path`.
+| <<context-root>>
+
+| A pool left at GlassFish's defaults had 32 connections and waited 60 seconds. The Vidocq defaults are 10 and 5
+  seconds.
+| Set `maxSize` and `acquireTimeout` when the old values mattered.
+| <<defaults>>
+
+| `@Valid` and the constraint annotations compile and check nothing.
+| Check the input by hand.
+| <<validation>>, Vidocq/vidocq#64 (1.1.0)
+
+| A test with `@VidocqTest` cannot hold a persistence unit: the start fails, or the unit has no entity.
+| `@VidocqIntegrationTest`.
+| <<tests>>, BUG-20261223-01, BUG-20261223-02
+
+| `@ConfigProperty` on a parameter of a producer method fails at the first call.
+| Put it on a field.
+| <<custom-resources>>, BUG-20261223-03
+|===
+
 [#deployment]
 == From `asadmin deploy` to `vidocq run`
+
+A GlassFish domain (`domains/domain1`) holds a DAS that serves the administration console and the applications
+deployed to it, each with the server's resources. The configuration is `config/domain.xml`, written by `asadmin`.
+Under Vidocq there is no domain: the application is the process, and its configuration is `vidocq.properties`, the
+system properties and the environment (xref:configuration.adoc#where[Where to write a setting]).
 
 [cols="1,2",options="header"]
 |===
 | GlassFish | Vidocq
 
-| `asadmin deploy shop.war`, or a copy into `autodeploy/`
-| `vidocq run` builds and starts the application. To ship it: `vidocq build` (xref:shipping.adoc[Choosing how to ship]).
+| `asadmin deploy shop.war`, `redeploy`, or a copy into `autodeploy/`
+| `vidocq run` builds and starts the application; `vidocq dev` recompiles and reloads it at each change. To ship it: `vidocq build`
+(xref:shipping.adoc[Choosing how to ship]). The sample, packaged, started with `target/shop-1.0.0-SNAPSHOT/bin/shop.sh`
+and answered `GET /shop/api/orders`.
 
 | An EAR with EJB modules and WARs
 | A Maven reactor: the EJB modules become library modules, and each WAR an application of its own
-(xref:migrating-from/jakarta-ee-server.adoc#shape[From a WAR to a Java module]).
+(xref:migrating-from/jakarta-ee-server.adoc#shape[From a WAR to a Java module]). Deploying an EAR as it is, is a request
+of its own: Vidocq/vidocq#875, in the backlog.
 
-| `asadmin start-domain`, the domain
-| Nothing to start: the application is the process.
+| `asadmin start-domain`, `stop-domain`, the domain
+| Nothing to start: the application is the process. `vidocq run`, or the script `vidocq build` writes.
+
+| `deploy --contextroot /shop`, `--name`
+| `vidocq.servlet.context-path` (<<context-root>>). No name: there is one application.
+
+| `deploy --libraries lib.jar`, `add-library`, `domains/domain1/lib`
+| A Maven dependency of the application. A jar the server shared between applications is now one copy per application.
+
+| `deploy --createtables`, `--dropandcreatetables`, `undeploy --droptables`
+| `jakarta.persistence.schema-generation.database.action` of the unit (<<persistence>>).
+
+| `deploy --property preserveAppScopedResources=true`, `list-applications --resources`
+| No equivalent: nothing is scoped to a deployment.
 
 | `asadmin set` and `asadmin create-system-properties`
-| Keys of `vidocq.properties`, system properties, or environment variables.
+| Keys of `vidocq.properties`, system properties, or environment variables. `vidocq config set <key> <value>` writes
+a key, and a script can call it.
 
 | `asadmin create-jvm-options`
 | `vidocq.jvmArgs` in the pom, or `JAVA_OPTS` at start (xref:usage.adoc#jvm-options[JVM options]).
 
-| The HTTP listener of `domain.xml` (port `8080`)
-| `vidocq.http.port`, `8080` by default too. HTTPS is a second listener: `vidocq.https.port` and `vidocq.tls.*` (xref:modules/vidocq-runtime-extensions.adoc#https[HTTPS]).
+| `asadmin create-jdbc-connection-pool`, `create-jdbc-resource`, `add-resources`
+| <<resources>>
+
+| `asadmin create-managed-executor-service`
+| <<executors>>
+
+| `asadmin create-jms-host`, `create-jms-resource`, `create-mail-resource`
+| <<messaging>>
+
+| `asadmin create-auth-realm`, `create-file-user`
+| <<security>>
 |===
+
+What `domain.xml` held:
+
+[cols="2,3",options="header"]
+|===
+| `domain.xml`, `asadmin` | Vidocq
+
+| The network listener on port 8080 (protocol `http-listener-1`), `asadmin create-network-listener`
+| `vidocq.http.port` and `vidocq.http.host`, `8080` by default too. Another listener: `vidocq.chappe.listeners` and
+`vidocq.chappe.listener.<name>.*` (xref:{page-component-version}@chappe::configuration.adoc#listeners[Chappe, listeners]).
+
+| The secure listener and its `<ssl>`, `asadmin create-ssl`
+| HTTPS is a second listener: `vidocq.https.port` (`8443` by default) with `vidocq.tls.cert` and `vidocq.tls.key`, or
+`vidocq.tls.key-store` (xref:modules/vidocq-runtime-extensions.adoc#https[HTTPS]).
+
+| `<thread-pools>`, `max-thread-pool-size` of `http-thread-pool`, `max-queue-size`
+| Nothing to size: each request runs on a virtual thread (checked: the sample answered from one). A cap on the
+connections is `vidocq.http.max-connections`.
+
+| `<java-config><jvm-options>`, `asadmin create-jvm-options`
+| `vidocq.jvmArgs` in the pom, or `JAVA_OPTS` at start (xref:usage.adoc#jvm-options[JVM options]).
+
+| `<system-property>`, `asadmin create-system-properties`, `${com.sun.aas.instanceRoot}` in a value
+| Keys of `vidocq.properties`, or environment variables. A value reads another key as `+${key}+`
+(xref:usage.adoc#property-expressions[Property expressions]).
+
+| A password alias, `${ALIAS=orders-password}` (`asadmin create-password-alias`)
+| `+${ORDERS_DB_PASSWORD}+` in the value, set in the environment of the process (<<alias>>).
+
+| `<security-service>`, `<auth-realm>`
+| An identity store of the application (<<security>>).
+
+| `<log-service>`, `asadmin set-log-levels`
+| `java.util.logging` levels (xref:modules/vidocq-runtime-core.adoc#console-logging[Console logging]).
+
+| `<resources>`: `jdbc-connection-pool`, `jdbc-resource`, `custom-resource`, `managed-executor-service`,
+`mail-resource`, `jms-resource`
+| <<resources>>
+
+| The `<application>` entries of `<applications>`
+| No deployment: `vidocq.servlet.context-path=/shop` (<<context-root>>).
+
+| Monitoring (`asadmin enable-monitoring`, JMX)
+| `metrics-dirac` (`/metrics`) and `health-knock` (`/health`).
+|===
+
+[#context-root]
+== The context root
+
+GlassFish takes it from the `<context-root>` of `glassfish-web.xml`, which overrides the one of `application.xml` or
+`web.xml`, from `asadmin deploy --contextroot`, from the `<default-context-path>` of `web.xml`, or, with none of these,
+from the name of the WAR without `.war`. The REST resources are then under it, followed by the `@ApplicationPath`.
+
+Vidocq has no archive name to take it from, and reads neither `glassfish-web.xml` nor `glassfish-application.xml`. The
+sample, with a `glassfish-web.xml` that said `<context-root>/other</context-root>` next to the keys below, answered on
+`/shop` and `404` on `/other`: the file is ignored without a message. Write the keys
+(xref:migrating-from/jakarta-ee-server.adoc#context-root[The context root] explains why the REST one carries both
+parts):
+
+[source,properties]
+----
+# The context root /shop of the WAR, and @ApplicationPath("api") under it
+vidocq.servlet.context-path=/shop
+vidocq.rest.context-path=/shop/api
+----
+
+A `glassfish-application.xml` that gave each web module of an EAR its own `<context-root>` becomes one application per
+web module, each with its own keys (xref:migrating-from/jakarta-ee-server.adoc#shape[From a WAR to a Java module]).
 
 [#resources]
 == JDBC pools and resources
@@ -74,17 +326,52 @@ equivalent yet].
 GlassFish declares a pool and a resource that names it, in `domain.xml` through `asadmin`, or in
 `glassfish-resources.xml`. Vidocq has one set of keys per pool.
 
+=== Two scopes in GlassFish, one in Vidocq
+
+`asadmin create-jdbc-connection-pool` and `create-jdbc-resource` make a resource of the server: `jdbc/orders` is a name
+in the global namespace, any application may look it up. A `glassfish-resources.xml` makes a resource of one
+application: it goes in `WEB-INF` of a WAR (`META-INF` of the other archives), and the server prefixes its name with
+`java:app/` or `java:module/` when the file does not. So `<jdbc-resource jndi-name="jdbc/orders">` in
+`WEB-INF/glassfish-resources.xml` answers `java:app/jdbc/orders`, not `jdbc/orders`. Look at how the code asks:
+
+[cols="2,3",options="header"]
+|===
+| The code looks up | Vidocq
+
+| `jdbc/orders`, a server resource (`asadmin`, `domain.xml`, `add-resources`)
+| Not covered: a name outside the four `java:` namespaces has no link. Change the lookup, or inject the pool.
+
+| `java:app/jdbc/orders` or `java:module/jdbc/orders`, an application-scoped resource
+| `vidocq.naming.app/jdbc/orders=java:comp/env/orders` (checked), or any `vidocq.naming.<namespace>/...`
+key, the namespace being `comp`, `module`, `app` or `global` (xref:{page-component-version}@vauban::vidocq-extension.adoc#naming-declare[Declare names]).
+
+| `java:comp/env/jdbc/orders`, through a `resource-ref` of `web.xml`
+| `vidocq.naming.comp/env/jdbc/orders=java:comp/env/orders`: the link, enlisted in the transactions.
+
+| `java:comp/DefaultDataSource`
+| The default pool answers it (`vidocq.pool.url`). GlassFish maps it to `jdbc/__default`, on Derby.
+
+| `java:comp/DefaultManagedExecutorService` and the other four default concurrency names
+| No answer: <<executors>>.
+|===
+
+The namespaces stay apart, as on the server: a name declared in `java:comp/env` does not answer in `java:app/env`.
+
+=== A pool
+
 [source,xml]
 ----
-<!-- Before: WEB-INF/glassfish-resources.xml -->
+<!-- Before: WEB-INF/glassfish-resources.xml, application-scoped -->
+<!DOCTYPE resources PUBLIC "-//GlassFish.org//DTD GlassFish Application Server 3.1 Resource Definitions //EN"
+          "http://glassfish.org/dtds/glassfish-resources_1_5.dtd">
 <resources>
     <jdbc-connection-pool name="OrdersPool"
                           datasource-classname="org.postgresql.ds.PGSimpleDataSource"
                           res-type="javax.sql.DataSource"
-                          max-pool-size="20" steady-pool-size="2">
+                          steady-pool-size="2" max-pool-size="20">
         <property name="URL" value="jdbc:postgresql://db:5432/orders"/>
         <property name="User" value="orders"/>
-        <property name="Password" value="secret"/>
+        <property name="Password" value="${ALIAS=orders-password}"/>
     </jdbc-connection-pool>
     <jdbc-resource jndi-name="jdbc/orders" pool-name="OrdersPool"/>
 </resources>
@@ -100,19 +387,21 @@ vidocq.pool.orders.maxSize=20
 vidocq.pool.orders.minIdle=2
 ----
 
-The code looked up `jdbc/orders`. With the naming extension, the pool answers `java:comp/env/orders`: change the
-name, or inject `@Named("orders") DataSource`. Code that looks up `java:comp/env/jdbc/orders` keeps its name with a
-link, `vidocq.naming.comp/env/jdbc/orders=java:comp/env/orders`, enlisted in the transactions as the pool name is; the
-global name `jdbc/orders`, outside the `java:` namespaces, has no link
-(xref:migrating-from/jakarta-ee-server.adoc#data-sources[JNDI names]).
+The code looked up `jdbc/orders`, or `java:app/jdbc/orders` for the file above. With the naming extension, the pool
+answers `java:comp/env/orders`: change the name, or inject `@Named("orders") DataSource`. Code that looks up
+`java:comp/env/jdbc/orders` keeps its name with a link, `vidocq.naming.comp/env/jdbc/orders=java:comp/env/orders`,
+enlisted in the transactions as the pool name is; the global name `jdbc/orders`, outside the `java:` namespaces, has no
+link (xref:migrating-from/jakarta-ee-server.adoc#data-sources[JNDI names]).
 
-The same with `asadmin`:
+The same pool, as a server resource, with `asadmin`:
 
 [source,bash]
 ----
 # Before
+asadmin create-password-alias orders-password
 asadmin create-jdbc-connection-pool --datasourceclassname org.postgresql.ds.PGSimpleDataSource \
-    --restype javax.sql.DataSource --property URL=jdbc\\:postgresql\\://db\\:5432/orders:User=orders OrdersPool
+    --restype javax.sql.DataSource --steadypoolsize 2 --maxpoolsize 20 \
+    --property user=orders:password='${ALIAS=orders-password}':serverName=db:portNumber=5432:databaseName=orders OrdersPool
 asadmin create-jdbc-resource --connectionpoolid OrdersPool jdbc/orders
 ----
 
@@ -123,17 +412,225 @@ vidocq config set vidocq.pool.orders.url jdbc:postgresql://db:5432/orders
 vidocq config set vidocq.pool.orders.username orders
 ----
 
-* The JDBC driver GlassFish loaded from `domain1/lib` is a Maven dependency of the application, at `runtime`
-  scope.
+In the sample, the pool is named for what the application calls it, and the server names are links:
+
+[source,properties]
+----
+# The default pool: was jdbc/__default
+vidocq.pool.url=jdbc:h2:mem:shopdefault;DB_CLOSE_DELAY=-1
+vidocq.pool.username=sa
+
+# A named pool: was OrdersPool / jdbc/orders
+vidocq.pool.orders.url=jdbc:h2:mem:orders;DB_CLOSE_DELAY=-1
+vidocq.pool.orders.username=sa
+vidocq.pool.orders.maxSize=20
+vidocq.pool.orders.minIdle=2
+
+# The server name, kept: enlisted in the transactions
+vidocq.naming.comp/env/jdbc/orders=java:comp/env/orders
+# The name of the application-scoped resource of glassfish-resources.xml: java:app/jdbc/orders
+vidocq.naming.app/jdbc/orders=java:comp/env/orders
+----
+
+* The JDBC driver GlassFish loaded from `domains/domain1/lib`, or from the `--libraries` of the deployment, is a Maven
+  dependency of the application at `runtime` scope (the sample uses H2).
 * A named pool needs `vidocq-runtime-mansart-pool-datasources-codegen` on the processor path
-  (xref:migrating-from/jakarta-ee-server.adoc#data-sources[Data sources and JNDI names]).
-* The default data source of GlassFish, `jdbc/__default` on Derby, answers `java:comp/DefaultDataSource`. Under
-  Vidocq the default pool does (`vidocq.pool.url`). Derby is not a database Mansart Data or Noether supports: move
-  to H2 or PostgreSQL. In development, the PostgreSQL dev service gives the default pool a database
-  (xref:dev-services.adoc[Dev services]).
+  (xref:migrating-from/jakarta-ee-server.adoc#data-sources[Data sources and JNDI names]):
++
+[source,xml,subs=attributes+]
+----
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-compiler-plugin</artifactId>
+    <version>3.15.0</version>
+    <configuration>
+        <annotationProcessorPaths>
+            <path>
+                <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                <artifactId>vidocq-runtime-mansart-pool-datasources-codegen</artifactId>
+                <version>${vidocq.version}</version>
+            </path>
+        </annotationProcessorPaths>
+    </configuration>
+</plugin>
+----
+* The default data source of GlassFish, `jdbc/__default` on Derby, answers `java:comp/DefaultDataSource`. Under Vidocq
+  the default pool does (`vidocq.pool.url`). Derby is not a database Mansart Data or Noether supports: move to H2 or
+  PostgreSQL. In development, the PostgreSQL dev service gives the default pool a database when `vidocq.pool.url` is not
+  set (xref:dev-services.adoc[Dev services]); a test that sets the URL itself, as the sample does, starts none.
+
+The code that kept its lookups, and the plain JDBC it does inside a transaction, still run. The sample inserts through
+the linked name, fails, and the row is not there (checked in a sample application):
+
+[source,java]
+----
+@ApplicationScoped
+public class LegacyDirectory {
+
+    public DataSource ordersPool() throws NamingException {
+        return (DataSource) new InitialContext().lookup("java:comp/env/jdbc/orders");
+    }
+
+    public DataSource defaultPool() throws NamingException {
+        return (DataSource) new InitialContext().lookup("java:comp/DefaultDataSource");
+    }
+    // ...
+}
+----
+
+[#defaults]
+=== The defaults are not the same
+
+GlassFish's defaults come from the `create-jdbc-connection-pool` reference page of the 8.0.5 documentation. Set the
+Vidocq key when the old value mattered, or the pool of the application will be smaller than the one it ran on:
+
+[cols="2,2,2,3",options="header"]
+|===
+| GlassFish option | GlassFish default | Vidocq key (after `vidocq.pool.<name>.`) | Vidocq default
+
+| `--steadypoolsize`, `steady-pool-size` | 8 | `minIdle` | 0
+| `--maxpoolsize`, `max-pool-size` | 32 | `maxSize` | 10
+| `--maxwait`, `max-wait-time-in-millis` | 60000 ms | `acquireTimeout`, an ISO-8601 duration | `PT5S`
+| `--idletimeout`, `idle-timeout-in-seconds` | 300 s | `idleTimeout` | `PT10M`
+| (no equivalent) | | `maxLifetime` | `PT30M`
+| `--isconnectvalidatereq`, `--validationmethod`, `--validationtable` | validation off | `validation` (`never`, `on_borrow`, `periodic`) and `validationQuery` | `periodic`
+| `--leaktimeout` | 0 (off) | `leakDetectionThreshold` | `PT0S` (off)
+| `--datasourceclassname`, `--driverclassname`, `--property serverName=...` | | `url`, a JDBC URL; the driver comes from the URL | none
+| `--restype javax.sql.XADataSource` | | `xa=true`, and `xaDataSourceClass` | `false`
+|===
+
+The other options have no key on the Mansart configuration page: `--initsql`, `--isolationlevel`,
+`--statementcachesize`, `--statementtimeout`, `--creationretryattempts`, `--failconnection`,
+`--lazyconnectionenlistment`, `--maxconnectionusagecount`, `--ping`. An application that depended on one of them (a
+transaction isolation set on the pool, an init statement per connection) sets it in the code or in the URL of the
+driver. Not tested.
+
+A pool that GlassFish sized at its defaults has 32 connections; the one above has 10 unless you say so. The persistence
+unit needs one connection more than the transactions it runs at once: with `vidocq.pool.orders.maxSize=1`, the sample
+stops at start with _Persistence unit shop is on a pool with vidocq.pool.orders.maxSize=1, but a TABLE identifier
+generator needs at least 2 connections_ (checked in a sample application), because `@GeneratedValue` without a strategy
+takes its numbers from a table (<<persistence>>).
+
+[#alias]
+=== Password aliases
+
+`${ALIAS=orders-password}` is a token the server replaces from its keystore. Vidocq reads the secret from the
+environment: `vidocq.pool.orders.password=${ORDERS_DB_PASSWORD}`, with the variable set in the environment of the
+process, a container secret for instance. Two things to know:
+
+* A `${...}` without a default whose key has no value leaves the property without a value, with no error
+  (xref:usage.adoc#property-expressions[Property expressions]). The sample started with `${ORDERS_DB_PASSWORD}` unset,
+  H2 in memory accepting any password. On another database, the first connection fails, not the start: give the key a
+  default that fails (`+${ORDERS_DB_PASSWORD:}+` is empty, which the database refuses) or check it in a health check.
+* The sample keeps no password in `vidocq.properties`, and neither should yours.
+
+[#custom-resources]
+=== Custom resources
+
+A `custom-resource` of `PrimitivesAndStringFactory` gives the application a `String`, an `int` or a `boolean` by name.
+The value is a configuration key, and a lookup by name can stay:
+
+[source,xml]
+----
+<!-- Before: glassfish-resources.xml -->
+<custom-resource jndi-name="shop/currency" res-type="java.lang.String"
+                 factory-class="org.glassfish.resources.custom.factory.PrimitivesAndStringFactory">
+    <property name="value" value="EUR"/>
+</custom-resource>
+----
+
+[source,properties]
+----
+shop.currency=EUR
+# The custom resource shop/currency, kept as a name
+vidocq.naming.comp/env/shop/currency=java.lang.String @Named("currency")
+----
+
+[source,java]
+----
+@Dependent
+public class Currency {
+
+    @Inject
+    @ConfigProperty(name = "shop.currency", defaultValue = "EUR")
+    String value;
+
+    @Produces
+    @Singleton
+    @Named("currency")
+    String currency() {
+        return value;
+    }
+}
+----
+
+The producer is `@Singleton` because the naming extension refuses a `@Dependent` bean, and the key goes in a field:
+`@ConfigProperty` on a parameter of the producer method compiles, then fails at the first call with
+`IllegalArgumentException: @ConfigProperty metadata is required on injection point` (BUG-20261223-03). New code injects
+`@ConfigProperty` and forgets the lookup. Other factories (`URLObjectFactory`, a factory of your own) have no
+equivalent: write the bean.
+
+[#resource-injection]
+=== `@Resource`, `@DataSourceDefinition`, `resource-ref`
+
+This is the trap. The code compiles, the application starts, and the field stays `null`: the startup report says
+`anomalies none` (Vidocq/vidocq#1291). The sample, with `@Resource(lookup = "jdbc/orders") DataSource orders` and
+`@Resource(name = "jdbc/orders2") DataSource orders2` on a bean, answered `orders=false orders2=false` to a test of
+`field != null`. `@DataSourceDefinition`, and the `resource-ref` and `resource-env-ref` of `web.xml` and
+`glassfish-web.xml`, are on the "not covered yet" list of the naming extension: nothing reads them either (read, not
+run). Search the code for `jakarta.annotation.Resource` and `@DataSourceDefinition`:
+
+[source,java]
+----
+// Before
+@Resource(lookup = "jdbc/orders")
+DataSource orders;
+
+// After
+@Inject
+@Named("orders")
+DataSource orders;
+----
+
+The default pool is injected as `Instance<DataSource>`: a plain `@Inject DataSource` still fails the build with
+`[Vauban] Unsatisfied dependency` (Vidocq/vidocq#1292; checked: the sample did not compile with it, and did with
+`Instance<DataSource>`).
+
+[#executors]
+=== Managed executors
+
+GlassFish has five default names, for example `concurrent/__defaultManagedExecutorService` mapped to
+`java:comp/DefaultManagedExecutorService`, and `asadmin create-managed-executor-service` makes more. Vidocq has no
+Concurrency yet (1.1.0): produce an executor of virtual threads, and inject it where `@Resource
+ManagedExecutorService` was.
+
+[source,java]
+----
+@ApplicationScoped
+public class Workers {
+
+    @Produces
+    @Singleton
+    @Named("work")
+    ExecutorService work() {
+        return Executors.newVirtualThreadPerTaskExecutor();
+    }
+
+    void close(@Disposes @Named("work") ExecutorService work) {
+        work.shutdownNow();
+    }
+}
+----
+
+Its tasks run on virtual threads (checked in a sample application). Nothing carries the security or transaction context
+into them, as a managed executor did, and a `ManagedScheduledExecutorService` becomes the timer of <<ejb>>.
 
 [#glassfish-web-xml]
-== `glassfish-web.xml`
+== `glassfish-web.xml` and the other descriptors
+
+The files are read by no Vidocq extension, and the start does not say so (Vidocq/vidocq#1291): a `glassfish-web.xml` in
+`WEB-INF` changed nothing in the sample. Move each element by hand (the first column is the element hierarchy of the
+GlassFish 8 Application Deployment Guide).
 
 [cols="2,3",options="header"]
 |===
@@ -141,33 +638,604 @@ vidocq config set vidocq.pool.orders.username orders
 
 | `<context-root>/shop</context-root>`
 | `vidocq.servlet.context-path=/shop`, and `vidocq.rest.context-path` for the REST resources
-(xref:migrating-from/jakarta-ee-server.adoc#context-root[The context root]).
+(xref:migrating-from/jakarta-ee-server.adoc#context-root[The context root], <<context-root>>).
 
-| `<security-role-mapping>` of a role to a group or a principal
-| No mapping file: a group the identity store answers is the role of the same name. Move the mapping into the
-identity store.
+| `<security-role-mapping>` of a role to a group (`<group-name>`)
+| No mapping file: a group the identity store answers is the role of the same name. GlassFish does the same by default
+(_default principal to role mapping_, on unless you turned it off), so a mapping that only repeats the name can go.
+Move any other mapping into the identity store.
 
-| `<class-loader delegate="false">`
+| `<security-role-mapping>` of a role to a principal (`<principal-name>`)
+| No equivalent: a role is granted to a group, not to a user name. Give the user the role in the identity store.
+
+| `<servlet>` with `<principal-name>` (the `run-as` identity)
+| No equivalent.
+
+| `<session-config>` with `<session-properties>` `timeoutSeconds` (1800 by default)
+| `<session-timeout>` in `web.xml`, in minutes, or `vidocq.servlet.session-timeout`, in seconds (1800 by default too).
+The cookie, the persistence and the manager properties have no key.
+
+| `<class-loader delegate="false">`, `extra-class-path`
 | No equivalent: the application is a Java module, and each package comes from one module.
 
-| `<resource-ref>` with a `<jndi-name>`
-| Not covered yet. Inject the data source, or link its name to the pool with a `vidocq.naming.*` key:
-`vidocq.naming.comp/env/jdbc/orders=java:comp/env/orders`.
+| `<jsp-config>`, `<parameter-encoding>`, `<locale-charset-info>`
+| `vidocq.servlet.response-character-encoding` (`UTF-8` by default, where the Servlet specification says ISO-8859-1).
+Pages are compiled at build time (xref:modules/vidocq-runtime-extensions.adoc#ibarra-pages[Jakarta Pages]).
+
+| `<resource-ref>`, `<resource-env-ref>`, `<ejb-ref>`, `<message-destination-ref>`, `<service-ref>`
+| Not covered yet (<<resource-injection>>). Inject the data source, or link its name to the pool with a `vidocq.naming.*`
+key: `vidocq.naming.comp/env/jdbc/orders=java:comp/env/orders`.
+
+| `<cache>`, `<valve>`, `<idempotent-url-pattern>`, `<keep-state>`, `<version-identifier>`
+| No equivalent. Cache in the application, or in front of it.
+
+| `<webservice-description>`
+| No equivalent (<<metro>>).
 |===
 
-[#security]
-== Realms and Soteria
+`glassfish-ejb-jar.xml`, `glassfish-application.xml` and `glassfish-application-client.xml` follow the same rule. The
+`sun-*.xml` files GlassFish still reads for compatibility are read by nothing.
 
-* *Realms.* The file realm, the JDBC realm and the LDAP realm of GlassFish have no equivalent. The users come from
-  an identity store of the application: Jakarta Security's `IdentityStore` with `security-kerckhoffs`, or Foy's
-  `IdentityStore` for the constraints of `web.xml` (xref:migrating-from/jakarta-ee-server.adoc#security[Security]).
-  Kerckhoffs has no database or LDAP identity store yet: write the store.
+[#weld]
+== Weld to Vauban
+
+Both are CDI, and the code moves. What a GlassFish application meets:
+
+* *`beans.xml` with `bean-discovery-mode="all"`.* Weld made every class a bean. The build of a Vidocq application reads
+  the bean-defining annotations, not the attribute: a class with no scope that another bean injects fails the build with
+  `[Vauban] Unsatisfied dependency` (checked in a sample application, with the `beans.xml` of the sample in place;
+  Vidocq/vidocq#1291). Give each class the scope it had (`@ApplicationScoped`, `@Dependent`). The file can stay.
+* *Everything of CDI Full*, listed in xref:migrating-from/jakarta-ee-server.adoc#cdi-full[CDI Lite, not CDI Full]:
+  decorators, `@ConversationScoped`, portable extensions, `@Specializes`.
+* *`@Resource`, `@EJB`, `@PersistenceContext` as injection points* are not all CDI: `@PersistenceContext` works,
+  `@Resource` does not (<<resource-injection>>), `@EJB` has nothing to inject.
+* *A field read on an `@ApplicationScoped` bean* goes through a client proxy and is `null`, as on Weld. Give a bean
+  methods, not public fields.
+
+[#jersey]
+== Jersey and Yasson to Cassini and Champollion
+
+The standard resources, providers, filters and `ExceptionMapper`s move as is. What belongs to Jersey does not:
+Cassini's own migration page has the table (xref:{page-component-version}@cassini::migration.adoc[Migration, From
+Jersey]). The part a GlassFish application meets:
+
+[source,java]
+----
+// Before: Jersey
+@ApplicationPath("api")
+public class ShopConfig extends ResourceConfig {
+    public ShopConfig() {
+        packages("com.acme.shop");
+        register(MultiPartFeature.class);
+    }
+}
+
+// After: the standard Application, the resources are found
+@ApplicationPath("api")
+public class ShopApplication extends Application {
+}
+----
+
+* *`ResourceConfig` properties and features* (`ServerProperties`, `MultiPartFeature`, `register(...)`): none. A
+  multipart request is read as `List<EntityPart>` of Jakarta REST 4.0.
+* *JSON.* GlassFish binds with Yasson, and Jersey may use MOXy or Jackson if the WAR brings them. Champollion reads the
+  JSON-B annotations (`@JsonbProperty`, `@JsonbTransient`, `@JsonbDateFormat`) and not Jackson's or MOXy's. Records bind
+  without reflection (`NewOrder`, `OrderView` in the sample).
+* *A malformed JSON body* answers `400`. Cassini's migration page says that Jersey's default JSON-B providers answered
+  `500` for a malformed or wrongly typed body.
+* *CDI injection of REST artifacts*, `@Inject` of `UriInfo` or `HttpHeaders` through `jersey-cdi-rs-inject` (GlassFish
+  8.0.4): not run here. Inject them with `@Context`, as before.
+* *The context root* is not the WAR's: <<context-root>>.
+* *The input check.* `@Valid` checks nothing (<<validation>>), so the check goes in the code. A record is the natural
+  place, and its compact constructor compiles on `main` (BUG-20261222-02, Vidocq/vidocq#1290). Before that fix, a record
+  whose compact or explicit canonical constructor called a method (`title.isBlank()`, `Objects.requireNonNull(title)`)
+  did not compile in a module that had a REST resource. The sample predates the fix: it checks in a method, called from
+  the resource, which works in every version:
+
+[source,java]
+----
+public record NewOrder(String customer, int quantity) {
+
+    public boolean validate() {
+        return customer != null && !customer.isBlank() && quantity > 0;
+    }
+}
+----
+
+// REMOVE this block when the release that carries the fix of BUG-20261222-02 is out.
+WARNING: The fix of BUG-20261222-02 is on `main`, after the 0.5.0 release, and in no release yet: a build without it
+refuses a record whose constructor calls a method, in a module that has a REST resource. With the fix, one cost
+remains. A type that holds a record with an explicit canonical constructor (a compact one too), nests one, or extends a
+type of the application that does, is not read for the entities it hands to `Response.ok`, `accepted` or `entity`: the
+compiler prints a note naming the type, and those entities keep the reflective JSON-B mapping at run time instead of a
+binding generated at build. Move the record to a top-level type of its own, or the `Response` calls to another class,
+to get the binding back
+(xref:{page-component-version}@champollion::reference.adoc#rest-bindings[Champollion, REST bindings]).
+// END of the BUG-20261222-02 block
+
+[#ejb]
+== Enterprise Beans: what GlassFish added
+
+The mapping is in xref:migrating-from/jakarta-ee-server.adoc#enterprise-beans[Enterprise Beans to CDI beans]. The
+sample carries three beans of it, run and tested:
+
+[source,java]
+----
+// Before: @Stateless
+// After
+@ApplicationScoped
+@Transactional
+public class OrderService {
+
+    @PersistenceContext(unitName = "shop")
+    EntityManager em;
+
+    public OrderView place(NewOrder order) { ... }
+
+    /** Was @ApplicationException(rollback = true): the checked exception rolls back. */
+    @Transactional(rollbackOn = StockException.class)
+    public void placeThenFail(NewOrder order) throws StockException { ... }
+}
+----
+
+[source,java]
+----
+// Before: @Singleton @Startup, and @Schedule(hour = "2") on a method
+// After
+@ApplicationScoped
+public class Banner {
+    private volatile String message;
+
+    void start(@Observes Startup event) {
+        message = "orders ready";
+    }
+}
+
+@ApplicationScoped
+public class Nightly {
+    private ScheduledExecutorService scheduler;
+
+    void start(@Observes Startup event) {
+        scheduler = Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().name("nightly").factory());
+        scheduler.scheduleAtFixedRate(runs::incrementAndGet, 0, 50, TimeUnit.MILLISECONDS);
+    }
+
+    void stop(@Observes Shutdown event) {
+        if (scheduler != null) {
+            scheduler.shutdownNow();
+        }
+    }
+}
+----
+
+GlassFish specific:
+
+* The portable JNDI names of a bean (`java:global/shop/OrderService!com.acme.shop.OrderService`, `java:app/...`,
+  `java:module/...`) answer nothing. Inject the bean.
+* A persistent timer survived a restart of the domain; a scheduler of the application does not, and runs on every
+  replica.
+* `@TransactionAttribute(REQUIRES_NEW)` and the other five attributes become `@Transactional(TxType...)`. A business
+  method of a session bean was in a transaction without saying so: a CDI bean is not. Put `@Transactional` on the class.
+
+[#persistence]
+== EclipseLink to Noether
+
+Noether is a preview, supports H2 and PostgreSQL, and implements the standard API only. Read its migration page, which
+has a section for this case (xref:{page-component-version}@noether::migration.adoc[Migration, From EclipseLink]). What
+GlassFish adds to it:
+
+=== The data source
+
+* *A unit that names no data source* ran on `jdbc/__default`, the Derby database of the server (GlassFish Application
+  Development Guide, "Specifying the Database for an Application"). A Vidocq unit that names none takes the default
+  pool, `vidocq.pool.url`. Derby is not supported: move to H2 or PostgreSQL.
+* *`<jta-data-source>jdbc/orders</jta-data-source>`* names a JNDI resource of the server. Under Vidocq it names a pool.
+  Change the element, or keep the file and say which pool the unit takes. The sample has both, in one `persistence.xml`:
+
+[source,xml]
+----
+<persistence xmlns="https://jakarta.ee/xml/ns/persistence" version="3.2">
+    <!-- The unit of the application: the data source name is the pool, "orders" (was jdbc/orders) -->
+    <persistence-unit name="shop" transaction-type="JTA">
+        <jta-data-source>orders</jta-data-source>
+        <class>com.acme.shop.Order</class>
+        <exclude-unlisted-classes>true</exclude-unlisted-classes>
+        <properties>
+            <property name="jakarta.persistence.schema-generation.database.action" value="create"/>
+        </properties>
+    </persistence-unit>
+    <!-- A unit that keeps the file of the server as it was: the pool is chosen by a key of vidocq.properties -->
+    <persistence-unit name="legacy" transaction-type="JTA">
+        <jta-data-source>jdbc/orders</jta-data-source>
+        <class>com.acme.shop.AuditEntry</class>
+        <exclude-unlisted-classes>true</exclude-unlisted-classes>
+        <properties>
+            <property name="jakarta.persistence.schema-generation.database.action" value="create"/>
+            <property name="eclipselink.ddl-generation" value="create-tables"/>
+            <property name="eclipselink.logging.level" value="FINE"/>
+        </properties>
+    </persistence-unit>
+</persistence>
+----
+
+[source,properties]
+----
+# The unit "legacy" keeps <jta-data-source>jdbc/orders</jta-data-source>: its pool is named by a key
+vidocq.persistence.legacy.datasource=orders
+----
+
+* *The pool and the unit must have different names* (Vidocq/vidocq#1293). GlassFish applications often call the unit
+  `orders` and the resource `jdbc/orders`. Vidocq makes a bean of the unit's factory named after the unit and a bean of
+  the pool named after the pool: with the unit `orders` on the pool `orders`, the start fails with _Duplicate bean name
+  'orders' on non-alternative beans_ (checked in a sample application). The sample calls the unit `shop`.
+
+=== What EclipseLink did by default
+
+[cols="2,3",options="header"]
+|===
+| EclipseLink on GlassFish | Noether
+
+| `@GeneratedValue` without a strategy: a table generator `SEQ_GEN` in the table `SEQUENCE`, columns `SEQ_NAME` and
+`SEQ_COUNT`, blocks of 50 (GlassFish Application Development Guide, "Primary Key Generation Defaults")
+| The same, and an existing generator table keeps working. The sample found `SEQ_GEN` in `SEQUENCE` after the first
+insert (checked in a sample application). It needs a second connection (<<defaults>>).
+
+| `eclipselink.ddl-generation`, `asadmin deploy --createtables`, `--dropandcreatetables`
+| `jakarta.persistence.schema-generation.database.action`. An `eclipselink.*` property is ignored without a message
+(Vidocq/vidocq#1291): the sample's `legacy` unit, with only `eclipselink.ddl-generation=create-tables`, started and
+failed on its first insert with _Table "AUDITENTRY" not found_ (checked in a sample application).
+
+| `eclipselink.target-database`
+| Detected from the database.
+
+| `eclipselink.logging.level`, `eclipselink.logging.level.sql`
+| No equivalent: Noether does not log its SQL.
+
+| An entity with no `@Table`
+| The table is the upper-case entity name (`AUDITENTRY` for `AuditEntry` in the sample, checked in a sample
+application). An entity named `Order` would give `ORDER`, a reserved word of SQL: name the table
+(`@Table(name = "ORDERS")`, as the sample does).
+
+| No foreign key constraint from `@OneToMany` and `@ManyToOne` in the schema GlassFish generates (Application
+Development Guide, "Automatic Schema Generation")
+| Not checked for Noether. Read the schema it writes before you let it write a production database.
+
+| Weaving, `@Customizer`, `@ReadOnly`, EclipseLink query hints
+| No equivalent.
+|===
+
+=== The unit by keys
+
+A unit may also be declared with keys and no `persistence.xml`
+(xref:modules/vidocq-runtime-extensions.adoc#noether-persistence-keys[Units declared with keys]). It worked in an
+application started by `@VidocqIntegrationTest`. Under `@VidocqTest` it does not (<<tests>>).
+
+[#security]
+== Realms, `security-role-mapping` and Soteria
+
+Read xref:migrating-from/jakarta-ee-server.adoc#security[Security] first. For GlassFish:
+
+* *Realms.* The file realm, the JDBC realm and the LDAP realm of GlassFish have no equivalent. The users come from an
+  identity store of the application: Jakarta Security's `IdentityStore` with `security-kerckhoffs`, or Foy's
+  `IdentityStore` for the constraints of `web.xml`. Kerckhoffs has no database or LDAP identity store yet: write the
+  store.
 * *Soteria.* GlassFish runs Jakarta Security with Soteria, its reference implementation. Kerckhoffs, a preview,
   differs from it on the qualifiers of a BASIC mechanism: see
   xref:{page-component-version}@kerckhoffs::migration.adoc#from-soteria[From Soteria].
 
+[cols="2,3",options="header"]
+|===
+| GlassFish | Vidocq
+
+| `asadmin create-auth-realm`, `<auth-realm>`: `file`, `jdbc`, `ldap`, `certificate`, `pam`, or a custom realm
+| None. An `IdentityStore` bean of the application. For development, `vidocq.servlet.users.<name>.password` and
+`.roles`.
+
+| `asadmin create-file-user`
+| The same keys, for development only.
+
+| `@DatabaseIdentityStoreDefinition`, `@LdapIdentityStoreDefinition` of Soteria
+| Refused until Kerckhoffs milestone K4: a Vidocq application does not compile (as its page documents; not run here).
+Write the store, or move to MicroProfile JWT.
+
+| `<login-config>` with `<realm-name>file</realm-name>`
+| Read as `web.xml`, the name of the realm is not used.
+
+| `@RolesAllowed` on an Enterprise Bean, `@DeclareRoles`
+| `@RolesAllowed` on REST resources is the job of MicroProfile JWT; Kerckhoffs lists `@RolesAllowed` through Jakarta
+Authorization as not there
+(xref:{page-component-version}@kerckhoffs::usage.adoc#not-supported-yet[Not supported yet]). Put the constraint on the
+servlet or the resource.
+
+| `<security-role-mapping>`
+| <<glassfish-web-xml>>.
+|===
+
+The servlet of the sample is the one a `glassfish-web.xml` mapped to a group of the file realm. With the two users of the
+test, the same group-is-role rule gives `401`, `200` and `403` (checked in a sample application):
+
+[source,java]
+----
+@WebServlet("/admin")
+@ServletSecurity(@HttpConstraint(rolesAllowed = "admin"))
+public class AdminServlet extends HttpServlet { ... }
+----
+
+[source,properties]
+----
+# In the test, for development only
+vidocq.servlet.users.alice.password=alice-test
+vidocq.servlet.users.alice.roles=admin
+vidocq.servlet.users.bob.password=bob-test
+vidocq.servlet.users.bob.roles=staff
+----
+
+The `<login-config>` of `web.xml` stays (`BASIC` in the sample).
+
+[#mp]
+== MicroProfile on GlassFish and on Payara
+
+GlassFish 8 ships MicroProfile Config, JWT Authentication, REST Client and Health, and nothing else of it. A GlassFish
+application that uses Metrics, Fault Tolerance, OpenAPI or Telemetry brought a library in the WAR (SmallRye, for
+instance): remove it, and add the extension, which brings the API (`metrics-dirac`, `fault-tolerance-heisenberg`,
+`openapi-grimm`, `telemetry-humboldt`). The ones GlassFish has have an extension too: `config-ravel`, `jwt-cervantes`,
+`rest-client-cyrano`, `health-knock`. An application that brought the Micrometer API (`MeterRegistry`, `@Timed`) has no
+bridge: it rewrites its meters for MicroProfile Metrics (Vidocq/vidocq#1286, undecided).
+
+`META-INF/microprofile-config.properties` is read as it is, with `config-ravel` (checked in a sample application: the
+sample read `shop.footer` from it), and a key of `vidocq.properties` wins over it, as the common page says.
+
+[#payara]
+=== Payara
+
+A Payara application is a GlassFish application with more of it. What changes in this migration:
+
+[cols="2,3",options="header"]
+|===
+| Payara | Vidocq
+
+| `WEB-INF/payara-web.xml`, `payara-resources.xml` (the `glassfish-*` names are deprecated and still accepted)
+| The same as their `glassfish-*` twins: <<glassfish-web-xml>>, <<resources>>. Read by nothing.
+
+| MicroProfile 7.1 (Config 3.1, Health 4.0, Fault Tolerance 4.1, JWT 2.1, OpenAPI 4.1, REST Client 4.0, Telemetry 2.1),
+from Payara Community 7.2026.8
+| MicroProfile 7.2 on the extensions above, and Metrics 5.1, which the Payara page for 7.1 does not list.
+
+| The Domain Data Grid of Payara (Hazelcast, with its JCache), Payara Micro
+| No equivalent. `vidocq run` plays the part of Payara Micro for one application.
+
+| Config sources of the domain, the server and the cluster
+| `vidocq.properties`, the environment, an external file (`VIDOCQ_CONFIG_DIR`).
+|===
+
+Payara-specific `@...` annotations and `fish.payara.*` APIs have no equivalent. The Payara sources are the Azul Payara
+documentation, read on 2026-12-22; no Payara was run.
+
+[#faces]
+== Faces
+
+Mojarra and Facelets have no Vidocq counterpart before 1.3.0 (Faces 4.1, written from scratch). Until then: a REST API
+behind a front end of your own, or Pages with the Standard Tag Library (`pages-ibarra`, `jstl-bodoni`) for server-side
+rendering.
+
+[#messaging]
+== JMS and OpenMQ
+
+GlassFish embeds OpenMQ: `asadmin create-jms-host`, `create-jms-resource` (connection factories and destinations under
+`jms/...`), `@JMSDestinationDefinition`, `@MessageDriven`. There is no Messaging in Vidocq: the implementation, Tassis,
+is in the incubator and has no extension. A decision is open: Vidocq/vidocq#1288. Until it is taken, keep the part that
+consumes and produces messages where it is, or use the client library of your broker from a bean; it is a third-party
+dependency, so it belongs to the application, not to a Vidocq extension. The `jms/` names of the naming extension are on
+its list of what is not covered yet.
+
+[#metro]
+== Metro: JAX-WS and JAXB services
+
+`@WebService`, `@WebServiceRef`, `<service-ref>` and the `<webservice-description>` of `glassfish-web.xml` have no
+Vidocq counterpart and none is planned. A SOAP client runs as a library. A SOAP endpoint stays on a server, or becomes a
+REST resource. JAXB used for XML alone (outside the web services) is a library to declare, as it was never part of the
+Web Profile.
+
+[#validation]
+== Bean Validation
+
+Hibernate Validator ran under every GlassFish application: `@Valid`, `@NotNull` and the constraint annotations were
+checked by the container. Nothing checks them under Vidocq before 1.1.0 (Vidocq/vidocq#64); the annotations compile and
+do nothing. Check in a method (<<jersey>>).
+
 [#tests]
 == Tests
 
-Arquillian against an embedded or a managed GlassFish deploys an archive. `@VidocqIntegrationTest` starts the
-application itself (xref:migrating-from/jakarta-ee-server.adoc#tests[Tests]).
+Arquillian against an embedded, managed or remote GlassFish deploys an archive. The test of the sample is the same
+shape with no archive (xref:migrating-from/jakarta-ee-server.adoc#tests[Tests]):
+
+[source,java]
+----
+@VidocqIntegrationTest(properties = {
+        "vidocq.servlet.users.alice.password=alice-test",
+        "vidocq.servlet.users.alice.roles=admin"})
+class ShopTest {
+
+    @Test
+    void contextRootAndApplicationPath(VidocqApplication application) {
+        assertEquals(200, application.get("/shop/api/orders").status(), application.log());
+        assertEquals(404, application.get("/api/orders").status());
+    }
+}
+----
+
+*A `@VidocqTest` cannot hold a Noether unit on this snapshot.* The tests that inject beans into the test class are the
+ones people write first, and they are `@VidocqTest`. Two known bugs stop them on a persistence unit:
+
+* With a `META-INF/persistence.xml` in the application module, the start fails with _Persistence unit default is
+  declared 2 times_, in `target/classes` and in `target/vidocq-test-layer` (BUG-20261223-01).
+* With a unit declared by keys, the test fails with `<the entity class> is not an entity of persistence unit default`,
+  and the startup report says `1 persistence unit, 0 entities` (BUG-20261223-02).
+
+`@VidocqIntegrationTest` runs the same application correctly: use it, and read the effects through HTTP, as the sample
+does with a resource of its own that reports what the test needs. A test of an application with no persistence unit is
+not concerned.
+
+[#build]
+== Build and run
+
+[cols="1,2",options="header"]
+|===
+| GlassFish | Vidocq
+
+| The runnable Embedded GlassFish JAR, or a deployed domain for the integration tests
+| `vidocq dev`, `vidocq run`, `@VidocqIntegrationTest`.
+
+| The `glassfish` ZIP, a domain per environment
+| A distribution, a jlink image or a container image: `vidocq build` (xref:shipping.adoc[Choosing how to ship]).
+
+| Java 21 minimum, 25 supported
+| Java 25 (and the application is a named Java module:
+xref:migrating-from/jakarta-ee-server.adoc#shape[From a WAR to a Java module]).
+|===
+
+The sample, packaged with `mvn package`, started from its script with `VIDOCQ_HTTP_PORT=18094`, answered
+`GET /shop/api/orders`, created an order, and answered `401` on `/shop/admin`.
+
+[#gaps]
+== Known gaps and problems
+
+What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap that nobody has opened a ticket for.
+*By design* is a choice: nothing is planned.
+
+// The rows that cite a BUG- id go when the bug is fixed in a release. The "migrate analyze" row goes when the tooling ships.
+[cols="2,3,2",options="header"]
+|===
+| GlassFish feature | Today | Tracked by
+
+| Enterprise Beans, timers, `@Asynchronous` EJB
+| CDI beans, an executor (<<ejb>>).
+| Vidocq/vidocq#71 (1.2.0)
+
+| CDI Full
+| CDI Lite (<<weld>>).
+| Vidocq/vidocq#691 (groundwork in 1.1.0, CDI Full in 1.2.0)
+
+| Concurrency (`ManagedExecutorService`)
+| A producer of virtual threads (<<executors>>).
+| Vidocq/vidocq#72 (1.1.0)
+
+| Validation
+| Checks in the code.
+| Vidocq/vidocq#64 (1.1.0)
+
+| Faces
+| REST and a front end, or Pages.
+| Vidocq/vidocq#66 (1.3.0)
+
+| Messaging, OpenMQ
+| Keep it, or a client library.
+| Vidocq/vidocq#1288 (open)
+
+| Micrometer API
+| MicroProfile Metrics (<<mp>>).
+| Vidocq/vidocq#1286
+
+| EAR deployment
+| One application per web module.
+| Vidocq/vidocq#875 (backlog)
+
+| `@DatabaseIdentityStoreDefinition`, `@LdapIdentityStoreDefinition`
+| An `IdentityStore` of your own.
+| Kerckhoffs K4 (see its `PLAN.md`)
+
+| `@Resource`, `glassfish-*.xml`, `eclipselink.*` and `beans.xml` `all` are ignored without a message
+| `@Inject`, `@ConfigProperty`, links of `vidocq.naming.*`; each descriptor moved by hand (<<bites-first>>).
+| Vidocq/vidocq#1291
+
+| `@DataSourceDefinition`, `resource-ref`, `env-entry`
+| `@Inject`, `@ConfigProperty`, links of `vidocq.naming.*` (<<resource-injection>>).
+| Listed in the naming extension as not covered yet, no ticket yet
+
+| `@Inject DataSource` for the default pool
+| `@Inject Instance<DataSource>` (<<resource-injection>>).
+| Vidocq/vidocq#1292
+
+| A pool and a persistence unit of the same name
+| Two different names (<<persistence>>).
+| Vidocq/vidocq#1293
+
+| `@ConfigProperty` on a parameter of a producer method
+| On a field (<<custom-resources>>).
+| BUG-20261223-03
+
+| `@VidocqTest` with a `persistence.xml`
+| `@VidocqIntegrationTest` (<<tests>>).
+| BUG-20261223-01
+
+| `@VidocqTest` with a unit declared by keys
+| `@VidocqIntegrationTest` (<<tests>>).
+| BUG-20261223-02
+
+| A record that checks in its constructor, in a module with a REST resource
+| Fixed on `main`; the entities of a type that holds such a record keep the reflective JSON-B mapping (<<jersey>>).
+| BUG-20261222-02, Vidocq/vidocq#1290
+
+| Metro, JAXB services, Mail, Batch, Connectors, MVC, JNoSQL
+| Not planned.
+| By design
+
+| `vidocq migrate analyze`, automated rewrites
+| This page and its checklist.
+| Vidocq/vidocq#794 (milestone 1.0.0), not started
+|===
+
+[#checklist]
+== Checklist
+
+Go through your project with these questions. Each "yes" is a task; the section named says what to do.
+
+*Descriptors and the domain*
+
+* [ ] A `glassfish-web.xml`, `glassfish-application.xml`, `glassfish-ejb-jar.xml`, `glassfish-resources.xml`, or the
+  `sun-*.xml` of an older server? Each element is moved by hand (<<glassfish-web-xml>>).
+* [ ] The `domain.xml` of the real server: listeners, thread pools, JVM options, system properties, password aliases
+  (<<deployment>>).
+* [ ] The `asadmin` scripts of the build pipeline (<<deployment>>).
+* [ ] A context root decided by the name of the WAR, by `--contextroot` or by an EAR (<<context-root>>).
+
+*Resources*
+
+* [ ] A pool left at GlassFish's defaults (8 and 32 connections, 60 s)? Set `minIdle`, `maxSize`, `acquireTimeout`
+  (<<defaults>>).
+* [ ] A pool option with no key: `initsql`, isolation, statement cache (<<defaults>>).
+* [ ] `@Resource`, `@DataSourceDefinition`, `resource-ref`: they compile, and a `@Resource` field stays `null`
+  (<<resource-injection>>).
+* [ ] A plain `@Inject DataSource` of the default pool (<<resource-injection>>).
+* [ ] Lookups of `jdbc/...` names outside `java:comp/env` (<<resources>>).
+* [ ] `custom-resource`, `mail-resource`, `jms-resource`, managed executors (<<custom-resources>>, <<messaging>>,
+  <<executors>>).
+* [ ] A unit and a pool of the same name (<<persistence>>).
+
+*Code*
+
+* [ ] A `beans.xml` with `bean-discovery-mode="all"` and classes with no scope (<<weld>>).
+* [ ] `ResourceConfig`, Jersey features and properties, Jackson or MOXy annotations (<<jersey>>).
+// BUG-20261222-02: remove this item when the fix is released.
+* [ ] A record that validates in its constructor, and `Response` calls in the type that holds it (<<jersey>>).
+* [ ] `@Stateless`, `@Singleton`, `@Schedule`, `@EJB`, the portable JNDI names (<<ejb>>).
+* [ ] `eclipselink.*` properties, `@Customizer`, weaving, Derby, a table named `ORDER` (<<persistence>>).
+* [ ] `@Valid` and constraints (<<validation>>).
+* [ ] JSF pages, `@ManagedBean` (<<faces>>).
+* [ ] `@WebService`, `@WebServiceRef` (<<metro>>).
+* [ ] `@MessageDriven`, `JMSContext` (<<messaging>>).
+* [ ] `@DatabaseIdentityStoreDefinition`, `<security-role-mapping>` with a principal (<<security>>).
+* [ ] The Micrometer API, or a metrics library brought in the WAR (<<mp>>).
+
+*Tests and delivery*
+
+* [ ] Arquillian tests: `@VidocqIntegrationTest`, not `@VidocqTest`, with a persistence unit (<<tests>>).
+* [ ] The sessions kept in memory of one server (<<check-first>>).
+
+[#next-steps]
+== Next steps
+
+* xref:migrating-from/jakarta-ee-server.adoc[Migrating from a Jakarta EE application server]: the common part.
+* xref:migrating-from/open-liberty.adoc[Open Liberty] and xref:migrating-from/wildfly.adoc[WildFly]: the other two
+  servers.
+* xref:getting-started.adoc[Getting started].
