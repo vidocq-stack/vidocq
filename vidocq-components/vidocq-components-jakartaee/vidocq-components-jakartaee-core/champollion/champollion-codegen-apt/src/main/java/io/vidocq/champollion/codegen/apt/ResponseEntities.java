@@ -19,9 +19,13 @@
  */
 package io.vidocq.champollion.codegen.apt;
 
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.Tree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.Trees;
@@ -34,8 +38,13 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.Elements;
+import javax.tools.Diagnostic;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -46,6 +55,13 @@ import java.util.Set;
  * in any chain, and the {@code T} of a {@code new GenericEntity<T>(…)}, anonymous subclass or not. JAX-RS hands them to
  * JSON-B at run time, by the entity's class: no method signature shows them, so the method bodies are read, with the
  * compiler's tree API ({@code jdk.compiler}).
+ *
+ * <p>Asking the compiler for the element of a call attributes the class that holds it, and every class it nests, and
+ * javac then refuses the record of that class that has an explicit canonical constructor, the compact one included
+ * ({@code canonical constructor must not contain explicit constructor invocation}): it left an implicit
+ * {@code super();} in the body, which the compilation of the next round reads as written (BUG-20261222-02). A type that
+ * holds such a record, or extends a type of the compilation that does, is not read: the compiler is not asked
+ * anything about it, and a note says that its entities keep the reflective mapping.</p>
  *
  * <p>Loaded only when that API is there: {@link #find} reports an empty result when the compiler does not expose its
  * trees (another compiler, or a wrapped processing environment).</p>
@@ -70,11 +86,70 @@ final class ResponseEntities {
         }
         List<TypeMirror> found = new ArrayList<>();
         for (TypeElement type : types) {
-            if (type.getEnclosingElement().getKind() != ElementKind.PACKAGE) continue;   // scanned with its top level
-            TreePath path = trees.getPath(type);
-            if (path != null) new Scanner(trees, env, found).scan(path, null);
+            // a nested type is scanned with its top level
+            if (type.getEnclosingElement().getKind() == ElementKind.PACKAGE) scan(trees, env, type, found);
         }
         return Optional.of(found);
+    }
+
+    private static void scan(Trees trees, ProcessingEnvironment env, TypeElement type, List<TypeMirror> found) {
+        TreePath path = trees.getPath(type);
+        if (path != null) {
+            boolean mayAttribute = !attributesACanonicalRecord(trees, env, type);
+            new Scanner(trees, env, found, type, mayAttribute).scan(path, null);
+        }
+    }
+
+    /**
+     * Whether the compiler, asked for an element in {@code top}, would attribute a record with an explicit canonical
+     * constructor: one declared in {@code top} or in a type it nests, or in a type of the compilation that one of them
+     * extends (a class is attributed after its superclass and with its members).
+     */
+    private static boolean attributesACanonicalRecord(Trees trees, ProcessingEnvironment env, TypeElement top) {
+        Set<TypeElement> seen = new HashSet<>();
+        Deque<TypeElement> queue = new ArrayDeque<>();
+        queue.add(top);
+        while (!queue.isEmpty()) {
+            TypeElement type = queue.poll();
+            TreePath path = trees.getPath(type);
+            if (path == null || !seen.add(type)) continue;   // a class file: nothing of it is attributed
+            Declared declared = new Declared(trees);
+            declared.scan(path, null);
+            if (declared.unknownRecord) return true;
+            for (TypeElement t : declared.types) {
+                if (hasExplicitCanonicalConstructor(env.getElementUtils(), t)) return true;
+                if (t.getSuperclass() instanceof DeclaredType d) queue.add((TypeElement) d.asElement());
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasExplicitCanonicalConstructor(Elements elements, TypeElement type) {
+        return type.getKind() == ElementKind.RECORD && type.getEnclosedElements().stream()
+                .anyMatch(e -> e instanceof ExecutableElement c && c.getKind() == ElementKind.CONSTRUCTOR
+                        && elements.isCanonicalConstructor(c) && elements.getOrigin(c) == Elements.Origin.EXPLICIT);
+    }
+
+    /** The types a tree declares, nested ones included; a record that has no element yet (a local one) is unknown. */
+    private static final class Declared extends TreePathScanner<Void, Void> {
+
+        private final Trees trees;
+        private final List<TypeElement> types = new ArrayList<>();
+        private boolean unknownRecord;
+
+        Declared(Trees trees) {
+            this.trees = trees;
+        }
+
+        @Override
+        public Void visitClass(ClassTree tree, Void unused) {
+            if (trees.getElement(getCurrentPath()) instanceof TypeElement type) {
+                types.add(type);
+            } else if (tree.getKind() == Tree.Kind.RECORD) {
+                unknownRecord = true;
+            }
+            return super.visitClass(tree, null);
+        }
     }
 
     /** Collects the entity of each {@code Response} call and each {@code GenericEntity} creation. */
@@ -83,21 +158,51 @@ final class ResponseEntities {
         private final Trees trees;
         private final ProcessingEnvironment env;
         private final List<TypeMirror> found;
+        private final TypeElement top;
+        /** Whether the compiler may be asked for the element of a call: see the class comment. */
+        private final boolean mayAttribute;
+        private boolean noted;
 
-        Scanner(Trees trees, ProcessingEnvironment env, List<TypeMirror> found) {
+        Scanner(Trees trees, ProcessingEnvironment env, List<TypeMirror> found, TypeElement top, boolean mayAttribute) {
             this.trees = trees;
             this.env = env;
             this.found = found;
+            this.top = top;
+            this.mayAttribute = mayAttribute;
         }
 
         @Override
         public Void visitMethodInvocation(MethodInvocationTree call, Void unused) {
+            if (!mayTakeEntity(call)) return super.visitMethodInvocation(call, null);
+            if (!mayAttribute) {
+                note();
+                return super.visitMethodInvocation(call, null);
+            }
             Element method = trees.getElement(getCurrentPath());
             if (method instanceof ExecutableElement m && !call.getArguments().isEmpty() && takesEntity(m)) {
                 ExpressionTree argument = call.getArguments().getFirst();
                 add(trees.getTypeMirror(new TreePath(getCurrentPath(), argument)));
             }
             return super.visitMethodInvocation(call, null);
+        }
+
+        /** Whether the method called is named as one that takes an entity: the compiler is asked about those only. */
+        private static boolean mayTakeEntity(MethodInvocationTree call) {
+            String name = switch (call.getMethodSelect()) {
+                case MemberSelectTree select -> select.getIdentifier().toString();
+                case IdentifierTree identifier -> identifier.getName().toString();
+                default -> "";
+            };
+            return FACTORIES.contains(name) || "entity".equals(name);
+        }
+
+        private void note() {
+            if (noted) return;
+            noted = true;
+            env.getMessager().printMessage(Diagnostic.Kind.NOTE, "Champollion: the method bodies of this type are not"
+                    + " read for the entities given a JAX-RS Response: it holds a record with an explicit canonical"
+                    + " constructor, which javac refuses once the processor has made it attribute the type"
+                    + " (BUG-20261222-02); those entities keep the reflective JSON-B mapping", top);
         }
 
         @Override

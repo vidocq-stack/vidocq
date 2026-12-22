@@ -6,6 +6,45 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261222-02 — APT: with a REST resource in the compilation, a record whose canonical constructor calls a method does not compile
+
+- **Date**: 2026-12-22
+- **Status**: FIXED (fix/record-constructor-with-rest-processors)
+- **Severity**: high (a validating record is the natural substitute for Bean Validation; any application with a REST resource)
+- **Module**: `champollion-codegen-apt` (`ResponseEntities`, run by `RestBindings.reachResponseEntities`).
+- **Symptom**: in a module that has a REST resource, a `record` whose compact or explicit canonical constructor calls a
+  method (`title.isBlank()`, `title.strip()`, `Objects.requireNonNull(title)`) fails to compile with
+  `invalid canonical constructor in record ...: (canonical constructor must not contain explicit constructor invocation)`.
+  The record need not be used by the resource. Found by the Spring Boot migration guide pilot (`vidocq create -x
+  rest-cassini,config-ravel`, a trivial resource, a record `NewBook`).
+- **Minimal repro**: `RecordConstructorCallsCompileTest` (javac, `JsonbStaticProcessor` alone, a one-method resource and
+  `record NewBook(String title, int year) { public NewBook { title = title.strip(); } }`). It is wider than the report: a
+  call in *any* method of a record that has an explicit canonical constructor fails it, and so does a call in a class
+  that nests such a record, or that extends a class of the compilation that does.
+- **Cause**: `ResponseEntities.Scanner.visitMethodInvocation` asked `Trees.getElement` for every call of every compiled
+  type. `JavacTrees.getElement` attributes the innermost class that holds the tree, and `Attr.attribClass` attributes
+  its superclass and its member classes with it. That attribution leaves an implicit `super();` at the head of the body
+  of a record's explicit canonical constructor, which `javac` keeps in the next round, where its own record check reads
+  it as an explicit constructor invocation. Proof: a processor of ten lines that only calls `Trees.getElement` on the
+  calls reproduces it without Champollion; its tree dump of the constructor body is `if (...) ...;` in round 1 and
+  `super();,if (...) ...;` in round 2. A record without an explicit canonical constructor (the implicit one), a
+  non-canonical constructor (`this(...)`) and a plain class are not affected. Not Cassini, not Vauban (its
+  `ConstructorTypeUses` reads annotation values only).
+- **Fix**: the scanner asks the compiler only about calls named `ok`, `accepted` or `entity`, and not at all in a type that
+  holds, nests or inherits (from the compilation) a record with an explicit canonical constructor
+  (`Elements.isCanonicalConstructor` and `getOrigin` = `EXPLICIT`): a note names the type, and the entities it hands to
+  a `Response` keep the reflective JSON-B mapping, as with a compiler that has no trees. No public API change.
+- **Verification**: `RecordConstructorCallsCompileTest`, red before the fix (the report's record, an explicit canonical
+  constructor, a nested record, a record in the resource itself), green after; the same file checks the note, the type
+  that extends one with such a record, and that another type of the compilation, and a record without an explicit
+  canonical constructor, are still read for their entities. The whole `champollion-codegen-apt` module: 204 tests green.
+- **Not verified**: the entity of a `Response` given in a type that holds such a record (the common case: a resource
+  with its DTO record nested in it) is no longer bound statically. Reading it needs the compiler to attribute the type
+  without leaving the `super();`, which the tree API does not offer. Whether a later JDK fixes the javac side is not known
+  (checked on JDK 25).
+
+---
+
 ## BUG-20261219-36 — JSON-P: the diff of two documents copies the whole pointer of a value into each of its children
 
 - **Date**: 2026-12-19
