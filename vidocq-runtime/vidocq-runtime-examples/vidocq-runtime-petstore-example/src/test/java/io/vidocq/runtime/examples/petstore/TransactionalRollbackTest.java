@@ -19,8 +19,8 @@
  */
 package io.vidocq.runtime.examples.petstore;
 
-import io.vidocq.runtime.core.VidocqBootstrap;
-import jakarta.enterprise.inject.spi.CDI;
+import io.vidocq.runtime.junit.VidocqTest;
+import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -44,64 +44,32 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  *
  * <p>{@link PetService#createThenFailForTests()} is a package-private method added to the
  * example's existing {@code @Transactional}-writing service bean purely to give this test a unit
- * of work that writes and then fails — the example otherwise has none, and this repository's
- * Vauban-generated bean registry is produced separately per Maven compilation round (main vs.
- * test), so a CDI bean declared only in {@code src/test/java} is never merged into the main
- * round's registry and is not discoverable at runtime; hence the method lives in main sources
- * instead of a new test-scope bean. It carries no JAX-RS annotation, so Cassini never exposes it
+ * of work that writes and then fails. It carries no JAX-RS annotation, so Cassini never exposes it
  * as an endpoint.
  *
- * <p>Boots the application in process, purely through CDI — no HTTP call is needed to reproduce
- * the defect. Unlike {@code vidocq-runtime-mansart-h2-example}, this module has no test that
- * forces {@code vidocq.launch.mode=dev} on the whole forked JVM (it has no dev-console snapshot
- * test), so there is nothing here for a {@code test}-mode override to protect against; the launch
- * mode is left to its normal auto-detection (a JUnit Platform launcher on the class path resolves
- * it to {@code test} anyway). See {@code TransactionalRollbackTest} in {@code
- * vidocq-runtime-mansart-h2-example} for the module where that override is actually needed.
+ * <p>{@code @VidocqTest} starts the application in the test JVM, on a free port, and injects its
+ * beans: no HTTP call is needed to reproduce the defect, and the application's {@code module-info}
+ * needs no {@code requires io.vidocq.runtime.core} (Vidocq/vidocq#1241).
  */
+@VidocqTest
 class TransactionalRollbackTest {
 
-    /**
-     * The example pins 8080 in its own {@code vidocq.properties}, which makes the build fail wherever
-     * something else already listens there -- and this test needs no HTTP at all. It therefore asks for
-     * port 0, which the system resolves as the listener binds it, so no other process can take the port
-     * first (BUG-20261114-09); a system property wins over the packaged file (ordinal 400 against 100).
-     */
-    private static final String PORT_KEY = "vidocq.chappe.listener.default.port";
+    @Inject
+    PetRepository pets;
+
+    @Inject
+    PetService service;
 
     @Test
     void aWriteInsideAFailedTransactionIsRolledBack() {
-        String previousPort = System.getProperty(PORT_KEY);
-        System.setProperty(PORT_KEY, "0");
-        VidocqBootstrap bootstrap;
-        try {
-            bootstrap = VidocqBootstrap.create().configure().start();
-        } finally {
-            restorePort(previousPort);
-        }
-        try {
-            PetRepository pets = CDI.current().select(PetRepository.class).get();
-            PetService service = CDI.current().select(PetService.class).get();
+        long before = pets.count();
+        assertThrows(IllegalStateException.class, service::createThenFailForTests,
+                "the unit of work must still throw, unwrapped, so the test proves a real "
+                        + "rollback and not a swallowed failure");
+        long after = pets.count();
 
-            long before = pets.count();
-            assertThrows(IllegalStateException.class, service::createThenFailForTests,
-                    "the unit of work must still throw, unwrapped, so the test proves a real "
-                            + "rollback and not a swallowed failure");
-            long after = pets.count();
-
-            assertEquals(before, after,
-                    "a row written just before a thrown exception must not survive the "
-                            + "transaction rollback (Vidocq/vidocq#97)");
-        } finally {
-            bootstrap.shutdown();
-        }
-    }
-
-    private static void restorePort(String previous) {
-        if (previous == null) {
-            System.clearProperty(PORT_KEY);
-        } else {
-            System.setProperty(PORT_KEY, previous);
-        }
+        assertEquals(before, after,
+                "a row written just before a thrown exception must not survive the "
+                        + "transaction rollback (Vidocq/vidocq#97)");
     }
 }

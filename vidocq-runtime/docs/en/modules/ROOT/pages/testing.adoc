@@ -49,7 +49,9 @@ imports, as xref:migration.adoc#application-parent[`vidocq-runtime-parent`] does
 ----
 
 Nothing goes into `module-info.java`: the tests run on the class path, next to the test dependencies, and an
-in-process test runs inside the application module (<<test-jvm>>).
+in-process test runs inside the application module (<<test-jvm>>). In particular, the application does not
+`requires io.vidocq.runtime.core`: a test starts Vidocq with `@VidocqTest` or `@VidocqIntegrationTest`, not by
+calling `VidocqBootstrap` itself, which only a test of the bootstrap API needs (Vidocq/vidocq#1241).
 
 [[in-process]]
 == In the test JVM: `@VidocqTest`

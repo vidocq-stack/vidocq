@@ -34,8 +34,6 @@ module io.vidocq.runtime.examples.petstore {
     requires jakarta.data;
     requires jakarta.transaction;
 
-    // Only the tests, patched into this module, boot VidocqBootstrap in-process.
-    requires io.vidocq.runtime.core;
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data;

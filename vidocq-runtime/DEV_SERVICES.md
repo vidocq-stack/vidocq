@@ -458,9 +458,9 @@ needs, both `test` scope:
 annotation needed in your tests) that starts the providers found on the test class path **once**,
 before any test class runs, and stops them once the whole test run is over — one set of
 containers for the whole suite. It injects each provider's coordinates as system properties
-(`vidocq.pool.url`, `.username`, `.password`, …) before the first test runs, so any
-`VidocqBootstrap.create().configure().start()` in any test sees them, and any test that only
-needs the database can query it with plain `java.sql`, without booting Vidocq at all.
+(`vidocq.pool.url`, `.username`, `.password`, …) before the first test runs, so the application
+a `@VidocqTest` starts sees them, and any test that only needs the database can query it with
+plain `java.sql`, without booting Vidocq at all.
 
 Opt out with the same key as everywhere else, `vidocq.dev.devServices=false` — a `-D` on the
 Surefire command line, or in your project's own files, since it is a tuning key; the explicit

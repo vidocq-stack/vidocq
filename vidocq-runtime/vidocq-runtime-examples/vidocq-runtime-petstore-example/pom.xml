@@ -22,6 +22,9 @@
     -->
     <properties>
         <vidocq.mainModule>io.vidocq.runtime.examples.petstore</vidocq.mainModule>
+        <!-- As vidocq-runtime-parent sets it: the tests on the class path, the libraries on the module path that
+             vidocq:test-path adds to argLine; @VidocqTest starts the application in its own layer. -->
+        <surefire.useModulePath>false</surefire.useModulePath>
     </properties>
 
     <dependencies>
@@ -123,6 +126,11 @@
         </dependency>
 
         <dependency>
+            <groupId>io.vidocq.runtime</groupId>
+            <artifactId>vidocq-runtime-junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
@@ -202,6 +210,15 @@
                         <id>generate</id>
                         <goals>
                             <goal>generate</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <!-- As vidocq-runtime-parent binds it: freezes the build compatible extensions over the
+                             test deployment, for the in-process @VidocqTest. -->
+                        <id>vidocq-generate-tests</id>
+                        <phase>process-test-classes</phase>
+                        <goals>
+                            <goal>generate-tests</goal>
                         </goals>
                     </execution>
                 </executions>
