@@ -162,20 +162,14 @@ class ModuleRequirementsCollectorTest {
 
     /** A {@code requires static} of the catalog is collected as a static requirement, never as a plain {@code requires}. */
     @Test
-    void catalogRequiresStaticIsNotReportedAsAPlainRequires(@TempDir Path empty) {
+    void dataMansartDemandsNoJavaCompiler(@TempDir Path empty) {
         Artifact mansartData = artifact("io.vidocq.runtime.extensions.jakartaee.web",
                 "vidocq-runtime-mansart-data-extension", empty);
 
         Set<Requirement> collected = ModuleRequirementsCollector.collect(Set.of(mansartData), new SystemStreamLog());
 
-        assertTrue(collected.stream()
-                        .noneMatch(r -> "java.compiler".equals(r.name())
-                                && r.kind() == Requirement.Kind.REQUIRES),
-                "data-mansart declares java.compiler as requires static, which must not become a plain requires");
-        assertTrue(collected.stream()
-                        .anyMatch(r -> "java.compiler".equals(r.name())
-                                && r.kind() == Requirement.Kind.REQUIRES_STATIC),
-                "it must be collected as a static requirement instead");
+        assertTrue(collected.stream().noneMatch(r -> "java.compiler".equals(r.name())),
+                "generated repositories carry @Generated as a comment (Vidocq/vidocq#1241): " + collected);
     }
 
     @Test

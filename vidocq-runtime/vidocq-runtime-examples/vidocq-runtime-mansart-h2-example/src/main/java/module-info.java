@@ -22,9 +22,6 @@
  */
 module io.vidocq.runtime.examples.mansart {
     requires java.logging;
-    // APT-generated _Product / Product_ / ProductRepositoryImpl import @Generated.
-    // SOURCE-retention, only needed at compile time.
-    requires static java.compiler;
     requires jakarta.cdi;
     requires jakarta.inject;
     requires jakarta.ws.rs;

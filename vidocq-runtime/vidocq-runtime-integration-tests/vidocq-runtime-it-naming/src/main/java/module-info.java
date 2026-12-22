@@ -21,8 +21,6 @@
  * vidocq#297: an application that reaches its {@code "audit"} pool through {@code java:comp/env/jdbc/audit}.
  */
 module io.vidocq.runtime.it.naming {
-    // The generated repository implementation imports @Generated, a source-retention annotation.
-    requires static java.compiler;
     requires java.naming;
     requires java.sql;
     requires jakarta.cdi;

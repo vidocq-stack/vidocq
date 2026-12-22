@@ -104,7 +104,7 @@ final class ComponentsWriter {
                 w.println("package " + pkg + ";");
                 w.println();
             }
-            w.println("@javax.annotation.processing.Generated(\"io.vidocq.mansart.data.processor.MansartProcessor\")");
+            w.println(GeneratedMarker.LINE);
             w.println("public final class " + simple + " implements " + SERVICE + " {");
             w.println();
             w.println("    public " + simple + "() {");

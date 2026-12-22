@@ -569,8 +569,8 @@ public final class KnownExtensions {
     /**
      * The modules {@code id} needs its consumer to declare as {@code requires static}: needed to
      * compile against the extension's generated sources, absent at run time. Empty for an id outside
-     * the catalog. Two ids use the key today ({@code rest-cassini} and {@code data-mansart}, both
-     * {@code java.compiler}, for the {@code @Generated} annotation).
+     * the catalog. No id of the catalog uses the key today: the generated sources of Vidocq's processors
+     * carry {@code @Generated} as a comment, so they need no {@code java.compiler} (Vidocq/vidocq#1241).
      */
     public static List<String> moduleRequiresStatic(String id) {
         return byId(id).map(e -> csv(property(e.id(), "module-info.requires.static"))).orElse(List.of());

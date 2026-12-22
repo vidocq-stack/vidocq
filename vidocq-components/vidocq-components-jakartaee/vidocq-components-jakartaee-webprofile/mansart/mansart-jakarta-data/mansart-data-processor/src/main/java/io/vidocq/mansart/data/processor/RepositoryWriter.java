@@ -203,7 +203,6 @@ final class RepositoryWriter {
             w.println("import io.vidocq.mansart.data.core.RepositoryRuntime;");
             w.println("import jakarta.inject.Inject;");
             w.println("import jakarta.inject.Singleton;");
-            w.println("import javax.annotation.processing.Generated;");
             w.println("import java.util.List;");
             w.println("import java.util.Optional;");
             // Conditional import for @Transactional when needed
@@ -224,7 +223,7 @@ final class RepositoryWriter {
             w.println(" * avoiding the normal-scope client-proxy validation pass.");
             w.println(" * <p>The repository is stateless — every call forwards to {@link RepositoryRuntime}.");
             w.println(" */");
-            w.println("@Generated(\"io.vidocq.mansart.data.processor.MansartProcessor\")");
+            w.println(GeneratedMarker.LINE);
             w.println("@Singleton");
             if (classTransactional) {
                 emitTransactionalAnnotation(w, repo, "");

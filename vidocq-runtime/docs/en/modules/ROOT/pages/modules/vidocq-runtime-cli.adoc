@@ -729,9 +729,9 @@ A block that lists `vidocq-runtime-core-codegen` itself, as in a pom without the
 
 In `module-info.java`, `add` declares `requires` on the extension's module, which re-exports most
 extension APIs (MicroProfile Health through `health-knock`, Fault Tolerance through
-`fault-tolerance-heisenberg`, …). `rest-cassini` also needs Jakarta REST, JSON-B, CDI and the Cassini
-API, `requires static java.compiler` for its generated adapters, and `opens` the application
-package its resources live in; `data-mansart` needs the same `requires static` and `opens`. Each
+`fault-tolerance-heisenberg`, …). `rest-cassini` also needs Jakarta REST, JSON-B and CDI, and
+`opens` the application package its resources live in; `data-mansart` needs the same `opens`. No
+extension asks for `java.compiler`: generated sources carry `@Generated` as a comment. Each
 added line ends with `// vidocq:<id>`, which is what `remove` takes back — never a line written by
 hand, except a `requires` of the removed extension's own module, which no longer resolves.
 `vidocq create -x` writes the same directives.
@@ -754,7 +754,6 @@ description = Jakarta REST (JAX-RS) endpoints
 # The APT bundle that goes on the annotationProcessorPaths, with the extension's groupId and version
 codegen = vidocq-runtime-cassini-rest-extension-codegen
 # What the application's module-info.java needs besides `requires` of the extension's module
-module-info.requires.static = java.compiler
 module-info.requires = jakarta.cdi, jakarta.inject, jakarta.ws.rs, jakarta.json.bind
 # Opens the application package, once it holds a class
 module-info.opens-application-package = true

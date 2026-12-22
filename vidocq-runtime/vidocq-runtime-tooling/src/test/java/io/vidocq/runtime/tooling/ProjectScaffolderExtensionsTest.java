@@ -135,8 +135,8 @@ class ProjectScaffolderExtensionsTest {
                 "REST resources need jakarta.ws.rs, module-info was:\n" + moduleInfo);
         assertFalse(moduleInfo.contains("requires io.vidocq.cassini.api;"),
                 "the Cassini extension re-exports its API (Vidocq/vidocq#1241), module-info was:\n" + moduleInfo);
-        assertTrue(moduleInfo.contains("requires static java.compiler;"),
-                "APT-generated adapters import @Generated");
+        assertFalse(moduleInfo.contains("java.compiler"),
+                "generated code carries @Generated as a comment (Vidocq/vidocq#1241), module-info was:\n" + moduleInfo);
         assertTrue(moduleInfo.contains("opens com.acme.demo;"),
                 "JAX-RS and JSON-B reflect on resource classes");
     }

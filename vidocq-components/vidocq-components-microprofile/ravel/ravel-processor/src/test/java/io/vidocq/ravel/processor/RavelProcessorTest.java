@@ -194,6 +194,24 @@ class RavelProcessorTest {
         }
     }
 
+    @Test
+    void theGeneratedSourcesNeedNoJavaCompilerModule(@TempDir Path dir) throws Exception {
+        try (var _ = compile(dir, SETTINGS, TYPES, MONEY, CONSUMER)) {
+            var sources = new ArrayList<String>();
+            try (var walk = Files.walk(dir.resolve("out"))) {
+                for (Path file : walk.filter(p -> p.toString().endsWith(".java")).toList()) {
+                    sources.add(Files.readString(file, StandardCharsets.UTF_8));
+                }
+            }
+            assertEquals(2, sources.size(), "the factory of Settings and the converters");
+            for (String source : sources) {
+                assertFalse(source.contains("javax.annotation.processing"), source);
+                assertTrue(source.contains("// @Generated(\"io.vidocq.ravel.processor.RavelProcessor\")"
+                        + " commented to avoid require in module: the annotation lives in java.compiler"), source);
+            }
+        }
+    }
+
     // ---- harness ----
 
     private static Config config(Map<String, String> values) {

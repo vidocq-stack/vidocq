@@ -242,9 +242,6 @@ so it builds with the ecosystem's Maven version and `vidocq doctor` finds it.
 [source,java]
 ----
 module com.acme.todo {
-    // APT-generated $$CassiniAdapter classes import @Generated (SOURCE retention).
-    requires static java.compiler;
-
     requires jakarta.cdi;
     requires jakarta.inject;
     requires jakarta.ws.rs;

@@ -143,7 +143,6 @@ In a project that has the BOM, the runtime and its plugin (xref:{page-component-
 [source,java]
 ----
 module com.acme.shop {
-    requires static java.compiler;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;

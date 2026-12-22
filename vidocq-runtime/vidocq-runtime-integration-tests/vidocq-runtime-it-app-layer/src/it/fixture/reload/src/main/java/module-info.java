@@ -18,8 +18,6 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 module acme.reload {
-    // What Cassini's processor generates imports @Generated.
-    requires static java.compiler;
     requires jakarta.cdi;
     requires jakarta.inject;
     requires jakarta.ws.rs;

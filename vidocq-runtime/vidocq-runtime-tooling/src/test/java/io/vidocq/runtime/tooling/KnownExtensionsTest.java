@@ -408,13 +408,24 @@ class KnownExtensionsTest {
     }
 
     @Test
+    void noExtensionAsksForJavaCompiler() {
+        // Generated code carries @Generated as a comment (Vidocq/vidocq#1241): an application reads no java.compiler.
+        for (RegistryEntry entry : KnownExtensions.catalog()) {
+            assertTrue(KnownExtensions.moduleRequiresStatic(entry.id()).isEmpty(), entry.id());
+            assertFalse(KnownExtensions.moduleDirectives(entry.id(), "com.acme.app").stream()
+                    .anyMatch(d -> d.contains("java.compiler")), entry.id());
+        }
+    }
+
+    @Test
     void cassiniRestNeedsWhatItsResourcesUseAndOpensTheApplicationPackage() {
         List<String> directives = KnownExtensions.moduleDirectives("rest-cassini", "com.acme.todo");
 
-        assertTrue(directives.containsAll(List.of("requires static java.compiler", "requires jakarta.ws.rs",
-                "requires jakarta.json.bind",
+        assertTrue(directives.containsAll(List.of("requires jakarta.ws.rs", "requires jakarta.json.bind",
                 "requires io.vidocq.runtime.extensions.jakartaee.core.cassini", "opens com.acme.todo")));
         // The extension re-exports it with requires transitive (Vidocq/vidocq#1241).
+        // Generated code carries @Generated as a comment (Vidocq/vidocq#1241).
+        assertFalse(directives.stream().anyMatch(d -> d.contains("java.compiler")), directives::toString);
         assertFalse(directives.contains("requires io.vidocq.cassini.api"));
         assertFalse(KnownExtensions.moduleDirectives("rest-cassini", null).stream().anyMatch(d -> d.startsWith("opens")),
                 "no package to open, no opens");

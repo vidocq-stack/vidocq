@@ -80,9 +80,8 @@ final class MansartMetamodelWriter {
             w.println("import java.lang.invoke.MethodHandles;");
             w.println("import java.util.List;");
             w.println("import java.util.Optional;");
-            w.println("import javax.annotation.processing.Generated;");
             w.println();
-            w.println("@Generated(\"io.vidocq.mansart.data.processor.MansartProcessor\")");
+            w.println(GeneratedMarker.LINE);
             w.println("public final class " + className + " {");
             w.println();
             w.println("    private " + className + "() {}");

@@ -6,7 +6,7 @@ Common recipes for `mansart-jakarta-data`, `mansart-transactions`, and `mansart-
 
 == Jakarta Data repositories
 
-NOTE: A named-module application not created by `vidocq create` needs `requires static java.compiler;` in its `module-info.java`: `javac` resolves `@javax.annotation.processing.Generated` on the generated sources (`vidocq create` already writes it).
+NOTE: The generated sources carry `@Generated` as a comment, not as the `javax.annotation.processing.Generated` annotation: a named-module application does not need `requires static java.compiler;`.
 
 === `BasicRepository<T, K>` and `CrudRepository<T, K>`
 

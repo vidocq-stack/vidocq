@@ -24,8 +24,6 @@
  */
 module io.vidocq.runtime.examples.petstore {
     requires java.logging;
-    // APT-generated _Pet / Pet_ / PetRepositoryImpl import @Generated (SOURCE retention).
-    requires static java.compiler;
     requires jakarta.cdi;
     requires jakarta.inject;
     requires jakarta.ws.rs;
