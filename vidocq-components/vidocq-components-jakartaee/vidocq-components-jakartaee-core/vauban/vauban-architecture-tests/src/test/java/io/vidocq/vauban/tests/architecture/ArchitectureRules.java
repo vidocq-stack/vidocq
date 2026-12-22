@@ -299,6 +299,14 @@ final class ArchitectureRules {
 
         add(
                 all,
+                "what a generated $$Intercepted subclass hands the container on each call: the method's $$super$"
+                        + " bridge, which the subclass looks up once in its class initializer, is the"
+                        + " InvocationContext.getMethod() of the CDI Interceptors API; the type is Vauban's API so"
+                        + " that the bean's module never reads the container (Vidocq/vidocq#1175)",
+                "api.InterceptionDriver");
+
+        add(
+                all,
                 "the reflective tier that instantiates, injects and invokes when no generated _VaubanComponents"
                         + " provider covers a type (the class path, a producer only known at run time), logged at"
                         + " boot, and what codegenCoverage() reports as REFLECTION",

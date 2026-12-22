@@ -51,8 +51,8 @@ import java.lang.constant.MethodTypeDesc;
 @SuppressWarnings("java:S3776") // CDI container logic has inherent complexity
 public final class InterceptedEmitter {
 
-    private static final ClassDesc CD_InterceptorManager =
-            ClassDesc.of("io.vidocq.vauban.core.interceptor.InterceptorManager");
+    /** What the subclass calls, a type of Vauban's API: the bean's module never reads the container (vidocq#1175). */
+    private static final ClassDesc CD_InterceptorManager = ClassDesc.of("io.vidocq.vauban.api.InterceptionDriver");
     private static final ClassDesc CD_Vetoed = ClassDesc.of("jakarta.enterprise.inject.Vetoed");
     private static final ClassDesc CD_Set = ClassDesc.of("java.util.Set");
     private static final ClassDesc CD_Object = ConstantDescs.CD_Object;
@@ -67,7 +67,7 @@ public final class InterceptedEmitter {
     private static final ClassDesc CD_MethodHandles = ClassDesc.of("java.lang.invoke.MethodHandles");
     private static final ClassDesc CD_MethodHandlesLookup = ClassDesc.of("java.lang.invoke.MethodHandles$Lookup");
     private static final ClassDesc CD_TargetInvoker =
-            ClassDesc.of("io.vidocq.vauban.core.interceptor.VaubanInvocationContext$TargetInvoker");
+            ClassDesc.of("io.vidocq.vauban.api.InterceptionDriver$TargetInvoker");
 
     // Naming authority is the shared IR (InterceptedShape) — aliased here for brevity
     private static final String FIELD_MANAGER = InterceptedShape.FIELD_MANAGER;
@@ -176,7 +176,7 @@ public final class InterceptedEmitter {
                         });
             }
 
-            // Setter: public void $$init(InterceptorManager, Set<DotName>, Set<DotName>, CreationalContext)
+            // Setter: public void $$init(InterceptionDriver, Set<DotName>, Set<DotName>, CreationalContext)
             clb.withMethodBody(
                     InterceptedShape.INIT_METHOD,
                     MethodTypeDesc.of(ConstantDescs.CD_void,
@@ -340,7 +340,8 @@ public final class InterceptedEmitter {
 
                     // Object[] args: the shared empty array for a method without parameters
                     if (paramCDs.length == 0) {
-                        cob.getstatic(CD_InterceptorManager, "NO_ARGUMENTS", CD_Object.arrayType());
+                        cob.invokestatic(CD_InterceptorManager, "noArguments",
+                                MethodTypeDesc.of(CD_Object.arrayType()), true);
                     } else {
                         cob.loadConstant(paramCDs.length);
                         cob.anewarray(CD_Object);
@@ -367,7 +368,7 @@ public final class InterceptedEmitter {
                                     DirectMethodHandleDesc.Kind.STATIC,
                                     subclassCD, tiName, MTD_TARGET_INVOKER),
                             MTD_TARGET_INVOKER));
-                    cob.invokevirtual(CD_InterceptorManager, "intercept",
+                    cob.invokeinterface(CD_InterceptorManager, "intercept",
                             MethodTypeDesc.of(CD_Object, CD_List.arrayType(), ConstantDescs.CD_int, CD_Set,
                                     CD_Method, CD_Object, CD_CreationalContext, CD_Object.arrayType(),
                                     CD_TargetInvoker));

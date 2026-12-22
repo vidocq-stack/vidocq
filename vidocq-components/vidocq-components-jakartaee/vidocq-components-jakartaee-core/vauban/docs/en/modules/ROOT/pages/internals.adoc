@@ -175,6 +175,11 @@ routes the call through a small generic `sneaky` helper, and the constructors of
 the container as thrown, unwrapped, which is what `VaubanComponentProvider#invoke` promises. The
 Class-File path needs nothing of the kind: bytecode has no checked exceptions (vauban#145).
 
+[#intercepted-reads-api]
+=== What the intercepted subclass reads
+
+`MyBean$$Intercepted` sits in the bean's module and names one type of Vauban, `io.vidocq.vauban.api.InterceptionDriver`, which the container's interceptor manager implements: the container hands it to the instance through `$$init`, and each override calls its `intercept` method with the `$$ti$` glue as an `InterceptionDriver.TargetInvoker`. The bean's module therefore reads `io.vidocq.vauban.api`, which it reads already for its `_VaubanComponents`, and never `io.vidocq.vauban.core`: an application with intercepted beans does not require the container's implementation (Vidocq/vidocq#1175). The three generators, the processor's source, the subclass `vauban:generate` writes and the one the container generates at run time, name the same type.
+
 [#intercepted-methods]
 === Which methods the intercepted subclass covers
 

@@ -24,12 +24,16 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
+import java.lang.classfile.constantpool.PoolEntry;
+import java.lang.classfile.constantpool.Utf8Entry;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** What the intercepted subclass emitted as bytecode declares for the containers that meet it. */
-@DisplayName("InterceptedEmitter — @Vetoed, like the source subclass")
+@DisplayName("InterceptedEmitter — what the emitted subclass declares, like the source subclass")
 class InterceptedEmitterContractTest {
 
     @Test
@@ -43,5 +47,28 @@ class InterceptedEmitterContractTest {
         var annotations = model.findAttribute(Attributes.runtimeVisibleAnnotations()).orElseThrow().annotations();
         assertEquals(List.of("Ljakarta/enterprise/inject/Vetoed;"),
                 annotations.stream().map(annotation -> annotation.className().stringValue()).toList());
+    }
+
+    /**
+     * The emitted subclass is defined in the bean's module, which reads Vauban's API and not the container: it names
+     * {@code io.vidocq.vauban.api.InterceptionDriver}, never a type of {@code io.vidocq.vauban.core} (Vidocq/vidocq#1175).
+     */
+    @Test
+    @DisplayName("the emitted subclass names Vauban's API, and no type of the container")
+    void namesTheApiAlone() {
+        var shape = new InterceptedShape("com.example.MyService", List.of(new CtorShape(List.of())),
+                List.of(new MethodShape("run", TypeRef.ofVoid(), List.of()),
+                        new MethodShape("greet", TypeRef.ofReference("java.lang.String"),
+                                List.of(TypeRef.ofReference("java.lang.String")))));
+
+        List<String> pool = new ArrayList<>();
+        for (PoolEntry entry : ClassFile.of().parse(InterceptedEmitter.emit(shape)).constantPool()) {
+            if (entry instanceof Utf8Entry utf) {
+                pool.add(utf.stringValue());
+            }
+        }
+
+        assertTrue(pool.stream().anyMatch(s -> s.contains("io/vidocq/vauban/api/InterceptionDriver")), pool::toString);
+        assertEquals(List.of(), pool.stream().filter(s -> s.contains("io/vidocq/vauban/core/")).toList());
     }
 }

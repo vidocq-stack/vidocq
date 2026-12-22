@@ -19,6 +19,7 @@
  */
 package io.vidocq.vauban.core.interceptor;
 
+import io.vidocq.vauban.api.InterceptionDriver;
 import io.vidocq.vauban.core.annotation.AnnotationInstances;
 import io.vidocq.vauban.core.bean.model.EnhancedBindings;
 import io.vidocq.vauban.core.bean.model.InterceptorDescriptor;
@@ -40,7 +41,7 @@ import java.util.function.Predicate;
  * Manages interceptor resolution and instance lifecycle.
  */
 @SuppressWarnings({"java:S100", "java:S3776"}) // $$ methods are CDI container conventions for generated code
-public final class InterceptorManager {
+public final class InterceptorManager implements InterceptionDriver {
 
     private static final String INTERCEPTED_SUFFIX = InterceptedShape.SUBCLASS_SUFFIX;
 
@@ -613,25 +614,24 @@ public final class InterceptorManager {
         return chain;
     }
 
-    /** The argument array a generated override passes for a method without parameters: shared, never written. */
-    public static final Object[] NO_ARGUMENTS = new Object[0];
-
     /**
      * One call of an intercepted method, what a generated {@code $$Intercepted} override hands over (vauban#227): the
      * chain {@link #chainFor} keeps, then the target directly when no interceptor applies, else an invocation context
      * that runs the chain. The context takes {@code args} as it is — the override built that array for this call
      * alone — instead of copying it.
      *
-     * @param args          the call's arguments, boxed; {@link #NO_ARGUMENTS} for a method without parameters
+     * @param args          the call's arguments, boxed; {@link InterceptionDriver#noArguments()} for a method without
+     *                      parameters
      * @param targetInvoker the subclass's {@code $$ti$} glue, which calls the {@code $$super$} bridge
      */
     // S112 — CDI spec: what the target or an interceptor throws propagates as is.
     // S107 — the generated override passes its own state on every call; a parameter object would allocate per call.
-    @SuppressWarnings({"java:S112", "java:S107"})
-    public Object intercept(List<?>[] chains, int index, Set<DotName> classBindings, java.lang.reflect.Method method,
-            Object target, CreationalContext<?> ctx, Object[] args,
-            VaubanInvocationContext.TargetInvoker targetInvoker) throws Exception {
-        var chain = chainFor(chains, index, classBindings, method, target, ctx);
+    // unchecked — the subclass passes the bindings $$init received, the Set<DotName> this manager gave it.
+    @Override
+    @SuppressWarnings({"java:S112", "java:S107", "unchecked"})
+    public Object intercept(List<?>[] chains, int index, Set<?> classBindings, java.lang.reflect.Method method,
+            Object target, CreationalContext<?> ctx, Object[] args, TargetInvoker targetInvoker) throws Exception {
+        var chain = chainFor(chains, index, (Set<DotName>) classBindings, method, target, ctx);
         if (chain.isEmpty()) {
             return targetInvoker.invoke(target, args);
         }

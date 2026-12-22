@@ -958,9 +958,9 @@ final class InterceptorBeanWrapper {
     private final Map<Class<?>, java.lang.invoke.MethodHandle> initHandles =
             new java.util.concurrent.ConcurrentHashMap<>();
 
-    /** {@code void $$init(InterceptorManager, Set, Set, CreationalContext)}. */
+    /** {@code void $$init(InterceptionDriver, Set, Set, CreationalContext)}. */
     private static final java.lang.invoke.MethodType INIT_TYPE = java.lang.invoke.MethodType.methodType(
-            void.class, InterceptorManager.class, Set.class, Set.class, CreationalContext.class);
+            void.class, io.vidocq.vauban.api.InterceptionDriver.class, Set.class, Set.class, CreationalContext.class);
 
     /**
      * Instantiates a managed class — an intercepted {@code $$Intercepted} subclass OR an

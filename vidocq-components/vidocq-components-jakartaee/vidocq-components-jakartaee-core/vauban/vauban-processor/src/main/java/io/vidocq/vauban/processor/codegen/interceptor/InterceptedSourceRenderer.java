@@ -58,9 +58,10 @@ import java.util.List;
  */
 public final class InterceptedSourceRenderer {
 
-    private static final String IM = "io.vidocq.vauban.core.interceptor.InterceptorManager";
+    /** What the subclass calls, a type of Vauban's API: the bean's module never reads the container (vidocq#1175). */
+    private static final String IM = "io.vidocq.vauban.api.InterceptionDriver";
     /** The argument array of a method without parameters, shared: the container never writes into it. */
-    private static final String NO_ARGUMENTS = IM + ".NO_ARGUMENTS";
+    private static final String NO_ARGUMENTS = IM + ".noArguments()";
     private static final String CREATIONAL = "jakarta.enterprise.context.spi.CreationalContext";
     private static final String PUBLIC_MEMBER = "    public ";
     private static final String PRIVATE_MEMBER = "    private ";

@@ -19,6 +19,7 @@
  */
 package io.vidocq.vauban.core.interceptor;
 
+import io.vidocq.vauban.api.InterceptionDriver.TargetInvoker;
 import jakarta.interceptor.InvocationContext;
 
 import java.lang.reflect.Constructor;
@@ -52,15 +53,6 @@ public final class VaubanInvocationContext implements InvocationContext {
     // mutable shared state between threads - a typical @Asynchronous situation where
     // a virtual thread executes {@code ctx.proceed()} after the initial thread
     // has returned (and would have reset a shared counter to -1).
-
-    /**
-     * Functional interface for the final target invocation (to support super calls).
-     */
-    @FunctionalInterface
-    public interface TargetInvoker {
-        @SuppressWarnings("java:S112") // CDI spec: container exceptions propagate as RuntimeException
-        Object invoke(Object target, Object[] params) throws Exception;
-    }
 
     public VaubanInvocationContext(Object target, Method method, Object[] parameters,
                                    List<InterceptorInvocation> chain) {
