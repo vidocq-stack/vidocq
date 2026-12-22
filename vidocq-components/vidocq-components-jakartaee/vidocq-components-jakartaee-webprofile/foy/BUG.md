@@ -3968,3 +3968,20 @@ Statuses: `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   does `metadata-complete`. `WebAppDescriptor.version()` is now `null` when no version is declared (it
   was `"6.0"`), so an application without web.xml or without a version keeps the container version
   6.1. The harness override is removed, so the TCK guards the product path.
+
+## BUG-20261222-51 — An IDE build of one class dropped the other components and the class index entries
+
+- **Date**: 2026-12-22
+- **Status**: FIXED (fix/processor-incremental-aggregates)
+- **Severity**: medium (Eclipse and VS Code: the servlets, filters and listeners of the unchanged sources were found at
+  run time only, and `@HandlesTypes` lost the unchanged classes)
+- **Symptom**: an incremental build of the IDE rewrote `META-INF/services/io.vidocq.foy.spi.gen.WebComponent` and
+  `META-INF/foy/class-index.list` with the classes of the recompiled sources only.
+- **Minimal repro**: `IncrementalBuildTest.aBuildOfOneClassKeepsTheOthers` (compile two servlets and a plain class,
+  then one servlet again over the same output: one component and one indexed class were left).
+- **Cause**: `FoyWebComponentProcessor` and `ClassIndexWriter` wrote both files from the root elements of this
+  compilation.
+- **Fix**: both files merge their previous content. A companion stays while it and its class still resolve; a class of
+  the previous index that this compilation did not see is indexed again from its class file, while it exists.
+  `IncrementalBuildTest.aRemovedClassLeavesBothFiles` covers a removed source. Maven deletes the files before a
+  compilation, so a full build writes the same files as before.

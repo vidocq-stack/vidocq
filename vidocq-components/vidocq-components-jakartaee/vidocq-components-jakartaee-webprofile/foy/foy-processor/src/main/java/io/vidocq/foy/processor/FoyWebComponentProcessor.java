@@ -20,6 +20,7 @@
 package io.vidocq.foy.processor;
 
 import javax.annotation.processing.AbstractProcessor;
+import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedAnnotationTypes;
 import javax.lang.model.SourceVersion;
@@ -33,6 +34,7 @@ import java.io.IOException;
 import java.io.Writer;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -134,9 +136,34 @@ public final class FoyWebComponentProcessor extends AbstractProcessor {
         }
     }
 
+    /**
+     * The lines {@code resource} held in the class output before this compilation, blanks and comments left out. An IDE
+     * compiles the changed sources only, over the output of its previous build (BUG-20261222-51): what this
+     * compilation writes must keep the entries of the classes it did not see. Under Maven the file is gone first.
+     */
+    static List<String> previousLines(ProcessingEnvironment env, String resource) {
+        try {
+            return env.getFiler().getResource(StandardLocation.CLASS_OUTPUT, "", resource).getCharContent(true)
+                    .toString().lines().map(String::strip).filter(l -> !l.isEmpty() && !l.startsWith("#")).toList();
+        } catch (IOException | IllegalArgumentException _) {
+            // a first build: nothing written before
+            return List.of();
+        }
+    }
+
+    /**
+     * The type of a binary name, or {@code null} when the class is gone: a nested type as {@code Outer.Inner}, a
+     * top-level class whose name holds a {@code $} (a generated {@code X$$CassiniAdapter}) as it is.
+     */
+    static TypeElement typeOf(ProcessingEnvironment env, String binaryName) {
+        TypeElement type = env.getElementUtils().getTypeElement(binaryName);
+        return type != null ? type : env.getElementUtils().getTypeElement(binaryName.replace('$', '.'));
+    }
+
     private void finish() {
         if (classIndex != null) {
             try {
+                classIndex.keepPrevious(visited);
                 classIndex.write();
             } catch (IOException e) {
                 processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR,
@@ -144,24 +171,40 @@ public final class FoyWebComponentProcessor extends AbstractProcessor {
             }
         }
         writeMarker();
-        if (generated.isEmpty()) {
+        writeServices();
+        if (anyOrigin != null && !processingEnv.getElementUtils().getModuleOf(anyOrigin).isUnnamed()) {
+            processingEnv.getMessager().printMessage(Diagnostic.Kind.NOTE,
+                    "foy: add to module-info: provides " + SERVICE + " with " + String.join(", ", generated) + ";");
+        }
+    }
+
+    /** A companion of a class this compilation did not see stays while the class and the companion are there. */
+    private boolean stillGenerated(String companion) {
+        String suffix = ClassIndexWriter.COMPANION_SUFFIX;
+        String owner = companion.endsWith(suffix) ? companion.substring(0, companion.length() - suffix.length()) : "";
+        return !owner.isEmpty() && !visited.contains(owner)
+                && typeOf(processingEnv, companion) != null && typeOf(processingEnv, owner) != null;
+    }
+
+    private void writeServices() {
+        String services = "META-INF/services/" + SERVICE;
+        List<String> previous = previousLines(processingEnv, services);
+        Set<String> listed = new LinkedHashSet<>(generated);
+        previous.stream().filter(this::stillGenerated).forEach(listed::add);
+        if (listed.isEmpty() && previous.isEmpty()) {
             return;
         }
         try {
-            FileObject f = processingEnv.getFiler()
-                    .createResource(StandardLocation.CLASS_OUTPUT, "", "META-INF/services/" + SERVICE, anyOrigin);
+            Element[] origins = anyOrigin != null ? new Element[] {anyOrigin} : new Element[0];
+            FileObject f = processingEnv.getFiler().createResource(StandardLocation.CLASS_OUTPUT, "", services, origins);
             try (Writer w = f.openWriter()) {
-                for (String g : generated) {
+                for (String g : listed) {
                     w.write(g + "\n");
                 }
             }
         } catch (IOException e) {
             processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR,
                     "foy: cannot write the services file: " + e);
-        }
-        if (anyOrigin != null && !processingEnv.getElementUtils().getModuleOf(anyOrigin).isUnnamed()) {
-            processingEnv.getMessager().printMessage(Diagnostic.Kind.NOTE,
-                    "foy: add to module-info: provides " + SERVICE + " with " + String.join(", ", generated) + ";");
         }
     }
 }

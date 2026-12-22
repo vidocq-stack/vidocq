@@ -51,6 +51,19 @@ final class CompileHarness {
      */
     static Result compile(Path out, Map<String, String> sources, javax.annotation.processing.Processor... others)
             throws Exception {
+        return compile(out, sources, List.of(), others);
+    }
+
+    /**
+     * Compiles {@code changed} alone over the output of an earlier {@link #compile}, with that output on the class path:
+     * the incremental build of an IDE.
+     */
+    static Result compileAgain(Path out, Map<String, String> changed) throws Exception {
+        return compile(out, changed, List.of(out.resolve("classes").toFile()));
+    }
+
+    private static Result compile(Path out, Map<String, String> sources, List<File> before,
+            javax.annotation.processing.Processor... others) throws Exception {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         var diags = new DiagnosticCollector<JavaFileObject>();
         Path src = Files.createDirectories(out.resolve("src"));
@@ -66,7 +79,9 @@ final class CompileHarness {
         try (StandardJavaFileManager fm = compiler.getStandardFileManager(diags, Locale.ROOT, null)) {
             fm.setLocation(StandardLocation.CLASS_OUTPUT, List.of(classes.toFile()));
             fm.setLocation(StandardLocation.SOURCE_OUTPUT, List.of(generated.toFile()));
-            fm.setLocation(StandardLocation.CLASS_PATH, testClasspath());
+            List<File> classPath = new ArrayList<>(before);
+            classPath.addAll(testClasspath());
+            fm.setLocation(StandardLocation.CLASS_PATH, classPath);
             var task = compiler.getTask(null, fm, diags, List.of("-proc:full"), null,
                     fm.getJavaFileObjectsFromFiles(files));
             var processors = new ArrayList<javax.annotation.processing.Processor>();

@@ -264,7 +264,7 @@ public final class ProtobufStaticProcessor extends AbstractProcessor {
     }
 
     private void writeServiceFile(Filer filer) throws IOException {
-        // Read the existing one if there is one (incremental compile).
+        // Read the existing one if there is one (incremental compile), keeping the providers that still exist.
         Set<String> all = new LinkedHashSet<>(providers);
         try {
             FileObject existing = filer.getResource(StandardLocation.CLASS_OUTPUT, "", SERVICE_FILE);
@@ -273,7 +273,12 @@ public final class ProtobufStaticProcessor extends AbstractProcessor {
                 String line;
                 while ((line = r.readLine()) != null) {
                     line = line.trim();
-                    if (!line.isEmpty() && !line.startsWith("#")) all.add(line);
+                    // An IDE deletes the provider of a removed record: listing it would break ServiceLoader
+                    // (BUG-20261222-52).
+                    if (!line.isEmpty() && !line.startsWith("#")
+                            && processingEnv.getElementUtils().getTypeElement(line) != null) {
+                        all.add(line);
+                    }
                 }
             }
         } catch (IOException _) {

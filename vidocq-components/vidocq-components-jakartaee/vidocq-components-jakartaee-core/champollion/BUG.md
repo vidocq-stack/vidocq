@@ -3147,3 +3147,19 @@ when it has none.
   modules. `ArchitectureRulesSelfTest`: the rule catches a fixture with a block and one with a `synchronized` method,
   and keeps one that uses a `ReentrantLock`. `JsonbInstancesTest.aSourceIsAskedWhetherItServesWithoutTheLockOfTheSources`
   now also stops on `WAITING`, the state of a thread that waits for a `java.util.concurrent` lock.
+
+## BUG-20261222-52 — An IDE build kept the parser provider of a removed record in the services file
+
+- **Date**: 2026-12-22
+- **Status**: FIXED (fix/processor-incremental-aggregates)
+- **Severity**: low (Eclipse and VS Code, after removing a `@ProtobufStatic` record)
+- **Symptom**: `ProtobufStaticProcessor` merges the previous `META-INF/services/io.vidocq.champollion.protobuf.ParserProvider`
+  with the providers it generates, so that an incremental build keeps the records it did not compile. It kept every
+  previous line, also the provider of a record whose source was removed: `ServiceLoader` then fails with a
+  `ServiceConfigurationError` on the missing class.
+- **Minimal repro**: `ProtobufStaticProcessorTest.Generation.an_incremental_build_drops_the_provider_of_a_removed_record`.
+- **Cause**: no check that a previous provider still exists.
+- **Fix**: a previous line stays only when its class still resolves (an IDE deletes the files generated from a removed
+  source). `JsonbStaticProcessor` already pruned its services file and `rest-bindings`; its `dependency-types` and
+  `rest-entity-types` lists are read by the Maven goals only, which compile from a clean output, so they stay as they
+  are.

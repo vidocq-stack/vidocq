@@ -2213,3 +2213,22 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   `cassini-api` stays a compile-time dependency), which applies `RolesAllowedDynamicFeature.effectiveConstraint` to the
   locator and answers as `RolesAllowedRequestFilter` does: `401` with the Bearer challenge, `403`. Calls that passed may
   now get `401` or `403`.
+
+## BUG-20261222-50 — An IDE build of one resource dropped the other resources from the services files
+
+- **Date**: 2026-12-22
+- **Status**: FIXED (fix/processor-incremental-aggregates)
+- **Severity**: medium (Eclipse and VS Code: the routes of every resource the edit did not touch answered `404`)
+- **Symptom**: after a full build, an edit of one source in Eclipse (JDT's incremental build) rewrote
+  `target-ide/classes/META-INF/services/io.vidocq.cassini.spi.gen.ResourceAdapter` and `…RouteProvider` with the
+  resources of the recompiled sources only. An unchanged `HelloResource` lost its adapter and its routes.
+- **Minimal repro**: `IncrementalServicesTest.aBuildOfOneResourceKeepsTheOthers` (compile two resources, then one of
+  them again over the same output, with it on the class path: the services files listed one).
+- **Cause**: `CassiniResourceProcessor` wrote the four services files at the last round from what this compilation
+  generated. An IDE compiles the changed sources only, so the file lost the providers of the others.
+- **Fix**: each services file is the providers of this compilation, then those the previous file listed that this
+  compilation did not decide on, kept while the provider class and its resource class still resolve and the resource
+  still carries the annotation that made it (`@Path` for routes, `@Provider`, `@ApplicationPath`). Maven deletes the
+  file before a compilation (`createdFiles.lst`), so a full build writes the same file as before. A compilation with
+  no `@Path`, `@Provider` or `@ApplicationPath` element does not call the processor (javac and JDT), so an entry of a
+  removed resource stays until the next compilation that holds one; the registry then finds no class and skips it.

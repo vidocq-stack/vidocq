@@ -124,14 +124,57 @@ public class CassiniResourceProcessor extends AbstractProcessor {
     /** The top-level types compiled in this build, by qualified name: only these get the adapters of reached types. */
     private final Set<String> compiledTypes = new HashSet<>();
 
-    /** Writes {@code META-INF/services/<service>} listing {@code providers} (if any). */
-    private void writeServiceFile(String service, Set<String> providers) {
-        if (providers.isEmpty()) {
+    /**
+     * Writes {@code META-INF/services/<service>}: the {@code providers} of this compilation, then those the file listed
+     * before that this compilation did not decide on and that still hold. An IDE build compiles the changed sources
+     * only, over the output of the previous one (BUG-20261222-50): without them, editing one resource dropped the
+     * others from the file. Under Maven the file is gone before a new compilation, so the list is this one's.
+     *
+     * @param suffix     what the generator appends to the binary name of the class a provider was generated for
+     * @param annotation the annotation that class must still carry for its provider to stay, or {@code null}
+     */
+    private void writeServiceFile(String service, Set<String> providers, String suffix, String annotation) {
+        String file = "META-INF/services/" + service;
+        Set<String> listed = new LinkedHashSet<>(providers);
+        List<String> previous = previousLines(file);
+        previous.stream().filter(name -> stillProvided(name, suffix, annotation)).forEach(listed::add);
+        if (listed.isEmpty() && previous.isEmpty()) {
             return;
         }
+        writeLines(file, listed, service);
+    }
+
+    /** The lines of {@code file} in the class output before this compilation, comments and blanks left out. */
+    private List<String> previousLines(String file) {
         try {
-            var resource = filer.createResource(javax.tools.StandardLocation.CLASS_OUTPUT, "",
-                    "META-INF/services/" + service);
+            return filer.getResource(javax.tools.StandardLocation.CLASS_OUTPUT, "", file).getCharContent(true)
+                    .toString().lines().map(String::strip).filter(l -> !l.isEmpty() && !l.startsWith("#")).toList();
+        } catch (IOException | IllegalArgumentException _) {
+            // a first build: nothing listed before
+            return List.of();
+        }
+    }
+
+    /**
+     * Whether a provider an earlier build listed still holds: this compilation did not process its class, which still
+     * exists with the provider (an IDE deletes the files a processor generated from a removed source), and still carries
+     * {@code annotation}.
+     */
+    private boolean stillProvided(String provider, String suffix, String annotation) {
+        if (!provider.endsWith(suffix)) {
+            return false;
+        }
+        String owner = provider.substring(0, provider.length() - suffix.length());
+        if (processed.contains(owner) || elements.getTypeElement(provider) == null) {
+            return false;
+        }
+        TypeElement type = elements.getTypeElement(owner.replace('$', '.'));
+        return type != null && (annotation == null || hasAnnotation(type, annotation));
+    }
+
+    private void writeLines(String file, Set<String> providers, String service) {
+        try {
+            var resource = filer.createResource(javax.tools.StandardLocation.CLASS_OUTPUT, "", file);
             try (var w = new java.io.PrintWriter(resource.openOutputStream(), false,
                     java.nio.charset.StandardCharsets.UTF_8)) {
                 for (var name : providers) {
@@ -164,10 +207,12 @@ public class CassiniResourceProcessor extends AbstractProcessor {
             // them to synthetic `provides` when it resolves the module — which is what
             // frees applications from hand-declaring generated classes in
             // module-info.java (the Maven plugin sealing covers pre-built jars).
-            writeServiceFile("io.vidocq.cassini.spi.gen.ResourceAdapter", generatedAdapters);
-            writeServiceFile("io.vidocq.cassini.spi.gen.RouteProvider", generatedRoutes);
-            writeServiceFile("io.vidocq.cassini.spi.gen.ApplicationDescriptor", generatedApplications);
-            writeServiceFile("io.vidocq.cassini.spi.gen.ProviderDescriptor", generatedProviders);
+            writeServiceFile("io.vidocq.cassini.spi.gen.ResourceAdapter", generatedAdapters, ADAPTER_SUFFIX, null);
+            writeServiceFile("io.vidocq.cassini.spi.gen.RouteProvider", generatedRoutes, ROUTES_SUFFIX, JAKARTA_PATH);
+            writeServiceFile("io.vidocq.cassini.spi.gen.ApplicationDescriptor", generatedApplications,
+                    APPLICATION_SUFFIX, APPLICATION_PATH);
+            writeServiceFile("io.vidocq.cassini.spi.gen.ProviderDescriptor", generatedProviders,
+                    ProviderDescriptorWriter.SUFFIX, "jakarta.ws.rs.ext.Provider");
             return false;
         }
 

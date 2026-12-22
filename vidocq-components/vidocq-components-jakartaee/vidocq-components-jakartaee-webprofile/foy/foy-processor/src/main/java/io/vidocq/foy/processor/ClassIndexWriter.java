@@ -48,7 +48,7 @@ final class ClassIndexWriter {
 
     static final String RESOURCE = "META-INF/foy/class-index.list";
     static final String HEADER = "# foy class index v1";
-    private static final String COMPANION_SUFFIX = "$$FoyComponent";
+    static final String COMPANION_SUFFIX = "$$FoyComponent";
 
     private final ProcessingEnvironment env;
     private final TreeMap<String, String> lines = new TreeMap<>();
@@ -126,6 +126,20 @@ final class ClassIndexWriter {
             }
         }
         return false;
+    }
+
+    /**
+     * Indexes again, from their class files, the types the previous index held that this compilation did not see
+     * ({@code seen}, binary names) and that still exist: an IDE compiles the changed sources only (BUG-20261222-51).
+     */
+    void keepPrevious(Set<String> seen) {
+        for (String line : FoyWebComponentProcessor.previousLines(env, RESOURCE)) {
+            String binary = line.substring(0, line.indexOf('|') < 0 ? line.length() : line.indexOf('|'));
+            TypeElement type = seen.contains(binary) ? null : FoyWebComponentProcessor.typeOf(env, binary);
+            if (type != null) {
+                add(type);
+            }
+        }
     }
 
     /** Writes the index; does nothing when no type was seen. */

@@ -103,6 +103,35 @@ class ProtobufStaticProcessorTest {
         }
 
         @Test
+        void an_incremental_build_keeps_the_providers_of_the_records_it_did_not_compile(@TempDir Path tmp)
+                throws Exception {
+            compile(tmp, Map.of("io.test.Person", PERSON_SRC, "io.test.Scores", SCORES_SRC));
+
+            CompileResult r = compile(tmp, Map.of("io.test.Scores", SCORES_SRC));
+
+            assertEquals(List.of("io.test.Person$$ParserProvider", "io.test.Scores$$ParserProvider"),
+                    Files.readAllLines(r.classesOutput.resolve(SERVICES)).stream().sorted().toList());
+        }
+
+        @Test
+        void an_incremental_build_drops_the_provider_of_a_removed_record(@TempDir Path tmp) throws Exception {
+            // An IDE compiles the changed sources only, and deletes the classes of a removed source and the files a
+            // processor generated from it: the services file must not keep a provider that is gone
+            // (BUG-20261222-52).
+            CompileResult first = compile(tmp, Map.of("io.test.Person", PERSON_SRC, "io.test.Scores", SCORES_SRC));
+            try (Stream<Path> classes = Files.list(first.classesOutput.resolve("io/test"))) {
+                for (Path f : classes.filter(f -> f.getFileName().toString().startsWith("Person")).toList()) {
+                    Files.delete(f);
+                }
+            }
+
+            CompileResult r = compile(tmp, Map.of("io.test.Scores", SCORES_SRC));
+
+            assertEquals(List.of("io.test.Scores$$ParserProvider"),
+                    Files.readAllLines(r.classesOutput.resolve(SERVICES)));
+        }
+
+        @Test
         void generated_parser_compiles_and_roundtrips(@TempDir Path tmp) throws Exception {
             CompileResult r = compile(tmp, Map.of("io.test.Person", PERSON_SRC));
 
@@ -550,6 +579,8 @@ class ProtobufStaticProcessorTest {
 
     // ============================================================ Compile harness
 
+    private static final String SERVICES = "META-INF/services/io.vidocq.champollion.protobuf.ParserProvider";
+
     record CompileResult(Path sourcesOutput, Path classesOutput) {}
 
     static CompileResult compile(Path tmp, Map<String, String> sources) throws Exception {
@@ -593,6 +624,12 @@ class ProtobufStaticProcessorTest {
         StandardJavaFileManager fm = compiler.getStandardFileManager(diagnostics, null, null);
         fm.setLocationFromPaths(StandardLocation.CLASS_OUTPUT, List.of(classes));
         fm.setLocationFromPaths(StandardLocation.SOURCE_OUTPUT, List.of(gen));
+        // The class output is on the class path, as in an IDE's incremental build.
+        List<Path> classPath = new ArrayList<>(List.of(classes));
+        for (String entry : System.getProperty("java.class.path", "").split(java.io.File.pathSeparator)) {
+            if (!entry.isBlank()) classPath.add(Path.of(entry));
+        }
+        fm.setLocationFromPaths(StandardLocation.CLASS_PATH, classPath);
 
         List<String> opts = List.of(
                 "--add-modules", "io.vidocq.champollion.protobuf",
