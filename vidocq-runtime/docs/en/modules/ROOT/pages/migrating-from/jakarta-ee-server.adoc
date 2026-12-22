@@ -346,7 +346,7 @@ vidocq.pool.orders.username=orders
 
 *The default pool is injected through `Instance`.* The pool extension adds its bean when the application starts,
 after the build has checked the injections: a plain `@Inject DataSource` fails the build with
-`[Vauban] Unsatisfied dependency` (Vidocq/vidocq#941). Write `@Inject Instance<DataSource> pool;` and call
+`[Vauban] Unsatisfied dependency` (Vidocq/vidocq#1292). Write `@Inject Instance<DataSource> pool;` and call
 `pool.get()`, or look `java:comp/DefaultDataSource` up with the `naming` extension. A named pool is injected as on
 the server, `@Inject @Named("orders") DataSource`.
 
@@ -425,7 +425,8 @@ transactions, not JDBC code inside a `@Transactional` method.
 
 The four namespaces stay apart, as on the server: `java:comp/env/jdbc/orders` does not answer
 `java:app/env/jdbc/orders`. Not covered yet: `@Resource` injection, `resource-ref` and `env-entry` in `web.xml`, and
-`@DataSourceDefinition`. Inject the pool instead, or look its name up:
+`@DataSourceDefinition`. They are ignored without a message: a `@Resource` field stays `null`, and the startup report
+says `anomalies none` (Vidocq/vidocq#1291). Inject the pool instead, or look its name up:
 
 [source,java]
 ----

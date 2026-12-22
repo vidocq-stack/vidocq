@@ -1,5 +1,5 @@
 = Migrating from Open Liberty
-:description: The features of server.xml, its data sources, variables and users, and the Liberty Maven plugin, mapped to a Vidocq application.
+:description: The features of server.xml, its data sources, variables and users, and the Liberty Maven plugin, mapped to a Vidocq application, with what behaves differently and a checklist.
 
 [.lead]
 An Open Liberty application is written against Jakarta EE and MicroProfile, so its code mostly moves as is. What
@@ -7,11 +7,105 @@ changes is `server.xml`, the files around it, and the build. Read
 xref:migrating-from/jakarta-ee-server.adoc[Migrating from a Jakarta EE application server] first: it covers the
 packaging, the data sources, Enterprise Beans, security and tests. This page covers what is specific to Liberty.
 
+NOTE: The Liberty statements follow the Open Liberty reference documentation, version 26.0.0.11. The
+`<brick>-it-openliberty` modules of the monorepo run on Liberty 26.0.0.10. No Liberty server was started to check the
+migration scenarios of this page: the Vidocq side was checked in a sample application, the Liberty side is the
+documentation's. No tool rewrites the code for you yet: the analysis command and the automated rewrites are planned
+for 1.0.0 (Vidocq/vidocq#793).
+
+[#expect]
+== What to expect
+
+=== What moves one to one
+
+The code: CDI beans, Jakarta REST resources, JSON-B, servlets declared in `web.xml`, pages, `@ConfigProperty`,
+`@Transactional`, Jakarta Data repositories, and the MicroProfile APIs. `<featureManager>` becomes a list of
+extensions (<<features>>), and `server.xml` becomes `vidocq.properties` (<<server-xml>>).
+
+=== What has no equivalent today
+
+Each one is a row of <<no-equivalent>> or <<gaps>>, with the ticket that covers it:
+
+* *Enterprise Beans* (`enterpriseBeansLite`), *Faces*, *Concurrency* and *Validation*: the API is not there, and the
+  import does not compile (<<no-equivalent>>).
+* *Batch, Mail, Messaging, Connectors.* Not in the release plan.
+* *A migration tool.* `vidocq migrate analyze` and the automated rewrites are planned for 1.0.0 and not started. The
+  <<checklist>> at the end of this page is the substitute.
+
+=== What bites first
+
+These differences compile and start without a word, and surprise a Liberty developer at the first request. Each is
+explained where it belongs, and listed here so that you look for it in your code first.
+
+[cols="3,3,1",options="header"]
+|===
+| Difference | What to do | See
+
+| `@Resource` injection is neither an error nor done. A field `@Resource(lookup = "jdbc/orders") DataSource ds;`
+  compiles, the application starts, the startup report says `anomalies none`, and `ds` stays `null`
+  (Vidocq/vidocq#1291). The descriptors of the server (`ibm-web-bnd.xml` and the like) are ignored the same way.
+| Replace every `@Resource` of a data source with `@Inject @Named("<pool>") DataSource`, or a lookup of the name. Search
+  the sources for `@Resource` before the first start.
+| <<resources>>
+
+| `@Inject DataSource` for the default pool stops the build (`Unsatisfied dependency`), where it worked on Liberty
+  (Vidocq/vidocq#1292).
+| `@Inject Instance<DataSource> pool;` and `pool.get()`.
+| <<data-source>>
+
+| `<jta-data-source>jdbc/orders</jta-data-source>` in `persistence.xml` stops the start: no pool of that name.
+| Name a pool in it, or point the unit at one with a key.
+| <<persistence>>
+
+| A pool and a persistence unit of the same name stop the start with `Duplicate bean name`
+  (Vidocq/vidocq#1293).
+| Name the pool differently from the unit.
+| <<persistence>>
+
+| `/health`, `/metrics` and the other MicroProfile endpoints follow the `@ApplicationPath`. On Liberty they sit at the
+  root of the server: with `@ApplicationPath("/api")` they are `/api/health` and `/api/metrics` here, and `/health` is
+  a `404`. `/openapi` stays at the root.
+| Give them mounts of their own.
+| <<probes>>
+
+| `/metrics` has no authentication. Liberty's `<mpMetrics>` asks for a user and a password by default.
+| Put it on an internal listener, or behind the proxy.
+| <<probes>>
+
+| `@RolesAllowed("**")`, "any authenticated user" on Liberty, is a role called `**` on Cervantes: nobody has it.
+| List the roles.
+| <<security>>
+
+| A method without `@RolesAllowed`, `@PermitAll` or `@DenyAll` is open to everybody. With no verification key
+  configured, JWT is off and every caller is anonymous.
+| Annotate every resource method that needs protection, and set `mp.jwt.verify.publickey.location`.
+| <<security>>
+
+| A `<variable>` of `server.xml` beats an environment variable on Liberty (ordinals 500 and 300). Here the environment
+  variable wins over the packaged file.
+| List the keys that both a file and the environment of the host define.
+| <<config-order>>
+
+| `GET /` is a `404` until `web.xml` lists a welcome file: Foy has no default list.
+| `<welcome-file-list>`.
+| <<web>>
+
+| Under `@VidocqTest`, a `persistence.xml` stops the start (`declared 2 times`, BUG-20261223-01), and a unit
+  declared by keys finds no entity (`0 entities`, BUG-20261223-02).
+| Test a `persistence.xml` with `@VidocqIntegrationTest`; name the entities by key in a `@VidocqTest`.
+| <<tests>>
+
+| The `Dockerfile` of `vidocq:docker` says `EXPOSE 8080` whatever `vidocq.http.port` says (BUG-20261223-07).
+| Pass `-Dvidocq.docker.exposedPort=<port>`, and publish the port you configured.
+| <<packaging>>
+|===
+
 [#features]
 == The features of `server.xml`
 
 Each feature of `<featureManager>` is an extension, or nothing to add, or a gap. A convenience feature such as
-`webProfile` or `microProfile` enables many features: list the ones the application uses.
+`webProfile` or `microProfile` enables many features: list the ones the application uses. `microProfile-7.1` does not
+enable Metrics: a `server.xml` that relied on `/metrics` listed `mpMetrics` by itself.
 
 [cols="2,2,3",options="header"]
 |===
@@ -37,7 +131,7 @@ Each feature of `<featureManager>` is an extension, or nothing to add, or a gap.
 | `mpRestClient` | `rest-client-cyrano` |
 | `mpJwt` | `jwt-cervantes` |
 | `mpTelemetry` | `telemetry-humboldt` |
-| `beanValidation`, `concurrent`, `enterpriseBeansLite`, `faces` | none yet | Planned for 1.1.0 to 1.3.0 (xref:migrating-from/jakarta-ee-server.adoc#no-equivalent-yet[What has no equivalent yet]).
+| `validation` (`beanValidation` before Jakarta EE 11), `concurrent`, `enterpriseBeansLite`, `faces` | none yet | Validation 1.1.0 (Vidocq/vidocq#64), Concurrency 1.1.0 (Vidocq/vidocq#72), Enterprise Beans Lite 1.2.0 (Vidocq/vidocq#71), Faces 1.3.0 (Vidocq/vidocq#66). See xref:migrating-from/jakarta-ee-server.adoc#no-equivalent-yet[What has no equivalent yet].
 | `batch`, `mail`, `messaging`, `enterpriseBeans`, `connectors` | none | Not in the release plan.
 |===
 
@@ -58,8 +152,47 @@ Each feature of `<featureManager>` is an extension, or nothing to add, or a gap.
 vidocq extension add rest-cassini,config-ravel,health-knock
 ----
 
+[#path]
+== The migration path, step by step
+
+Move the application in small steps, and keep it building after each one.
+
+[cols="1,4",options="header"]
+|===
+| Step | What you do
+
+| 1
+| *Create an empty application* next to yours, with the extensions that the `<featureManager>` maps to (<<features>>).
+  It gives you the pom and the `module-info.java` to copy, and it builds.
+
+| 2
+| *Move the sources*: `src/main/java` as it is; `src/main/webapp` to `src/main/resources/META-INF/resources`;
+  `src/main/webapp/WEB-INF` to `src/main/resources/WEB-INF`; `src/main/resources/META-INF` stays
+  (xref:migrating-from/jakarta-ee-server.adoc#shape[From a WAR to a Java module]).
+
+| 3
+| *Move `server.xml`* (<<server-xml>>, <<data-source>>, <<security>>, <<probes>>): one file, `vidocq.properties`.
+
+| 4
+| *Replace what the server provided by name*: every `@Resource`, `@EJB` and `InitialContext` lookup
+  (<<resources>>).
+
+| 5
+| *Run the tests* (<<tests>>), then *package* (<<packaging>>).
+|===
+
+Go through the <<checklist>> before step 2 and again before step 5.
+
+A module that has an entity needs one line that the CLI does not write: Noether asks for it as a build warning, and
+the line is in
+xref:{page-component-version}@noether::getting-started.adoc[Noether's getting started] (`provides
+io.vidocq.noether.jpa.core.spi.ManagedAccessProvider with ...`).
+
 [#server-xml]
 == The rest of `server.xml`
+
+Liberty reads `server.env`, `jvm.options`, `bootstrap.properties`, then `server.xml` (Liberty reference, "Server
+configuration overview"). Vidocq has one file and the environment of the process.
 
 [cols="2,3",options="header"]
 |===
@@ -78,26 +211,79 @@ vidocq extension add rest-cassini,config-ravel,health-knock
 | `<dataSource>`, `<jdbcDriver>`, `<library>`
 | `vidocq.pool.*` keys, and the driver as a Maven dependency (<<data-source>>).
 
-| `<variable name="..." value="..."/>`, `bootstrap.properties`
-| Keys of `vidocq.properties`, read with `@ConfigProperty` or as `+${key}+`.
+| `<variable name="orders.region" value="eu"/>`
+| `orders.region=eu` in `vidocq.properties`, read with `@ConfigProperty(name = "orders.region")` or as `+${key}+`, as on Liberty.
+
+| `<variable name="..." defaultValue="..."/>`
+| The default of the key in `vidocq.properties` (a lower source than every override), or `+${key:default}+` in a value.
+
+| `${env.ORDERS_SUFFIX}` in `server.xml`
+| `+${ORDERS_SUFFIX:std}+` in a value of `vidocq.properties`: the environment variable, with a default after the colon.
+
+| `bootstrap.properties`
+| `vidocq.properties`. No file is read before the rest.
 
 | `server.env`
-| Environment variables of the process. MicroProfile Config reads them.
+| Environment variables of the process (the `ENV` of the container, the unit file). A `.env` file is not read
+  (xref:configuration.adoc#environment-explained[Environment variables]).
 
 | `jvm.options`
-| `vidocq.jvmArgs` in the pom, or `JAVA_OPTS` at start (xref:usage.adoc#jvm-options[JVM options]).
+| `vidocq.jvmArgs` in the pom for every start, `JAVA_OPTS` (distribution) or `JDK_JAVA_OPTIONS` (jlink image) for one start (xref:usage.adoc#jvm-options[JVM options]).
+
+| `META-INF/microprofile-config.properties`
+| The same file, read as it is, below `vidocq.properties`.
+
+| `configDropins/defaults`, `configDropins/overrides`, `<include location="...">`
+| A `vidocq.properties` outside the application: `$VIDOCQ_CONFIG_DIR/vidocq.properties`, or `vidocq run --config <file>`
+(xref:configuration.adoc#external-file-explained[A file outside the application]).
+
+| One `server.xml` per environment
+| A profile: `%prod.orders.region=us`, active with `vidocq.profile=prod` (xref:usage.adoc#profiles[Profiles]).
 
 | `<logging traceSpecification="...">`
 | `java.util.logging` levels, or a logging framework of your own
-(xref:modules/vidocq-runtime-core.adoc#console-logging[Console logging]).
+(xref:modules/vidocq-runtime-core.adoc#console-logging[Console logging], <<logging>>).
 
 | `<basicRegistry>`, `<quickStartSecurity>`
 | An `IdentityStore` bean of the application; `vidocq.servlet.users.<name>.*` for development only
 (xref:migrating-from/jakarta-ee-server.adoc#security[Security]).
 
 | `<application-bnd>` with `<security-role>` and `<group>`
-| No mapping file: the identity store answers the role names.
+| No mapping file: the identity store answers the role names (<<security>>).
 |===
+
+[source,properties]
+----
+# vidocq.properties
+orders.region=eu
+# server.xml: ${env.ORDERS_SUFFIX} with a defaultValue; here a default after a colon
+orders.label=${orders.currency}-${ORDERS_SUFFIX:std}
+%prod.orders.region=us
+----
+
+With `vidocq.profile=prod`, `orders.region` is `us`; a property given to the start (`orders.currency=GBP`) wins over both
+files (checked in a sample application).
+
+[#config-order]
+=== Which source wins: the order is not the same
+
+MicroProfile Config orders its sources by ordinal, and the two runtimes do not give the same ordinals to the same
+things. Liberty (reference, "External configuration of microservices", 26.0.0.11): the `property` elements of
+`appProperties` (600), the `<variable>` elements of `server.xml` (500), system properties, fed by `jvm.options` (400),
+environment variables, fed by `server.env` (300), the `META-INF/microprofile-config.properties` files (100), and a
+`defaultValue` (1). Vidocq (xref:configuration.adoc#priority[Which one wins]): the properties a test gives (450), a
+system property (400), an environment variable (300), an external `vidocq.properties` (250), the packaged
+`vidocq.properties` (105), then `application.properties` and `microprofile-config.properties` (100).
+
+The difference that matters: on Liberty a `<variable>` of `server.xml` (500) beats an environment variable (300) and a
+system property (400). Under Vidocq the packaged file is *below* all of them: `ORDERS_REGION=us` in the environment
+wins over `orders.region=eu` in `vidocq.properties`. A deployment that relied on the server file winning over the
+environment of the host changes meaning. Look for the keys that both places define.
+
+NOTE: Liberty's `${variable}` references in `server.xml` follow another order (defaults, environment,
+`bootstrap.properties`, system properties, `variables` files, `<variable>`, the command line), also from its "Server
+configuration overview". They configure the server and have no counterpart: the keys of `server.xml` are gone, not
+translated.
 
 [#data-source]
 == A data source
@@ -146,6 +332,357 @@ or injects the pool. A lookup of `java:comp/env/jdbc/shop` keeps its name with a
 `vidocq-runtime-mansart-pool-datasources-codegen` on the processor path
 (xref:migrating-from/jakarta-ee-server.adoc#data-sources[Data sources and JNDI names]).
 
+A second `<dataSource jndiName="jdbc/ledger">`, a named pool, and the server name linked to it (checked in a sample
+application):
+
+[source,properties]
+----
+vidocq.pool.ledger.url=jdbc:h2:mem:ledger;DB_CLOSE_DELAY=-1
+vidocq.pool.ledger.username=sa
+vidocq.pool.ledger.maxSize=4
+vidocq.naming.comp/env/jdbc/ledger=java:comp/env/ledger
+----
+
+[source,java]
+----
+// Before, on Liberty
+@Resource(lookup = "jdbc/ledger")
+DataSource ledger;
+
+@Resource
+DataSource defaultDs;
+
+// After
+@Inject
+@Named("ledger")
+DataSource ledger;
+
+@Inject
+Instance<DataSource> pool;      // the default pool: pool.get()
+----
+
+`@Inject DataSource` for the default pool does not build: `[Vauban] Unsatisfied dependency: field ... of type
+javax.sql.DataSource`. `Instance<DataSource>` works. Vidocq/vidocq#1292 tracks it: either the bean becomes injectable
+directly, or the message says what to write.
+
+IMPORTANT: Add the `naming` extension (`vidocq extension add naming`) when the code looks names up. Without it, no name
+answers.
+
+[#resources]
+== `@Resource`: what happens
+
+`@Resource` injection is not implemented, and neither are the `resource-ref` and `env-entry` elements of `web.xml` nor
+`@DataSourceDefinition` (xref:migrating-from/jakarta-ee-server.adoc#data-sources[Data sources and JNDI names]). The
+symptom is what the reader of that line cannot guess. A bean with
+
+[source,java]
+----
+@Resource(lookup = "jdbc/orders")
+DataSource ds;
+----
+
+builds without a message and starts, and `ds` is `null`: the first call raises a `NullPointerException`, far from the
+cause (checked in a sample application: the field stays `null`). The startup report says `anomalies none`.
+Vidocq/vidocq#1291 asks for a warning at build or start, and decides which cases become errors. The same ticket
+covers the descriptors of a server: nothing in Vidocq reads `ibm-web-bnd.xml`, `ibm-web-ext.xml` or
+`ibm-application-bnd.xml`, and a file of that name is ignored without a word.
+
+Search the sources for `jakarta.annotation.Resource` and `javax.annotation.Resource` before the first start. Also
+`@Resource ManagedExecutorService`, which has no counterpart (<<no-equivalent>>), and `@Resource UserTransaction`: the
+transactions extension answers the lookup `java:comp/UserTransaction`
+(xref:migrating-from/jakarta-ee-server.adoc#data-sources[JNDI names]), and `@Transactional` replaces most of its uses.
+
+[#persistence]
+== `persistence.xml`
+
+A unit declared in `persistence.xml` runs on Noether, a preview, with H2 and PostgreSQL only
+(xref:migrating-from/jakarta-ee-server.adoc#persistence[Persistence]). The `persistence.xml` of a Liberty application
+names its data source with the server's JNDI name. Under Vidocq that name is not a pool, and the start says so:
+
+[source,text]
+----
+Persistence unit ledger names the data source 'jdbc/ledger', and the application has no Mansart pool of that name: declare it
+with @VidocqDataSources("jdbc/ledger") and set vidocq.pool.jdbc/ledger.url (vidocq.properties, -D or the environment)
+----
+
+The advice in that message is misleading: a pool name is a single name, as the shared page says, and a name with a
+slash was not tried (Vidocq/vidocq#1293 tracks the message). Two ways out, both checked in a sample application:
+
+[source,xml]
+----
+<!-- META-INF/persistence.xml, as on Liberty -->
+<persistence-unit name="ledger" transaction-type="JTA">
+    <jta-data-source>jdbc/ledger</jta-data-source>
+    <properties>
+        <property name="jakarta.persistence.schema-generation.database.action" value="drop-and-create"/>
+    </properties>
+</persistence-unit>
+----
+
+[source,properties]
+----
+# vidocq.properties
+vidocq.pool.ledgerdb.url=jdbc:h2:mem:ledgerdb;DB_CLOSE_DELAY=-1
+vidocq.pool.ledgerdb.username=sa
+
+# the unit keeps jdbc/ledger in persistence.xml; the key says which pool it takes
+vidocq.persistence.ledger.datasource=ledgerdb
+----
+
+The other way is to edit the file, `<jta-data-source>ledgerdb</jta-data-source>`, which also works. Three more things:
+
+* *The pool must not be named like the unit.* With the pool `ledger` and the unit `ledger`, the start stops:
+  `Duplicate bean name 'ledger' on non-alternative beans: [..._ledger$DataSource, jakarta.persistence.EntityManagerFactory]`
+  (Vidocq/vidocq#1293). Applications often name both `orders`.
+* *Without `persistence.xml`*, the unit is `default`, on the default pool, and the schema action is a key:
+  `vidocq.persistence.default.properties.jakarta.persistence.schema-generation.database.action=drop-and-create`
+  (xref:modules/vidocq-runtime-extensions.adoc#noether-persistence-keys[Units declared with keys]).
+* *`persistence.xml` and `@VidocqTest` do not go together today.* The start stops with `Persistence unit ledger is
+  declared 2 times`, the file being found in `target/classes` and in the merged layer of the test
+  (BUG-20261223-01). Test a unit declared in `persistence.xml` with `@VidocqIntegrationTest`.
+
+On Liberty, `persistenceContainer-3.2` runs Noether too, with the data source of the server, and Liberty's own
+`persistence-3.2` stays off: that is what Noether's `noether-it-openliberty` module checks (<<reverse>>).
+
+[#web]
+== The web layer
+
+`web.xml` goes to `src/main/resources/WEB-INF/web.xml` and is read as it is: context parameters, servlets and their
+initialisation parameters, the session timeout, a BASIC constraint. A servlet declared in `web.xml` can take `@Inject`
+if its class is a bean (xref:{page-component-version}@foy::concepts.adoc#web-components-through-cdi[Foy, web
+components through CDI]):
+
+[source,java]
+----
+@Dependent
+public class ReceiptServlet extends HttpServlet {
+    @Inject
+    OrderService orders;
+    // doGet reads getInitParameter("header") and getServletContext().getInitParameter("currency")
+}
+----
+
+[source,xml]
+----
+<context-param><param-name>currency</param-name><param-value>EUR</param-value></context-param>
+<servlet>
+    <servlet-name>receipt</servlet-name>
+    <servlet-class>com.acme.orders.ReceiptServlet</servlet-class>
+    <init-param><param-name>header</param-name><param-value>RECEIPT</param-value></init-param>
+</servlet>
+<servlet-mapping><servlet-name>receipt</servlet-name><url-pattern>/receipt/*</url-pattern></servlet-mapping>
+<welcome-file-list><welcome-file>dashboard.jsp</welcome-file></welcome-file-list>
+----
+
+*A welcome file.* Foy has no default list of welcome files: with a `dashboard.jsp`, `GET /` is a `404` until the
+`<welcome-file-list>` above names it
+(xref:{page-component-version}@foy::configuration.adoc#welcome-explained[Why is / a 404?]).
+
+*Pages.* A `.jsp` under `META-INF/resources` is compiled at build by Ibarra, with Peano for the expressions and Bodoni
+for the standard tags. A page reads a CDI bean by its `@Named` name:
+
+[source,jsp]
+----
+<%@ page contentType="text/html;charset=UTF-8" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<p>count=${dashboard.count} total=${dashboard.total}</p>
+<c:if test="${dashboard.count > 0}"><p>some orders</p></c:if>
+----
+
+*Faces has no counterpart.* `import jakarta.faces.view.ViewScoped;` does not compile. A `.xhtml` view, a managed bean
+with `@FacesConfig` or a `faces-config.xml` does not move: Faces is planned for 1.3.0 (Vidocq/vidocq#66). Pages with
+the standard tags, or a REST API behind a front end, replace it.
+
+*The context root.* On Liberty it was the `contextRoot` of `<webApplication>`. The two keys that keep it are in
+xref:migrating-from/jakarta-ee-server.adoc#context-root[The context root]. A resource under `@ApplicationPath("/api")`
+stays under `/api`.
+
+[#security]
+== Security
+
+The mapping of the servers' realms and groups is in
+xref:migrating-from/jakarta-ee-server.adoc#security[Security]. For Liberty:
+
+[cols="2,3",options="header"]
+|===
+| Liberty | Vidocq
+
+| `<basicRegistry>` with `<user>` and `<group>`
+| For development only: `vidocq.servlet.users.ada.password=lovelace` and `.roles=staff`, enforced by Foy for the
+  `<security-constraint>` of `web.xml`. For production, an `IdentityStore` bean.
+
+| `<application-bnd><security-role name="admin"><group name="Manager"/>`
+| No mapping file: the group the registry answers is the role. Rename the roles, or answer the role names from the
+  identity store. Liberty also maps by default when the role and group names are equal (Liberty reference,
+  "Authorization").
+
+| `appSecurity`, `<webApplication>` security
+| Foy for a servlet, Cervantes for a REST resource.
+
+| `mpJwt` and its `<mpJwt>` element
+| `jwt-cervantes` and the `mp.jwt.*` keys of the specification.
+|===
+
+A BASIC constraint of `web.xml` and a development user (`401` without credentials, `200` with them, checked in a sample
+application):
+
+[source,xml]
+----
+<security-constraint>
+    <web-resource-collection><web-resource-name>staff</web-resource-name><url-pattern>/staff/*</url-pattern></web-resource-collection>
+    <auth-constraint><role-name>staff</role-name></auth-constraint>
+</security-constraint>
+<login-config><auth-method>BASIC</auth-method><realm-name>orders</realm-name></login-config>
+----
+
+=== MicroProfile JWT
+
+`@RolesAllowed` on a resource and `@Inject JsonWebToken` are the same code on both servers. What moves is the
+configuration of the token:
+
+[cols="2,3",options="header"]
+|===
+| Liberty `<mpJwt>` attribute (default) | Vidocq
+
+| `issuer`, `audiences`
+| `mp.jwt.verify.issuer`, `mp.jwt.verify.audiences`, the keys of the specification.
+
+| `jwksUri`
+| `mp.jwt.verify.publickey.location`: a JWKS address or a PEM file.
+
+| `keyName`
+| The public key as PEM, in `mp.jwt.verify.publickey` (the key itself), or in a file that `location` names.
+
+| `sharedKey`
+| No counterpart documented: `mp.jwt.verify.publickey.algorithm` lists `RS256` to `ES512`, and no HMAC algorithm.
+
+| `groupNameAttribute` (`groups`), `userNameAttribute` (`upn`)
+| None. Cervantes reads the roles from the claim `groups` only, and the caller from `upn`, `preferred_username` or
+  `sub`. A provider that writes its roles elsewhere (Keycloak's `realm_access`) is configured to add `groups`.
+
+| `clockSkew` (`5m`)
+| Fixed at 60 seconds: `mp.jwt.verify.clock.skew` is not read.
+
+| `allowedSignatureAlgorithms` (`RS256`)
+| `mp.jwt.verify.publickey.algorithm` sets a family, RSA or EC, not a list
+  (xref:{page-component-version}@cervantes::configuration.adoc[Cervantes, Configuration]).
+|===
+
+IMPORTANT: Without `mp.jwt.verify.publickey.location` (or `mp.jwt.verify.publickey`) MicroProfile JWT is *off*: the
+application starts, no token is read, and every caller is anonymous.
+
+*Two differences with Liberty's `@RolesAllowed`*, both checked in a sample application with a signed token:
+
+* `@RolesAllowed("**")` (Liberty: "any authenticated user can access a resource") is not a wildcard on Cervantes: it
+  is a role name. A token with the role `user` gets `403`, an anonymous caller `401`. List the roles.
+* A method with no security annotation is open: it answers `200` with no token. `@PermitAll` is `200` and `@DenyAll` is
+  `403`, as on Liberty.
+
+[#probes]
+== Health, metrics and OpenAPI
+
+[cols="2,2,3",options="header"]
+|===
+| Liberty (`mpHealth-4.0`, `mpMetrics-5.1`, `mpOpenAPI-4.1`) | Vidocq | Note
+
+| `/health`, `/health/live`, `/health/ready`, `/health/started`, on the port of `<httpEndpoint>`
+| The same paths on `vidocq.http.port`
+| They follow `vidocq.rest.context-path` and `@ApplicationPath`: with `/api`, they are `/api/health...`, and
+  `/health` is a `404` (<<probes-mount>>).
+
+| `/metrics`, authenticated by default (`<mpMetrics authentication="true"/>`)
+| `/metrics`, with no authentication
+| It follows the `@ApplicationPath` too. Dirac has no key for a password: the way to restrict it is a listener of its
+  own (xref:{page-component-version}@dirac::configuration.adoc#protect-metrics-explained[/metrics: who can read it]).
+  `absolute = true` removes the class name from a metric name, on both servers.
+
+| `/openapi`
+| `/openapi`, and `/openapi/ui/` with `openapi-ui-grimm`
+| Always at the root, on the `default` listener, with no authentication. `mp.openapi.*` keys are the same.
+|===
+
+[#probes-mount]
+=== Keep `/health` and `/metrics` at the root
+
+With `@ApplicationPath("/api")` the MicroProfile endpoints follow the application. To keep the addresses of the server,
+declare mounts: the application's, and one per endpoint
+(xref:{page-component-version}@knock::configuration.adoc#probe-mount-explained[Knock] and
+xref:{page-component-version}@dirac::configuration.adoc#protect-metrics-explained[Dirac] describe them):
+
+[source,properties]
+----
+vidocq.http.mount.api.type=restful
+vidocq.http.mount.api.path=/api
+vidocq.http.mount.api.exclude-packages=io.vidocq.knock,io.vidocq.dirac
+vidocq.http.mount.health.type=restful
+vidocq.http.mount.health.path=/health
+vidocq.http.mount.health.strip-prefix=false
+vidocq.http.mount.health.include-packages=io.vidocq.knock
+vidocq.http.mount.metrics.type=restful
+vidocq.http.mount.metrics.path=/metrics
+vidocq.http.mount.metrics.strip-prefix=false
+vidocq.http.mount.metrics.include-packages=io.vidocq.dirac
+----
+
+`GET /health/ready` answers `200` with the checks of the application, and `/metrics` answers `200` (checked in a
+sample application). The start logs a `WARN` for each of the two mounts, `every provider applies to it, these ones of
+other packages too`, naming an exception mapper of the application: it applies to the probes too. Bind it with
+`@NameBinding` to keep it off. To put the probes on an internal port, add a listener and a `listener` key, as the Knock
+page shows.
+
+[#validation]
+== Bean Validation, records and input checks
+
+`jakarta.validation.constraints.NotNull` does not compile (`package jakarta.validation.constraints does not exist`):
+Validation 3.1 is planned for 1.1.0 (Vidocq/vidocq#64), and Liberty's `validation-3.1` is a feature of its Web Profile.
+Check the input in code, in a method that the resource calls, and throw an exception that an `ExceptionMapper` turns
+into `400`:
+
+[source,java]
+----
+public record NewOrder(String customer, int cents) {
+    void validate() {
+        if (customer == null || customer.isBlank()) {
+            throw new InvalidOrder("customer must not be blank");
+        }
+        if (cents <= 0) {
+            throw new InvalidOrder("cents must be positive");
+        }
+    }
+}
+----
+
+*Records and compact constructors.* A record whose compact (or explicit canonical) constructor calls a method
+(`customer.isBlank()`, `Objects.requireNonNull(customer)`), in a module that has a REST resource, did not compile:
+`invalid canonical constructor in record ... (canonical constructor must not contain explicit constructor invocation)`.
+BUG-20261222-02 is fixed on `main` (pull request #1290), and no release has the fix yet: 0.5.0, the latest, has the
+bug. The fix has a cost, described in
+xref:{page-component-version}@champollion::reference.adoc[Champollion's reference page]: for a type that holds,
+nests or extends a record with an explicit canonical constructor, and that hands an entity to a `Response`
+(`Response.ok(x)`, `entity(x)`), the processor no longer reads the entity's type, a note names the type at build, and
+the entities keep the reflective JSON-B mapping. Moving the record to a top-level type of its own, or the `Response`
+calls to another class, brings the generated binding back. On 0.5.0, keep the check in a method such as `validate()`
+above.
+
+[#no-equivalent]
+== What has no equivalent yet, checked
+
+Each import below was tried in a module of a sample application, and the build answered `package ... does not exist`:
+
+[cols="2,2,2",options="header"]
+|===
+| Liberty feature | Import tried | Planned
+
+| `enterpriseBeansLite-4.0` | `jakarta.ejb.Stateless` | 1.2.0, Vidocq/vidocq#71
+| `faces-4.1` | `jakarta.faces.view.ViewScoped` | 1.3.0, Vidocq/vidocq#66
+| `concurrent-3.1` | `jakarta.enterprise.concurrent.ManagedExecutorService` | 1.1.0, Vidocq/vidocq#72
+| `validation-3.1` | `jakarta.validation.constraints.NotNull` | 1.1.0, Vidocq/vidocq#64
+|===
+
+`@Resource`, for its part, compiles and does nothing (<<resources>>). That is the dangerous one of the list. The
+table of xref:migrating-from/jakarta-ee-server.adoc#enterprise-beans[Enterprise Beans to CDI beans] maps `@Stateless`,
+`@Singleton @Startup` (an observer of `Startup`) and the rest; `@Schedule` and `@Timeout` have no counterpart.
+
 [#build]
 == The Liberty Maven plugin
 
@@ -166,19 +703,249 @@ or injects the pool. A lookup of `java:comp/env/jdbc/shop` keeps its name with a
 | `src/main/resources/vidocq.properties`.
 |===
 
+[#packaging]
+== Dev mode, packaging and logs
+
+[cols="2,3",options="header"]
+|===
+| Liberty | Vidocq
+
+| `mvn liberty:dev`: recompiles Java and copies resources, tests on Enter, a debugger on port `7777`;
+  `mvn liberty:devc` in a container
+| `mvn vidocq:dev` (or `vidocq dev`): recompiles and hot reloads at each change; the dev console on
+  `http://127.0.0.1:8888/`; continuous testing, paused until you start it; a debugger on port `5005`
+  (xref:configuration.adoc#dev[Development keys]).
+
+| `server package`, a ZIP with the server
+| `mvn package`: a distribution (`bin/<name>.sh`, `lib/`) and a `-dist.zip`.
+
+| `FROM icr.io/appcafe/open-liberty:kernel-slim-java25-openj9-ubi-minimal`, `COPY server.xml /config/`,
+  `RUN features.sh`, `COPY app.war /config/dropins/`, `RUN configure.sh`
+| `mvn package vidocq:jlink vidocq:docker`: a jlink image under `target/dist` and a `target/Dockerfile` on a
+  distroless `nonroot` base.
+|===
+
+* *Dev mode.* After an edit of a page, `mvn vidocq:dev` logged `Hot reload signalled ... (layer swap: ... changed)` and
+  the next request returned the edited page. The `vidocq dev` command, which wraps it, was not run.
+* *Distribution.* `mvn package`, then `VIDOCQ_HTTP_PORT=19080 sh target/<name>-<version>/bin/<name>.sh`.
+  `VIDOCQ_HTTP_PORT` wins over the key of `vidocq.properties`.
+* *jlink image.* `mvn package vidocq:jlink vidocq:docker` builds the image under `target/dist`, started with
+  `target/dist/bin/java -m io.vidocq.runtime.core/io.vidocq.runtime.core.Vidocq`. The container image itself was not
+  built in the sample.
+* *The port of the Dockerfile.* `vidocq:docker` writes `EXPOSE 8080` even when `vidocq.http.port` is `9080`
+  (BUG-20261223-07). Give the port, `-Dvidocq.docker.exposedPort=9080`, and publish the port you configured
+  (xref:shipping.adoc[Choosing how to ship]).
+* *A native image* (GraalVM) is not done yet, and the JDK's AOT cache is available. Liberty's InstantOn has no
+  counterpart here and was not studied for this page.
+
+[#logging]
+=== Logs
+
+Liberty writes `messages.log`, `console.log` and `trace.log`, and configures them in `<logging>`
+(`traceSpecification`, `consoleFormat`, `maxFiles`, or `com.ibm.ws.logging.*` in `bootstrap.properties`), after
+Liberty's reference, "Log and trace configuration". `System.out`, `System.err` and `java.util.logging` end in Liberty's
+logs. Vidocq logs with `java.util.logging` to standard output, one line per record, and leaves the rest to the
+platform: no log file and no rollover. For levels, give a `logging.properties` with
+`-Djava.util.logging.config.file` (Vidocq then steps back and the format is yours): `traceSpecification="com.acme.*=fine"`
+becomes `com.acme.level=FINE` plus `java.util.logging.ConsoleHandler.level=FINE`
+(xref:configuration.adoc#log-level-explained[How do I change a log level?]).
+
 [#tests]
 == Tests
 
 Arquillian against a managed or remote Liberty, and the Liberty test containers, start a server and deploy the
-WAR. `@VidocqIntegrationTest` starts the application itself (xref:migrating-from/jakarta-ee-server.adoc#tests[Tests]).
+WAR. `@VidocqTest` starts the application in the test JVM, once for every test class of the same properties, and the
+test class is a bean; `@VidocqIntegrationTest` starts it in a JVM of its own
+(xref:migrating-from/jakarta-ee-server.adoc#tests[Tests]):
+
+[source,java]
+----
+@VidocqTest
+class OrdersTest {
+    @Inject Settings settings;
+
+    @Test
+    void restAndPersistence(VidocqApplication application) {
+        VidocqResponse created = application.post("/api/orders", "application/json", "{\"customer\":\"ada\",\"cents\":1250}");
+        assertEquals(201, created.status(), application.log() + created.body());
+    }
+}
+----
+
+Three things to know:
+
+* *Dev services.* `vidocq create` wires dev services into the pom for the extensions that have one (a PostgreSQL
+  container for the pool, a Keycloak one for JWT: xref:dev-services.adoc[Dev services]). A migration that moves its
+  Testcontainers PostgreSQL keeps them; a test that must stay offline removes them and uses H2.
+* *A `persistence.xml` and `@VidocqTest`* do not go together (BUG-20261223-01, <<persistence>>): use
+  `@VidocqIntegrationTest`.
+* *A unit declared by keys under `@VidocqTest`* reads `0 entities` in the startup report, and the first query fails with
+  `... is not an entity of persistence unit default` (BUG-20261223-02). Naming the entity by key works:
+  `@VidocqTest(properties = "vidocq.persistence.default.classes=com.acme.orders.Order")`. The same sources, packaged,
+  find the entity with no key.
 
 [#reverse]
 == What the bricks learned on Liberty
 
-Every Vidocq brick is tested in a WAR on Open Liberty by its `<brick>-it-openliberty` module, and its reference page
-says which Liberty feature to keep off. The same pairs, read backwards, are the migration: `mpConfig` to Ravel,
-`mpHealth` to Knock, `mpMetrics` to Dirac, `mpFaultTolerance` to Heisenberg, `mpOpenAPI` to Grimm, `mpRestClient`
-to Cyrano, `mpJwt` to Cervantes, `mpTelemetry` to Humboldt, `jsonb` to Champollion, `data` to
-Mansart, `persistence` to Noether. See for example
+Every Vidocq brick that runs on a server is tested in a WAR on Open Liberty by its `<brick>-it-openliberty` module, and
+its reference page says which Liberty feature to keep off. The same pairs, read backwards, are the migration. The
+`server.xml` of each module says what it turns on and what it keeps off:
+
+[cols="2,3,3",options="header"]
+|===
+| Brick | On in the WAR | Kept off on Liberty, so the Vidocq brick answers
+
+| Ravel (Config)
+| `cdi-4.0`, `restfulWS-3.1`
+| `mpConfig`.
+
+| Knock (Health)
+| `cdi-4.0`, `restfulWS-3.1`, `jsonp-2.1`
+| `mpHealth`: otherwise Liberty answers `/health` itself.
+
+| Dirac (Metrics)
+| `cdi-4.0`, `restfulWS-3.1`
+| `mpMetrics`.
+
+| Heisenberg (Fault Tolerance), Grimm (OpenAPI)
+| `cdi-4.0`, `restfulWS-3.1`, `mpConfig-3.1`
+| `mpFaultTolerance`, `mpOpenAPI`.
+
+| Cyrano (REST Client)
+| `cdi-4.0`, `restfulWS-3.1`, `jsonb-3.0`, `mpConfig-3.1`
+| `mpRestClient`.
+
+| Humboldt (Telemetry)
+| `cdi-4.0`, `restfulWS-3.1`, `mpRestClient-4.0`
+| `mpTelemetry`.
+
+| Cervantes (JWT)
+| `cdi-4.0`, `restfulWS-3.1`, `jsonp-2.1`, `mpConfig-3.1`
+| `mpJwt` and `appSecurity`: `@RolesAllowed` is enforced by Cervantes alone.
+
+| Champollion (JSON-B)
+| `cdi-4.0`, `restfulWS-3.1`
+| `jsonb`: with it, `JsonbBuilder.create()` answers with the server's Yasson.
+
+| Mansart (Data)
+| `cdi-4.1`, `restfulWS-4.0`, `jdbc-4.3`, `jndi-1.0`
+| `data`: otherwise Liberty's own Jakarta Data provider implements the repository.
+
+| Noether (Persistence)
+| `persistenceContainer-3.2`, `cdi-4.1`, `restfulWS-4.0`, `jdbc-4.3`, `jndi-1.0`
+| `persistence-3.2`, Liberty's EclipseLink. `persistenceContainer` runs the provider the application brings.
+
+| Bodoni (JSTL)
+| `pages-4.0`
+| Nothing can be turned off: Liberty ships its own JSTL with `pages`, and the tag libraries of the application win over
+  the server's.
+|===
+
+So an application that is already a WAR of Jakarta and MicroProfile APIs has two ways in: run its code on Vidocq, or
+run Vidocq's implementations inside the WAR, on the server, and move later. See for example
 xref:{page-component-version}@knock::reference.adoc[Knock's reference page] and
 xref:{page-component-version}@noether::reference.adoc#server-deployment[Noether's].
+
+[#gaps]
+== Known gaps
+
+[cols="3,3,2",options="header"]
+|===
+| Gap | Until then | Ticket
+
+| `@Resource` (data source, `ManagedExecutorService`, `UserTransaction`), `resource-ref`, `env-entry`,
+  `@DataSourceDefinition`, and the descriptors of the server, ignored without a message
+| Inject the pool or the bean; look the name up.
+| Vidocq/vidocq#1291
+
+| `@Inject DataSource` for the default pool
+| `@Inject Instance<DataSource>`.
+| Vidocq/vidocq#1292
+
+| A pool and a persistence unit of the same name; the message for `jdbc/x` in `persistence.xml`
+| Name them differently.
+| Vidocq/vidocq#1293
+
+| `persistence.xml` under `@VidocqTest`; the entity scan of a unit declared by keys under `@VidocqTest`
+| `@VidocqIntegrationTest`; `vidocq.persistence.<unit>.classes`.
+| BUG-20261223-01, BUG-20261223-02
+
+| `EXPOSE` of the generated `Dockerfile`
+| `-Dvidocq.docker.exposedPort`.
+| BUG-20261223-07
+
+| `@RolesAllowed("**")`
+| List the roles.
+| No ticket
+
+| `groupNameAttribute`, `userNameAttribute`, `clockSkew` of `<mpJwt>`
+| Add `groups` at the provider.
+| No ticket
+
+| `/metrics` authentication
+| A listener of its own, or the proxy.
+| No ticket
+
+| The Micrometer API (`MeterRegistry`, `@Timed`), where an application uses it next to MicroProfile Metrics
+| Rewrite the meters to MicroProfile Metrics.
+| Vidocq/vidocq#1286
+
+| Enterprise Beans, Faces, Concurrency, Validation
+| <<no-equivalent>>
+| Vidocq/vidocq#71, #66, #72, #64
+
+| WebSocket annotated endpoints
+| The programmatic API.
+| Vidocq/vidocq#65
+
+| Security 4.0 complete
+| `security-kerckhoffs`, a preview.
+| Vidocq/vidocq#63
+
+| Batch, Mail, Messaging, Connectors
+| Not in the release plan: keep them on the server, or use the library of the product.
+| None
+
+| EAR and the Full Profile
+| Several applications, one process each.
+| Vidocq/vidocq#875 (backlog)
+
+| `vidocq migrate analyze` and the automated rewrites
+| This page and its checklist.
+| Vidocq/vidocq#793 (1.0.0), not started
+|===
+
+[#checklist]
+== Checklist
+
+*Build and configuration*
+
+* [ ] The `<featureManager>` of `server.xml`: which extension does each feature map to? Is a feature in the "no equivalent" list? (<<features>>)
+* [ ] `<variable>`, `bootstrap.properties`, `server.env`, `jvm.options`: each key moved, and which source wins now? (<<config-order>>)
+* [ ] A key that both a server file and the environment of the host define? (<<config-order>>)
+* [ ] `${env.X}` in `server.xml`, and one `server.xml` per environment (<<server-xml>>)
+
+*Resources*
+
+* [ ] Every `@Resource`, `@EJB` and `InitialContext` in the sources (<<resources>>)
+* [ ] Each `<dataSource>` of `server.xml`: default pool or a named pool, and the processor line in the pom (<<data-source>>)
+* [ ] `@Inject DataSource` on the default pool (<<data-source>>)
+* [ ] `persistence.xml`: `<jta-data-source>`, `<provider>`, a pool named like a unit (<<persistence>>)
+* [ ] A `jdbc/...` name the code looks up: a link in `vidocq.naming.*` (<<data-source>>)
+
+*Web and security*
+
+* [ ] `web.xml`: a welcome file, a context root, `resource-ref`, `env-entry` (<<web>>)
+* [ ] `.xhtml` views, `faces-config.xml`, `@ViewScoped` (<<web>>)
+* [ ] `<basicRegistry>`, `<application-bnd>`, `@RolesAllowed("**")`, unannotated methods that a constraint of `server.xml` protected (<<security>>)
+* [ ] `<mpJwt>` attributes with no key: group claim, clock skew; a verification key set (<<security>>)
+* [ ] `@Valid`, constraint annotations, `ManagedExecutorService` (<<validation>>, <<no-equivalent>>)
+* [ ] Records that call a method in a constructor, on 0.5.0 (<<validation>>)
+
+*Operations*
+
+* [ ] A probe or a Prometheus scrape on `/health` or `/metrics` with an `@ApplicationPath` (<<probes>>)
+* [ ] `/metrics` credentials that a monitor sends (<<probes>>)
+* [ ] `<logging>` and the `traceSpecification` (<<logging>>)
+* [ ] A `Dockerfile` that copies `server.xml` and runs `features.sh`; the exposed port (<<packaging>>)
+* [ ] Arquillian tests (<<tests>>)
