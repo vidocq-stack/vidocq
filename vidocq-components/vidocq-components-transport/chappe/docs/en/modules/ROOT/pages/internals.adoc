@@ -300,3 +300,21 @@ For measured numbers, see link:{repo-vidocq}/src/branch/main/vidocq-components/v
 `StaticFileHandler` loads a `META-INF/chappe-static-index.properties` index (produced by `chappe-static-index-maven-plugin` at build time). `O(1)` path lookup, no filesystem scan at runtime. `.gz` sidecars (and `.br` if present) are flagged in the index — `preferPrecompressed(true)` serves them zero-copy when `Accept-Encoding` allows.
 
 Each classpath source of a handler reads the index of its class loader at its first lookup and keeps it as long as the handler lives. No static holds an index or a class loader: a host that replaces its application class loader, as the Vidocq dev mode does at each hot reload, releases the old one with its handlers (CHAPPE-061).
+
+== Fuzz testing
+
+The parsers that read the network are fuzzed with https://github.com/CodeIntelligenceTesting/jazzer[Jazzer] (`com.code-intelligence:jazzer-junit`, Apache-2.0), a coverage-guided fuzzer. It is a test dependency of the `chappe-fuzz` module alone, which is never published: Chappe's runtime dependencies do not change. The module has no `module-info.java`, as Jazzer cannot be on the module path.
+
+The targets cover the HTTP/1.1 request head, chunked bodies, HTTP/2 frames, the HPACK decoder, WebSocket frames, gRPC framing and gzip messages, gRPC-Web trailers, and the TLS handshake and read loop (the JDK decodes the records themselves). A target accepts the documented refusal of its parser and fails on anything else.
+
+[source,bash]
+----
+# every build replays the committed seeds
+./mvnw -pl vidocq-components/vidocq-components-transport/chappe/chappe-fuzz -am verify
+# fuzz every target, one hour in all, findings and corpus kept in the given directory
+JAZZER_FUZZ=1 etc/fuzz/run.sh 3600 /path/to/findings
+----
+
+The second command is the nightly job `fuzz-nightly.yml`. A new target goes in the package of the class it fuzzes, with its seeds in `<Class>Inputs/<method>/`, and on a line of `targets.txt`.
+
+A finding is fixed like any bug: a failing test and the fix in one pull request, an entry in `BUG.md`. Its input is not published before the fix.
