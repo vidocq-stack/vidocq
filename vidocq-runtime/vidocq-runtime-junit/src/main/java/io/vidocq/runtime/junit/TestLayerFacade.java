@@ -213,7 +213,7 @@ final class TestLayerFacade extends ClassLoader {
         return Optional.ofNullable(failures.get(configuration));
     }
 
-    /** Closes every layer; the session is over. */
+    /** Closes every layer: a session over another class loader replaces this façade. */
     synchronized void close() {
         for (TestApplicationLayer layer : layers.values()) {
             try {

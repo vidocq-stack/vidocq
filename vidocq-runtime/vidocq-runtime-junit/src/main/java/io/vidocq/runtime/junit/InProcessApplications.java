@@ -31,6 +31,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -44,6 +45,8 @@ final class InProcessApplications {
 
     private static final Object LOCK = new Object();
     private static TestLayerFacade facade;
+    /** The façade of the last session that closed, with its layers: the next session over the same parent takes it. */
+    private static TestLayerFacade retained;
     private static Running running;
     private static final Map<TestConfiguration, RuntimeException> FAILED_STARTS = new HashMap<>();
 
@@ -57,14 +60,31 @@ final class InProcessApplications {
                    LogCapture log, VidocqApplication application, Path portFile) {
     }
 
-    /** The façade of the session that opens. */
-    static void open(TestLayerFacade sessionFacade) {
+    /**
+     * The façade of the session that opens, over {@code parent}: the one of the session before it when that one had
+     * the same parent. A runner may execute in a session the test classes it discovered in an earlier one: Eclipse's
+     * calls {@code discover} then {@code execute} on a launcher of {@code LauncherFactory.create()}, which opens a
+     * session for each call, so a class comes from the layer of the discovery's session (BUG-20261222-22).
+     */
+    static TestLayerFacade open(ClassLoader parent) {
         synchronized (LOCK) {
-            facade = sessionFacade;
+            if (retained != null && Objects.equals(retained.getParent(), parent)) {
+                facade = retained;
+            } else {
+                if (retained != null) {
+                    retained.close();
+                }
+                facade = new TestLayerFacade(parent);
+            }
+            retained = null;
+            return facade;
         }
     }
 
-    /** Stops the running application and closes the layers: the session is over. */
+    /**
+     * Stops the running application: the session is over. Its layers stay, for a later session that runs the classes
+     * this one loaded; the next session over another parent closes them.
+     */
     static void close() {
         synchronized (LOCK) {
             try {
@@ -72,7 +92,7 @@ final class InProcessApplications {
             } finally {
                 FAILED_STARTS.clear();
                 if (facade != null) {
-                    facade.close();
+                    retained = facade;
                     facade = null;
                 }
             }
@@ -128,9 +148,25 @@ final class InProcessApplications {
                     + " (java., javax., jdk., sun., com.sun., org.junit., org.opentest4j., org.apiguardian.,"
                     + " io.vidocq.runtime.junit.): move the test class to a package of the application.");
         }
+        if (!loadedBy(testClass, facade.getParent())) {
+            return new IllegalStateException(name + " was loaded by " + testClass.getClassLoader()
+                    + ", an application layer of another launcher session than this one, over another class path."
+                    + " Run the class in a session of its own, or use @VidocqIntegrationTest.");
+        }
         return new IllegalStateException(name + " was loaded by " + testClass.getClassLoader()
                 + ", outside the application layer: the runner gave JUnit the class instead of its name. Run it"
-                + " from Maven Surefire or IntelliJ IDEA, or use @VidocqIntegrationTest.");
+                + " from Maven Surefire, IntelliJ IDEA or Eclipse, or use @VidocqIntegrationTest.");
+    }
+
+    /** Whether {@code testClass} comes from {@code loader} or one of its parents. */
+    private static boolean loadedBy(Class<?> testClass, ClassLoader loader) {
+        ClassLoader own = testClass.getClassLoader();
+        for (ClassLoader current = loader; current != null; current = current.getParent()) {
+            if (current.equals(own)) {
+                return true;
+            }
+        }
+        return own == null;
     }
 
     private static Running start(TestConfiguration configuration, TestApplicationLayer layer, Path directory) {

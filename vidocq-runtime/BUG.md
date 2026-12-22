@@ -5,6 +5,28 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261222-22 — Under Eclipse's JUnit runner, every `@VidocqTest` class fails: "loaded by VaubanClassLoader, outside the application layer"
+
+- **Date**: 2026-12-22
+- **Status**: FIXED (`fix/vidocq-test-eclipse-runner`, commit `fix(junit): @VidocqTest runs under Eclipse's JUnit
+  runner`).
+- **Module**: `vidocq-runtime-junit` (`InProcessApplications.open`/`close`, `VidocqTestSessionListener`)
+- **Symptom**: Eclipse (JDT 3.47, runner JUnit 6), *Run As → JUnit Test* on an application made by `vidocq create`:
+  each `@VidocqTest` class fails in `beforeAll` with `com.example.demo.HelloResourceTest was loaded by
+  io.vidocq.vauban.classloader.VaubanClassLoader@35645047, outside the application layer: the runner gave JUnit the
+  class instead of its name`. The `@VidocqIntegrationTest` classes pass; Maven and IntelliJ run the same classes.
+- **Minimal repro**: `SessionPerRequestTest` (`vidocq-runtime-it-inprocess-test`) runs `SessionPerRequestRunner` in a
+  JVM of its own: a launcher of `LauncherFactory.create()` discovers each class, then executes each test plan. Both
+  classes failed with the message above. A headless replay of Eclipse's launch (module path, `--patch-module` of the
+  test classes) gave the same failure, and passed when discovery and execution share one session.
+- **Cause**: Eclipse's `JUnit6TestReference` calls `Launcher.discover` when it is built, for every class, then
+  `Launcher.execute` on each test plan. A launcher of `LauncherFactory.create()` opens a launcher session for each
+  call. The session listener gave each session a new façade and closed its layers when it ended, so a class was loaded
+  in the layer of its discovery's session and ran in a session whose façade did not know that layer.
+- **Fix**: a session that closes keeps its façade and layers; the next session over the same parent class loader takes
+  them, and one over another parent closes them. The application still stops at the end of each session. The message
+  for a class of another session's layer now says so, instead of blaming a runner that gave the class.
+
 ## BUG-20261222-01 — An application started by `@VidocqTest` logs in the JDK format, not Vidocq's
 
 - **Date**: 2026-12-22

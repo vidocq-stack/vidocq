@@ -28,8 +28,10 @@ import java.util.Properties;
 
 /**
  * Opens and closes the in-process {@code @VidocqTest} support of a JUnit session: installs the façade class loader
- * through which JUnit loads the test classes, and at the end stops the running application and closes the layers.
- * A session opened inside another (a test that runs JUnit itself) reuses the outer one's.
+ * through which JUnit loads the test classes, and at the end stops the running application. The layers outlive the
+ * session: the next one over the same class loader takes them, for the classes an earlier session discovered (Eclipse's
+ * runner discovers and executes in two sessions, BUG-20261222-22). A session opened inside another (a test that runs
+ * JUnit itself) reuses the outer one's.
  *
  * <p>Sets {@value #ORDER} to {@link VidocqTestClassOrderer} when neither a system property nor
  * {@code junit-platform.properties} sets it, so that each configuration starts once.</p>
@@ -63,8 +65,7 @@ public final class VidocqTestSessionListener implements LauncherSessionListener 
         DevSecrets.load(System.getProperties());
         Thread thread = Thread.currentThread();
         before = thread.getContextClassLoader();
-        TestLayerFacade facade = new TestLayerFacade(before);
-        InProcessApplications.open(facade);
+        TestLayerFacade facade = InProcessApplications.open(before);
         thread.setContextClassLoader(facade);
         warnIfParallel(before);
         if (System.getProperty(ORDER) == null && !setInPlatformProperties(before)) {

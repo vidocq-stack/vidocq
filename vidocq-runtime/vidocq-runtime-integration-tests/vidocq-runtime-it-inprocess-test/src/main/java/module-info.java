@@ -28,6 +28,8 @@ module com.acme.inprocess {
     requires io.vidocq.vauban.core;
     // ConsoleLoggingTest: the root handlers of java.util.logging after a start (BUG-20261222-01)
     requires java.logging;
+    // SessionPerRequestTest: the options of the test JVM, given to the runner's (BUG-20261222-22)
+    requires java.management;
 
     // ServiceProvidersTest: a provider found once through the context class loader (BUG-20261219-60)
     uses java.util.spi.ToolProvider;

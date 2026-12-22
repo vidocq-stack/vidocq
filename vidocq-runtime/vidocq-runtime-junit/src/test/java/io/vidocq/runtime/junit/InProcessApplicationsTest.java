@@ -19,10 +19,14 @@
  */
 package io.vidocq.runtime.junit;
 
+import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -48,7 +52,7 @@ class InProcessApplicationsTest {
 
     @Test
     void aClassOutsideTheLayerIsToldSo() {
-        InProcessApplications.open(new TestLayerFacade(context));
+        InProcessApplications.open(context);
 
         IllegalStateException failure = assertThrows(IllegalStateException.class,
                 () -> InProcessApplications.ensure(io.vidocq.runtime.outsidefixture.Outside.class));
@@ -58,7 +62,7 @@ class InProcessApplicationsTest {
 
     @Test
     void aClassOfAPackageNeverInALayerIsToldSo() {
-        InProcessApplications.open(new TestLayerFacade(context));
+        InProcessApplications.open(context);
 
         IllegalStateException failure = assertThrows(IllegalStateException.class,
                 () -> InProcessApplications.ensure(InProcessApplicationsTest.class));
@@ -68,8 +72,7 @@ class InProcessApplicationsTest {
 
     @Test
     void afterAClassTheContextClassLoaderIsTheSessions() {
-        TestLayerFacade facade = new TestLayerFacade(context);
-        InProcessApplications.open(facade);
+        TestLayerFacade facade = InProcessApplications.open(context);
         Thread.currentThread().setContextClassLoader(getClass().getClassLoader());
 
         InProcessApplications.afterClass();
@@ -92,8 +95,44 @@ class InProcessApplicationsTest {
     }
 
     @Test
+    void aSessionTakesTheLayersOfTheSessionBeforeIt() {
+        TestLayerFacade discovery = InProcessApplications.open(context);
+        InProcessApplications.close();
+
+        TestLayerFacade execution = InProcessApplications.open(context);
+
+        assertSame(discovery, execution);
+    }
+
+    @Test
+    void aSessionOverAnotherParentHasLayersOfItsOwn() throws IOException {
+        TestLayerFacade first = InProcessApplications.open(context);
+        InProcessApplications.close();
+
+        try (URLClassLoader other = new URLClassLoader(new URL[0], context)) {
+            assertNotSame(first, InProcessApplications.open(other));
+        }
+    }
+
+    @Test
+    void aClassOfAnotherSessionsLayerIsToldSo() throws Exception {
+        InProcessApplications.open(context);
+        URL classes = io.vidocq.runtime.outsidefixture.Outside.class.getProtectionDomain().getCodeSource()
+                .getLocation();
+
+        try (URLClassLoader layer = new URLClassLoader(new URL[] {classes}, null)) {
+            Class<?> elsewhere = layer.loadClass(io.vidocq.runtime.outsidefixture.Outside.class.getName());
+            IllegalStateException failure = assertThrows(IllegalStateException.class,
+                    () -> InProcessApplications.ensure(elsewhere));
+
+            assertTrue(failure.getMessage().contains("an application layer of another launcher session"),
+                    failure.getMessage());
+        }
+    }
+
+    @Test
     void closingTwiceIsHarmless() {
-        InProcessApplications.open(new TestLayerFacade(context));
+        InProcessApplications.open(context);
 
         assertDoesNotThrow(InProcessApplications::close);
         assertDoesNotThrow(InProcessApplications::close);

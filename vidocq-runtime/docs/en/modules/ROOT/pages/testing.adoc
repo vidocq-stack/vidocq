@@ -107,7 +107,9 @@ class HelloResourceTest {
   any order; a class with other properties stops it and starts another. A JUnit class orderer runs the classes of
   one configuration together, unless `junit.jupiter.testclass.order.default` is set already (a system property or
   `junit-platform.properties`): with an order of your own, each change of configuration restarts the application.
-  The last application stops when the test run ends.
+  The last application stops when the test run ends. Eclipse's JUnit runner discovers every class in a JUnit session
+  of its own, then runs each in another: the layers outlive a session, so a class runs from the layer its discovery
+  loaded it in, but the application stops at the end of each session, and each class of such a run starts it.
 * **Launch mode `test`**, the `default` Chappe listener on `127.0.0.1` and port `0`: a `vidocq dev` on 8080 in the
   same shell does not get in the way. `VidocqApplication` and `@VidocqUrl` give the URL of the port the system picked.
 * [[test-freeze]]**The build compatible extensions are frozen for the tests too.** `vidocq:generate` freezes them at
