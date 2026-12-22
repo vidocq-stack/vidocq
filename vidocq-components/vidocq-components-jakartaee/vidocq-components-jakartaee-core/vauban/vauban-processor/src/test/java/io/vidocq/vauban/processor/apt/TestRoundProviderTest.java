@@ -35,6 +35,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import javax.annotation.processing.Processor;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaFileObject;
 import javax.tools.ToolProvider;
@@ -47,6 +48,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -78,6 +80,12 @@ class TestRoundProviderTest {
      */
     private List<String> compileRound(String name, Path output, List<Path> extraClasspath, List<Class<?>> bces,
             String... sources) throws IOException {
+        return compileRound(name, output, extraClasspath, bces, processor -> processor, sources);
+    }
+
+    /** As {@link #compileRound(String, Path, List, List, String...)}, the processor run as {@code runner} runs it. */
+    private List<String> compileRound(String name, Path output, List<Path> extraClasspath, List<Class<?>> bces,
+            Function<VaubanProcessor, Processor> runner, String... sources) throws IOException {
         var compiler = ToolProvider.getSystemJavaCompiler();
         var diagnostics = new DiagnosticCollector<JavaFileObject>();
         var files = new ArrayList<Path>();
@@ -103,7 +111,7 @@ class TestRoundProviderTest {
             if (!bces.isEmpty()) {
                 processor.overrideBceClasses(bces);
             }
-            task.setProcessors(List.of(processor));
+            task.setProcessors(List.of(runner.apply(processor)));
             var messages = new ArrayList<String>();
             boolean ok = task.call();
             diagnostics.getDiagnostics().forEach(d -> messages.add(d.getKind() + ": " + d.getMessage(null)));
@@ -347,6 +355,66 @@ class TestRoundProviderTest {
         String list = Files.readString(test.resolve("META-INF/vauban-beans.list"));
         assertTrue(list.lines().anyMatch("com.acme.app.GreeterTest"::equals), list);
         assertTrue(Files.exists(test.resolve("com/acme/app/_VaubanComponentsTests.class")), () -> listing(test).toString());
+    }
+
+    // ---- BUG-20261222-21: Eclipse's compiler cannot say where the main provider lies ----
+
+    /** Compiles {@code source} into {@code output} as Eclipse's compiler runs the processor. */
+    private void compileInEclipse(String name, Path output, List<Path> extraClasspath, String source)
+            throws IOException {
+        compileRound(name, output, extraClasspath, List.of(), EclipseLikeProcessor::new, source);
+    }
+
+    /**
+     * Eclipse compiles the tests of a project apart from its main sources, and reads the main classes from the
+     * output folder with no file to give for them: the test round took the main provider for a type of unknown
+     * origin and wrote a second {@code _VaubanComponents}, which Eclipse rejects as already defined.
+     */
+    @Test
+    @DisplayName("Eclipse: the test round emits _VaubanComponentsTests, not a second _VaubanComponents")
+    void theTestRoundInEclipseEmitsItsOwnProvider() throws IOException {
+        Path main = tmp.resolve("classes");
+        compileInEclipse("main", main, List.of(), MAIN_BEAN);
+        Path test = tmp.resolve("test-classes");
+
+        compileInEclipse("test", test, List.of(main), TEST_BEAN);
+
+        assertTrue(Files.exists(test.resolve("com/acme/app/_VaubanComponentsTests.class")),
+                () -> "main wrote " + listing(main) + ", test wrote " + listing(test));
+        assertFalse(Files.exists(test.resolve("com/acme/app/_VaubanComponents.class")),
+                "Eclipse rejects a second _VaubanComponents as already defined");
+        assertFalse(Files.exists(test.resolve(SERVICES)), () -> "test wrote " + listing(test));
+        String list = Files.readString(test.resolve("META-INF/vauban-beans.list"));
+        assertTrue(list.lines().anyMatch("com.acme.app.Greeter"::equals), list);
+        assertFalse(list.contains("_VaubanComponents"), list);
+    }
+
+    @Test
+    @DisplayName("Eclipse: recompiling the main sources over their own output still emits _VaubanComponents")
+    void aStaleMainOutputInEclipseIsNotATestRound() throws IOException {
+        Path main = tmp.resolve("classes");
+        compileInEclipse("main", main, List.of(), MAIN_BEAN);
+
+        compileInEclipse("main-again", main, List.of(main), MAIN_BEAN);
+
+        assertFalse(Files.exists(main.resolve("com/acme/app/_VaubanComponentsTests.class")), () -> listing(main).toString());
+    }
+
+    /**
+     * Where Eclipse cannot say, only the main output the build tools' layout names tells a test round: a provider
+     * of the same package on another output of the class path is another module's.
+     */
+    @Test
+    @DisplayName("Eclipse: a provider of the package outside the main output does not make a test round")
+    void aProviderOutsideTheMainOutputInEclipseIsNoMainOne() throws IOException {
+        Path other = tmp.resolve("other/classes");
+        compileInEclipse("other", other, List.of(), MAIN_BEAN);
+        Files.createDirectories(tmp.resolve("classes"));
+        Path test = tmp.resolve("test-classes");
+
+        compileInEclipse("test", test, List.of(other), TEST_BEAN);
+
+        assertTrue(Files.exists(test.resolve("com/acme/app/_VaubanComponents.class")), () -> listing(test).toString());
     }
 
     /** The files under {@code output}, relative to it, for a failure message. */

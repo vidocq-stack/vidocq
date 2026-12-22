@@ -2333,7 +2333,7 @@ public class VaubanProcessor extends AbstractProcessor {
      * Whether this compilation is another round over the same module, its test sources typically (vauban#101): the
      * package already has a {@code _VaubanComponents} class file, and it lies outside this compilation's own
      * output. One found in the own output is a stale copy from an earlier build of the same sources, not another
-     * round's.
+     * round's. When the compiler cannot say where it lies, the main output must hold it.
      */
     private boolean isTestRound(String pkg) {
         var name = pkg.isEmpty() ? ComponentProviderGenerator.SIMPLE_NAME : pkg + "." + ComponentProviderGenerator.SIMPLE_NAME;
@@ -2342,7 +2342,10 @@ public class VaubanProcessor extends AbstractProcessor {
             return false;
         }
         var file = fileObjectOf(processingEnv.getElementUtils(), existing);
-        if (file == null || file.getKind() != javax.tools.JavaFileObject.Kind.CLASS) {
+        if (file == null) {
+            return mainOutputHoldsProvider(pkg);
+        }
+        if (file.getKind() != javax.tools.JavaFileObject.Kind.CLASS) {
             return false;
         }
         try {
@@ -2365,6 +2368,17 @@ public class VaubanProcessor extends AbstractProcessor {
             // A class file in a jar, or an output that is no directory: not this module's main output.
             return false;
         }
+    }
+
+    /**
+     * Whether the main output the build tools' layout names holds the provider of {@code pkg}: the test round's
+     * answer when the compiler cannot say where that provider lies (BUG-20261222-21). Eclipse's compiler compiles
+     * the tests apart from the main sources and reads the main classes from the output folder with no file to give.
+     */
+    private boolean mainOutputHoldsProvider(String pkg) {
+        var main = findMainOutput();
+        return main != null && java.nio.file.Files.isRegularFile(main.resolve(pkg.replace('.', '/'))
+                .resolve(ComponentProviderGenerator.SIMPLE_NAME + ".class"));
     }
 
 }

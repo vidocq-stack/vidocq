@@ -5,6 +5,30 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261222-21 — In Eclipse, the test round writes a second `_VaubanComponents`, which Eclipse rejects
+
+- **Date**: 2026-12-22
+- **Status**: FIXED on `fix/vauban-eclipse-test-round`
+- **Module**: `vauban-processor` (`VaubanProcessor.isTestRound`)
+- **Symptom**: an application made by `vidocq create`, imported in Eclipse (m2e, JDT APT), shows one error, "The
+  type _VaubanComponents is already defined", on
+  `target-ide/generated-test-sources/test-annotations/<package>/_VaubanComponents.java`: the processor run on the
+  test sources wrote the provider under the main round's name. Maven's test compilation of the same project writes
+  `_VaubanComponentsTests` (vauban#101). The test round also listed its provider in its
+  `META-INF/services/io.vidocq.vauban.api.VaubanComponentProvider`, which a test round must not do.
+- **Minimal repro**: `TestRoundProviderTest#theTestRoundInEclipseEmitsItsOwnProvider`: the main sources compiled into
+  `classes`, then the tests into `test-classes`, both through `EclipseLikeProcessor`, which answers
+  `Elements.getFileObjectOf` as JDT does. The test round wrote `_VaubanComponents.class`.
+- **Cause**: a test round is told by the main `_VaubanComponents` the package already has, read from a class file
+  outside the round's output. Eclipse compiles the tests apart from the main sources and reads the main classes from
+  the output folder with no URI (`ClassFileReader.read(byte[], String)` in the IDE builder), so JDT's
+  `ElementsImpl9.getFileObjectOf` returns `null` for them (JDT 3.47): the processor took the provider for a type of
+  unknown origin, so not a test round. The round's class output and the main output next to it resolve under JDT
+  (`target-ide/test-classes`, `target-ide/classes`): the test round already merged the main bean list.
+- **Fix**: when the compiler cannot say where the main provider lies, the round is a test round when the main output
+  of the build tools' layouts (Maven's `classes` next to `test-classes`, Gradle's, or `-Avauban.mainOutput`) holds
+  that provider's class file. javac always gives the file, so its output is unchanged.
+
 ## BUG-20261215-07 — `vauban:modularize` wrote a jar's illegal directory and service names into its module descriptor
 
 - **Date**: 2026-12-15

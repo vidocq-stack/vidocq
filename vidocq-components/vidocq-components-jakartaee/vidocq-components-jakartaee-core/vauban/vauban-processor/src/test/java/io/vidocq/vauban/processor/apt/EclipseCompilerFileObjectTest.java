@@ -21,22 +21,13 @@ package io.vidocq.vauban.processor.apt;
 
 import io.vidocq.vauban.processor.VaubanProcessor;
 import java.io.IOException;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Proxy;
 import java.nio.file.FileSystemNotFoundException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
-import javax.annotation.processing.AbstractProcessor;
-import javax.annotation.processing.ProcessingEnvironment;
-import javax.annotation.processing.RoundEnvironment;
-import javax.lang.model.SourceVersion;
-import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
-import javax.tools.JavaFileObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -66,7 +57,7 @@ class EclipseCompilerFileObjectTest {
     void aJarTypeWhoseFileObjectTheCompilerCannotGiveIsNotCompiledHere(@TempDir Path dir) throws IOException {
         var javac = ProcessorCompiler.compile(dir.resolve("javac"), BEAN, List.of("-Avauban.providesHint=false"));
         var eclipse = ProcessorCompiler.compile(dir.resolve("eclipse"), BEAN, List.of("-Avauban.providesHint=false"),
-                new EclipseLikeElements(new VaubanProcessor()));
+                new EclipseLikeProcessor(new VaubanProcessor()));
 
         assertTrue(eclipse.success(), eclipse.messages().toString());
         assertFalse(eclipse.mentions("FileSystemNotFoundException"), eclipse.messages().toString());
@@ -85,68 +76,6 @@ class EclipseCompilerFileObjectTest {
                 out.put(name, name.endsWith(".class") ? "class" : Files.readString(file));
             }
             return out;
-        }
-    }
-
-    /** Runs {@code delegate} with an {@link Elements} that fails on a binary type's file object, as Eclipse's does. */
-    private static final class EclipseLikeElements extends AbstractProcessor {
-
-        private final AbstractProcessor delegate;
-
-        EclipseLikeElements(AbstractProcessor delegate) {
-            this.delegate = delegate;
-        }
-
-        @Override
-        public synchronized void init(ProcessingEnvironment env) {
-            super.init(env);
-            var elements = env.getElementUtils();
-            var eclipseElements = (Elements) Proxy.newProxyInstance(Elements.class.getClassLoader(),
-                    new Class<?>[] {Elements.class}, (proxy, method, args) -> {
-                        try {
-                            var value = method.invoke(elements, args);
-                            if ("getFileObjectOf".equals(method.getName()) && value instanceof JavaFileObject file
-                                    && file.getKind() == JavaFileObject.Kind.CLASS) {
-                                throw new FileSystemNotFoundException();
-                            }
-                            return value;
-                        } catch (InvocationTargetException e) {
-                            throw e.getCause();
-                        }
-                    });
-            var wrapped = (ProcessingEnvironment) Proxy.newProxyInstance(ProcessingEnvironment.class.getClassLoader(),
-                    new Class<?>[] {ProcessingEnvironment.class}, (proxy, method, args) -> {
-                        if ("getElementUtils".equals(method.getName())) {
-                            return eclipseElements;
-                        }
-                        try {
-                            return method.invoke(env, args);
-                        } catch (InvocationTargetException e) {
-                            throw e.getCause();
-                        }
-                    });
-            delegate.init(wrapped);
-        }
-
-        @Override
-        public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
-            delegate.process(annotations, roundEnv);
-            return false;
-        }
-
-        @Override
-        public Set<String> getSupportedAnnotationTypes() {
-            return delegate.getSupportedAnnotationTypes();
-        }
-
-        @Override
-        public Set<String> getSupportedOptions() {
-            return delegate.getSupportedOptions();
-        }
-
-        @Override
-        public SourceVersion getSupportedSourceVersion() {
-            return delegate.getSupportedSourceVersion();
         }
     }
 }
