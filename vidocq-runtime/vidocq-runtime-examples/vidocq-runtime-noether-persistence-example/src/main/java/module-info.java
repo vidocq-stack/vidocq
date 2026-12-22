@@ -30,7 +30,6 @@ module io.vidocq.runtime.examples.noether {
     requires jakarta.transaction;
 
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
-    requires io.vidocq.vauban.core;
 
     requires io.vidocq.runtime.extensions.jakartaee.web.noether.persistence;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;

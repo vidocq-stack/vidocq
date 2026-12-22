@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -123,24 +124,49 @@ class ExtensionReExportsTest {
     @Test
     void anApplicationDoesNotRequireTheVaubanApiItsExtensionsGive() {
         Map<String, Set<String>> reExports = transitiveRequiresByModule(repositoryRoot(), Integer.MAX_VALUE);
-        Path runtime = extensionsRoot().getParent();
         Set<String> redundant = new TreeSet<>();
-        int applications = 0;
+        applicationRequires().forEach((application, requires) -> {
+            Set<String> others = new TreeSet<>(requires);
+            if (others.remove(VAUBAN_API)
+                    && others.stream().anyMatch(m -> closure(m, reExports).contains(VAUBAN_API))) {
+                redundant.add(application);
+            }
+        });
+        assertEquals(Set.of(), redundant, "these applications require " + VAUBAN_API + ", which their other requires"
+                + " give: drop the line");
+    }
+
+    /**
+     * No application reads the container, neither with a {@code requires} of its own nor through another module: the
+     * classes Vauban generates for its beans, intercepted ones included, name Vauban's API alone (Vidocq/vidocq#1175).
+     */
+    @Test
+    void anApplicationDoesNotReadTheContainer() {
+        Map<String, Set<String>> reExports = transitiveRequiresByModule(repositoryRoot(), Integer.MAX_VALUE);
+        Set<String> reading = new TreeSet<>();
+        applicationRequires().forEach((application, requires) -> {
+            if (requires.contains(CONTAINER)
+                    || requires.stream().anyMatch(m -> closure(m, reExports).contains(CONTAINER))) {
+                reading.add(application);
+            }
+        });
+        assertEquals(Set.of(), reading, "these applications read " + CONTAINER);
+    }
+
+    /** The {@code requires} of every application of this repository, by its descriptor under vidocq-runtime/. */
+    private static Map<String, Set<String>> applicationRequires() {
+        Path runtime = extensionsRoot().getParent();
+        Map<String, Set<String>> byApplication = new TreeMap<>();
         for (Path root : List.of(runtime.resolve("vidocq-runtime-examples"),
                 runtime.resolve("vidocq-runtime-integration-tests"))) {
             for (Path file : mainDescriptors(root, Integer.MAX_VALUE)) {
-                applications++;
                 Set<String> requires = new TreeSet<>();
                 REQUIRES.matcher(read(file)).results().forEach(r -> requires.add(r.group(1)));
-                if (requires.remove(VAUBAN_API)
-                        && requires.stream().anyMatch(m -> closure(m, reExports).contains(VAUBAN_API))) {
-                    redundant.add(runtime.relativize(file).toString());
-                }
+                byApplication.put(runtime.relativize(file).toString(), requires);
             }
         }
-        assertTrue(applications > 30, "the applications of this repository, found: " + applications);
-        assertEquals(Set.of(), redundant, "these applications require " + VAUBAN_API + ", which their other requires"
-                + " give: drop the line");
+        assertTrue(byApplication.size() > 30, "the applications of this repository, found: " + byApplication.keySet());
+        return byApplication;
     }
 
     @Test

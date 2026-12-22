@@ -29,8 +29,6 @@ module io.vidocq.runtime.examples.knock {
     // @Liveness/@Readiness/@Startup discovery BCE + the auto-mounted KnockHealthResource.
     requires io.vidocq.runtime.extensions.microprofile.knock;
 
-    requires io.vidocq.vauban.core;
-
     // CDI/JAX-RS introspection of this module's own beans (AppLivenessCheck).
     opens io.vidocq.runtime.examples.knock;
 

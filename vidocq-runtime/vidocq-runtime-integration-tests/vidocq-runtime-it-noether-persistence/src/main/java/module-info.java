@@ -29,8 +29,6 @@ module io.vidocq.runtime.it.noether {
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
     requires io.vidocq.runtime.extensions.jakartaee.web.naming;
     requires java.naming;
-    // the generated $$Intercepted classes call the container's InterceptorManager (Vidocq/vidocq#1175)
-    requires io.vidocq.vauban.core;
 
     // The test boots the runtime without the application layer that `Vidocq.run` creates, so the module
     // declares the providers itself: the beans, and the entity accessors Noether's processor generated.

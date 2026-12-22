@@ -25,7 +25,6 @@ module com.acme.inprocess {
 
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
     requires io.vidocq.runtime.extensions.microprofile.ravel;
-    requires io.vidocq.vauban.core;
     // ConsoleLoggingTest: the root handlers of java.util.logging after a start (BUG-20261222-01)
     requires java.logging;
     // SessionPerRequestTest: the options of the test JVM, given to the runner's (BUG-20261222-22)

@@ -30,8 +30,6 @@ module io.vidocq.runtime.it.noether.data {
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
-    // the generated Workbench$$Intercepted calls the container's InterceptorManager (Vidocq/vidocq#1175)
-    requires io.vidocq.vauban.core;
 
     // Mansart Data creates the generated repository through its public constructor, and reads the entity model
     // from Item's fields.

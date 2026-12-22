@@ -26,9 +26,6 @@ module acme.delivery {
     requires io.vidocq.cassini.api;
     requires io.vidocq.runtime.extensions.microprofile.cervantes;
     requires org.eclipse.microprofile.config;
-    // SecuredResource$$Intercepted, which Vauban generates for the intercepted resource, calls the container's
-    // interceptor manager: the runtime SPI no longer re-exports it (Vidocq/vidocq#1175).
-    requires io.vidocq.vauban.core;
 
     // What the processors generate: Cassini's adapter and routes, Vauban's components. No package is open.
     provides io.vidocq.cassini.spi.gen.ResourceAdapter with acme.delivery.SecuredResource$$CassiniAdapter;

@@ -24,7 +24,6 @@ module io.vidocq.runtime.examples.rest {
     requires jakarta.json.bind;
 
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
-    requires io.vidocq.vauban.core;
     // The external library's beans are served by this application: the module must be
     // in the resolved graph, otherwise its classes are silently unloadable at runtime
     // (/api/external answered 404). Its generated proxies ship inside the extlib jar,

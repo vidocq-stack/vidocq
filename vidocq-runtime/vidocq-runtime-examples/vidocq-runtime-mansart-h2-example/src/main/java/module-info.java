@@ -45,8 +45,6 @@ module io.vidocq.runtime.examples.mansart {
     requires io.vidocq.runtime.extensions.microprofile.grimm.openapi;
     requires io.vidocq.runtime.extensions.microprofile.grimm.openapi.ui;
 
-    requires io.vidocq.vauban.core;
-
     // Schema migration — the VDSMLT extension (a VidocqExtension via ServiceLoader) migrates the
     // @Default datasource using scripts in db/migration. Named-DS migration is opt-in and not used here.
     requires io.vidocq.runtime.extensions.essentials.migration;

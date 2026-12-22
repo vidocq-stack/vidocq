@@ -29,8 +29,6 @@ module io.vidocq.runtime.examples.jwt {
     // JWT BuildCompatibleExtension.
     requires io.vidocq.runtime.extensions.microprofile.cervantes;
 
-    requires io.vidocq.vauban.core;
-
     // ZERO opens AND zero exports on the resource package. The APT (cassini-rest-extension-codegen)
     // generates SecuredResource$$CassiniAdapter/$$CassiniRoutes; cassini obtains them via ServiceLoader
     // from the closed package (dispatch + @Context SecurityContext method-param resolution run in the

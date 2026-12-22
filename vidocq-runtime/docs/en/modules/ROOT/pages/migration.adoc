@@ -675,10 +675,10 @@ with Vauban, and the API compatibility checks of the 1.x line leave `vauban-core
 extensions that give `io.vidocq.vauban.api` give it as before, now through the SPI; `vidocq create` and
 `vidocq doctor --fix` still write `requires io.vidocq.vauban.api` for an application whose extensions do not give it.
 
-*A module that read Vauban only through the SPI* requires it itself. That is the case of a module whose beans have
-interceptors: the class Vauban generates for such a bean, `<Bean>$$Intercepted`, calls the container's interceptor
-manager, so the module declares `requires io.vidocq.vauban.core`, as the examples of the runtime do. The compiler
-names it when it is missing: `package io.vidocq.vauban.core.interceptor is not visible`.
+*A `requires io.vidocq.vauban.core` an application wrote for its intercepted beans* can go. The class Vauban
+generates for such a bean, `<Bean>$$Intercepted`, calls Vauban's API, `io.vidocq.vauban.api.InterceptionDriver`, and
+no longer the container's interceptor manager (Vidocq/vidocq#1275): the application reads neither Vauban module.
+An application compiled with an earlier Vauban is compiled again.
 
 == Next steps
 

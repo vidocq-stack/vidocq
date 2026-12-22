@@ -39,8 +39,6 @@ module io.vidocq.runtime.examples.petstore {
     // MicroProfile Config (opt-in).
     requires io.vidocq.runtime.extensions.microprofile.ravel;
 
-    requires io.vidocq.vauban.core;
-
     // JAX-RS + Mansart reflect on the resource and entity classes.
     opens io.vidocq.runtime.examples.petstore;
     // JSON-B (Champollion) reflects on the DTO records.
