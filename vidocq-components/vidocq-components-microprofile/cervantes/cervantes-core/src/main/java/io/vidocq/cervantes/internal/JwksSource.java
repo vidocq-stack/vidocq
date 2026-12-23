@@ -60,7 +60,7 @@ interface JwksSource {
         }
         // Classpath resource: starts with "/" or relative path
         //MP JWT spec §9.2.2: location is treated as a classpath resource first
-        String classpathPath = location.startsWith("/") ? location : "/" + location;
+        String classpathPath = location.startsWith("/") ? location : "/" + location; // NOSONAR java:S1075 - a classpath resource name is separated by "/" on every platform
         java.net.URL url = JwksSource.class.getResource(classpathPath);
         if (url == null) {
             url = Thread.currentThread().getContextClassLoader().getResource(

@@ -82,7 +82,7 @@ public final class DefaultJsonWebToken implements JsonWebToken {
 
     @Override
     public Set<String> getClaimNames() {
-        if (isAnonymous()) return null;
+        if (isAnonymous()) return null; // NOSONAR java:S1168 - MP JWT: the anonymous principal answers null to every claim, not an empty collection
         return Set.copyOf(payload.keySet());
     }
 
