@@ -1,0 +1,1 @@
+DELETE FROM Book WHERE length IS NULL OR upper != com.acme.Color.RED

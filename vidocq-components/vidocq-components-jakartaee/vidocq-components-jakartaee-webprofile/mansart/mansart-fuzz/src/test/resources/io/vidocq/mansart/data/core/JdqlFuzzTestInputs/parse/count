@@ -1,0 +1,1 @@
+SELECT COUNT(this) WHERE NOT (active = true OR price > 10.5) 

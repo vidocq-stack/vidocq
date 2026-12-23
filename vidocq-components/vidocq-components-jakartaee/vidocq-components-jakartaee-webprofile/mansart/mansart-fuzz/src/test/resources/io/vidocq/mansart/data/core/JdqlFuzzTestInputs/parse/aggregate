@@ -1,0 +1,1 @@
+SELECT MAX(price) WHERE author.name = 'O''Brien' AND year NOT IN (1990, 2000L, ?1)

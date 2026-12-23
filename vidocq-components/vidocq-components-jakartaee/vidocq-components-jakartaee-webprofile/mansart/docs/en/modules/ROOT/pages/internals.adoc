@@ -220,3 +220,20 @@ _Book.author.setter.invokeExact(row, refLoader.get(rs.getLong(2)));
 * **Suspend / resume** — `TransactionManager.suspend()` removes the context from the current thread and returns it; `resume(t)` reinstates it. Typical batch case: a worker job suspending the caller's TX to issue a clean INSERT/COMMIT.
 
 See link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/mansart/mansart-transactions/PLAN.md[mansart-transactions PLAN.md] for the M1-M8 roadmap.
+
+== Fuzz testing
+
+The JDQL parser is fuzzed with https://github.com/CodeIntelligenceTesting/jazzer[Jazzer] (`com.code-intelligence:jazzer-junit`, Apache-2.0), a coverage-guided fuzzer. It is a test dependency of the `mansart-fuzz` module alone, which is never published: Mansart's runtime dependencies do not change. The module has no `module-info.java`, as Jazzer cannot be on the module path.
+
+A statement is either refused with `JdqlAst.ParseException`, or parsed into a tree that only names attributes of the entity, counts its positional parameters from 1 and holds usable numbers.
+
+[source,bash]
+----
+# every build replays the committed seeds
+./mvnw -pl vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/mansart/mansart-fuzz -am verify
+# fuzz every target of every *-fuzz module, one hour in all, findings and corpus kept in the given directory
+JAZZER_FUZZ=1 etc/fuzz/run.sh 3600 /path/to/findings
+----
+
+The nightly job `fuzz-nightly.yml` runs the second command. A finding is fixed like any bug: a failing test and the fix in one pull request, an entry in `BUG.md`.
+

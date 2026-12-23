@@ -9,6 +9,34 @@ short id, date, symptom, minimal repro, cause hypothesis, status. Update on each
 
 ---
 
+## BUG-20261222-67 — JDQL: a position or a number that cannot be used was accepted or left as `NumberFormatException`
+
+- **Date**: 2026-12-23
+- **Status**: FIXED on `test/mansart-fuzz`
+- **Severity**: low (a query written by a developer)
+- **Symptom**: `?0` was accepted, and the generated repository read the argument before the first. `?99999999999`,
+  `1.2.3`, a whole number past `long` and a non-ASCII decimal left the parser as `NumberFormatException`, so the
+  processor and the run time reported a crash instead of the query's error. A decimal past `double` became infinity.
+- **Minimal reproduction**: `JdqlAstTest.refusesWhatItCannotRead`, `JdqlPositionCompileTest`. `?0` was found by
+  `JdqlFuzzTest` (mansart-fuzz).
+- **Cause**: `JdqlAst` and the processor's `JdqlParser` handed the digits to `Integer.parseInt` unchecked.
+- **Fix**: both refuse the statement with their `ParseException`.
+
+---
+
+## BUG-20261222-68 — JDQL: unbounded nesting overflowed the stack, and a path could have an empty segment
+
+- **Date**: 2026-12-23
+- **Status**: FIXED on `test/mansart-fuzz`
+- **Severity**: low (a query written by a developer)
+- **Symptom**: thousands of `(` or `NOT` ended in `StackOverflowError`. `category.` and `category..name` were
+  accepted and failed later, on the metamodel.
+- **Minimal reproduction**: `JdqlAstTest.refusesANestingTooDeepToRead`, `JdqlAstTest.refusesWhatItCannotRead`.
+- **Cause**: the recursive descent had no bound; only the head of a path was checked.
+- **Fix**: a statement nests 200 levels at most, and a path with an empty segment is refused.
+
+---
+
 ## BUG-20261222-58 — An IDE build of one source dropped the other entities and repositories of its package
 
 - **Date**: 2026-12-22

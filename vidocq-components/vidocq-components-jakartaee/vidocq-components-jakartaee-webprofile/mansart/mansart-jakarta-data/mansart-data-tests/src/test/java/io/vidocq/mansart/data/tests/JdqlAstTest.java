@@ -124,4 +124,37 @@ class JdqlAstTest {
     void reportsSyntaxErrors(String jdql, String message) {
         assertThatThrownBy(() -> parse(jdql)).isInstanceOf(ParseException.class).hasMessageContaining(message);
     }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "WHERE name = ?0                       | Positional parameters count from 1: ?0",
+            "WHERE stock = ?99999999999            | Positional parameter out of range: ?99999999999",
+            "WHERE price = 1.2.3                   | Invalid number: 1.2.3",
+            "WHERE price = ١.٥                     | Invalid number",
+            "WHERE stock = 99999999999999999999    | Number out of range: 99999999999999999999",
+            "WHERE category. = 'x'                 | Invalid path: category.",
+            "WHERE category..name = 'x'            | Invalid path: category..name"
+    })
+    void refusesWhatItCannotRead(String jdql, String message) {
+        assertThatThrownBy(() -> parse(jdql)).isInstanceOf(ParseException.class).hasMessageContaining(message);
+    }
+
+    @Test
+    void refusesADecimalPastTheRangeOfADouble() {
+        String jdql = "WHERE price = 1" + "0".repeat(400) + ".0";
+
+        assertThatThrownBy(() -> parse(jdql)).isInstanceOf(ParseException.class)
+                .hasMessageContaining("Number out of range");
+    }
+
+    @Test
+    void refusesANestingTooDeepToRead() {
+        String parentheses = "WHERE " + "(".repeat(100_000);
+        String negations = "WHERE " + "NOT ".repeat(100_000) + "active = true";
+        String values = "UPDATE Gadget SET stock = " + "(".repeat(100_000);
+        for (String jdql : new String[] {parentheses, negations, values}) {
+            assertThatThrownBy(() -> parse(jdql)).isInstanceOf(ParseException.class)
+                    .hasMessageContaining("nested too deeply");
+        }
+    }
 }

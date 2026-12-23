@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Pure-Java JDQL lexer + parser, shared by the compile-time emitter
@@ -289,11 +290,22 @@ public final class JdqlAst {
 
     /* ---------- Parser ---------- */
 
+    /** ASCII digits, with one optional fraction. */
+    private static final Pattern NUMBER = Pattern.compile("[0-9]+(?:\\.[0-9]*)?");
+
     private static final class Parser {
         private final Lexer lex;
         private final Set<String> attrNames;
         private final String entityName;
         Parser(Lexer l, Set<String> a, String e) { lex = l; attrNames = a; entityName = e; }
+
+        /** Parentheses, {@code NOT} and function calls a statement may nest: each one is a level of recursion. */
+        private static final int MAX_DEPTH = 200;
+        private int depth;
+
+        private void enter() {
+            if (++depth > MAX_DEPTH) throw new ParseException("Expression nested too deeply (more than " + MAX_DEPTH + ")");
+        }
 
         Stmt parseStmt() {
             Stmt s = new Stmt();
@@ -459,6 +471,13 @@ public final class JdqlAst {
         }
 
         Expr parseValueAtom() {
+            enter();
+            Expr atom = parseNestedValueAtom();
+            depth--;
+            return atom;
+        }
+
+        private Expr parseNestedValueAtom() {
             Token t = lex.peek();
             if (t.kind == Tk.LPAREN) {
                 lex.consume();
@@ -537,8 +556,16 @@ public final class JdqlAst {
         }
 
         Pred parseUnary() {
-            if (peekKw("NOT")) { lex.consume(); return new Not(parseUnary()); }
-            return parsePrimary();
+            enter();
+            Pred predicate;
+            if (peekKw("NOT")) {
+                lex.consume();
+                predicate = new Not(parseUnary());
+            } else {
+                predicate = parsePrimary();
+            }
+            depth--;
+            return predicate;
         }
 
         Pred parsePrimary() {
@@ -682,7 +709,7 @@ public final class JdqlAst {
             Token t = lex.consume();
             return switch (t.kind) {
                 case NAMED    -> new ArgRef(t.text);
-                case POS      -> new ArgRef(Integer.parseInt(t.text));
+                case POS      -> new ArgRef(parsePosition(t.text));
                 case NUM_LIT  -> ArgRef.ofLiteral(parseNumber(t.text));
                 case STR_LIT  -> ArgRef.ofLiteral(t.text);
                 case BOOL_LIT -> ArgRef.ofLiteral(Boolean.parseBoolean(t.text));
@@ -691,10 +718,32 @@ public final class JdqlAst {
             };
         }
 
-        private static Object parseNumber(String s) {
-            if (s.contains(".")) return Double.parseDouble(s);
-            try { return Integer.parseInt(s); }
-            catch (NumberFormatException _) { return Long.parseLong(s); }
+        private static int parsePosition(String digits) {
+            int position;
+            try {
+                position = Integer.parseInt(digits);
+            } catch (NumberFormatException _) {
+                throw new ParseException("Positional parameter out of range: ?" + digits);
+            }
+            if (position < 1) throw new ParseException("Positional parameters count from 1: ?" + digits);
+            return position;
+        }
+
+        private static Object parseNumber(String text) {
+            // the lexer takes any run of digits and dots: what it is, is decided here
+            if (!NUMBER.matcher(text).matches()) throw new ParseException("Invalid number: " + text);
+            if (text.indexOf('.') >= 0) {
+                double value = Double.parseDouble(text);
+                if (Double.isInfinite(value)) throw new ParseException("Number out of range: " + text);
+                return value;
+            }
+            try {
+                long value = Long.parseLong(text);
+                if ((int) value == value) return (int) value;
+                return value;
+            } catch (NumberFormatException _) {
+                throw new ParseException("Number out of range: " + text);
+            }
         }
 
         private boolean peekKw(String kw)    { Token t = lex.peek(); return t.kind == Tk.KW && t.text.equals(kw); }
@@ -710,6 +759,7 @@ public final class JdqlAst {
             // the rest of the chain by walking target metamodels at execution time.
             int dot = t.text.indexOf('.');
             String head = dot < 0 ? t.text : t.text.substring(0, dot);
+            if (t.text.endsWith(".") || t.text.contains("..")) throw new ParseException("Invalid path: " + t.text);
             if (!attrNames.contains(head)) throw new ParseException("Unknown attribute '" + head + "' on " + entityName);
             return t.text;
         }

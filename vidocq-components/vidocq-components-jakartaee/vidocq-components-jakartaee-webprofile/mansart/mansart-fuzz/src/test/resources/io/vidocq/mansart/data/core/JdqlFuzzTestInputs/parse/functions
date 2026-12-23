@@ -1,0 +1,1 @@
+WHERE UPPER(name) = :n AND LENGTH(name) NOT BETWEEN 1 AND 8 AND LOWER(name) IS NOT NULL AND ABS(price) IN :prices

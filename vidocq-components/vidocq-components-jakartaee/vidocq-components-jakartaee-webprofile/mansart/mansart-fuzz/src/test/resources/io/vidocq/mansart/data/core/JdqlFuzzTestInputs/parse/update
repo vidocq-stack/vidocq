@@ -1,0 +1,1 @@
+UPDATE Book SET price = (price + ?1) * 2 / :d, name = CONCAT(UPPER(name), ', ', name) WHERE year <> 0

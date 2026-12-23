@@ -1352,9 +1352,21 @@ final class JdqlParser {
             Token t = lex.consume();
             return switch (t.kind) {
                 case NAMED -> new ArgRef(t.text);
-                case POS   -> new ArgRef(Integer.parseInt(t.text));
+                case POS   -> new ArgRef(position(t.text));
                 default    -> throw new ParseException("Expected :name or ?N, got: " + t.text);
             };
+        }
+
+        /** The 1-based position {@code ?N} names: the statement is refused when it cannot name a parameter. */
+        private static int position(String digits) {
+            int position;
+            try {
+                position = Integer.parseInt(digits);
+            } catch (NumberFormatException _) {
+                throw new ParseException("Positional parameter out of range: ?" + digits);
+            }
+            if (position < 1) throw new ParseException("Positional parameters count from 1: ?" + digits);
+            return position;
         }
 
         private String expectAttr() {

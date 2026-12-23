@@ -14,6 +14,11 @@ allowed dependencies, layers, `*-api` never on `*-core`, no reflection outside t
 thread, no `ThreadLocal` outside the documented transaction context. Each fallback of
 `ArchitectureRules.REFLECTIVE_FALLBACKS` and `THREAD_LOCAL_HOLDERS` carries its reason; never add one without it.
 
+## Fuzz testing
+
+`mansart-fuzz` holds the Jazzer target of the JDQL parser (internals page, "Fuzz testing"). A change to the grammar
+keeps it green and adds its keywords to the target's dictionary and seeds.
+
 ## Documentation (Antora) conventions
 
 The project documentation lives in `docs/en` as an Antora component and is
