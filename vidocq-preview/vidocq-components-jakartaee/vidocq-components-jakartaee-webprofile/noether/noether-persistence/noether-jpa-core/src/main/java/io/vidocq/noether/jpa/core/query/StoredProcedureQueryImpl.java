@@ -419,7 +419,7 @@ public final class StoredProcedureQueryImpl extends NativeQuery implements Store
     public List getResultList() {
         checkOpen();
         if (!executed) execute();
-        if (!Boolean.TRUE.equals(currentResult)) return null;
+        if (!Boolean.TRUE.equals(currentResult)) return null; // NOSONAR java:S1168 - Jakarta Persistence: getResultList returns null when the current result is not a result set
         List<?> rows = results.get(resultIndex).values();
         int first = Math.min(getFirstResult(), rows.size());
         int end = (int) Math.min(rows.size(), (long) first + getMaxResults());

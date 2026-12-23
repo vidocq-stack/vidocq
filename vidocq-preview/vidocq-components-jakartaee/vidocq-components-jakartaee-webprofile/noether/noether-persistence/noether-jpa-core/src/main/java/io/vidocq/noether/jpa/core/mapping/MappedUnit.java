@@ -91,6 +91,7 @@ public final class MappedUnit {
     private final IdentityHashMap<Class<?>, ResultConstructorAccess> resultConstructors = new IdentityHashMap<>();
     private final Map<String, Class<?>> resultClasses = new HashMap<>();
 
+    @SuppressWarnings("java:S107") // internal wiring, one call site: each argument is a distinct collaborator, a parameter object would only rename them
     private MappedUnit(PersistenceUnitModel model, Map<Class<?>, ManagedAccess> entities,
             Map<EmbeddableModel, ManagedAccess> embeddables, Map<BasicAttribute, ValueBinder> binders,
             Map<Class<?>, MappedEntity> mapped, ClassLoader loader, ClassInfos source, Map<Class<?>, InheritanceMapping> inheritance) {

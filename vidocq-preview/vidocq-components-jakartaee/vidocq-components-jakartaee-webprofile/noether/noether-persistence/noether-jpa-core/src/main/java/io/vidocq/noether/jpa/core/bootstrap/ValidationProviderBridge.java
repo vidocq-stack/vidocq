@@ -65,11 +65,11 @@ final class ValidationProviderBridge {
         try {
             return factory.usingContext().traversableResolver(
                 new PersistenceTraversableResolver(factory.getTraversableResolver(), mapping)).getValidator();
-        } catch (RuntimeException | Error failure) {
+        } catch (RuntimeException | Error failure) { // NOSONAR java:S1181 - cleans up, then rethrows the very same failure, Error included
             if (owned) {
                 try {
                     factory.close();
-                } catch (RuntimeException | Error closeFailure) {
+                } catch (RuntimeException | Error closeFailure) { // NOSONAR java:S1181 - the close failure of the cleanup is added as suppressed to the failure that is rethrown, Error included
                     failure.addSuppressed(closeFailure);
                 }
             }

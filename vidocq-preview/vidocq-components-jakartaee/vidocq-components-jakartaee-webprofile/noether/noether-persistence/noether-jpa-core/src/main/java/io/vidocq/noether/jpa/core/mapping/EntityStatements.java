@@ -166,6 +166,7 @@ public final class EntityStatements {
         }
     }
 
+    @SuppressWarnings("java:S107") // internal wiring, one call site: each argument is a distinct collaborator, a parameter object would only rename them
     private EntityStatements(String entity, String unsupported, Function<Class<?>, MappedEntity> entities, List<Reference> references,
             List<CollectionMapping> collections, List<ElementCollectionMapping> elementCollections, List<Column> columns,
             List<TableStatements> tables, Integer version, Select versionSelect, Object discriminatorValue,
@@ -211,6 +212,7 @@ public final class EntityStatements {
         return of(model, idAttributes, binders, embeddables, models, entities, null, _ -> null, false);
     }
 
+    @SuppressWarnings("java:S107") // internal wiring, one call site: each argument is a distinct collaborator, a parameter object would only rename them
     static EntityStatements of(EntityModel model, int[] idAttributes, Function<BasicAttribute, ValueBinder> binders,
             Function<EmbeddableModel, ManagedAccess> embeddables, Function<Class<?>, EntityModel> models,
             Function<Class<?>, MappedEntity> entities, InheritanceMapping inheritance,
@@ -671,6 +673,7 @@ public final class EntityStatements {
      * order of its key parts (§11.1.25: matched by {@code referencedColumnName}, in order when there is one key
      * column); the defaults when none is written. {@code null} when one references a column that is not a key column.
      */
+    @SuppressWarnings("java:S1168") // null: a column that is not a key column (see above), which an empty array does not say
     private static JoinColumnModel[] byKeyPart(String relationship, List<JoinColumnModel> written, List<KeyColumn> keys,
             EntityModel target, boolean delimited) {
         if (!written.isEmpty() && written.size() != keys.size()) {
@@ -1267,6 +1270,7 @@ public final class EntityStatements {
         return mapping == null || mapping.joined() || mapping.tablePerClass() ? entity.table() : mapping.root().table();
     }
 
+    @SuppressWarnings("java:S1168") // null: the key cannot be resolved, which an empty key does not say; every caller tests it
     private static List<KeyColumn> relationalKeys(EntityModel entity, Function<Class<?>, EntityModel> models,
             Function<BasicAttribute, ValueBinder> binders,
             Function<Class<?>, InheritanceMapping> inheritances, boolean delimited) {
@@ -1296,6 +1300,7 @@ public final class EntityStatements {
         return relational;
     }
 
+    @SuppressWarnings("java:S1168") // null: the key cannot be resolved, which an empty key does not say; every caller tests it
     private static List<KeyColumn> embeddedRelationalKeys(EntityModel entity, EmbeddedAttribute embedded,
             Function<Class<?>, EntityModel> models, Function<BasicAttribute, ValueBinder> binders, boolean delimited) {
         List<KeyColumn> keys = new ArrayList<>();
@@ -1317,6 +1322,7 @@ public final class EntityStatements {
         return keys;
     }
 
+    @SuppressWarnings("java:S1168") // null: the key cannot be resolved, which an empty key does not say; every caller tests it
     private static List<KeyColumn> idClassKeyColumns(IdModel.ByIdClass idClass,
             Function<Class<?>, EntityModel> models, Function<BasicAttribute, ValueBinder> binders, boolean delimited) {
         List<KeyColumn> keys = new ArrayList<>();
@@ -1336,6 +1342,7 @@ public final class EntityStatements {
         return keys;
     }
 
+    @SuppressWarnings("java:S1168") // null: the key cannot be resolved, which an empty key does not say; every caller tests it
     private static List<KeyColumn> associationKeyColumns(AssociationAttribute association,
             Function<Class<?>, EntityModel> models, Function<BasicAttribute, ValueBinder> binders, boolean delimited) {
         EntityModel parent = models.apply(association.targetEntity());
@@ -1637,6 +1644,7 @@ public final class EntityStatements {
      * The referenced tuple from the foreign-key columns in a row; null when all columns are SQL NULL.
      * A business tuple is deliberately not an entity identity.
      */
+    @SuppressWarnings("java:S1168") // null: every column is SQL NULL, no reference, which an empty tuple does not say (see above)
     public Object[] referencedValues(Reference reference, Object[] values) {
         check();
         Object[] parts = new Object[reference.columns().length];

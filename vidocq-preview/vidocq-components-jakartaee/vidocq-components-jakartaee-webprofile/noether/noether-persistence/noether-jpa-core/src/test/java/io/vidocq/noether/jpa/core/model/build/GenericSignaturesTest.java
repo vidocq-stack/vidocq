@@ -59,6 +59,25 @@ class GenericSignaturesTest {
         assertThat(typeArguments(Named.class)).isEmpty();
     }
 
+    @Test
+    void aMemberWithoutGenericSignatureHasNoArguments() {
+        assertThat(GenericSignatures.memberTypeArguments(null, false, LOADER)).isEmpty();
+    }
+
+    @Test
+    void aRawMemberTypeHasNoArguments() {
+        assertThat(GenericSignatures.memberTypeArguments("Ljava/util/List;", false, LOADER)).isEmpty();
+        assertThat(GenericSignatures.memberTypeArguments("()Ljava/util/List;", true, LOADER)).isEmpty();
+    }
+
+    @Test
+    void theArgumentsOfAParameterizedMemberType() {
+        assertThat(GenericSignatures.memberTypeArguments("Ljava/util/Map<Ljava/lang/String;Ljava/lang/Integer;>;", false, LOADER))
+            .containsExactly(String.class, Integer.class);
+        assertThat(GenericSignatures.memberTypeArguments("()Ljava/util/List<Ljava/lang/Long;>;", true, LOADER))
+            .containsExactly(Long.class);
+    }
+
     abstract static class ToStringConverter<T> implements AttributeConverter<T, String> {
     }
 

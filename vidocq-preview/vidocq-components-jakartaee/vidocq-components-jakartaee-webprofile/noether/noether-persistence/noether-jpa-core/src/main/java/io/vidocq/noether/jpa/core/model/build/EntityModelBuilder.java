@@ -497,7 +497,7 @@ public final class EntityModelBuilder {
         }
         List<Class<?>> arguments = GenericSignatures.memberTypeArguments(member.signature(), member.element() instanceof MethodInfo,
             loader);
-        if (arguments == null) {
+        if (arguments.isEmpty()) {
             return null;
         }
         return elementOrValueType(type, arguments);
@@ -524,7 +524,7 @@ public final class EntityModelBuilder {
             elementType = Types.load(written, loader);
         } else {
             List<Class<?>> arguments = GenericSignatures.memberTypeArguments(member.signature(), element instanceof MethodInfo, loader);
-            elementType = arguments == null ? null : elementOrValueType(type, arguments);
+            elementType = arguments.isEmpty() ? null : elementOrValueType(type, arguments);
         }
         if (elementType == null) {
             throw new PersistenceException("The element collection " + member.name() + " of " + member.owner().name() + " is a raw "
@@ -569,7 +569,7 @@ public final class EntityModelBuilder {
         Class<?> keyType = element.annotation(JPA + "MapKeyClass").map(k -> Types.load(k.type(Members.VALUE), loader)).orElse(null);
         if (keyType == null) {
             List<Class<?>> arguments = GenericSignatures.memberTypeArguments(member.signature(), element instanceof MethodInfo, loader);
-            if (arguments == null || arguments.size() != 2) {
+            if (arguments.size() != 2) {
                 return new CollectionIndex.Unsupported("a raw map without @MapKeyClass");
             }
             keyType = arguments.getFirst();

@@ -404,7 +404,7 @@ public final class RuntimeMetamodel implements Metamodel {
                     var member = members.stream().filter(m -> m.name().equals(model.name())).findFirst().orElseThrow();
                     var arguments = GenericSignatures.memberTypeArguments(member.signature(),
                         model.access() == AccessKind.PROPERTY, loader);
-                    yield arguments == null ? Object.class : arguments.getFirst();
+                    yield arguments.isEmpty() ? Object.class : arguments.getFirst();
                 }
             };
             key = (Class<K>) keyType;

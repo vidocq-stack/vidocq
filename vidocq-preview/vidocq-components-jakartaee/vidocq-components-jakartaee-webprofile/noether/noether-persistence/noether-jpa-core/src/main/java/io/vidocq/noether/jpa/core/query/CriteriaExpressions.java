@@ -157,7 +157,7 @@ final class CriteriaExpressions {
         }
         @SuppressWarnings("unchecked") // TREAT has verified the exact subtype represented by this copied path.
         @Override public Class<? extends X> getJavaType() { return treatType == null ? type : (Class<? extends X>) treatType; }
-        Attribute<? super X, ?> attribute(String name) {
+        Attribute<? super X, ?> attribute(String name) { // NOSONAR java:S1452 - the attribute of a path given by name: its type is unknown, as in the Jakarta Persistence metamodel
             ManagedType<X> managed;
             try { managed = metamodel.managedType(navigationType()); }
             catch (IllegalArgumentException e) { throw new IllegalStateException("Cannot dereference a basic path", e); }

@@ -69,12 +69,12 @@ final class EntityGraphs {
         active.remove(reference);
     }
     <T> Root<T> create(Class<T> type) { model.entity(type); return new Root<>(model,type,null,true); }
-    EntityGraph<?> get(String name) {
+    EntityGraph<?> get(String name) { // NOSONAR java:S1452 - a named graph has no type known here: EntityManager.getEntityGraph returns EntityGraph<?> too
         Root<?> graph=named.get(name);
         if (graph==null) throw new IllegalArgumentException("Unknown entity graph " + name);
         return graph;
     }
-    EntityGraph<?> copy(String name) { Root<?> graph=named.get(name); return graph==null?null:graph.copy(name,true); }
+    EntityGraph<?> copy(String name) { Root<?> graph=named.get(name); return graph==null?null:graph.copy(name,true); } // NOSONAR java:S1452 - a named graph has no type known here: EntityManager.getEntityGraph returns EntityGraph<?> too
     @SuppressWarnings("ReferenceEquality") // identity: the metamodel of this very unit and its own attributes
     <T> void add(String name,EntityGraph<T> graph) {
         if (!(graph instanceof Root<?> root) || root.model!=model) throw new IllegalArgumentException("Graph belongs to another unit");
@@ -124,13 +124,13 @@ final class EntityGraphs {
         final Map<String,Node<?>> nodes=new LinkedHashMap<>();
         Base(Metamodel model,Class<T> type,boolean mutable) { this.model=model; this.type=type; this.mutable=mutable; }
         void writable() { if (!mutable) throw new IllegalStateException("Named entity graphs are immutable"); }
-        Attribute<? super T,?> attribute(String name) { return model.managedType(type).getAttribute(name); }
+        Attribute<? super T,?> attribute(String name) { return model.managedType(type).getAttribute(name); } // NOSONAR java:S1452 - the attribute of a graph node given by name: its type is unknown, as in the Jakarta Persistence metamodel
         @SuppressWarnings("ReferenceEquality") // identity: the metamodel of this very unit and its own attributes
         void validate(Attribute<?,?> a) {
             if (!a.getDeclaringType().getJavaType().isAssignableFrom(type) || attribute(a.getName())!=a)
                 throw new IllegalArgumentException("Attribute does not belong to this graph");
         }
-        Node<?> node(String name) {
+        Node<?> node(String name) { // NOSONAR java:S1452 - the node of an attribute given by name: its type is unknown
             writable();
             var attribute=attribute(name);
             return nodes.computeIfAbsent(name,n -> new Node<>(this,attribute));

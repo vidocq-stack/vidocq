@@ -189,7 +189,7 @@ public final class NoetherPersistenceProvider implements PersistenceProvider {
             }
             ((io.vidocq.noether.jpa.core.bootstrap.SchemaGeneration) factory.getSchemaManager()).generate();
             return factory;
-        } catch (RuntimeException | Error failure) {
+        } catch (RuntimeException | Error failure) { // NOSONAR java:S1181 - cleans up, then rethrows the very same failure, Error included
             try { factory.close(); } catch (RuntimeException close) { failure.addSuppressed(close); }
             throw failure;
         }

@@ -109,7 +109,7 @@ final class CriteriaFrom {
         @Override public <A,Y> Fetch<A,Y> fetch(String n,JoinType t) { return (Fetch<A,Y>) create(attribute(n),t,true); }
     }
     /** The join of the collection kind of {@code attribute}: a map, list, set or collection join, else {@code singular}. */
-    static <Z> JoinNode<Z,?> joinOf(FromNode<?,Z> owner, Attribute<?,?> attribute, JoinType type, String variable,
+    static <Z> JoinNode<Z,?> joinOf(FromNode<?,Z> owner, Attribute<?,?> attribute, JoinType type, String variable, // NOSONAR java:S1452 - the join of an attribute chosen at run time: its target type is unknown, as in the Jakarta Persistence API
             Supplier<JoinNode<Z,?>> singular) {
         return switch (attribute) {
             case MapAttribute<?,?,?> map -> new MapNode<>(owner, map, type, variable);

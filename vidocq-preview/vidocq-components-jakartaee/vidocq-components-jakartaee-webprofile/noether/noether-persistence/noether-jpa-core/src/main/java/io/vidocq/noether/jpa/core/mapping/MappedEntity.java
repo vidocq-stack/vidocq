@@ -55,6 +55,7 @@ public final class MappedEntity {
     private final boolean mapsId;
 
     /** @param entities the mapped entities of the unit, by class: the parents of a derived identity, looked up when used */
+    @SuppressWarnings("java:S107") // internal wiring, one call site: each argument is a distinct collaborator, a parameter object would only rename them
     MappedEntity(EntityModel model, ManagedAccess access, Class<?> root, ManagedAccess embeddedId, ManagedAccess idClass,
             StatePolicy state, Function<EntityModel, EntityStatements> statements, int rank, Function<Class<?>, MappedEntity> entities) {
         this.model = model;

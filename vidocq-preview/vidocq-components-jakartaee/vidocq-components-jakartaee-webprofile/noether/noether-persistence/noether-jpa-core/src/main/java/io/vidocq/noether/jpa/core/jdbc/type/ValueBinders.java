@@ -880,7 +880,7 @@ public final class ValueBinders {
 
     private static Byte[] boxed(byte[] values) {
         if (values == null) {
-            return null;
+            return null; // NOSONAR java:S1168 - a SQL NULL stays null, it is not an empty array
         }
         Byte[] result = new Byte[values.length];
         for (int i = 0; i < values.length; i++) {

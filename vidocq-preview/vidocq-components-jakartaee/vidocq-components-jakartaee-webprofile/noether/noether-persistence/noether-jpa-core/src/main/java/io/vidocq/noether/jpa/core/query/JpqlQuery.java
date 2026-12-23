@@ -73,6 +73,7 @@ public final class JpqlQuery<X> extends AbstractQuery implements TypedQuery<X> {
      * Executes only an eligible graph-aware primary-key read. Returns false without SQL for ordinary-find
      * fallbacks. The caller retains find's cache, locks, graph completion and no-auto-flush semantics.
      */
+    @SuppressWarnings("java:S107") // internal wiring, one call site: the collaborators of the read, a parameter object would only rename them
     public static boolean findGraph(io.vidocq.noether.jpa.core.mapping.MappedUnit unit, MappedEntity type, Object id,
             FetchPlan graph, boolean load, Dialect dialect, Connection connection,
             io.vidocq.noether.jpa.core.flush.EntityLoader loader,
@@ -101,6 +102,7 @@ public final class JpqlQuery<X> extends AbstractQuery implements TypedQuery<X> {
     private record GraphRows(List<EntityLoader.FetchedEntity> entities, List<EntityLoader.FetchedCollection> collections) {}
 
     /** Completes unloaded branches of an already managed/cache-restored owner without replacing dirty state. */
+    @SuppressWarnings("java:S107") // internal wiring, one call site: the collaborators of the read, a parameter object would only rename them
     public static void completeGraph(io.vidocq.noether.jpa.core.mapping.MappedUnit unit, MappedEntity type, Object instance,
             FetchPlan graph, Dialect dialect, Connection connection, EntityLoader loader,
             io.vidocq.noether.jpa.core.context.PersistenceContext context) {

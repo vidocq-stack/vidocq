@@ -163,7 +163,7 @@ final class ContextStoredProcedureQuery implements StoredProcedureQuery {
         owner.ensureOpen();
         if (execution == null) execute();
         Result result = current();
-        if (result == null || !result.isRows()) return null;
+        if (result == null || !result.isRows()) return null; // NOSONAR java:S1168 - Jakarta Persistence: getResultList returns null when the current result is not a result set
         List<Object> rows = result.rows();
         int first = Math.min(metadata.getFirstResult(), rows.size());
         int end = (int) Math.min(rows.size(), (long) first + metadata.getMaxResults());

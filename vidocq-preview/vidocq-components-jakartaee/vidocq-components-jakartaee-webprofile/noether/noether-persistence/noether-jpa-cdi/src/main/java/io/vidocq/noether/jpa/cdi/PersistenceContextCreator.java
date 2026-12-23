@@ -8,7 +8,7 @@ import java.util.*;
 
 /** A container-managed persistence context (§7.6) bound to the transactions of the container's synchronization registry. */
 public final class PersistenceContextCreator implements SyntheticBeanCreator<EntityManager> {
-    public static final class Binding extends AnnotationLiteral<PersistenceBinding> implements PersistenceBinding {
+    public static final class Binding extends AnnotationLiteral<PersistenceBinding> implements PersistenceBinding { // NOSONAR java:S2160 - AnnotationLiteral implements equals and hashCode of an annotation, from its members
         private final String value;
         public Binding(String value) { this.value = value; }
         @Override public String value() { return value; }

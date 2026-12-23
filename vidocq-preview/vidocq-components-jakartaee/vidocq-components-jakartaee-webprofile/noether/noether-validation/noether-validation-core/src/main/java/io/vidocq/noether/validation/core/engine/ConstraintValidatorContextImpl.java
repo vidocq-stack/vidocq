@@ -80,7 +80,7 @@ final class ConstraintValidatorContextImpl implements ConstraintValidatorContext
 
     /** Parameter nodes only make sense for the constraints of a method or constructor, which come with V4. */
     boolean isExecutableContext() {
-        return false;
+        return false; // NOSONAR java:S3400 - placeholder of the executable constraints (V4): ViolationBuilderImpl already asks for it
     }
 
     @Override

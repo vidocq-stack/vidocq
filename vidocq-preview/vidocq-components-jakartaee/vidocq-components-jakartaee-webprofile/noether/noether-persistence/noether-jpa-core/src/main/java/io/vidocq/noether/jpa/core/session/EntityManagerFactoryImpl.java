@@ -472,7 +472,7 @@ public final class EntityManagerFactoryImpl implements EntityManagerFactory {
             R result;
             try {
                 result = work.apply(em);
-            } catch (RuntimeException | Error failure) {
+            } catch (RuntimeException | Error failure) { // NOSONAR java:S1181 - cleans up, then rethrows the very same failure, Error included
                 if (transaction.isActive()) {
                     try {
                         transaction.rollback();

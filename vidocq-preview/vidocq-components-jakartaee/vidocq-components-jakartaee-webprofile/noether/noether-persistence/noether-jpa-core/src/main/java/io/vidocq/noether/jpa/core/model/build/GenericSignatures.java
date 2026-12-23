@@ -48,15 +48,15 @@ final class GenericSignatures {
 
     /**
      * The erased type arguments of the declared type of a member, from its generic signature: a field's, or the
-     * return type of a getter's ({@code method}); {@code null} if the member has none (a raw type).
+     * return type of a getter's ({@code method}); empty if the member has none (a raw type).
      */
     static List<Class<?>> memberTypeArguments(String signature, boolean method, ClassLoader loader) {
         if (signature == null) {
-            return null;
+            return List.of();
         }
         Signature type = method ? MethodSignature.parseFrom(signature).result() : Signature.parseFrom(signature);
         if (!(type instanceof Signature.ClassTypeSig classType) || classType.typeArgs().isEmpty()) {
-            return null;
+            return List.of();
         }
         return classType.typeArgs().stream().<Class<?>>map(a -> argument(a, Map.of(), loader)).toList();
     }

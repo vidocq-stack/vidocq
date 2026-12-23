@@ -525,7 +525,7 @@ public final class FlushEngine {
                 initialVersion(type, work, version);
                 bind(statement, statements.insertParameters(), statements, insertValues(work, pending, later), null);
                 pending.remove(work.entry().instance());
-                statement.executeUpdate();
+                statement.executeUpdate(); // NOSONAR java:S6912 - one statement per row: the generated key of each row is read back, which a batch does not give everywhere
                 try (ResultSet keys = statement.getGeneratedKeys()) {
                     if (!keys.next()) {
                         throw new PersistenceException("The database returned no generated identifier for "

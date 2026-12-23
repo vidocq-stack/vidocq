@@ -47,7 +47,7 @@ public final class Definitions {
 
     @SuppressWarnings("deprecation")
     public static PersistenceUnitDefinition from(PersistenceUnitInfo info) {
-        PersistenceUnitTransactionType type = info.getTransactionType() == jakarta.persistence.spi.PersistenceUnitTransactionType.JTA
+        PersistenceUnitTransactionType type = info.getTransactionType() == jakarta.persistence.spi.PersistenceUnitTransactionType.JTA // NOSONAR java:S5738 - PersistenceUnitInfo.getTransactionType still returns the type that Jakarta Persistence 3.2 deprecates for removal
             ? PersistenceUnitTransactionType.JTA : PersistenceUnitTransactionType.RESOURCE_LOCAL;
         Map<String, Object> properties = new LinkedHashMap<>();
         if (info.getProperties() != null) {
