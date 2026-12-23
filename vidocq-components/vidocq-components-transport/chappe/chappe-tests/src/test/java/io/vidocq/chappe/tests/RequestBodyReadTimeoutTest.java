@@ -108,7 +108,8 @@ class RequestBodyReadTimeoutTest {
             socket.setSoTimeout(5_000);
             send(socket, "POST /read HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\n");
             for (char c : "hello".toCharArray()) {
-                Thread.sleep(300); // 1.5 s in total, more than the timeout; each gap is less
+                // 1.5 s in total, more than the timeout; each gap is less
+                Thread.sleep(300); // NOSONAR java:S2925 - the gaps are the scenario
                 send(socket, String.valueOf(c));
             }
 
@@ -136,7 +137,7 @@ class RequestBodyReadTimeoutTest {
         try (var socket = new Socket(InetAddress.getLoopbackAddress(), port)) {
             socket.setSoTimeout(5_000);
             send(socket, "POST /read HTTP/1.1\r\nHost: localhost\r\nContent-Length: 10\r\n\r\nabc");
-            Thread.sleep(500);
+            Thread.sleep(500); // NOSONAR java:S2925 - the pause is the scenario
             send(socket, "defghij");
 
             assertEquals("body:abcdefghij", outcome.get(5, TimeUnit.SECONDS));
@@ -150,7 +151,8 @@ class RequestBodyReadTimeoutTest {
         try (var socket = new Socket(InetAddress.getLoopbackAddress(), port)) {
             socket.setSoTimeout(5_000);
             send(socket, "POST /read HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\n");
-            Thread.sleep(100); // the read waits: the deadline is armed
+            // the read waits: the deadline is armed
+            Thread.sleep(100); // NOSONAR java:S2925 - the pause is the scenario
             send(socket, "hello");
 
             assertEquals("body:hello", outcome.get(5, TimeUnit.SECONDS));
@@ -173,7 +175,8 @@ class RequestBodyReadTimeoutTest {
                         .body(Body.ofOutputStream(out -> {
                             Thread.ofVirtual().start(() -> {
                                 try {
-                                    Thread.sleep(1_000); // by then the response write is blocked
+                                    // by then the response write is blocked
+                                    Thread.sleep(1_000); // NOSONAR java:S2925 - the delay is the scenario
                                     byte[] body = req.body().asInputStream().readAllBytes();
                                     outcome.complete("body:" + new String(body, StandardCharsets.US_ASCII));
                                 } catch (Exception e) {
@@ -193,7 +196,8 @@ class RequestBodyReadTimeoutTest {
         try (var socket = new Socket(InetAddress.getLoopbackAddress(), server.port())) {
             socket.setSoTimeout(5_000);
             send(socket, "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 10\r\n\r\n");
-            Thread.sleep(200); // the body arrives apart from the head: it is not in the parse buffer
+            // the body arrives apart from the head: it is not in the parse buffer
+            Thread.sleep(200); // NOSONAR java:S2925 - the delay is the scenario
             send(socket, "abcdefghij");
 
             assertEquals("body:abcdefghij", outcome.get(8, TimeUnit.SECONDS));
@@ -211,12 +215,14 @@ class RequestBodyReadTimeoutTest {
         try (var socket = new Socket(InetAddress.getLoopbackAddress(), port)) {
             socket.setSoTimeout(5_000);
             send(socket, "POST /read HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\nab");
-            Thread.sleep(100); // the handler now waits for the rest: the read is timed
+            // the handler now waits for the rest: the read is timed
+            Thread.sleep(100); // NOSONAR java:S2925 - the pause is the scenario
             send(socket, "cde");
             assertEquals("body:abcde", outcome.get(5, TimeUnit.SECONDS));
             assertTrue(readUntil(socket.getInputStream(), "read").startsWith("HTTP/1.1 200"));
 
-            Thread.sleep(900); // three read timeouts, well under the 60 s idle timeout
+            // three read timeouts, well under the 60 s idle timeout
+            Thread.sleep(900); // NOSONAR java:S2925 - the pause is the scenario
             send(socket, "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
 
             String response = ChunkedBodyLimitTest.readToEof(socket.getInputStream());

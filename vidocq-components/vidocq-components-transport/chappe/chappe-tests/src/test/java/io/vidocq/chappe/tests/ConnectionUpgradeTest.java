@@ -158,7 +158,7 @@ class ConnectionUpgradeTest {
             Thread.ofVirtual().start(() -> {
                 try {
                     assertTrue(returned.await(5, TimeUnit.SECONDS), "onUpgrade did not return");
-                    Thread.sleep(200);
+                    Thread.sleep(200); // NOSONAR java:S2925 - a late write, time is the scenario
                     conn.output().write("late\n".getBytes(StandardCharsets.US_ASCII));
                     conn.output().flush();
                     conn.close();
@@ -300,7 +300,7 @@ class ConnectionUpgradeTest {
             long now = written.get();
             if (now == last && now > 0) return;
             last = now;
-            Thread.sleep(300);
+            Thread.sleep(300); // NOSONAR java:S2925 - a stall shows only as no progress
         }
         fail("writer never stalled (written=" + written.get() + ")");
     }

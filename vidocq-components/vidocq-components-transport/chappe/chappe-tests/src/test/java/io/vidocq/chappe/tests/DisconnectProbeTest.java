@@ -105,7 +105,8 @@ class DisconnectProbeTest {
             String resp = new String(socket.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
             assertTrue(resp.contains("200"), resp);
         }
-        Thread.sleep(300); // give a wrongly-lingering probe a chance to misfire
+        // give a wrongly-lingering probe a chance to misfire
+        Thread.sleep(300); // NOSONAR java:S2925 - a negative check needs time to misfire
         assertFalse(fired.get(), "no disconnect callback on a normally-completed request");
     }
 
@@ -148,7 +149,7 @@ class DisconnectProbeTest {
                         // Short suspension: long enough for the probe to poll (and
                         // swallow the pipelined bytes into the parse buffer).
                         try {
-                            Thread.sleep(400);
+                            Thread.sleep(400); // NOSONAR java:S2925 - the probe must poll meanwhile
                         } catch (InterruptedException _) {
                             Thread.currentThread().interrupt();
                         }

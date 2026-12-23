@@ -152,7 +152,8 @@ class WriteTimeoutTest {
                             try (pos) {
                                 pos.write("data: first\n\n".getBytes(StandardCharsets.UTF_8));
                                 pos.flush();
-                                Thread.sleep(gapMillis); // simulates a healthy but quiet SSE stream
+                                // simulates a healthy but quiet SSE stream
+                                Thread.sleep(gapMillis); // NOSONAR java:S2925 - a quiet stream is the scenario
                                 pos.write("data: second\n\n".getBytes(StandardCharsets.UTF_8));
                             } catch (IOException | InterruptedException _) {
                                 // best-effort
@@ -222,7 +223,7 @@ class WriteTimeoutTest {
 
     private static void sleep(long millis) {
         try {
-            Thread.sleep(millis);
+            Thread.sleep(millis); // NOSONAR java:S2925 - pacing helper, the slow reader is the scenario
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
         }

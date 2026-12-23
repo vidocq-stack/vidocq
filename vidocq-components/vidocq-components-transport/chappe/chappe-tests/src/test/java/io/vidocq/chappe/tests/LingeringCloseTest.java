@@ -126,7 +126,7 @@ class LingeringCloseTest {
                     while (System.nanoTime() < end) {
                         out.write(chunk);
                         out.flush();
-                        Thread.sleep(5);
+                        Thread.sleep(5); // NOSONAR java:S2925 - the sender's pacing is the scenario
                     }
                     socket.shutdownOutput();
                 } catch (IOException | InterruptedException _) {
@@ -204,7 +204,7 @@ class LingeringCloseTest {
         while (System.nanoTime() - start < 15_000_000_000L) {
             out.write(chunk);
             out.flush();
-            Thread.sleep(20);
+            Thread.sleep(20); // NOSONAR java:S2925 - the sender's pacing is the scenario
         }
     }
 
@@ -218,7 +218,8 @@ class LingeringCloseTest {
             OutputStream out = socket.getOutputStream();
             out.write(request.getBytes(StandardCharsets.US_ASCII));
             out.flush();
-            Thread.sleep(300); // the server answers and closes before the client reads
+            // the server answers and closes before the client reads
+            Thread.sleep(300); // NOSONAR java:S2925 - no event tells the server has closed
             return readToEof(socket.getInputStream());
         }
     }

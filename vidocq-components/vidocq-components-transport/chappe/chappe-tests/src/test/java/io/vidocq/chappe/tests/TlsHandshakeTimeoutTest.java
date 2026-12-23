@@ -97,7 +97,7 @@ class TlsHandshakeTimeoutTest {
                     if ("/slow".equals(req.path())) {
                         // Spans the handshake deadline inside the handler: no keep-alive gap is timed
                         try {
-                            Thread.sleep(idleTimeout.multipliedBy(2));
+                            Thread.sleep(idleTimeout.multipliedBy(2)); // NOSONAR java:S2925 - time is the scenario
                         } catch (InterruptedException _) {
                             Thread.currentThread().interrupt();
                         }
@@ -165,7 +165,7 @@ class TlsHandshakeTimeoutTest {
                         out.write(b);
                         out.flush();
                         sent.incrementAndGet();
-                        Thread.sleep(100);
+                        Thread.sleep(100); // NOSONAR java:S2925 - the drip-feed pacing is the scenario
                     }
                 } catch (IOException | InterruptedException _) {
                     // the server closed the connection, or the test ended
@@ -349,7 +349,7 @@ class TlsHandshakeTimeoutTest {
         while (System.nanoTime() < deadline) {
             out.write(0);
             out.flush();
-            Thread.sleep(50);
+            Thread.sleep(50); // NOSONAR java:S2925 - the drip-feed pacing is the scenario
         }
     }
 

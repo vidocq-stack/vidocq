@@ -117,7 +117,7 @@ class LargeStaticFileTest {
                 // Slow drain — saturates server-side SO_SNDBUF and forces
                 // sendfile(2) into EAGAIN-like behavior where transferTo may return 0.
                 try {
-                    Thread.sleep(2);
+                    Thread.sleep(2); // NOSONAR java:S2925 - a slow reader is the scenario
                 } catch (InterruptedException _) {
                     Thread.currentThread().interrupt();
                     break;

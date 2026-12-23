@@ -391,7 +391,8 @@ class Http2GrpcTransportTest {
     void deadlineExceededViaGrpcTimeout() throws Exception {
         startServer("/slow", call -> {
             try {
-                Thread.sleep(5_000); // much longer than the 200ms deadline
+                // blocks, never released: much longer than the 200ms deadline, the watchdog interrupts it
+                new CountDownLatch(1).await(5, TimeUnit.SECONDS);
             } catch (InterruptedException _) {
                 // cancel via watchdog -> ignore InterruptedException, handler exits
             }

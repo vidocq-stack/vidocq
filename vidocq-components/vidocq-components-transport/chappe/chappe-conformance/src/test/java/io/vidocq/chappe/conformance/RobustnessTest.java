@@ -255,7 +255,7 @@ class RobustnessTest {
 
     private static void sleep(long millis) {
         try {
-            Thread.sleep(millis);
+            Thread.sleep(millis); // NOSONAR java:S2925 - pacing helper, time is the scenario
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
         }

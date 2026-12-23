@@ -158,7 +158,7 @@ class Http2WriteTimeoutTest {
                     sinceSleep += f.payload().length;
                     if (sinceSleep >= 64 * 1024) {
                         sinceSleep = 0;
-                        Thread.sleep(100);
+                        Thread.sleep(100); // NOSONAR java:S2925 - a slow reader is the scenario
                     }
                 }
                 ended = f.endStream();
@@ -176,7 +176,7 @@ class Http2WriteTimeoutTest {
             h2.flush();
             assertEquals(new Reply("200", "small"), h2.reply(1));
 
-            Thread.sleep(3 * WRITE_TIMEOUT.toMillis());
+            Thread.sleep(3 * WRITE_TIMEOUT.toMillis()); // NOSONAR java:S2925 - a quiet connection is the scenario
 
             h2.headers(3, true, requestHeaders("GET", "/small"));
             h2.flush();
@@ -269,7 +269,8 @@ class Http2WriteTimeoutTest {
         var h2 = H2TestConnection.over(socket);
         requestWithOpenWindows(h2, "/big");
 
-        Thread.sleep(3_000); // read nothing: a flush stalls well past writeTimeout
+        // read nothing: a flush stalls well past writeTimeout
+        Thread.sleep(3_000); // NOSONAR java:S2925 - a stalled reader is the scenario
 
         socket.setSoTimeout(10_000);
         long received = 0;

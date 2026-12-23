@@ -88,7 +88,7 @@ class Http2PrefaceFragmentationTest {
                 // check required.
                 out.write(H2_PREFACE, 0, 3);
                 out.flush();
-                Thread.sleep(150);
+                Thread.sleep(150); // NOSONAR java:S2925 - the fragment gap is the scenario
 
                 // Fragment 2: the remainder of the preface, then an empty client SETTINGS.
                 out.write(H2_PREFACE, 3, H2_PREFACE.length - 3);

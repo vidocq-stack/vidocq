@@ -227,7 +227,7 @@ class TlsLingeringCloseTest {
         while (System.nanoTime() - start < 15_000_000_000L) {
             out.write(chunk);
             out.flush();
-            Thread.sleep(20);
+            Thread.sleep(20); // NOSONAR java:S2925 - the sender's pacing is the scenario
         }
     }
 
@@ -307,7 +307,8 @@ class TlsLingeringCloseTest {
             OutputStream out = tls.getOutputStream();
             out.write(request.getBytes(StandardCharsets.US_ASCII));
             out.flush();
-            Thread.sleep(300); // the server answers and closes before the client reads
+            // the server answers and closes before the client reads
+            Thread.sleep(300); // NOSONAR java:S2925 - no event tells the server has closed
 
             String response = readToEof(tls.getInputStream());
             try {

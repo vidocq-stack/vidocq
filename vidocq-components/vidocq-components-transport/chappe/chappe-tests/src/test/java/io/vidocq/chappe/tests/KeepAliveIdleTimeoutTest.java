@@ -110,7 +110,8 @@ class KeepAliveIdleTimeoutTest {
             var out = socket.getOutputStream();
             var in = socket.getInputStream();
             for (int i = 0; i < 3; i++) {
-                Thread.sleep(300); // below the idle timeout
+                // below the idle timeout
+                Thread.sleep(300); // NOSONAR java:S2925 - the gap under the idle timeout is the scenario
                 write(out, "GET /ping HTTP/1.1\r\nHost: h\r\n\r\n");
                 out.flush();
                 assertTrue(readOneResponse(in).contains("200"), "request " + i + " should succeed");
