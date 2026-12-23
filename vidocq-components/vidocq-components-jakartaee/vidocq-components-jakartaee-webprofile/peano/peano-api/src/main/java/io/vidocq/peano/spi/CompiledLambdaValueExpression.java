@@ -24,7 +24,7 @@ import java.util.*;
 import jakarta.el.*;
 
 /** Precompiled lambda bodies with lexical arguments owned by each lambda value. */
-public abstract class CompiledLambdaValueExpression extends CompiledFunctionValueExpression {
+public abstract class CompiledLambdaValueExpression extends CompiledFunctionValueExpression { // NOSONAR java:S110 - the layers of the compiled expression protocol that generated classes extend, above jakarta.el.ValueExpression; frozen for 1.x
     private static final long serialVersionUID=1L;
 
     protected CompiledLambdaValueExpression(String source,String identity,Class<?> expectedType,

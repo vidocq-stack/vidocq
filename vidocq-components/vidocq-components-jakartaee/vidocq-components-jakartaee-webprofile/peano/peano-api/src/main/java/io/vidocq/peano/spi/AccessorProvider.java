@@ -34,6 +34,6 @@ public interface AccessorProvider {
      *
      * @return non-null tables with distinct non-null target types
      */
-    Collection<? extends AccessorTable> accessors();
+    Collection<? extends AccessorTable> accessors(); // NOSONAR java:S1452 - signature emitted into the generated provider of every application, frozen for 1.x
 }
 

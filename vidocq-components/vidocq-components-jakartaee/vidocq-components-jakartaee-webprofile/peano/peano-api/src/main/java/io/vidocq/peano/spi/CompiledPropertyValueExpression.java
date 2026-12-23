@@ -62,7 +62,7 @@ public abstract class CompiledPropertyValueExpression extends CompiledValueExpre
     }
 
     /** Evaluates the final base and key without reading the final property getter. */
-    protected ValueReference locate(ELContext context) { return null; }
+    protected ValueReference locate(ELContext context) { return null; } // NOSONAR java:S1172 - empty default of a hook that the generated subclasses override with this signature, frozen for 1.x
 
     protected final Object readIdentifier(ELContext context,String name) {
         return CompiledRootValueExpression.resolveRoot(context,name,bindings.get(name));

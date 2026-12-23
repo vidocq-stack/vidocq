@@ -42,6 +42,11 @@ specification's resolvers stays as the fallback, unchanged.
 | The expression is parsed and interpreted.
 |===
 
+The signatures that generated code calls or implements follow the 1.x compatibility promise: the classes a 1.0
+processor or compiler generated run on any later 1.y runtime. Among them are `AccessorProvider.accessors()`, and the
+constructors and protected hooks of the compiled expression base classes of `peano-api` that the generated classes
+extend (`CompiledMethodExpression`, `CompiledPropertyValueExpression`, `CompiledLambdaValueExpression`).
+
 === When the fallback runs
 
 * A type from a dependency or the JDK: the processor sees only the sources of the module it compiles.

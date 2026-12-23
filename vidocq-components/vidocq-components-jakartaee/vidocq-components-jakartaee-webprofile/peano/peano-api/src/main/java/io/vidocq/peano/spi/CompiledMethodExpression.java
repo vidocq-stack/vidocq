@@ -36,7 +36,7 @@ public abstract class CompiledMethodExpression extends MethodExpression {
     private final int shape;
     private final Bridge bridge;
 
-    protected CompiledMethodExpression(String source,String identity,ELContext creationContext,
+    protected CompiledMethodExpression(String source,String identity,ELContext creationContext, // NOSONAR java:S107 - constructor called by the generated subclasses, frozen for 1.x
             Class<?> expectedReturn,Class<?>[] parameterTypes,int shape,String[] names,String[] functions) {
         this.source=Objects.requireNonNull(source,"source");
         this.expectedReturn=expectedReturn;
