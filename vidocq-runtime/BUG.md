@@ -182,6 +182,31 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   declares the two endpoint companions in its `provides`; `CreateThenBuildIT` no longer appends one;
   `ExtensionReExportsTest.anApplicationOpensNoPackageForVidocq` no longer lists the IT.
 
+## BUG-20261223-13 — `VidocqDevMojoSessionTest.aSessionWithContinuousTestingWatchesTheTestDirectories` fails now and then: "Failed to close extension context", `target` not empty
+
+- **Date**: 2026-12-23
+- **Status**: OPEN
+- **Module**: `vidocq-runtime-maven-plugin` (test `VidocqDevMojoSessionTest`; `VidocqDevMojo.endSession`, `ContinuousTesting.close`)
+- **Symptom**: in CI on 2026-12-23 (the `producer` job of a pull request that touched poms only, run 10599; it passed on
+  the rerun) the test failed with `org.junit.platform.commons.JUnitException: Failed to close extension context`, caused
+  by `java.io.IOException: Failed to delete temp directory /tmp/junit-...: <root>, target`, itself caused by a
+  `DirectoryNotEmptyException`. Just before, `[ERROR] Error: --module-path requires module path specification` was
+  printed six times: that line is the child JVM of each session of the class failing to boot (the sessions have no
+  module path), not a clue to the failure. A file appears in the `target` folder of the `@TempDir` while JUnit deletes it.
+- **Minimal reproduction**: none yet; the class run in a loop under CPU load (see the investigations).
+- **Suspected cause (hypothesis)**: a thread of the dev session still runs when the test returns. The test ends the
+  session with `session.interrupt()` and joins the session thread only. The interrupt flag stays set, so in
+  `endSession` the `ContinuousTesting.close()` of the session cannot wait: `thread.join` throws `InterruptedException` at
+  once (the flag is set), and `TestRunner.destroyTree` does not wait for the stopped `mvnw` either. The worker thread
+  `vidocq-tests`, which had queued the first run when the child started, then writes `cancelled` into
+  `target/vidocq-dev-tests.json` and discards what the run built, while JUnit deletes the folder. The test with
+  continuous testing on (`true`) is the one that queues a run; the other sessions of the class start none. In a real
+  Ctrl+C the shutdown hook, a thread that is not interrupted, closes the tests and waits, so the product is not
+  concerned; the test's own way of ending a session is.
+- **Investigations**:
+  - 2026-12-23: read of the test, `VidocqDevMojo.runSession`/`endSession`, `ContinuousTesting.close` and `TestRunner`; no
+    run reproduced it yet.
+
 ## BUG-20261223-07 — The Dockerfile of `vidocq:docker` says `EXPOSE 8080` even when `vidocq.http.port` is 9080
 
 - **Date**: 2026-12-23
