@@ -116,13 +116,4 @@ class RunGoalsTest {
         assertEquals(List.of("vidocq:idea", "-Dvidocq.idea.check=strict", "-Dvidocq.idea.kind=application"),
                 RunGoals.idea("strict", "application"));
     }
-
-    /** {@code start}, the name of 0.4.0, gives the goals of {@code run} (Vidocq/vidocq#779). */
-    @Test
-    @SuppressWarnings("removal")
-    void theDeprecatedStartIsRun() {
-        Path config = Path.of("/etc/app/vidocq.properties");
-
-        assertEquals(RunGoals.run(true, 9090, config, true), RunGoals.start(true, 9090, config, true));
-    }
 }
