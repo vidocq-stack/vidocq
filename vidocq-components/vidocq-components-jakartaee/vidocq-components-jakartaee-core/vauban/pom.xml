@@ -106,12 +106,8 @@
         <sonar.coverage.jacoco.xmlReportPaths>${maven.multiModuleProjectDirectory}/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/vauban/vauban-coverage/target/site/jacoco-aggregate/jacoco.xml,${maven.multiModuleProjectDirectory}/vauban-coverage/target/site/jacoco-aggregate/jacoco.xml,target/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
         <!-- Same patterns as vidocq-parent: generated sources are not ours to fix. -->
         <sonar.exclusions>**/generated-sources/**,**/generated/**</sonar.exclusions>
-        <!-- The examples stay analysed (people copy them), out of the coverage, and may print
-             to the console (java:S106). -->
+        <!-- The examples stay analysed (people copy them), out of the coverage. -->
         <sonar.coverage.exclusions>**/vauban-examples/**</sonar.coverage.exclusions>
-        <sonar.issue.ignore.multicriteria>examples</sonar.issue.ignore.multicriteria>
-        <sonar.issue.ignore.multicriteria.examples.ruleKey>java:S106</sonar.issue.ignore.multicriteria.examples.ruleKey>
-        <sonar.issue.ignore.multicriteria.examples.resourceKey>**/vauban-examples/**/src/main/java/**</sonar.issue.ignore.multicriteria.examples.resourceKey>
 
         <!--
             Vauban's TCK (vauban#85). Read by the monorepo's `TCK nightly` workflow

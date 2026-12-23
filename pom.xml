@@ -76,6 +76,53 @@
              project, or else from the first project of the reactor, and with -pl the root is not in the reactor. It
              then saw none of them, ran with its defaults and failed on refs/remotes/origin/develop under -pl X -am.
              A -D on the command line overrides .mvn/maven.config. -->
+
+        <!-- SonarQube issues that are deliberate by nature (Vidocq/vidocq#780). The scanner reads
+             sonar.issue.ignore.multicriteria from the root of the analysis only: the same property in a component
+             POM has no effect (the S106 entries those POMs used to carry never silenced anything), so every entry
+             lives here. An entry is a rule key and a path pattern, matched against the path of the file from the
+             root of the repository; it silences that rule on that path and nowhere else. Add one only when every
+             issue of the rule on the path is deliberate, say why below, and never to hide a defect.
+               e1      java:S106   standard output in the examples, which print to teach
+               e2, e3  java:S106   chappe-cli and vidocq-runtime-cli: a command-line tool prints by design
+               e4      java:S106   ProtoToJavaCli, the command line of the Protobuf generator
+               e5      java:S6813  field injection in the examples, which show the usual Jakarta way
+               e6, e7  java:S1874  noether-jpa-core and noether-jpa-cdi implement Jakarta Persistence 3.2, whose API
+                       still declares the TemporalType, Calendar and Date overloads and multiselect (deprecated since
+                       3.2, required by the specification): the implementation overrides or calls them, tests pin them
+               e8 to e11  java:S1068  private fields of entity and bean fixtures, read by the persistence model or the
+                       validator through reflection or method handles, never by Java code
+               e12     java:S6213  humboldt-sdk-metric: record(...) is the name the OpenTelemetry API gives its instruments
+               e13     java:S6548  singletons by design: stateless instances (samplers, clock, id generator, no-op log),
+                       the JVM-wide memory of the dev console, the static CDI.current() holder, the thread-local
+                       context storage the OpenTelemetry SPI asks for -->
+        <sonar.issue.ignore.multicriteria>e1,e2,e3,e4,e5,e6,e7,e8,e9,e10,e11,e12,e13</sonar.issue.ignore.multicriteria>
+        <sonar.issue.ignore.multicriteria.e1.ruleKey>java:S106</sonar.issue.ignore.multicriteria.e1.ruleKey>
+        <sonar.issue.ignore.multicriteria.e1.resourceKey>**/*-examples/**/src/main/java/**</sonar.issue.ignore.multicriteria.e1.resourceKey>
+        <sonar.issue.ignore.multicriteria.e2.ruleKey>java:S106</sonar.issue.ignore.multicriteria.e2.ruleKey>
+        <sonar.issue.ignore.multicriteria.e2.resourceKey>**/chappe-cli/src/main/java/**</sonar.issue.ignore.multicriteria.e2.resourceKey>
+        <sonar.issue.ignore.multicriteria.e3.ruleKey>java:S106</sonar.issue.ignore.multicriteria.e3.ruleKey>
+        <sonar.issue.ignore.multicriteria.e3.resourceKey>**/vidocq-runtime-cli/src/main/java/**</sonar.issue.ignore.multicriteria.e3.resourceKey>
+        <sonar.issue.ignore.multicriteria.e4.ruleKey>java:S106</sonar.issue.ignore.multicriteria.e4.ruleKey>
+        <sonar.issue.ignore.multicriteria.e4.resourceKey>**/champollion-protobuf-codegen/src/main/java/**/ProtoToJavaCli.java</sonar.issue.ignore.multicriteria.e4.resourceKey>
+        <sonar.issue.ignore.multicriteria.e5.ruleKey>java:S6813</sonar.issue.ignore.multicriteria.e5.ruleKey>
+        <sonar.issue.ignore.multicriteria.e5.resourceKey>**/*-examples/**/src/main/java/**</sonar.issue.ignore.multicriteria.e5.resourceKey>
+        <sonar.issue.ignore.multicriteria.e6.ruleKey>java:S1874</sonar.issue.ignore.multicriteria.e6.ruleKey>
+        <sonar.issue.ignore.multicriteria.e6.resourceKey>**/noether-jpa-core/**</sonar.issue.ignore.multicriteria.e6.resourceKey>
+        <sonar.issue.ignore.multicriteria.e7.ruleKey>java:S1874</sonar.issue.ignore.multicriteria.e7.ruleKey>
+        <sonar.issue.ignore.multicriteria.e7.resourceKey>**/noether-jpa-cdi/**</sonar.issue.ignore.multicriteria.e7.resourceKey>
+        <sonar.issue.ignore.multicriteria.e8.ruleKey>java:S1068</sonar.issue.ignore.multicriteria.e8.ruleKey>
+        <sonar.issue.ignore.multicriteria.e8.resourceKey>**/noether-jpa-core/src/test/java/**/fixtures/**</sonar.issue.ignore.multicriteria.e8.resourceKey>
+        <sonar.issue.ignore.multicriteria.e9.ruleKey>java:S1068</sonar.issue.ignore.multicriteria.e9.ruleKey>
+        <sonar.issue.ignore.multicriteria.e9.resourceKey>**/vidocq-runtime-mansart-data-extension-dev/src/test/java/**/RunFixtures.java</sonar.issue.ignore.multicriteria.e9.resourceKey>
+        <sonar.issue.ignore.multicriteria.e10.ruleKey>java:S1068</sonar.issue.ignore.multicriteria.e10.ruleKey>
+        <sonar.issue.ignore.multicriteria.e10.resourceKey>**/vidocq-runtime-mansart-data-extension/src/test/java/**/CatalogueFixtures.java</sonar.issue.ignore.multicriteria.e10.resourceKey>
+        <sonar.issue.ignore.multicriteria.e11.ruleKey>java:S1068</sonar.issue.ignore.multicriteria.e11.ruleKey>
+        <sonar.issue.ignore.multicriteria.e11.resourceKey>**/noether-validation-core/src/test/java/**/BeanDescriptorTest.java</sonar.issue.ignore.multicriteria.e11.resourceKey>
+        <sonar.issue.ignore.multicriteria.e12.ruleKey>java:S6213</sonar.issue.ignore.multicriteria.e12.ruleKey>
+        <sonar.issue.ignore.multicriteria.e12.resourceKey>**/humboldt-sdk-metric/src/main/java/**/internal/**</sonar.issue.ignore.multicriteria.e12.resourceKey>
+        <sonar.issue.ignore.multicriteria.e13.ruleKey>java:S6548</sonar.issue.ignore.multicriteria.e13.ruleKey>
+        <sonar.issue.ignore.multicriteria.e13.resourceKey>**/src/main/java/**</sonar.issue.ignore.multicriteria.e13.resourceKey>
     </properties>
 
     <modules>

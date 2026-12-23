@@ -111,16 +111,13 @@
       SonarQube (Vidocq/vidocq#284): every module reads the aggregated JaCoCo report of
       grimm-coverage (quality profile), so the tests of grimm-it-weld count for the code they
       exercise in the other modules. grimm-examples stays analysed, out of the coverage
-      figures, and may print to System.out (rule java:S106).
+      figures.
     -->
     <!-- The component's aggregate report, from a build at the monorepo root, then from a build in this folder
              (maven.multiModuleProjectDirectory is the nearest .mvn), then the module's own report. The scanner
              skips a path that does not exist. -->
         <sonar.coverage.jacoco.xmlReportPaths>${maven.multiModuleProjectDirectory}/vidocq-components/vidocq-components-microprofile/grimm/grimm-coverage/target/site/jacoco-aggregate/jacoco.xml,${maven.multiModuleProjectDirectory}/grimm-coverage/target/site/jacoco-aggregate/jacoco.xml,target/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
     <sonar.coverage.exclusions>**/grimm-examples/**</sonar.coverage.exclusions>
-    <sonar.issue.ignore.multicriteria>examples</sonar.issue.ignore.multicriteria>
-    <sonar.issue.ignore.multicriteria.examples.ruleKey>java:S106</sonar.issue.ignore.multicriteria.examples.ruleKey>
-    <sonar.issue.ignore.multicriteria.examples.resourceKey>**/grimm-examples/**/src/main/java/**</sonar.issue.ignore.multicriteria.examples.resourceKey>
   </properties>
 
   <dependencyManagement>

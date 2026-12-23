@@ -79,14 +79,10 @@
             SonarQube (Vidocq/vidocq#284): every module reads the aggregated JaCoCo report of
             tassis-coverage (quality profile), so the tests of tassis-cdi-vauban-module-it count
             for the code they exercise in the other modules. tassis-examples stays analysed
-            (people copy examples) but out of the coverage, and may print to System.out (rule
-            java:S106).
+            (people copy examples) but out of the coverage.
         -->
         <sonar.coverage.jacoco.xmlReportPaths>${maven.multiModuleProjectDirectory}/vidocq-incubator/vidocq-components-jakartaee/tassis/tassis-coverage/target/site/jacoco-aggregate/jacoco.xml,${maven.multiModuleProjectDirectory}/tassis-coverage/target/site/jacoco-aggregate/jacoco.xml,target/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
         <sonar.coverage.exclusions>**/tassis-examples/**</sonar.coverage.exclusions>
-        <sonar.issue.ignore.multicriteria>examples</sonar.issue.ignore.multicriteria>
-        <sonar.issue.ignore.multicriteria.examples.ruleKey>java:S106</sonar.issue.ignore.multicriteria.examples.ruleKey>
-        <sonar.issue.ignore.multicriteria.examples.resourceKey>**/tassis-examples/**/src/main/java/**</sonar.issue.ignore.multicriteria.examples.resourceKey>
     </properties>
 
     <!--
