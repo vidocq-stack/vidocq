@@ -99,10 +99,7 @@ class ExtensionReExportsTest {
             "VDSMLT reads its scripts as resources, which a named module encapsulates",
             "vidocq-runtime-examples/vidocq-runtime-mansart-h2-example/src/main/java/module-info.java:"
                     + " io.vidocq.runtime.examples.mansart",
-            "the dev console calls the repository methods by reflection (BUG-20261223-41)",
-            "vidocq-runtime-integration-tests/vidocq-runtime-it-foy-websocket/src/main/java/module-info.java:"
-                    + " io.vidocq.runtime.it.foywebsocket",
-            "Foy creates a programmatic endpoint without a generated factory (BUG-20261223-40)");
+            "the dev console calls the repository methods by reflection (BUG-20261223-41)");
 
     private static final Pattern OPENS = Pattern.compile("^\\s*opens\\s+([\\w.]+)", Pattern.MULTILINE);
 

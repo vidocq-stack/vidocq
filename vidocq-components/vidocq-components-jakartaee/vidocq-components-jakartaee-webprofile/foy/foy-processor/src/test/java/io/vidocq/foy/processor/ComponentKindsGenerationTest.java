@@ -186,6 +186,32 @@ class ComponentKindsGenerationTest {
         assertFalse(r.messages().contains("no generated component"), r.messages());
     }
 
+    /**
+     * A programmatic WebSocket endpoint, which the application names in a {@code ServerEndpointConfig} at run time,
+     * gets a companion: the container creates it without opening its package (BUG-20261223-40).
+     */
+    @Test
+    void programmaticWebSocketEndpoint() throws Exception {
+        var r = CompileHarness.compile(out, Map.of(
+                "a.Echo", """
+                    package a;
+                    public class Echo extends jakarta.websocket.Endpoint {
+                        public void onOpen(jakarta.websocket.Session s, jakarta.websocket.EndpointConfig c) {}
+                    }
+                    """,
+                "a.AbstractEcho", """
+                    package a;
+                    public abstract class AbstractEcho extends jakarta.websocket.Endpoint {}
+                    """));
+        assertTrue(r.success(), r.messages());
+        WebComponent echo = component(r, "a.Echo");
+        assertEquals(Kind.PLAIN, echo.descriptor().kind());
+        assertEquals("a.Echo", echo.newInstance().getClass().getName());
+        assertTrue(r.resource("META-INF/services/io.vidocq.foy.spi.gen.WebComponent").contains("a.Echo" + GEN),
+                r.resource("META-INF/services/io.vidocq.foy.spi.gen.WebComponent"));
+        assertThrows(ClassNotFoundException.class, () -> r.loader().loadClass("a.AbstractEcho" + GEN));
+    }
+
     @Test
     void securityMultipartRolesRunAs() throws Exception {
         var d = compileOne("a.S", """

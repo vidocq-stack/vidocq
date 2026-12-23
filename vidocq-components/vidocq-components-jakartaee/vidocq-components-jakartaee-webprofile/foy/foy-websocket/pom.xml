@@ -39,6 +39,12 @@
             <artifactId>foy-core</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- ProgrammaticEndpointModuleTest compiles an application module with the processor in-process. -->
+        <dependency>
+            <groupId>io.vidocq.foy</groupId>
+            <artifactId>foy-processor</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>io.vidocq.foy</groupId>
             <artifactId>foy-chappe</artifactId>
@@ -63,15 +69,16 @@
                 <artifactId>maven-compiler-plugin</artifactId>
                 <executions>
                     <!-- The end-to-end tests use the JDK HTTP and WebSocket client and read the
-                         java.util.logging records; the main module reads neither. -->
+                         java.util.logging records, and ProgrammaticEndpointModuleTest compiles in-process
+                         (javax.tools); the main module reads none of them. -->
                     <execution>
                         <id>default-testCompile</id>
                         <configuration>
                             <compilerArgs>
                                 <arg>--add-modules</arg>
-                                <arg>java.net.http,java.logging</arg>
+                                <arg>java.net.http,java.logging,java.compiler</arg>
                                 <arg>--add-reads</arg>
-                                <arg>io.vidocq.foy.websocket=java.net.http,java.logging</arg>
+                                <arg>io.vidocq.foy.websocket=java.net.http,java.logging,java.compiler</arg>
                             </compilerArgs>
                         </configuration>
                     </execution>

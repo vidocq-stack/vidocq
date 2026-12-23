@@ -30,7 +30,8 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 ## BUG-20261223-40 — Foy needs an `opens` to create a programmatic WebSocket endpoint
 
 - **Date**: 2026-12-23
-- **Status**: OPEN (the cause lies in Foy)
+- **Status**: FIXED (`fix/foy-programmatic-endpoint-factory`, commit `fix(websocket): a programmatic endpoint needs
+  no opens`; the cause lay in Foy, cross-referenced in Foy's `BUG.md`)
 - **Module**: `foy-core` (`WebComponentRegistry`, its reflective tier), seen through `vidocq-runtime-it-foy-websocket`
   and `vidocq-runtime-it-create`
 - **Symptom**: an endpoint an application registers from a listener
@@ -54,6 +55,17 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 - **Investigations**:
   - 2026-12-23: the IT keeps its qualified `opens`, and `CreateThenBuildIT` keeps the one it appends for the same
     endpoint, until Foy generates the factory.
+  - 2026-12-23: confirmed. `ComponentModel.kind` (`foy-processor`) gave a kind to servlets, filters, listeners and
+    initializers only, so no `EchoEndpoint$$FoyComponent` existed; `WebComponentRegistry` fell to the Class-File tier,
+    whose hidden class needs the package open, then to reflection. `ProgrammaticEndpointModuleTest` (`foy-websocket`)
+    reproduces it without the runtime: an application module, compiled with the processor, with an `Endpoint` in a
+    package open to no one, in a layer with `foy-core`; `lookup(...).newInstance()` threw `cannot instantiate app.Echo:
+    package app is not open to the container`.
+- **Fix**: `foy-processor` gives every concrete `jakarta.websocket.Endpoint` subclass the `PLAIN` kind, so it gets an
+  `X$$FoyComponent` companion and a line in `META-INF/services/io.vidocq.foy.spi.gen.WebComponent`, as an unannotated
+  servlet does; the registry resolves the endpoint through its `SERVICE_LOADER` tier. The IT drops its `opens` and
+  declares the two endpoint companions in its `provides`; `CreateThenBuildIT` no longer appends one;
+  `ExtensionReExportsTest.anApplicationOpensNoPackageForVidocq` no longer lists the IT.
 
 ## BUG-20261223-07 — The Dockerfile of `vidocq:docker` says `EXPOSE 8080` even when `vidocq.http.port` is 9080
 

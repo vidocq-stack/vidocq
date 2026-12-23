@@ -335,6 +335,7 @@ These changes of 1.0.0 may need attention:
 +
 or with `ServletContext.setSessionTrackingModes(EnumSet.of(SessionTrackingMode.COOKIE, SessionTrackingMode.URL))` in a `ServletContainerInitializer` or a declared `ServletContextListener`. `URL` alone reads and writes no session cookie at all.
 * [[trace-refused]]**A `TRACE` request is refused with `405`** (BUG-20261221-45), with `Allow: GET, HEAD, POST, PUT, DELETE, OPTIONS`, before any listener, filter, servlet or error page of the application; an `Allow` header the application sets, such as the one of `HttpServlet.doOptions`, no longer lists `TRACE`. It used to reach the servlets, and the default `doTrace` of an `HttpServlet` sent the request's headers back, its cookies and credentials included. An application that needs `TRACE` sets the context parameter `io.vidocq.foy.allowTrace` to `true` (xref:configuration.adoc#trace-explained[Configuration]); any value but `true` or `false` stops the deployment.
+* [[websocket-endpoint-companion]]**`foy-processor` generates a companion for every concrete `jakarta.websocket.Endpoint` subclass** (BUG-20261223-40), as for a servlet: Foy creates a programmatic endpoint without the `opens <package> to io.vidocq.foy.core` it needed, which can go. A module that declares its providers by hand lists the new `X$$FoyComponent` classes in its `provides io.vidocq.foy.spi.gen.WebComponent` (the processor prints the line to add); a Vidocq build declares them itself.
 
 == Common pitfalls
 

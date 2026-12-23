@@ -26,16 +26,13 @@ module io.vidocq.runtime.it.foywebsocket {
     requires io.vidocq.runtime.extensions.jakartaee.web.websocket;
     requires io.vidocq.chappe.api;
 
-    // Foy creates the programmatic endpoint (EchoEndpoint extends Endpoint), a class no processor generates a
-    // factory for, through its Class-File tier: a hidden class defined in this package. The package is open to Foy's
-    // core, and to it alone; reflection is only Foy's last resort. Without it the upgrade answers 500
-    // (BUG-20261223-40).
-    opens io.vidocq.runtime.it.foywebsocket to io.vidocq.foy.core;
-
-    // No exports. The test boots the runtime without the application layer that
-    // `Vidocq.run` creates, so the module declares the generated providers itself.
+    // No exports, no opens. The test boots the runtime without the application layer that
+    // `Vidocq.run` creates, so the module declares the generated providers itself: Foy creates the
+    // programmatic endpoints from the companions its processor generates (BUG-20261223-40).
     provides io.vidocq.foy.spi.gen.WebComponent
-            with io.vidocq.runtime.it.foywebsocket.EndpointRegistrar$$FoyComponent;
+            with io.vidocq.runtime.it.foywebsocket.EchoEndpoint$$FoyComponent,
+                    io.vidocq.runtime.it.foywebsocket.EndpointRegistrar$$FoyComponent,
+                    io.vidocq.runtime.it.foywebsocket.ViewEndpoint$$FoyComponent;
     provides io.vidocq.vauban.api.VaubanComponentProvider
             with io.vidocq.runtime.it.foywebsocket._VaubanComponents;
 }

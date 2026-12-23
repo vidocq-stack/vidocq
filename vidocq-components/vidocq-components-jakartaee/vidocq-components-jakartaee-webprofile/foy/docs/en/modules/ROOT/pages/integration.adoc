@@ -296,11 +296,9 @@ module com.acme.chat {
     requires io.vidocq.runtime.extensions.jakartaee.web.websocket; // vidocq:websocket-foy
     requires jakarta.websocket;                                    // vidocq:websocket-foy
     requires io.vidocq.foy.api;               // <1>
-    opens com.acme.chat to io.vidocq.foy.core; // <2>
 }
 ----
-<1> By hand, as for every servlet application.
-<2> By hand too: Foy creates one endpoint per connection. Without it, the handshake answers `500`, and the log names the missing `opens`.
+<1> By hand, as for every servlet application. No `opens`: Foy creates one endpoint per connection from the companion `foy-processor` generated for `EchoEndpoint` (BUG-20261223-40).
 
 From the console of the browser, on a page of `http://localhost:8080/`:
 

@@ -682,11 +682,6 @@ class CreateThenBuildIT {
                 """);
         Path pages = Files.createDirectories(project.resolve("src/main/resources/META-INF/resources"));
         Files.writeString(pages.resolve("cart.jsp"), "<%@ page contentType=\"text/plain\" %>total=${cart.total}\n");
-        // Foy creates the endpoint, a class no processor generates a factory for.
-        Path moduleInfo = project.resolve("src/main/java/module-info.java");
-        String source = Files.readString(moduleInfo);
-        Files.writeString(moduleInfo, source.substring(0, source.lastIndexOf('}'))
-                + "    opens com.acme.demo.app to io.vidocq.foy.core;\n}\n");
     }
 
     /**

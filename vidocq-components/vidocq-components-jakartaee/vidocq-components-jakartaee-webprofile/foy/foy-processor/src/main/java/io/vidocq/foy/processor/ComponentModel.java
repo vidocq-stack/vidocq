@@ -88,6 +88,11 @@ record ComponentModel(String packageName,
     static final String SERVLET = PKG + "Servlet";
     static final String FILTER = PKG + "Filter";
     static final String INITIALIZER = PKG + "ServletContainerInitializer";
+    /**
+     * A programmatic WebSocket endpoint: the application names it in a {@code ServerEndpointConfig} at run time, and
+     * the container creates it (BUG-20261223-40).
+     */
+    static final String WEBSOCKET_ENDPOINT = "jakarta.websocket.Endpoint";
 
     /** The listener interfaces a {@code @WebListener} class must implement at least one of. */
     static final List<String> LISTENERS = List.of(
@@ -98,7 +103,8 @@ record ComponentModel(String packageName,
 
     /**
      * Extracts a model from a class: annotated components, then unannotated concrete servlets,
-     * filters, listeners and initializers. Misuse of the annotations is reported as a compile error.
+     * filters, listeners, initializers and programmatic WebSocket endpoints. Misuse of the annotations is
+     * reported as a compile error.
      *
      * @return the model, or empty when the class is not a web component or is invalid
      */
@@ -168,7 +174,7 @@ record ComponentModel(String packageName,
         boolean filter = is(type, FILTER, env);
         boolean listener = LISTENERS.stream().anyMatch(l -> is(type, l, env));
         if (main == null) {
-            return plainKind(type, initializer, servlet || filter || listener);
+            return plainKind(type, initializer, servlet || filter || listener || is(type, WEBSOCKET_ENDPOINT, env));
         }
         String annotation = ((TypeElement) main.getAnnotationType().asElement()).getQualifiedName().toString();
         if (annotation.equals(WEB_SERVLET)) {

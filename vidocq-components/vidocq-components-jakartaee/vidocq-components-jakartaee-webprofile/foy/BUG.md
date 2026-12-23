@@ -1,5 +1,20 @@
 # BUG.md — foy
 
+## Programmatic WebSocket endpoints had no generated companion (cross-reference: BUG-20261223-40)
+
+- Date: 2026-12-23.
+- Entry: `vidocq-runtime/BUG.md`, BUG-20261223-40, where the runtime found it (Vidocq/vidocq#1241); the cause lay here.
+- Module: `foy-processor` (`ComponentModel.kind`), seen through `foy-core` (`WebComponentRegistry`).
+- Symptom: an `Endpoint` subclass an application registers with `ServerEndpointConfig.Builder.create(...)` needed
+  `opens <package> to io.vidocq.foy.core` on the module path; without it every handshake on its path answered `500`.
+- Repro: `ProgrammaticEndpointModuleTest` (`foy-websocket`), and
+  `ComponentKindsGenerationTest.programmaticWebSocketEndpoint` (`foy-processor`).
+- Cause: the processor generated companions for servlets, filters, listeners and initializers only; the registry then
+  used the Class-File tier, whose hidden class needs the package open, and reflection.
+- Fix: a concrete `jakarta.websocket.Endpoint` subclass gets a `PLAIN` companion and its services line; documented in
+  the usage, integration, reference and migration pages.
+- Status: Fixed.
+
 ## BUG-20261221-45 — A TRACE request reached the servlets, whose default `doTrace` echoes the request headers
 
 - Date: 2026-12-21.
