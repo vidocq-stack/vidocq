@@ -66,7 +66,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Priority(Interceptor.Priority.PLATFORM_BEFORE + 200)
 public class TransactionalInterceptor {
 
-    @Inject
+    @Inject // NOSONAR java:S6813 - the five public subclasses (one per TxType) declare no constructor and the container injects this field: constructor injection would change the public constructors of published types, frozen for 1.x
     TransactionManager tm;
 
     @AroundInvoke
