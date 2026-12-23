@@ -82,6 +82,9 @@ warning, not an error: an extension may still veto the class at boot, which the 
   (<<7-an-ide-run-where-the-build-output-was-never-woven>>).
 * A type no generated provider covers: a producer only known at run time, a private interceptor method, an
   interceptor compiled without the processor.
+* A bean whose constructor is private: the provider cannot call it in source, so the container builds the bean with the
+  lookup that the provider of the package grants, with no `opens`. The processor reports these beans at build
+  (`-Avauban.privateConstructors`, xref:usage.adoc#private-constructors[Beans with a private constructor]).
 * A live annotation the index does not describe (<<aot>>).
 
 These classes, generated or not, mean nothing to another CDI container: on Weld or Open Liberty they are ignored.
@@ -102,6 +105,8 @@ asked each time.
   operation: `APT`, `CLASS_FILE`, `PARTIAL`, `REFLECTION`, `FACTORY`. The CDI panel of the Vidocq dev console
   shows it.
 * A bean instantiated by reflection is logged once, at `DEBUG`, by `VaubanContainerBuilder`.
+* The compiler lists the beans built through a private constructor: a note, or a warning or an error for each with
+  `-Avauban.privateConstructors=warn|error`.
 * `-Dvauban.annotations.reflection=warn|forbid` logs or refuses each annotation read by reflection
   (xref:reference.adoc#system-properties[Reference — system properties]).
 
@@ -147,7 +152,7 @@ classes earlier versions wrote were never loaded, and are no longer generated (v
 | Subclass generated for beans with interceptor bindings — routes the intercepted methods through the interceptor chain (see <<intercepted-methods,which methods it covers>>).
 
 | [[components-provider]]`_VaubanComponents`
-| One per package. Implements `io.vidocq.vauban.api.VaubanComponentProvider`: instantiates the package's components in-module (`new X(…)`), injects fields — a private one through a `VarHandle` it finds once with its own lookup, which needs no `opens` since it shares the field's module — creates client proxies (those of the package's beans, of its producers of an interface, and of the interfaces a class of the package lists in `@ClientProxies`, for which the provider is written even when the package declares no bean) and invokes producers, observers, disposers and lifecycle callbacks — no reflection, no `opens`. It also calls the interceptor methods of the package: `@AroundInvoke`, `@AroundConstruct`, and an interceptor's `@PostConstruct`/`@PreDestroy` taking an `InvocationContext`, so a package-private one needs no `opens` either; a private one, or one of an interceptor compiled without the processor, is still called by reflection. Its `coverage()` declares all of these, keyed as the container asks for them; `VaubanContainer.codegenCoverage()` reads it to tell, per bean, observer and interceptor, which generator covers each operation and which falls back to reflection — what the Vidocq dev console shows. For a scanned dependency jar, `vidocq:generate` asks the generator for the same providers (`VaubanGenerator.Config#dependencyProviders`) and moves them into an enriched copy of that jar, whose descriptor declares them. It builds a bean through its `@Inject` constructor when it has one, and through a no-arg constructor only otherwise, the constructor the container picks (CDI 4.1 §3.1.1). It used to pick the no-arg one whenever it existed, so the container fell back to reflection, which a named module refuses without an `opens`.
+| One per package that holds a managed bean, even when the provider has nothing to create for it: it grants the lookup that builds a bean with a private constructor (xref:usage.adoc#private-constructors[Beans with a private constructor]). Implements `io.vidocq.vauban.api.VaubanComponentProvider`: instantiates the package's components in-module (`new X(…)`), injects fields — a private one through a `VarHandle` it finds once with its own lookup, which needs no `opens` since it shares the field's module — creates client proxies (those of the package's beans, of its producers of an interface, and of the interfaces a class of the package lists in `@ClientProxies`, for which the provider is written even when the package declares no bean) and invokes producers, observers, disposers and lifecycle callbacks — no reflection, no `opens`. It also calls the interceptor methods of the package: `@AroundInvoke`, `@AroundConstruct`, and an interceptor's `@PostConstruct`/`@PreDestroy` taking an `InvocationContext`, so a package-private one needs no `opens` either; a private one, or one of an interceptor compiled without the processor, is still called by reflection. Its `coverage()` declares all of these, keyed as the container asks for them; `VaubanContainer.codegenCoverage()` reads it to tell, per bean, observer and interceptor, which generator covers each operation and which falls back to reflection — what the Vidocq dev console shows. For a scanned dependency jar, `vidocq:generate` asks the generator for the same providers (`VaubanGenerator.Config#dependencyProviders`) and moves them into an enriched copy of that jar, whose descriptor declares them. It builds a bean through its `@Inject` constructor when it has one, and through a no-arg constructor only otherwise, the constructor the container picks (CDI 4.1 §3.1.1). It used to pick the no-arg one whenever it existed, so the container fell back to reflection, which a named module refuses without an `opens`.
 |===
 
 Every generated class file carries the *project's* Java release, never the release of the JDK that

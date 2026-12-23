@@ -138,20 +138,23 @@ public final class VaubanContainerBuilder {
     }
 
     /**
-     * Records (once per class) that {@code cls} is being instantiated reflectively because no
-     * generated {@link io.vidocq.vauban.api.VaubanComponentProvider} owns it. This is a valid
-     * permanent fallback for the class path, open/automatic modules, and jars not yet processed
-     * by the APT or the packaging plugin — but it is the residual that prevents a fully static,
-     * AOT-friendly, opens-free deployment, so it is surfaced at DEBUG rather than left silent.
+     * Records (once per class) that {@code cls} is being instantiated reflectively because no generated
+     * {@link io.vidocq.vauban.api.VaubanComponentProvider} creates it: its constructor is private, which a provider
+     * cannot call in source, or no provider owns its package (class path, open/automatic modules, jars not yet processed
+     * by the APT or the packaging plugin). It is the residual that prevents a fully static, AOT-friendly deployment, so
+     * it is surfaced at DEBUG rather than left silent.
      */
     private void traceReflectiveFallback(Class<?> cls) {
         if (reflectiveFallbacks.add(cls.getName())) {
-            LOG.log(System.Logger.Level.DEBUG, () ->
-                    "No generated VaubanComponentProvider for " + cls.getName()
-                    + " — instantiating reflectively (requires an open/automatic module or "
-                    + "`opens … to io.vidocq.vauban.core`). Generate a provider via the APT or the "
-                    + "packaging plugin to make it static and remove the opens.");
+            LOG.log(System.Logger.Level.DEBUG, () -> reflectiveFallbackMessage(cls.getName()));
         }
+    }
+
+    static String reflectiveFallbackMessage(String className) {
+        return "No generated VaubanComponentProvider creates " + className + ": instantiating it reflectively (a private"
+                + " constructor, or a package without a provider). On the module path a generated provider in the package"
+                + " grants the access, with no `opens`; otherwise open the package to io.vidocq.vauban.core. A"
+                + " constructor that is not private is called by the provider, with no reflection.";
     }
 
     /**

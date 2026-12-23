@@ -126,35 +126,61 @@ public final class ComponentCollector {
      */
     public static Optional<List<String>> instantiableCtorParams(ClassInfo ci) {
         if (ci.isAbstract()) return Optional.empty();
-        var ctors = ci.methods().stream()
+        var ctors = beanConstructors(ci);
+        if (ctors.isEmpty()) return Optional.of(List.of()); // implicit default ctor
+        var chosen = chosenConstructor(ctors);
+        if (chosen.isEmpty() || chosen.get().isPrivate()) return Optional.empty();
+        var casts = new ArrayList<String>();
+        for (var p : chosen.get().parameters()) {
+            var cast = erasure(p.type());
+            if (cast == null) return Optional.empty();
+            casts.add(cast);
+        }
+        return Optional.of(List.copyOf(casts));
+    }
+
+    /**
+     * Whether the container builds the bean through a private constructor, which the generated provider cannot call in
+     * source: it builds it through the lookup that provider grants, by reflection (vauban#694). The constructor is the
+     * one {@link #instantiableCtorParams} selects; a class with no declared constructor, an abstract class and a
+     * class whose constructor is not private are not.
+     *
+     * @param ci the class to examine
+     * @return {@code true} when the selected constructor is private
+     */
+    public static boolean usesPrivateConstructor(ClassInfo ci) {
+        if (ci.isAbstract()) return false;
+        return chosenConstructor(beanConstructors(ci)).filter(MethodInfo::isPrivate).isPresent();
+    }
+
+    /** The constructors of {@code ci} that can build the bean: all but the {@code (ProxyLink)} entry constructor. */
+    private static List<MethodInfo> beanConstructors(ClassInfo ci) {
+        return ci.methods().stream()
                 .filter(MethodInfo::isConstructor)
                 // The (ProxyLink) client-proxy entry constructor (manual or woven at
                 // process-classes) is never an instantiation candidate (Vidocq/vauban#24).
                 .filter(c -> !(c.parameters().size() == 1
                         && PROXY_LINK.equals(erasure(c.parameters().getFirst().type()))))
                 .toList();
-        if (ctors.isEmpty()) return Optional.of(List.of()); // implicit default ctor
-        // The bean constructor is the @Inject one whenever there is one (CDI 4.1 §3.1.1), even next
-        // to a no-arg constructor: the container builds the bean through it, asking the provider for
-        // create(name, args) — a provider that only knew the no-arg one answered null (grimm#15).
+    }
+
+    /**
+     * The constructor the container builds the bean with, among {@code ctors}, none when there is no way to tell. The
+     * bean constructor is the {@code @Inject} one whenever there is one (CDI 4.1 §3.1.1), even next to a no-arg
+     * constructor: the container builds the bean through it, asking the provider for create(name, args) — a provider
+     * that only knew the no-arg one answered null (grimm#15). Without one, the no-arg constructor, a non-private one
+     * first, else the sole constructor.
+     */
+    private static Optional<MethodInfo> chosenConstructor(List<MethodInfo> ctors) {
         var injected = ctors.stream()
                 .filter(m -> m.annotations().stream()
                         .anyMatch(a -> INJECT.equals(a.name().value())))
                 .findFirst();
-        if (injected.isEmpty() && ctors.stream().anyMatch(c -> c.parameters().isEmpty() && !c.isPrivate())) {
-            return Optional.of(List.of()); // prefer the simplest path
-        }
-        if (injected.isEmpty() && ctors.size() == 1) {
-            injected = Optional.of(ctors.get(0));
-        }
-        if (injected.isEmpty() || injected.get().isPrivate()) return Optional.empty();
-        var casts = new ArrayList<String>();
-        for (var p : injected.get().parameters()) {
-            var cast = erasure(p.type());
-            if (cast == null) return Optional.empty();
-            casts.add(cast);
-        }
-        return Optional.of(List.copyOf(casts));
+        if (injected.isPresent()) return injected;
+        var noArg = ctors.stream().filter(c -> c.parameters().isEmpty())
+                .min(java.util.Comparator.comparing(MethodInfo::isPrivate)); // prefer the simplest path
+        if (noArg.isPresent()) return noArg;
+        return ctors.size() == 1 ? Optional.of(ctors.getFirst()) : Optional.empty();
     }
 
     /**

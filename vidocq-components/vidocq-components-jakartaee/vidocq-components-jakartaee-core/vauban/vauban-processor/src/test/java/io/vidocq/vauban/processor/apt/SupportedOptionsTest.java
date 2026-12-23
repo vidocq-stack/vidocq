@@ -41,7 +41,8 @@ class SupportedOptionsTest {
 
     /** Each option the processor reads from {@code processingEnv.getOptions()}. */
     private static final List<String> READ_OPTIONS = List.of("vauban.validation", "vauban.validation.scope",
-            "vauban.producerProxy", "vauban.providesHint", "vauban.generationRound", "vauban.mainOutput");
+            "vauban.producerProxy", "vauban.providesHint", "vauban.generationRound", "vauban.mainOutput",
+            "vauban.privateConstructors");
 
     @TempDir
     Path tempDir;
@@ -61,7 +62,7 @@ class SupportedOptionsTest {
         var mainOutput = Files.createDirectories(tempDir.resolve("main-classes"));
         var options = List.of("-Xlint:processing", "-Avauban.validation=true", "-Avauban.validation.scope=main",
                 "-Avauban.producerProxy=note", "-Avauban.providesHint=true", "-Avauban.generationRound=early",
-                "-Avauban.mainOutput=" + mainOutput);
+                "-Avauban.mainOutput=" + mainOutput, "-Avauban.privateConstructors=allow");
 
         var result = ProcessorCompiler.compile(tempDir.resolve("build"), Map.of("app/Greeter.java", """
                 package app;

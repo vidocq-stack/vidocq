@@ -206,6 +206,77 @@ without a Vauban layer, the container falls back to opening the package at runti
 so at boot.
 ----
 
+[#private-constructors]
+=== Beans with a private constructor [.tag-new]#NEW#
+
+CDI 4.1 allows the bean constructor of a managed bean to be public, protected, package-private or private (§3.1.3, §3.5), with one exception: a bean that needs a subclass, a normal-scoped bean for its client proxy, an intercepted or a decorated one, must have a constructor the subclass can call, see <<which-proxy>>. A `@Dependent` or `@Singleton` bean that nothing intercepts may keep its constructor private, a no-arg one or an `@Inject` one with parameters:
+
+[source,java]
+----
+@Dependent
+public class Registry {
+
+    private final Config config;
+
+    @Inject
+    private Registry(Config config) {   // legal: the container still builds it
+        this.config = config;
+    }
+}
+----
+
+*How Vauban builds it.* The generated `_VaubanComponents` of the bean's package cannot write `new Registry(config)`, since the constructor is private, so it leaves the bean out of its `create` methods. The container builds it through a method handle that it finds with the lookup that provider grants for the package: the provider belongs to the bean's module, so the lookup is legal there. *The module needs no `opens`.* That is one reflective call, on the constructor: injection, lifecycle callbacks and observers of the bean stay generated. `VaubanContainer.codegenCoverage()` and the Vidocq dev console show the constructor of such a bean as `REFLECTION`.
+
+That lookup comes from the provider of the package, so a package that holds only beans with private constructors still gets one: the processor writes a provider for every package that holds a managed bean, even with nothing to put in it. On the module path the module must declare it, see <<hand-written-module-info>>.
+
+*What the build tells you.* By default the compiler says it in one note for the module, which names each bean:
+
+[source,text]
+----
+[Vauban] 2 beans are built by reflection through a private constructor: com.acme.Registry, com.acme.Gateway. To build the
+bean without reflection, make its constructor package-private, or add an @Inject constructor that is not private. ...
+----
+
+`-Avauban.privateConstructors` chooses how loud it is:
+
+[cols="1,4"]
+|===
+| Value | What the compiler does
+
+| `allow` (default)
+| One note for the module. A bean built this way is fine.
+
+| `warn`
+| One warning per bean, on the class.
+
+| `error`
+| One error per bean: the build fails. For a team that wants a proof that no bean is built by reflection.
+|===
+
+To remove the reflective call from a bean, make the constructor package-private (or protected, or public), or add an `@Inject` constructor that is not private: the provider then writes `new Registry(config)`.
+
+`-Dvauban.annotations.reflection=forbid` does not reach these beans, and this option does not reach annotations: the first is read when the container starts and covers the annotations it reads by reflection, the second is read by the compiler and covers constructors. A build that must prove it leaves nothing to reflection sets both: `-Avauban.privateConstructors=error` and, in the tests, `-Dvauban.annotations.reflection=forbid`. See xref:configuration.adoc#private-constructors-explained[the option].
+
+[#hand-written-module-info]
+==== A `module-info.java` written by hand
+
+An application started by Vidocq needs nothing here: the runtime reads the `META-INF/services` entries of the build and declares them itself. A module whose `module-info.java` is written by hand, started without Vidocq, lists each generated provider:
+
+[source,java]
+----
+module com.acme.app {
+    requires jakarta.cdi;
+    requires io.vidocq.vauban.core;
+
+    provides io.vidocq.vauban.api.VaubanComponentProvider with
+            com.acme.app._VaubanComponents,
+            com.acme.app.registry._VaubanComponents;   // <1>
+}
+----
+<1> A package whose beans all have private constructors. It had no provider before, so a module written for an earlier Vauban does not name it. Without this line the bean fails at its first use, not at the start: `Cannot reflectively access com.acme.app.registry.Registry on the module path`, unless the package is opened to `io.vidocq.vauban.core`.
+
+The compiler prints one note for each provider it generates with the line to add: `On the module path, add to module-info: provides io.vidocq.vauban.api.VaubanComponentProvider with com.acme.app.registry._VaubanComponents;`. `-Avauban.providesHint=false` silences it.
+
 [#qualifiers]
 == Qualifiers
 

@@ -93,6 +93,9 @@ import java.util.stream.Collectors;
  *       declaration is not needed (VAU-APT-004).</li>
  *   <li>{@code -Avauban.mainOutput=<dir>} — for a test compilation in a layout the processor
  *       does not recognise: the main sources' output directory (vauban#101).</li>
+ *   <li>{@code -Avauban.privateConstructors=allow|warn|error} — how the build reports the beans the container
+ *       builds by reflection through a private constructor: one note ({@code allow}, the default), a warning for each
+ *       bean, or an error for each (vauban#694).</li>
  *   <li>{@code -Avauban.producerProxy=error|warn|note} and
  *       {@code -Avauban.generationRound=early|last}: see the reference page of the documentation.</li>
  * </ul>
@@ -101,7 +104,8 @@ import java.util.stream.Collectors;
  * recognised by no processor (BUG-20261123-40).</p>
  */
 @javax.annotation.processing.SupportedOptions({"vauban.validation", "vauban.validation.scope",
-        "vauban.producerProxy", "vauban.providesHint", "vauban.generationRound", "vauban.mainOutput"})
+        "vauban.producerProxy", "vauban.providesHint", "vauban.generationRound", "vauban.mainOutput",
+        "vauban.privateConstructors"})
 public class VaubanProcessor extends AbstractProcessor {
 
     private static final Set<String> CDI_ANNOTATIONS = Set.of(

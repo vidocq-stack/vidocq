@@ -379,6 +379,10 @@ Behaviour change:: Up to 0.5.0, four calls gave another result than on Weld SE 6
 | `vauban.providesHint`
 | `true`
 | `false`: the compiler no longer reminds you to declare `provides … with _VaubanComponents` in `module-info.java`. Vidocq sets it, since it declares these classes itself.
+
+| `vauban.privateConstructors` [.tag-new]#NEW#
+| `allow`
+| `warn` or `error`: what the compiler says of a bean the container builds by reflection, because its constructor is private. <<private-constructors-explained,What is it for?>>
 |===
 
 [#validation-explained%collapsible]
@@ -442,6 +446,25 @@ Behaviour change:: Up to 0.5.0, four calls gave another result than on Weld SE 6
 ----
 
 *What it does not cover.* The warnings of the last round, which then come back.
+====
+
+[#private-constructors-explained%collapsible]
+.vauban.privateConstructors: which of my beans are built by reflection?
+====
+*Why it exists.* The class that Vauban generates for each package, `_VaubanComponents`, creates the beans with `new`. It cannot call a private constructor, so the container builds such a bean through a method handle, with the lookup that class grants for the package. That is legal, and the module needs no `opens`, but it is a reflective call: a GraalVM native image needs metadata for it, and a build that wants a proof of no reflection cannot give one. The option tells you which beans do it.
+
+*What you observe.* By default one note, for the whole module, which names each bean and the way to remove the call: `[Vauban] 2 beans are built by reflection through a private constructor: com.acme.Registry, com.acme.Gateway. …`. With `warn`, one warning for each bean, on its class; with `error`, one error for each bean, and the build fails.
+
+*When to change it.* `warn` to see them in the IDE; `error` on an application that must not leave a constructor to reflection. Then make the constructor of each bean package-private, or give it an `@Inject` constructor that is not private:
+
+[source,xml]
+----
+<arg>-Avauban.privateConstructors=error</arg>
+----
+
+A value other than `allow`, `warn` and `error` stops the build: `vauban.privateConstructors must be allow, warn or error, not refuse`.
+
+*What it does not cover.* The beans of a dependency jar, which `vauban:generate` completes: the goal has no such option, and the jar's author cannot be told at your build. `-Dvauban.annotations.reflection=forbid` covers the annotations the container reads by reflection, not constructors: xref:usage.adoc#private-constructors[Beans with a private constructor].
 ====
 
 [#maven-plugin]

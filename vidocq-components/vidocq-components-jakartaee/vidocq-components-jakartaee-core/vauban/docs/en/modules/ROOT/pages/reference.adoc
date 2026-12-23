@@ -434,6 +434,7 @@ The options of `vauban-processor`, their defaults and when to use them: xref:con
 * `vauban.producerProxy`: the severity of the message about a producer whose type Vauban cannot wrap at build.
 * [[generation-round]]`vauban.generationRound`: the round of the compiler in which the classes are written. With the default, `early`, the processor still waits for the last round when a bean class carries an `@Inherited` annotation that is not CDI's, JAX-RS's, the Servlet API's (`@ServletSecurity`) or MicroProfile OpenAPI's, since its subclasses would reach the other processors.
 * `vauban.providesHint`: the reminder to declare the generated classes in `module-info.java` (VAU-APT-004).
+* [[private-constructors]]`vauban.privateConstructors` [.tag-new]#NEW#: what the compiler says of a bean the container builds by reflection, through a private constructor: `allow` (the default) one note for the module, `warn` a warning for each bean, `error` an error for each. The container reaches such a constructor with the lookup that the generated `_VaubanComponents` of the package grants, so the module needs no `opens`. xref:usage.adoc#private-constructors[Beans with a private constructor].
 
 [#beans-of-other-modules]
 === Injection points satisfied by another module

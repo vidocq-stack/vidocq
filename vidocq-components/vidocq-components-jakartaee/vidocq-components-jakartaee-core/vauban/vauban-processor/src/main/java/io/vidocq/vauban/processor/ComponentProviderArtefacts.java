@@ -58,6 +58,7 @@ final class ComponentProviderArtefacts {
     private final TypeLookup typeLookup;
     /** Whether a package's provider is a test round's (vauban#101). */
     private final Predicate<String> isTestRound;
+    private final PrivateConstructorReport privateConstructors;
 
     ComponentProviderArtefacts(ProcessingEnvironment processingEnv, GeneratedOutput output, TypeLookup typeLookup,
             Predicate<String> isTestRound) {
@@ -65,6 +66,7 @@ final class ComponentProviderArtefacts {
         this.output = output;
         this.typeLookup = typeLookup;
         this.isTestRound = isTestRound;
+        this.privateConstructors = new PrivateConstructorReport(processingEnv);
     }
 
     /**
@@ -81,6 +83,8 @@ final class ComponentProviderArtefacts {
         for (var w : collectorWarnings) {
             processingEnv.getMessager().printMessage(Diagnostic.Kind.NOTE, LOG_PREFIX + w);
         }
+
+        privateConstructors.report(generation.providedClasses);
 
         var providerClassNames = new ArrayList<String>();
         var emittedProviderPackages = new HashSet<String>();

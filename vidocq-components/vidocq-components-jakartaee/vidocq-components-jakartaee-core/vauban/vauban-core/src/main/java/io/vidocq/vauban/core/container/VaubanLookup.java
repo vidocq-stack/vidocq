@@ -337,15 +337,23 @@ public final class VaubanLookup {
                 }
                 return MethodHandles.privateLookupIn(clazz, rootLookup);
             } catch (IllegalAccessException e) {
-                throw new ContainerOperationException("Cannot reflectively access " + clazz.getName()
-                        + " on the module path. Either (preferred) provide a generated "
-                        + "VaubanComponentProvider for its module — the APT or packaging plugin "
-                        + "emits a `_VaubanComponents` and the module declares `provides "
-                        + "io.vidocq.vauban.api.VaubanComponentProvider with …;` — so the container "
-                        + "instantiates it in-module without reflection; or open the package: "
-                        + "`opens " + clazz.getPackageName() + " to io.vidocq.vauban.core;`", e);
+                throw new ContainerOperationException(
+                        cannotAccessMessage(clazz.getName(), clazz.getPackageName()), e);
             }
         });
+    }
+
+    /**
+     * The error for a class the container cannot reach: on the module path, the generated provider of its package
+     * grants the access with no {@code opens}, the application opens the package otherwise.
+     */
+    static String cannotAccessMessage(String className, String packageName) {
+        return "Cannot reflectively access " + className + " on the module path: no generated provider grants the access"
+                + " to its package. Either (preferred) a generated provider in the package grants the access: the APT or the"
+                + " packaging plugin emits a `_VaubanComponents` for each package that holds a managed bean, and the module"
+                + " declares `provides io.vidocq.vauban.api.VaubanComponentProvider with …;`, so the container reaches"
+                + " the class with no `opens`; otherwise open the package: `opens " + packageName
+                + " to io.vidocq.vauban.core;`";
     }
 
     private MethodHandle findConstructorHandle(Class<?> clazz, MethodType type) {
