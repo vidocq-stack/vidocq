@@ -646,16 +646,14 @@ public final class JdqlExecutor {
                                          Object[] callArgs, CallShape shape) {
         if (p == null) return new BuiltWhere(Where.ALWAYS_TRUE, new Object[0]);
         List<Object> argsOut = new ArrayList<>();
-        boolean[] alwaysFalse = { false };
-        Where w = build(p, model, attrIndex, callArgs, shape, argsOut, alwaysFalse);
-        if (alwaysFalse[0]) return new BuiltWhere(Where.ALWAYS_FALSE, new Object[0]);
+        Where w = build(p, model, attrIndex, callArgs, shape, argsOut);
         return new BuiltWhere(w, argsOut.toArray());
     }
 
     private static Where build(JdqlAst.Pred p, EntityModel<?> model,
                                Map<String, Attribute<?, ?>> attrIndex,
                                Object[] callArgs, CallShape shape,
-                               List<Object> argsOut, boolean[] alwaysFalse) {
+                               List<Object> argsOut) {
         Attribute<?, ?> a;
         switch (p) {
             case JdqlAst.Cmp(var attr, var op, var arg) -> {
@@ -690,24 +688,24 @@ public final class JdqlExecutor {
             }
             case JdqlAst.In(var attr, var args, var collection) -> {
                 a = lookup(model, attrIndex, attr);
-                return flagNoMatch(buildIn(a, args, collection, callArgs, shape, argsOut, null), alwaysFalse);
+                return buildIn(a, args, collection, callArgs, shape, argsOut, null);
             }
             case JdqlAst.FnIn(var fn, var attr, var args, var collection) -> {
                 a = lookup(model, attrIndex, attr);
-                return flagNoMatch(buildIn(a, args, collection, callArgs, shape, argsOut, fn), alwaysFalse);
+                return buildIn(a, args, collection, callArgs, shape, argsOut, fn);
             }
             case JdqlAst.And(var children) -> {
                 List<Where> cs = new ArrayList<>(children.size());
-                for (JdqlAst.Pred c : children) cs.add(build(c, model, attrIndex, callArgs, shape, argsOut, alwaysFalse));
+                for (JdqlAst.Pred c : children) cs.add(build(c, model, attrIndex, callArgs, shape, argsOut));
                 return new Where.And(cs);
             }
             case JdqlAst.Or(var children) -> {
                 List<Where> cs = new ArrayList<>(children.size());
-                for (JdqlAst.Pred c : children) cs.add(build(c, model, attrIndex, callArgs, shape, argsOut, alwaysFalse));
+                for (JdqlAst.Pred c : children) cs.add(build(c, model, attrIndex, callArgs, shape, argsOut));
                 return new Where.Or(cs);
             }
             case JdqlAst.Not(var child) -> {
-                return new Where.Not(build(child, model, attrIndex, callArgs, shape, argsOut, alwaysFalse));
+                return new Where.Not(build(child, model, attrIndex, callArgs, shape, argsOut));
             }
         }
     }
@@ -730,12 +728,6 @@ public final class JdqlExecutor {
             case GTE -> new Where.Gte(a);
             case LIKE -> new Where.Like(a);
         };
-    }
-
-    /** {@code where}, {@code alwaysFalse} set when it is the empty-IN {@link Where#ALWAYS_FALSE}. */
-    private static Where flagNoMatch(Where where, boolean[] alwaysFalse) {
-        if (where instanceof Where.AlwaysFalse) alwaysFalse[0] = true;
-        return where;
     }
 
     /** The IN predicate, {@link Where#ALWAYS_FALSE} for an IN over an empty collection. */

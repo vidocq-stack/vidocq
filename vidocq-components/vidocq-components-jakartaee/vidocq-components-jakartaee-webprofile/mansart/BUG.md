@@ -14,13 +14,14 @@ short id, date, symptom, minimal repro, cause hypothesis, status. Update on each
 - **Date**: 2026-12-23
 - **Status**: FIXED on `test/mansart-fuzz`
 - **Severity**: low (a query written by a developer)
-- **Symptom**: `?0` was accepted, and the generated repository read the argument before the first. `?99999999999`,
+- **Symptom**: `?0` was accepted, and the generated repository read the argument before the first; `?2` on a method of one
+  parameter generated a reference to an argument that does not exist. `?99999999999`,
   `1.2.3`, a whole number past `long` and a non-ASCII decimal left the parser as `NumberFormatException`, so the
   processor and the run time reported a crash instead of the query's error. A decimal past `double` became infinity.
 - **Minimal reproduction**: `JdqlAstTest.refusesWhatItCannotRead`, `JdqlPositionCompileTest`. `?0` was found by
   `JdqlFuzzTest` (mansart-fuzz).
 - **Cause**: `JdqlAst` and the processor's `JdqlParser` handed the digits to `Integer.parseInt` unchecked.
-- **Fix**: both refuse the statement with their `ParseException`.
+- **Fix**: `JdqlAst` refuses the statement, and the processor refuses it with the same message.
 
 ---
 
@@ -29,11 +30,49 @@ short id, date, symptom, minimal repro, cause hypothesis, status. Update on each
 - **Date**: 2026-12-23
 - **Status**: FIXED on `test/mansart-fuzz`
 - **Severity**: low (a query written by a developer)
-- **Symptom**: thousands of `(` or `NOT` ended in `StackOverflowError`. `category.` and `category..name` were
+- **Symptom**: thousands of `(` or `NOT` ended in `StackOverflowError`, as did a chain of thousands of `+` or `*` when the
+  statement was run. `category.` and `category..name` were
   accepted and failed later, on the metamodel.
 - **Minimal reproduction**: `JdqlAstTest.refusesANestingTooDeepToRead`, `JdqlAstTest.refusesWhatItCannotRead`.
 - **Cause**: the recursive descent had no bound; only the head of a path was checked.
-- **Fix**: a statement nests 200 levels at most, and a path with an empty segment is refused.
+- **Fix**: a statement nests 200 levels or operators at most, and a path with an empty segment is refused.
+
+---
+
+## BUG-20261222-69 — JDQL: the processor generated a write for a `SELECT … DELETE`, which the parser refuses
+
+- **Date**: 2026-12-23
+- **Status**: FIXED on `test/mansart-fuzz`
+- **Severity**: medium (a repository method that reads as a query deletes or updates rows)
+- **Symptom**: `@Query("SELECT this DELETE FROM Book")` compiled into a delete.
+- **Minimal reproduction**: `JdqlRefusedQueryCompileTest`.
+- **Cause**: the processor called `JdqlAst.parse` first, discarded its refusal, and parsed again with its own parser.
+- **Fix**: what `JdqlAst` refuses stops the compilation.
+
+---
+
+## BUG-20261222-70 — JDQL: an attribute used as a value was read as the text of its name
+
+- **Date**: 2026-12-23
+- **Status**: FIXED on `test/mansart-fuzz`
+- **Severity**: medium (`DELETE FROM Book WHERE title <> author` deleted every row not titled "author")
+- **Symptom**: a comparison of two attributes ran as a comparison with a string.
+- **Minimal reproduction**: `JdqlAstTest.refusesWhatItCannotRead`.
+- **Cause**: any bare word was a literal, for the unqualified enum constants.
+- **Fix**: a word whose head is an attribute of the entity is refused.
+
+---
+
+## BUG-20261222-71 — JDQL run as text: an empty `IN` list emptied the whole `WHERE`
+
+- **Date**: 2026-12-23
+- **Status**: FIXED on `test/mansart-fuzz`
+- **Severity**: medium (wrong results on the run-time path: the dev console, the run-time repository, a complex `UPDATE`)
+- **Symptom**: with `:refs` empty, `parcels = 3 OR reference IN :refs` and `reference NOT IN :refs` matched no row. A
+  generated repository method was right.
+- **Minimal reproduction**: `JdqlRunTest.anEmptyInListOnlyEmptiesItsOwnPredicate`.
+- **Cause**: `JdqlExecutor` flagged any empty `IN` and replaced the whole predicate by "false".
+- **Fix**: the empty `IN` is false where it stands.
 
 ---
 

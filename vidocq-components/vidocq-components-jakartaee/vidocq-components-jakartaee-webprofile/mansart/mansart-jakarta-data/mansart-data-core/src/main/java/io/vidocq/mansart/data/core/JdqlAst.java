@@ -291,7 +291,7 @@ public final class JdqlAst {
     /* ---------- Parser ---------- */
 
     /** ASCII digits, with one optional fraction. */
-    private static final Pattern NUMBER = Pattern.compile("[0-9]+(?:\\.[0-9]*)?");
+    private static final Pattern NUMBER = Pattern.compile("\\d+(?:\\.\\d*)?");
 
     private static final class Parser {
         private final Lexer lex;
@@ -304,7 +304,7 @@ public final class JdqlAst {
         private int depth;
 
         private void enter() {
-            if (++depth > MAX_DEPTH) throw new ParseException("Expression nested too deeply (more than " + MAX_DEPTH + ")");
+            if (++depth > MAX_DEPTH) throw new ParseException("Expression nested too deeply: " + MAX_DEPTH + " levels at most");
         }
 
         Stmt parseStmt() {
@@ -452,21 +452,27 @@ public final class JdqlAst {
 
         Expr parseAddSub() {
             Expr l = parseMulDiv();
+            int before = depth;
             while (lex.peek().kind == Tk.PLUS || lex.peek().kind == Tk.MINUS) {
+                enter(); // a left-deep tree: whoever walks it recurses once per operator
                 char op = lex.consume().text.charAt(0);
                 Expr r = parseMulDiv();
                 l = new ExprBin(l, op, r);
             }
+            depth = before;
             return l;
         }
 
         Expr parseMulDiv() {
             Expr l = parseValueAtom();
+            int before = depth;
             while (lex.peek().kind == Tk.STAR || lex.peek().kind == Tk.SLASH) {
+                enter();
                 char op = lex.consume().text.charAt(0);
                 Expr r = parseValueAtom();
                 l = new ExprBin(l, op, r);
             }
+            depth = before;
             return l;
         }
 
@@ -713,9 +719,21 @@ public final class JdqlAst {
                 case NUM_LIT  -> ArgRef.ofLiteral(parseNumber(t.text));
                 case STR_LIT  -> ArgRef.ofLiteral(t.text);
                 case BOOL_LIT -> ArgRef.ofLiteral(Boolean.parseBoolean(t.text));
-                case IDENT    -> ArgRef.ofLiteral(t.text);   // enum FQN like pkg.Enum.VAL
+                case IDENT    -> ArgRef.ofLiteral(constant(t.text));
                 default       -> throw new ParseException("Expected literal, :name, or ?N: " + t.text);
             };
+        }
+
+        /**
+         * A bare word as a value is an enum constant, qualified or not. An attribute there would be read as the text of
+         * its name, so it is refused.
+         */
+        private String constant(String word) {
+            int dot = word.indexOf('.');
+            if (attrNames.contains(dot < 0 ? word : word.substring(0, dot))) {
+                throw new ParseException("Attributes cannot be compared with each other: " + word);
+            }
+            return word;
         }
 
         private static int parsePosition(String digits) {

@@ -97,8 +97,9 @@ final class JdqlParser {
                     && hasComplexSet(runtimeStmt)) {
                 return emitRuntimeFallback(jdql, method, metamodel, returnType);
             }
-        } catch (RuntimeException _) {
-            // Fall through — let the local parser produce the precise compile-time error message.
+        } catch (io.vidocq.mansart.data.core.JdqlAst.ParseException refused) {
+            // One grammar: what the run time refuses is refused here, whatever the local parser would make of it.
+            throw new ParseException(refused.getMessage());
         }
 
         Lexer lex = new Lexer(jdql);
@@ -754,6 +755,10 @@ final class JdqlParser {
             idx = mapped;
         } else {
             idx = ref.positional - 1;
+            if (idx >= m.getParameters().size()) {
+                throw new ParseException("?" + ref.positional + " names no parameter of the method "
+                        + m.getSimpleName());
+            }
         }
         return "arg" + idx;
     }
@@ -1352,21 +1357,9 @@ final class JdqlParser {
             Token t = lex.consume();
             return switch (t.kind) {
                 case NAMED -> new ArgRef(t.text);
-                case POS   -> new ArgRef(position(t.text));
+                case POS   -> new ArgRef(Integer.parseInt(t.text));
                 default    -> throw new ParseException("Expected :name or ?N, got: " + t.text);
             };
-        }
-
-        /** The 1-based position {@code ?N} names: the statement is refused when it cannot name a parameter. */
-        private static int position(String digits) {
-            int position;
-            try {
-                position = Integer.parseInt(digits);
-            } catch (NumberFormatException _) {
-                throw new ParseException("Positional parameter out of range: ?" + digits);
-            }
-            if (position < 1) throw new ParseException("Positional parameters count from 1: ?" + digits);
-            return position;
         }
 
         private String expectAttr() {

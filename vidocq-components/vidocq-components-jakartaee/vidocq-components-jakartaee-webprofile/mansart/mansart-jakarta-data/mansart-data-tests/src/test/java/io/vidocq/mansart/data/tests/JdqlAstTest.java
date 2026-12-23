@@ -133,7 +133,9 @@ class JdqlAstTest {
             "WHERE price = ١.٥                     | Invalid number",
             "WHERE stock = 99999999999999999999    | Number out of range: 99999999999999999999",
             "WHERE category. = 'x'                 | Invalid path: category.",
-            "WHERE category..name = 'x'            | Invalid path: category..name"
+            "WHERE category..name = 'x'            | Invalid path: category..name",
+            "WHERE name <> stock                   | Attributes cannot be compared with each other: stock",
+            "WHERE price > category.name           | Attributes cannot be compared with each other: category.name"
     })
     void refusesWhatItCannotRead(String jdql, String message) {
         assertThatThrownBy(() -> parse(jdql)).isInstanceOf(ParseException.class).hasMessageContaining(message);
@@ -152,7 +154,9 @@ class JdqlAstTest {
         String parentheses = "WHERE " + "(".repeat(100_000);
         String negations = "WHERE " + "NOT ".repeat(100_000) + "active = true";
         String values = "UPDATE Gadget SET stock = " + "(".repeat(100_000);
-        for (String jdql : new String[] {parentheses, negations, values}) {
+        String chain = "UPDATE Gadget SET stock = 1" + " + 1".repeat(100_000);
+        String products = "UPDATE Gadget SET stock = 1" + " * 2".repeat(100_000);
+        for (String jdql : new String[] {parentheses, negations, values, chain, products}) {
             assertThatThrownBy(() -> parse(jdql)).isInstanceOf(ParseException.class)
                     .hasMessageContaining("nested too deeply");
         }

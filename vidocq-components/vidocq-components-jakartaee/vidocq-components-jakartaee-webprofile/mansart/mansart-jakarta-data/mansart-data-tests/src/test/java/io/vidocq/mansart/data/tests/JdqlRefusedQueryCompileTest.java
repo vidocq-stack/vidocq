@@ -28,8 +28,8 @@ import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** A {@code @Query} whose positional parameter cannot exist stops the compilation with a message that says why. */
-class JdqlPositionCompileTest {
+/** A {@code @Query} that cannot be run as written stops the compilation with a message that says why. */
+class JdqlRefusedQueryCompileTest {
 
     @TempDir
     Path out;
@@ -37,9 +37,14 @@ class JdqlPositionCompileTest {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "WHERE title = ?0           | Positional parameters count from 1: ?0",
-            "WHERE title = ?99999999999 | Positional parameter out of range: ?99999999999"
+            "WHERE title = ?99999999999 | Positional parameter out of range: ?99999999999",
+            "WHERE title = ?2           | ?2 names no parameter of the method",
+            "SELECT this DELETE FROM Book | An UPDATE or a DELETE cannot follow a SELECT clause",
+            "SELECT COUNT(this) UPDATE Book SET title = ?1 | An UPDATE or a DELETE cannot follow a SELECT clause",
+            "WHERE title..length = ?1   | Invalid path: title..length",
+            "WHERE title <> id          | Attributes cannot be compared with each other: id"
     })
-    void refusesThePosition(String jdql, String message) throws IOException {
+    void refusesTheQuery(String jdql, String message) throws IOException {
         var result = InProcessCompilation.compileSources(out,
                 "shop.Book", """
                         package shop;

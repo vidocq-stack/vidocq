@@ -70,7 +70,9 @@ class JdqlFuzzTest {
                 assertTrue(statement.projectAttrs().size() > 1);
                 statement.projectAttrs().forEach(JdqlFuzzTest::attribute);
             }
-            default -> { }
+            default -> {
+                // SELECT, COUNT and DELETE carry nothing of their own
+            }
         }
         statement.setAssignments().forEach(assignment -> {
             attribute(assignment.attr());
@@ -95,24 +97,24 @@ class JdqlFuzzTest {
         switch (expression) {
             case JdqlAst.ExprArg(var argument) -> argument(argument);
             case JdqlAst.ExprAttr(var path) -> attribute(path);
-            case JdqlAst.ExprBin(var left, var _, var right) -> {
+            case JdqlAst.ExprBin(var left, _, var right) -> {
                 expression(left);
                 expression(right);
             }
-            case JdqlAst.ExprFunc(var _, var arguments) -> arguments.forEach(JdqlFuzzTest::expression);
+            case JdqlAst.ExprFunc(_, var arguments) -> arguments.forEach(JdqlFuzzTest::expression);
         }
     }
 
     private static void predicate(JdqlAst.Pred predicate) {
         switch (predicate) {
-            case JdqlAst.Cmp(var path, var _, var value) -> comparison(path, List.of(value));
-            case JdqlAst.FnCmp(var _, var path, var _, var value) -> comparison(path, List.of(value));
+            case JdqlAst.Cmp(var path, _, var value) -> comparison(path, List.of(value));
+            case JdqlAst.FnCmp(_, var path, _, var value) -> comparison(path, List.of(value));
             case JdqlAst.Between(var path, var low, var high) -> comparison(path, List.of(low, high));
-            case JdqlAst.FnBetween(var _, var path, var low, var high) -> comparison(path, List.of(low, high));
-            case JdqlAst.In(var path, var values, var _) -> comparison(path, values);
-            case JdqlAst.FnIn(var _, var path, var values, var _) -> comparison(path, values);
-            case JdqlAst.IsNull(var path, var _) -> attribute(path);
-            case JdqlAst.FnIsNull(var _, var path, var _) -> attribute(path);
+            case JdqlAst.FnBetween(_, var path, var low, var high) -> comparison(path, List.of(low, high));
+            case JdqlAst.In(var path, var values, _) -> comparison(path, values);
+            case JdqlAst.FnIn(_, var path, var values, _) -> comparison(path, values);
+            case JdqlAst.IsNull(var path, _) -> attribute(path);
+            case JdqlAst.FnIsNull(_, var path, _) -> attribute(path);
             case JdqlAst.And(var children) -> children.forEach(JdqlFuzzTest::predicate);
             case JdqlAst.Or(var children) -> children.forEach(JdqlFuzzTest::predicate);
             case JdqlAst.Not(var child) -> predicate(child);

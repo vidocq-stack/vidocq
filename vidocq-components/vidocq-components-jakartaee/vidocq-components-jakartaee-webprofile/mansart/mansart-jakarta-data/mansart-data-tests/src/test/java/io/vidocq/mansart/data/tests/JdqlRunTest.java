@@ -133,6 +133,18 @@ class JdqlRunTest {
     }
 
     @Test
+    void anEmptyInListOnlyEmptiesItsOwnPredicate() {
+        Map<String, Object> none = Map.of("refs", List.of());
+
+        assertThat(references(run("FROM Shipment WHERE parcels = 3 OR reference IN :refs", none)))
+                .containsExactly("B-2");
+        assertThat(references(run("FROM Shipment WHERE reference NOT IN :refs ORDER BY id", none)))
+                .containsExactly("A-1", "B-2", "C-3", "D-4");
+        assertThat(references(run("FROM Shipment WHERE parcels = 3 AND reference IN :refs", none))).isEmpty();
+        assertThat(count("SELECT COUNT(this) FROM Shipment WHERE reference NOT IN :refs", none)).isEqualTo(4);
+    }
+
+    @Test
     void aLiteralIsConvertedToo() {
         assertThat(references(run("FROM Shipment WHERE status = 'DELIVERED'", Map.of()))).containsExactly("D-4");
         assertThat(references(run("FROM Shipment WHERE status = DELIVERED", Map.of()))).containsExactly("D-4");

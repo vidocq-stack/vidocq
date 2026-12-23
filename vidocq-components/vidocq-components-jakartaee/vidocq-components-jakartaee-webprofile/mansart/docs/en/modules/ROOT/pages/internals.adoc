@@ -225,7 +225,7 @@ See link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-jakar
 
 The JDQL parser is fuzzed with https://github.com/CodeIntelligenceTesting/jazzer[Jazzer] (`com.code-intelligence:jazzer-junit`, Apache-2.0), a coverage-guided fuzzer. It is a test dependency of the `mansart-fuzz` module alone, which is never published: Mansart's runtime dependencies do not change. The module has no `module-info.java`, as Jazzer cannot be on the module path.
 
-A statement is either refused with `JdqlAst.ParseException`, or parsed into a tree that only names attributes of the entity, counts its positional parameters from 1 and holds usable numbers.
+A statement is either refused with `JdqlAst.ParseException`, or parsed into a tree that only names attributes of the entity, counts its positional parameters from 1 and holds usable numbers. The annotation processor refuses whatever `JdqlAst` refuses, so one grammar decides both at build and at run time.
 
 [source,bash]
 ----
