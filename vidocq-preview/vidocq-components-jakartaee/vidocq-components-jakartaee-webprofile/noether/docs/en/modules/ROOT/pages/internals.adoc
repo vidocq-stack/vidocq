@@ -61,6 +61,10 @@ The dialect is resolved later, the first time the factory talks to the database.
 | The managed instance of an unloaded reference, which loads itself on first use.
 |===
 
+The signatures that generated code implements follow the 1.x compatibility promise: the classes a 1.0 processor
+generated run on any later 1.y runtime. Among them, `LazyReference` (`io.vidocq.noether.jpa.core.spi`) and its two
+`$noetherState` methods, which the lazy subclasses implement.
+
 The processor and the start-time path share `AccessPlanner`, so an entity gets the same access either way. The
 bytecode is written with the JDK's Class-File API (JEP 484): no ASM, no Byte Buddy, no instrumentation agent.
 

@@ -8,8 +8,8 @@ import jakarta.persistence.PersistenceException;
 
 /** Contract implemented only by the generated, getter-interceptable entity subclasses. */
 public interface LazyReference {
-    State $noetherState();
-    void $noetherState(State state);
+    State $noetherState(); // NOSONAR java:S100 - name written into the lazy subclasses that the processor generates, frozen for 1.x
+    void $noetherState(State state); // NOSONAR java:S100 - name written into the lazy subclasses that the processor generates, frozen for 1.x
 
     static boolean unloaded(Object instance) {
         return instance instanceof LazyReference reference && reference.$noetherState() != null
