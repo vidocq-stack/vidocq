@@ -8,9 +8,11 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 ## BUG-20261223-42 — The module-path dev launch reaches Cassini's and Vauban's reflective tiers
 
 - **Date**: 2026-12-23
-- **Status**: OPEN
-- **Module**: seen through `vidocq-runtime-mansart-h2-example` (`DevConsoleSnapshotTest`, the `dev-console` surefire
-  execution); the reflective tiers are Cassini's `RouteRegistry`/`ResourceScanner` (`cassini-core`) and Vauban's
+- **Status**: FIXED (`fix/junit-one-application-copy`, commit `fix(junit): a plain test that boots Vidocq sees one
+  copy of the application`); the cause was in `vidocq-runtime-junit`, not in Cassini nor Vauban
+- **Module**: `vidocq-runtime-junit` (`TestLayerFacade`, `InProcessApplications`, the session listener); seen
+  through `vidocq-runtime-mansart-h2-example` (`DevConsoleSnapshotTest`, the `dev-console` surefire execution); the
+  reflective tiers are Cassini's `RouteRegistry`/`ResourceScanner` (`cassini-core`) and Vauban's
   `InterceptorBeanWrapper$InterceptedFactory` (`vauban-core`)
 - **Symptom**: without `opens io.vidocq.runtime.examples.mansart;`, the dev launch of the example (the application on
   the module path, `vidocq.launch.mode=dev`, the startup report says `layer  no application layer`) does not reach
@@ -36,12 +38,43 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   `opens io.vidocq.runtime.examples.mansart to io.vidocq.cassini.core;` instead,
   `runsProductRepositoryMethodsFromTheConsole` and `exportsAndImportsCsvFromTheConsole` fail (Vauban).
   Reproduced on `main` at `44d9503776`.
-- **Suspected cause (hypothesis)**: the service lookups by class miss in this launch: Cassini's provider map is keyed
-  by the `Class` each provider's `resourceClass()` returns, and the class it is asked for may be another `Class`
-  object of the same name (the test classes patched into the application module, or a second loader); Vauban likely
-  misses the generated provider the same way. Not yet known whether a real `vidocq:dev` or `vidocq:run` launch hits it.
+- **Cause**: two copies of the application in one test JVM. `DevConsoleSnapshotTest` is not a `@VidocqTest` and boots
+  Vidocq itself, with the session's façade (`TestLayerFacade`) as the context class loader. Vauban loads the classes
+  of the bean list through it (`Class.forName(name, false, discoveryClassLoader)`, the context class loader by
+  default); the list holds the module's `@VidocqTest` classes too, and for those the façade built their test
+  application layer (a merge under `target/vidocq-test-layer/<hash>`, opened to the test libraries only) and answered
+  with its copies. The container's beans became those copies, while the `ServiceLoader` providers, Cassini's
+  `$$CassiniRoutes` among them, kept the class path's: each lookup by `Class` missed, and the reflective tiers ran on
+  the layer's module, whose descriptor has no `opens`. A façade that answers from the class path outside a discovery
+  is not enough: once JUnit's discovery loaded a class with `Class.forName(name, false, façade)`, the JVM records the
+  façade as an initiating loader of the layer copy, and gives that copy again to every later `Class.forName` through
+  the façade, without asking it.
+- **Fix**: the façade is the context class loader only while a launcher discovers test classes
+  (`VidocqTestDiscoveryListener`, a `LauncherDiscoveryListener` registered like the session listener), and it builds
+  or answers from a layer only then. After a discovery and after a `@VidocqTest` class, the context class loader is
+  the one of before the session. A running `@VidocqTest` class keeps its layer as the context class loader
+  (`TestApplicationLayer.activate`), so what it loads through it still gets the layer's copies; Eclipse's
+  discover-then-execute sessions (BUG-20261222-22) execute the test plan's classes and need no façade.
 - **Investigations**:
   - 2026-12-23: the example keeps the `opens`, with a comment naming this bug.
+  - 2026-12-23: `-Xlog:class+load` of the `dev-console` execution loads `AuditResource`,
+    `AuditResource$$CassiniRoutes`, `ProductRepository`, `ProductRepositoryImpl` and `_VaubanComponents` twice, from
+    `target/classes/` and from `target/vidocq-test-layer/ce7763e1d4522bad4e5b6a5afc33317b/`; the first loads from the
+    layer are the `@VidocqTest` classes `RoutedRepositorySupertypeFrozenTest` and `TransactionalRollbackTest`, listed
+    in `target/test-classes/META-INF/vauban-beans.list`.
+  - 2026-12-23: a real `vidocq:run` and `vidocq:dev` without the `opens` reach the generated code (the console's
+    `count` and `find-by-id` answer 200), but every JSON endpoint answered 500, `Error accessing getter 'getPrice'
+    ... from public Lookup`, from `org.eclipse.yasson`: the example's pom declared Yasson and Parsson at runtime scope,
+    so Yasson took JSON-B from Champollion, which the Cassini extension brings. Dropped from the example's pom, and
+    from the Knock and Cervantes examples, which had them for the same non-reason. The `it-continuous-testing` and
+    `it-devservices` keep theirs at test scope, for their own test code.
+  - 2026-12-23: reproduced without the example: `PlainTestOneCopyTest` (`vidocq-runtime-it-inprocess-test`) gets
+    `InjectionTest` from the context class loader as another `Class`, of the `VaubanClassLoader` and module
+    `com.acme.inprocess`; `TestLayerFacadeDiscoveryTest` (`vidocq-runtime-junit`) sees a layer tried outside a
+    discovery. `VidocqTestContextCopyTest` keeps the other side: inside a `@VidocqTest` class, the context class loader
+    and `ServiceLoader` give the layer's copies.
+  - 2026-12-23: with the fix and without the `opens`, the example's 2 + 10 tests pass; a real `vidocq:run` and
+    `vidocq:dev` answer 200 on every JSON endpoint and on the console's `count` and `find-by-id`.
 
 ## BUG-20261223-41 — The dev console's Data panel cannot run a method a repository declares without an `opens`
 

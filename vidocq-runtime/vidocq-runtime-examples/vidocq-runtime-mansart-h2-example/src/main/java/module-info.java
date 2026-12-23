@@ -42,7 +42,4 @@ module io.vidocq.runtime.examples.mansart {
     requires io.vidocq.runtime.extensions.essentials.migration.vdsmlt;
     // VDSMLT reads the SQL scripts as resources; a named module encapsulates them, so open the package.
     opens db.migration;
-
-    // BUG-20261223-42: the module-path dev launch still reaches Cassini's and Vauban's reflective tiers
-    opens io.vidocq.runtime.examples.mansart;
 }

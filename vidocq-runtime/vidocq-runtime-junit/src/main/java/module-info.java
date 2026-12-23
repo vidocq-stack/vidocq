@@ -38,4 +38,6 @@ module io.vidocq.runtime.junit {
     // A provides is ignored on the class path, where an application has this jar: META-INF/services too.
     provides org.junit.platform.launcher.LauncherSessionListener
             with io.vidocq.runtime.junit.VidocqTestSessionListener;
+    provides org.junit.platform.launcher.LauncherDiscoveryListener
+            with io.vidocq.runtime.junit.VidocqTestDiscoveryListener;
 }

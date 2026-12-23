@@ -109,10 +109,7 @@ class ExtensionReExportsTest {
      */
     private static final Map<String, String> OPENS_KEPT = Map.of(
             "vidocq-runtime-examples/vidocq-runtime-mansart-h2-example/src/main/java/module-info.java: db.migration",
-            "VDSMLT reads its scripts as resources, which a named module encapsulates",
-            "vidocq-runtime-examples/vidocq-runtime-mansart-h2-example/src/main/java/module-info.java:"
-                    + " io.vidocq.runtime.examples.mansart",
-            "the module-path dev launch reaches Cassini's and Vauban's reflective tiers (BUG-20261223-42)");
+            "VDSMLT reads its scripts as resources, which a named module encapsulates");
 
     private static final Pattern OPENS = Pattern.compile("^\\s*opens\\s+([\\w.]+)", Pattern.MULTILINE);
 

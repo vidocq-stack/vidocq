@@ -82,6 +82,40 @@ final class InProcessApplications {
     }
 
     /**
+     * A launcher of the session starts discovering test classes: until it finishes, the façade is the context class
+     * loader, so that JUnit loads a {@code @VidocqTest} class from its layer. Inside a running {@code @VidocqTest}
+     * class, whose layer is the context class loader, nothing changes.
+     */
+    static void discoveryStarted() {
+        synchronized (LOCK) {
+            if (facade != null) {
+                facade.discoveryStarted();
+                Thread thread = Thread.currentThread();
+                if (Objects.equals(thread.getContextClassLoader(), facade.getParent())) {
+                    thread.setContextClassLoader(facade);
+                }
+            }
+        }
+    }
+
+    /**
+     * A launcher of the session finished discovering: the context class loader is the session's again. The JVM
+     * remembers each class the façade gave out, layer copies included, and gives it again to whoever loads that name
+     * through the façade: a test without the annotation that boots Vidocq would get them (BUG-20261223-42).
+     */
+    static void discoveryFinished() {
+        synchronized (LOCK) {
+            if (facade != null) {
+                facade.discoveryFinished();
+                Thread thread = Thread.currentThread();
+                if (thread.getContextClassLoader() == facade) {
+                    thread.setContextClassLoader(facade.getParent());
+                }
+            }
+        }
+    }
+
+    /**
      * Stops the running application: the session is over. Its layers stay, for a later session that runs the classes
      * this one loaded; the next session over another parent closes them.
      */
@@ -239,11 +273,14 @@ final class InProcessApplications {
         return URI.create("http://" + (bare.contains(":") ? "[" + bare + "]" : bare) + ":" + port);
     }
 
-    /** After a test class: the context class loader of the session, which the next class, plain or not, starts with. */
+    /**
+     * After a test class: the context class loader of the session, which the next class, plain or not, starts with:
+     * the one of before the session, not the façade (BUG-20261223-42).
+     */
     static void afterClass() {
         synchronized (LOCK) {
             if (facade != null) {
-                Thread.currentThread().setContextClassLoader(facade);
+                Thread.currentThread().setContextClassLoader(facade.getParent());
             }
         }
     }

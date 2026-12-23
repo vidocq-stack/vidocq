@@ -102,7 +102,10 @@ class HelloResourceTest {
   libraries are named modules of the test JVM, on the module path `vidocq:test-path` gives it, and the application
   module is in that layer only (<<test-jvm>>). The merge of the two outputs is kept in
   `target/vidocq-test-layer/`, one directory per content, reused while the classes do not change. Plain unit tests
-  and `@VidocqIntegrationTest` classes load as they always did, in the same run.
+  and `@VidocqIntegrationTest` classes load as they always did, in the same run. [[plain-boot]]A plain test that
+  starts Vidocq itself, with `VidocqBootstrap`, starts one copy of the application, the class path's: the
+  `@VidocqTest` classes its bean list names come from the class path too, not from their layer, which JUnit gets only
+  while it discovers the test classes.
 * **One start per configuration.** The classes with the same `properties` share one start of the application, in
   any order; a class with other properties stops it and starts another. A JUnit class orderer runs the classes of
   one configuration together, unless `junit.jupiter.testclass.order.default` is set already (a system property or

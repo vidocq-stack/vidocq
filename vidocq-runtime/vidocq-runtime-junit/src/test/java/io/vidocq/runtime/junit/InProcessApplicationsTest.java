@@ -71,13 +71,50 @@ class InProcessApplicationsTest {
     }
 
     @Test
-    void afterAClassTheContextClassLoaderIsTheSessions() {
+    void afterAClassTheContextClassLoaderIsTheOneOfBeforeTheSession() throws IOException {
+        InProcessApplications.open(context);
+        try (URLClassLoader application = new URLClassLoader(new URL[0], context)) {
+            Thread.currentThread().setContextClassLoader(application);
+
+            InProcessApplications.afterClass();
+
+            assertSame(context, Thread.currentThread().getContextClassLoader());
+        }
+    }
+
+    @Test
+    void aDiscoveryLoadsThroughTheFacadeThenGivesTheContextClassLoaderBack() {
         TestLayerFacade facade = InProcessApplications.open(context);
-        Thread.currentThread().setContextClassLoader(getClass().getClassLoader());
 
-        InProcessApplications.afterClass();
-
+        InProcessApplications.discoveryStarted();
         assertSame(facade, Thread.currentThread().getContextClassLoader());
+
+        InProcessApplications.discoveryFinished();
+        assertSame(context, Thread.currentThread().getContextClassLoader());
+    }
+
+    @Test
+    void aDiscoveryInsideARunningApplicationKeepsItsContextClassLoader() throws IOException {
+        InProcessApplications.open(context);
+        try (URLClassLoader application = new URLClassLoader(new URL[0], context)) {
+            Thread.currentThread().setContextClassLoader(application);
+
+            InProcessApplications.discoveryStarted();
+            assertSame(application, Thread.currentThread().getContextClassLoader());
+
+            InProcessApplications.discoveryFinished();
+            assertSame(application, Thread.currentThread().getContextClassLoader());
+        }
+    }
+
+    @Test
+    void aDiscoveryWithoutASessionChangesNothing() {
+        InProcessApplications.close();
+
+        InProcessApplications.discoveryStarted();
+        InProcessApplications.discoveryFinished();
+
+        assertSame(context, Thread.currentThread().getContextClassLoader());
     }
 
     @Test

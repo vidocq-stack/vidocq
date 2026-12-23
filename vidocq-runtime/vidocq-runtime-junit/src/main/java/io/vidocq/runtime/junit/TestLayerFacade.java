@@ -38,9 +38,14 @@ import java.util.Set;
 import java.util.StringTokenizer;
 
 /**
- * The context class loader of a test session: JUnit loads the test classes through it. A {@code @VidocqTest} class
- * comes from the application layer of its configuration, created the first time a class of that configuration is
- * asked for; every other class loads from the parent, as without it.
+ * The context class loader of a test session: JUnit loads the test classes through it. While JUnit discovers them, a
+ * {@code @VidocqTest} class comes from the application layer of its configuration, created the first time a class of
+ * that configuration is asked for; every other class loads from the parent, as without it.
+ *
+ * <p>Outside a discovery, every class loads from the parent. A {@code @VidocqTest} class runs with its layer as the
+ * context class loader, not this one; what still asks this one is a test without the annotation, and the application
+ * it boots itself loads its bean list through it: the copies it gets are those of the class path, the test's own, not
+ * a second copy of the application from a layer (BUG-20261223-42).</p>
  */
 final class TestLayerFacade extends ClassLoader {
 
@@ -59,13 +64,30 @@ final class TestLayerFacade extends ClassLoader {
     private final IdentityHashMap<ClassLoader, TestConfiguration> configurations = new IdentityHashMap<>();
     private final Map<TestConfiguration, Path> directories = new LinkedHashMap<>();
 
+    /** The discoveries running: JUnit's, and those of a launcher a test runs itself. */
+    private int discoveries;
+
     TestLayerFacade(ClassLoader parent) {
         super("vidocq-test-facade", parent);
     }
 
+    /** A launcher starts discovering test classes: until it finishes, a {@code @VidocqTest} class comes from a layer. */
+    synchronized void discoveryStarted() {
+        discoveries++;
+    }
+
+    /** A launcher finished discovering, even when its discovery failed. */
+    synchronized void discoveryFinished() {
+        discoveries--;
+    }
+
+    private synchronized boolean discovering() {
+        return discoveries > 0;
+    }
+
     @Override
     protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-        if (!neverInALayer(name)) {
+        if (!neverInALayer(name) && discovering()) {
             Optional<TestConfiguration> configuration = TestConfiguration.of(name, getParent());
             if (configuration.isPresent()) {
                 TestApplicationLayer layer = layer(configuration.get(), name);

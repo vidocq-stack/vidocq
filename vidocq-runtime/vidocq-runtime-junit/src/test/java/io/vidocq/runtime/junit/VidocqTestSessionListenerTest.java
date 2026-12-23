@@ -26,7 +26,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -46,8 +46,18 @@ class VidocqTestSessionListenerTest {
     }
 
     @Test
-    void theSessionLoadsItsClassesThroughTheFacadeAndSetsTheOrder() {
-        assertInstanceOf(TestLayerFacade.class, Thread.currentThread().getContextClassLoader());
+    void theDiscoveryListenerIsListedForTheClassPath() throws IOException {
+        try (InputStream in = getClass().getClassLoader()
+                .getResourceAsStream("META-INF/services/org.junit.platform.launcher.LauncherDiscoveryListener")) {
+            String services = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(services.contains(VidocqTestDiscoveryListener.class.getName()), services);
+        }
+    }
+
+    @Test
+    void aTestRunsWithTheContextLoaderOfBeforeTheSessionAndTheOrderIsSet() {
+        // the façade is the context class loader while JUnit discovers the classes only (BUG-20261223-42)
+        assertFalse(Thread.currentThread().getContextClassLoader() instanceof TestLayerFacade);
         assertEquals(VidocqTestClassOrderer.class.getName(), System.getProperty(VidocqTestSessionListener.ORDER));
     }
 

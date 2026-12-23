@@ -22,14 +22,17 @@ package com.acme.inprocess;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
-/** A plain class that runs after a @VidocqTest one: its context class loader is not the application's. */
+/**
+ * A plain class that runs after a @VidocqTest one: its context class loader is not the application's, nor the façade
+ * that gave JUnit the application's copies (BUG-20261223-42), but its own.
+ */
 @Order(2)
 public class PlainSecondFixture {
 
     @Test
-    void theContextClassLoaderIsTheFacade() {
-        assertEquals("vidocq-test-facade", Thread.currentThread().getContextClassLoader().getName());
+    void theContextClassLoaderIsTheOneOfTheClassPath() {
+        assertSame(getClass().getClassLoader(), Thread.currentThread().getContextClassLoader());
     }
 }
