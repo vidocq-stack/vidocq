@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.ByteArrayInputStream;
 
+import io.vidocq.champollion.protobuf.wkt.Struct;
 import io.vidocq.champollion.protobuf.wkt.Value;
 
 import org.junit.jupiter.api.Test;
@@ -46,5 +47,14 @@ class TruncatedStreamMessageTest {
         assertThrows(
                 MalformedProtobufException.class,
                 () -> Protobuf.parser(Value.class).parseFrom(new ByteArrayInputStream(CUT)));
+    }
+
+    /** A length that ends exactly at {@code Integer.MAX_VALUE}, the value that also means "no limit". */
+    @Test
+    void aStreamDecoderRefusesALengthThatReachesTheEndOfInt() {
+        byte[] huge = {0x0A, (byte) 0xF9, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, 0x07};
+        assertThrows(
+                MalformedProtobufException.class,
+                () -> Protobuf.parser(Struct.class).parseFrom(new ByteArrayInputStream(huge)));
     }
 }

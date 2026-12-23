@@ -726,6 +726,8 @@ public abstract sealed class CodedInputStream {
         private boolean eof;
         private int totalBytesRetired = 0;
         private int currentLimit = Integer.MAX_VALUE;
+        // Counted apart: a pushed limit can end at Integer.MAX_VALUE, the value currentLimit has without one.
+        private int pushedLimits;
 
         StreamDecoder(InputStream in, int bufferSize) {
             this.in = in;
@@ -789,7 +791,7 @@ public abstract sealed class CodedInputStream {
             if (totalBytesRead() >= currentLimit) return true;
             if (bufferPos < bufferSize || refill()) return false;
             // The stream ended: inside a pushed limit, what the length announced is missing.
-            if (currentLimit != Integer.MAX_VALUE) throw MalformedProtobufException.truncated();
+            if (pushedLimits > 0) throw MalformedProtobufException.truncated();
             return true;
         }
 
@@ -812,12 +814,14 @@ public abstract sealed class CodedInputStream {
             if (byteLimit > currentLimit - totalBytesRead()) throw MalformedProtobufException.truncated();
             int old = currentLimit;
             currentLimit = totalBytesRead() + byteLimit;
+            pushedLimits++;
             return old;
         }
 
         @Override
         public void popLimit(int oldLimit) {
             currentLimit = oldLimit;
+            pushedLimits--;
         }
 
         @Override
