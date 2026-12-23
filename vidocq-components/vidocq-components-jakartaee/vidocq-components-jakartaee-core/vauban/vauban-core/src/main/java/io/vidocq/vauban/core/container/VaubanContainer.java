@@ -98,7 +98,7 @@ public final class VaubanContainer implements AutoCloseable {
             return ScopedValue.where(CURRENT_INJECTION_POINT, ip).call(action);
         } catch (Exception e) {
             throw e;
-        } catch (Throwable t) {
+        } catch (Throwable t) { // NOSONAR java:S1181 - an Error raised by the action reaches the caller wrapped in a ContainerOperationException, it is not swallowed
             throw new ContainerOperationException(t);
         }
     }
@@ -244,6 +244,7 @@ public final class VaubanContainer implements AutoCloseable {
         return interceptorWrapper == null ? null : interceptorWrapper.interceptedSubclassPreGenerated(id);
     }
 
+    @SuppressWarnings("java:S107") // package-private constructor: the builder hands over each part of the container it assembled
     VaubanContainer(VaubanIndex index, List<BeanDescriptor> descriptors,
                             List<ObserverDescriptor> observers,
                             List<InterceptorDescriptor> interceptorDescriptors,
@@ -893,6 +894,7 @@ public final class VaubanContainer implements AutoCloseable {
     /**
      * Find the ManagedBean corresponding to the given instance's class.
      */
+    @SuppressWarnings("java:S1452") // the bean type is the runtime class of an arbitrary instance, there is no T to bind
     ManagedBean<?> findBeanForInstance(Object instance) {
         var instanceClass = instance.getClass();
         var bean = beanOfClass(instanceClass);
@@ -934,6 +936,7 @@ public final class VaubanContainer implements AutoCloseable {
     }
 
     /** Returns the MANAGED bean for the exact class (no subtype matching), or null. */
+    @SuppressWarnings("java:S1452") // the bean type is the runtime class of the argument, there is no T to bind; callers are the event dispatcher, the TCK runner and tests
     public ManagedBean<?> findManagedBeanByExactClass(Class<?> beanClass) {
         return findManagedBeanByClass(DotName.of(beanClass.getName()));
     }
@@ -1263,6 +1266,7 @@ public final class VaubanContainer implements AutoCloseable {
         return null;
     }
 
+    @SuppressWarnings("java:S107") // one argument per element of the injection point, called by the injector, the interceptor wrapper and the event dispatcher
     public Object resolveParameter(Class<?> paramType, java.lang.reflect.Type genericType, CreationalContext<?> ctx,
             java.lang.annotation.Annotation[] qualifiers, java.lang.reflect.Member member,
             jakarta.enterprise.inject.spi.Bean<?> ownerBean, java.lang.reflect.Parameter param, int paramPosition) {

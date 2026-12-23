@@ -665,11 +665,11 @@ public class VaubanClassLoader extends ClassLoader implements AutoCloseable {
     /** Raw (source-resolved, untransformed) bytes of a managed class, or {@code null}. */
     byte[] rawClassBytes(String binaryName) {
         var archive = classIndex.get(toEntry(binaryName));
-        if (archive == null) return null;
+        if (archive == null) return null; // NOSONAR java:S1168 - ArchiveContext.classBytes contract: null means the bytes are unknown, an empty array would be a class file
         try {
             return archive.reader.readClass(toEntry(binaryName));
         } catch (IOException _) {
-            return null;
+            return null; // NOSONAR java:S1168 - ArchiveContext.classBytes contract: null means the bytes are unknown, an empty array would be a class file
         }
     }
 

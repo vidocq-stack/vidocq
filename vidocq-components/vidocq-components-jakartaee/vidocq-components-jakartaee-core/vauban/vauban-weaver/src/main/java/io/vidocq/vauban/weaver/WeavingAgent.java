@@ -64,7 +64,7 @@ public final class WeavingAgent {
         // package at boot (issue #42, Stage 3b) without weaving anything.
         AgentAccess.set(inst);
         if (agentArgs == null || agentArgs.isBlank()) {
-            System.err.println("[vauban-weaver] missing agent argument (weaving plan path) — agent inactive");
+            System.err.println("[vauban-weaver] missing agent argument (weaving plan path) — agent inactive"); // NOSONAR java:S106 - a java agent starts before any logger is configured
             return false;
         }
         var plan = WeavingPlan.load(Path.of(agentArgs.strip()));

@@ -44,7 +44,7 @@ public final class ActivateRequestContextInterceptor {
     /** The name of the {@code @AroundInvoke} method, for the interceptor's descriptor. */
     public static final String AROUND_INVOKE = "activateRequestContext";
 
-    @Inject
+    @Inject // NOSONAR java:S6813 - built through its no-arg bean constructor (CDI 4.1 declaring a bean constructor), the container injects the field
     BeanManager beanManager;
 
     /** Built through its no-arg bean constructor (CDI 4.1 "Declaring a bean constructor"); the container injects the field. */

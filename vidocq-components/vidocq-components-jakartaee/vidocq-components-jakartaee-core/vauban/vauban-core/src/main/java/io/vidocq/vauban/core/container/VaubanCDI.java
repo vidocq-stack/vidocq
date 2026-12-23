@@ -34,6 +34,7 @@ import java.util.stream.Stream;
  * Vauban implementation of {@link CDI}, providing programmatic access
  * to the running CDI container via {@code CDI.current()}.
  */
+@SuppressWarnings("java:S6548") // stateless: VaubanCDIProvider hands the one instance to CDI.current()
 public class VaubanCDI extends CDI<Object> {
 
     static final VaubanCDI INSTANCE = new VaubanCDI();

@@ -140,7 +140,7 @@ public final class ProxyLinkWeaver {
         var cf = ClassFile.of();
         var model = cf.parse(beanClass);
         for (var method : model.methods()) {
-            if (isMarkerCtor(method)) return null;
+            if (isMarkerCtor(method)) return null; // NOSONAR java:S1168 - null means the class already declares the marker constructor: the caller leaves it unchanged
         }
         var superDesc = model.superclass().orElseThrow().asSymbol();
         return cf.transformClass(model, ClassTransform.ACCEPT_ALL.andThen(

@@ -34,10 +34,10 @@ import jakarta.inject.Inject;
 public class CheckoutService {
 
     // Package-private: the generated in-module provider field-injects it without any `opens`.
-    @Inject
+    @Inject // NOSONAR java:S6813 - the example shows the package-private field the generated in-module provider injects without any opens
     PaymentGateway gateway;
 
-    @Inject
+    @Inject // NOSONAR java:S6813 - same as above
     AuditLog audit;
 
     public String checkout(String account, String order, int cents) {

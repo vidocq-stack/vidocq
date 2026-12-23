@@ -27,6 +27,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.function.Predicate;
 
+@SuppressWarnings("java:S6548") // the void type is a value: one instance, private constructor
 public final class VaubanVoidType implements VoidType {
 
     public static final VaubanVoidType INSTANCE = new VaubanVoidType();

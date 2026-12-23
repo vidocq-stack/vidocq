@@ -83,7 +83,7 @@ public interface VaubanComponentProvider {
      * @return its member values, or {@code null} if not owned by this provider
      */
     default java.util.Map<String, Object> readAnnotation(java.lang.annotation.Annotation annotation) {
-        return null;
+        return null; // NOSONAR java:S1168 - null means this provider does not own the annotation type, and the container reads it reflectively: an empty map would mean an annotation without members
     }
 
     /**

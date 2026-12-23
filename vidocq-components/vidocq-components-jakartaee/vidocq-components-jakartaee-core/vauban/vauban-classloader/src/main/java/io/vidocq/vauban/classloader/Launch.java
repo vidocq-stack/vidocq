@@ -92,7 +92,7 @@ public final class Launch {
 
     public static void main(String[] args) throws Throwable {
         if (args.length == 0 || args[0].isBlank()) {
-            System.err.println("Usage: java -p <mods> --add-modules ALL-MODULE-PATH "
+            System.err.println("Usage: java -p <mods> --add-modules ALL-MODULE-PATH " // NOSONAR java:S106 - launcher: the usage message goes to the standard error stream, no logger exists before the application starts
                     + "-m io.vidocq.vauban.classloader/io.vidocq.vauban.classloader.Launch "
                     + "[<module>/]<main-class> [args...]");
             System.exit(2);
@@ -207,6 +207,7 @@ public final class Launch {
         return prefixes;
     }
 
+    @SuppressWarnings("java:S112") // the main method of the launched application may throw anything, and it is rethrown unchanged
     private static void invokeMain(Class<?> mainClass, String[] appArgs) throws Throwable {
         var main = mainClass.getMethod("main", String[].class);
         if (!Modifier.isStatic(main.getModifiers())) {

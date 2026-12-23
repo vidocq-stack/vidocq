@@ -45,7 +45,7 @@ final class QualifierHelper {
             java.lang.reflect.Executable member, int index,
             io.vidocq.vauban.core.annotation.AnnotationTypes types) {
         if (points == null || points.isEmpty()) {
-            return null;
+            return null; // NOSONAR java:S1168 - null means no descriptor describes it, which is the caller signal to fall back; an empty array means no qualifier
         }
         var declaringSimpleName = simpleName(member.getDeclaringClass());
         var methodName = member instanceof java.lang.reflect.Constructor<?> ? null : member.getName();
@@ -55,7 +55,7 @@ final class QualifierHelper {
                 methodName, index);
         var found = parameterPoint(points, member.getDeclaringClass(), wanted, legacy);
         if (found == null) {
-            return null;
+            return null; // NOSONAR java:S1168 - null means no descriptor describes it, which is the caller signal to fall back; an empty array means no qualifier
         }
         var qualifiers = QualifierUtils.toAnnotations(found.declaredQualifiers(), null, null, types);
         return qualifiers.isEmpty()
@@ -111,7 +111,7 @@ final class QualifierHelper {
             io.vidocq.vauban.core.annotation.AnnotationTypes types) {
         var point = fieldPoint(points, field);
         if (point == null) {
-            return null;
+            return null; // NOSONAR java:S1168 - null means no descriptor describes it, which is the caller signal to fall back; an empty array means no qualifier
         }
         var qualifiers = QualifierUtils.toAnnotations(point.declaredQualifiers(), null, null, types);
         return qualifiers.isEmpty()

@@ -104,11 +104,11 @@ public final class CdiProxifierTransformer implements ClassTransformerPlugin {
         }
         try {
             if (ProxyLinkWeaver.hasMarkerConstructor(bytes)) {
-                return null; // already woven (build tier, or an earlier definition)
+                return null; // already woven (build tier, or an earlier definition) // NOSONAR java:S1168 - ClassTransformerPlugin contract: null means the class is left unchanged
             }
             boolean placed = placedChain(archive).contains(className);
             if (!placed && !isWovenBean(className, bytes, archive)) {
-                return null;
+                return null; // NOSONAR java:S1168 - ClassTransformerPlugin contract: null means the class is left unchanged
             }
             // A placed type gets the marker whenever it lacks one: its constructor is third-party
             // code that a placed proxy must never run, no-arg or not (#24).
@@ -124,7 +124,7 @@ public final class CdiProxifierTransformer implements ClassTransformerPlugin {
                 }
                 // For a declared bean, deployment validation produces the regular vauban#24
                 // diagnostic.
-                return null;
+                return null; // NOSONAR java:S1168 - ClassTransformerPlugin contract: null means the class is left unchanged
             }
             // A library's bytes stay the same from one start to the next: keep the serialVersionUID they give. A
             // directory's change at each edit, where a declared value would move too (BUG-20261118-95).
@@ -132,7 +132,7 @@ public final class CdiProxifierTransformer implements ClassTransformerPlugin {
                     ? ProxyLinkWeaver.addMarkerConstructorKeepingSerialVersionUid(bytes, chain)
                     : ProxyLinkWeaver.addMarkerConstructor(bytes, chain);
         } catch (IllegalArgumentException _) {
-            return null;
+            return null; // NOSONAR java:S1168 - ClassTransformerPlugin contract: null means the class is left unchanged
         }
     }
 
@@ -145,12 +145,12 @@ public final class CdiProxifierTransformer implements ClassTransformerPlugin {
     private byte[] retargetIfBeanWoven(String proxyName, byte[] proxyBytes, ArchiveContext archive) {
         var beanName = beanOf(proxyName);
         var beanBytes = archive.classBytes(beanName);
-        if (beanBytes == null) return null;
+        if (beanBytes == null) return null; // NOSONAR java:S1168 - null means no retargeting: the caller keeps the proxy bytes unchanged
         try {
-            if (!willHaveMarker(beanName, beanBytes, archive)) return null;
+            if (!willHaveMarker(beanName, beanBytes, archive)) return null; // NOSONAR java:S1168 - null means no retargeting: the caller keeps the proxy bytes unchanged
             return ProxyLinkWeaver.retargetProxyConstructor(proxyBytes);
         } catch (IllegalArgumentException _) {
-            return null;
+            return null; // NOSONAR java:S1168 - null means no retargeting: the caller keeps the proxy bytes unchanged
         }
     }
 

@@ -38,7 +38,7 @@ public final class AttachBack {
 
     public static void main(String[] args) throws Exception {
         if (args.length != 3) {
-            System.err.println("usage: AttachBack <pid> <agent-jar> <plan-file>");
+            System.err.println("usage: AttachBack <pid> <agent-jar> <plan-file>"); // NOSONAR java:S106 - command-line tool: the usage message goes to the standard error stream
             System.exit(2);
         }
         var vm = VirtualMachine.attach(args[0]);

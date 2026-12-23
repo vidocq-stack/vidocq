@@ -49,7 +49,7 @@ final class WeavingTransformer implements ClassFileTransformer {
     @Override
     public byte[] transform(Module module, ClassLoader loader, String className,
             Class<?> classBeingRedefined, ProtectionDomain protectionDomain, byte[] classfileBuffer) {
-        if (className == null || classBeingRedefined != null) return null;
+        if (className == null || classBeingRedefined != null) return null; // NOSONAR java:S1168 - java.lang.instrument.ClassFileTransformer contract: null means the class is left unchanged
         try {
             var chain = beans.get(className);
             if (chain != null) {
@@ -62,10 +62,10 @@ final class WeavingTransformer implements ClassFileTransformer {
                 return ProxyLinkWeaver.retargetProxyConstructor(classfileBuffer);
             }
         } catch (RuntimeException t) {
-            System.err.println("[vauban-weaver] load-time weaving of " + className
+            System.err.println("[vauban-weaver] load-time weaving of " + className // NOSONAR java:S106 - a transformer runs inside class loading, where a logger could load classes and re-enter it; the agent runs before any logger is configured
                     + " failed, class left unchanged: " + t);
         }
-        return null;
+        return null; // NOSONAR java:S1168 - java.lang.instrument.ClassFileTransformer contract: null means the class is left unchanged
     }
 
     /**

@@ -77,6 +77,7 @@ final class SyntheticComponentRegistrar {
      * @param running the names of the extensions that run at this start: the processor recorded what some of them
      *                registered too, which stands only where they do not run (BUG-20261205-72)
      */
+    @SuppressWarnings("java:S107") // package-private: one argument per registry of the container being built
     static void registerSyntheticMetadata(java.util.Properties props, ClassLoader cl,
                                           List<BeanDescriptor> descriptors,
                                           Map<DotName, BeanFactory<?>> factories,

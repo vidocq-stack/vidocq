@@ -340,7 +340,7 @@ public final class LoadTimeWeaving {
         try (InputStream in = loader.getResourceAsStream(resource)) {
             return in == null ? null : in.readAllBytes();
         } catch (IOException _) {
-            return null;
+            return null; // NOSONAR java:S1168 - null means the class file is not available, which the callers test: an empty array is not a class file
         }
     }
 
