@@ -8,10 +8,11 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 ## BUG-20261223-50 — IntelliJ's Rerun Failed Tests runs a `@VidocqTest` class outside its application layer
 
 - **Date**: 2026-12-23
-- **Status**: FIXED in `vidocq-runtime-junit` with the IDE's help (`fix/junit-early-test-layer-hook`): a test agent
+- **Status**: FIXED (Vidocq/vidocq#1325, 23fd697104; Vidocq IntelliJ plugin 0.1.0-20261223.1625): a test agent
   calls `io.vidocq.runtime.junit.EarlyTestLayer.install()` from its `premain`. `vidocq-runtime-test-agent` does it,
   and so does the test agent of the Vidocq IntelliJ plugin (`VidocqCodeUniverse_VCU/ide_plugins`); without an agent,
-  the failure now says what happened and what to do. The cause is in IntelliJ IDEA, reported to JetBrains.
+  the failure now says what happened and what to do. Checked in IntelliJ IDEA 2026.3.2 on 2026-12-23. The cause is in
+  IntelliJ IDEA, reported to JetBrains as IDEA-397514.
 - **Module**: `vidocq-runtime-junit` (`InProcessApplications`, `VidocqTestSessionListener`, the new
   `EarlyTestLayer`), `vidocq-runtime-test-agent`
 - **Symptom**: IntelliJ IDEA 2026.3, JUnit 6.0.3: *Run* on a class, a method or a package of `@VidocqTest` tests
@@ -36,9 +37,18 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   discovering, so the class comes from its layer. The first session takes that façade (`InProcessApplications.open`):
   its parent becomes the context class loader again and is the session's, so after the discovery a plain test sees
   that parent, one copy of the application, as #1309 guarantees.
-- **Left**: the *Rerun Failed Tests* launch does not get the Maven layout of the Vidocq IntelliJ plugin (its run
-  profile is not the JUnit configuration it wraps), so an `@VidocqIntegrationTest` class in a package IntelliJ does
-  not open fails with `InaccessibleObjectException`: a gap of the plugin, outside this repository.
+- **Plugin side** (`VidocqCodeUniverse_VCU/ide_plugins`, outside this repository):
+  - ide_plugins#24 (141ae32): the test agent calls `EarlyTestLayer.install()` from its `premain`.
+  - ide_plugins#25 (f81d18a): *Rerun Failed Tests* launches `AbstractRerunFailedTestsAction.MyRunProfile`, a
+    `WrappingRunConfiguration` whose peer is the run it repeats (IntelliJ IDEA 2026.3.2). It is neither a
+    `ModuleBasedConfiguration` nor a `JavaTestConfigurationBase`, so the plugin gave the rerun no Maven layout, and an
+    `@VidocqIntegrationTest` class in a package without `opens` failed with `InaccessibleObjectException`. The plugin
+    now reads the peer through `WrappingRunConfiguration.unwrapRunProfile`.
+  - ide_plugins#26 (cc9aedc): the plugin added its test agent only to a launch that patches a module (module path).
+    A test in Maven's class-path layout (`-Dvidocq.test.runtimePath`) had no agent, so `EarlyTestLayer.install()`
+    never ran and the rerun failed as above; it gets the agent too.
+  - Published as plugin 0.1.0-20261223.1625 (`https://vidocq.dev/intellij/updatePlugins.xml`). Needs
+    `vidocq-runtime-junit` 0.6.0-SNAPSHOT of 2026-12-23 13:22 UTC or later.
 
 ## BUG-20261223-42 — The module-path dev launch reaches Cassini's and Vauban's reflective tiers
 
