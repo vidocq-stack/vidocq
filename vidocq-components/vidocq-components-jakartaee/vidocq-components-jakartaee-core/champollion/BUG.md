@@ -3248,3 +3248,47 @@ when it has none.
   source). `JsonbStaticProcessor` already pruned its services file and `rest-bindings`; its `dependency-types` and
   `rest-entity-types` lists are read by the Maven goals only, which compile from a clean output, so they stay as they
   are.
+
+## BUG-20261222-61 — JSON-P: an invalid number cut by a read was reported before the refusal
+
+- **Date**: 2026-12-23
+- **Status**: FIXED (test/champollion-fuzz)
+- **Severity**: low
+- **Module**: `champollion-jsonp`
+- **Symptom**: `[1-2]` read one character at a time gave `VALUE_NUMBER 1` before refusing the document; read whole, it refused at once. The document was refused either way.
+- **Minimal repro**: `NumberAcrossReadsTest`.
+- **Cause**: the literal that spans two reads was not checked for one more number character, as the one standing whole in the buffer is.
+- **Fix**: `JsonTokenizer.accumulateNumber` makes the same check.
+
+## BUG-20261222-62 — JSON Pointer: an array index past `int` threw `NumberFormatException`
+
+- **Date**: 2026-12-23
+- **Status**: FIXED (test/champollion-fuzz)
+- **Severity**: medium (a `PATCH` request got a server error instead of a refusal)
+- **Module**: `champollion-jsonp`
+- **Symptom**: `createPointer("/a/99999999999").getValue(document)` threw `NumberFormatException`, not `JsonException`; so did `add`, `replace`, `remove` and a JSON Patch.
+- **Minimal repro**: `PointerIndexOverflowTest`.
+- **Cause**: `parseIndex` checked the digits, not that they fit in an `int`.
+- **Fix**: the overflow is a `JsonException`, as any index out of bounds.
+
+## BUG-20261222-63 — JSON-B: a value its type cannot take left `fromJson` as the exception of that type
+
+- **Date**: 2026-12-23
+- **Status**: FIXED (test/champollion-fuzz)
+- **Severity**: medium (a request body got a server error where a `JsonbException` mapper expects the refusal)
+- **Module**: `champollion-jsonb`
+- **Symptom**: `fromJson` threw `DateTimeParseException` for a bad date, instant, duration or zone, and `IllegalArgumentException` for a bad UUID or an unknown enum constant.
+- **Minimal repro**: `RefusedDocumentExceptionTest`.
+- **Cause**: `ChampollionJsonb.readValue` wrapped a stack overflow only.
+- **Fix**: every other runtime exception of a read is wrapped in a `JsonbException`; a `JsonException` of the parser stays as it is.
+
+## BUG-20261222-64 — Protobuf: a stream that ends inside an embedded message was read as a whole message
+
+- **Date**: 2026-12-23
+- **Status**: FIXED (test/champollion-fuzz)
+- **Severity**: high (truncated data accepted without an error)
+- **Module**: `champollion-protobuf`
+- **Symptom**: `parser.parseFrom(InputStream)` returned a message for bytes that `parseFrom(byte[])` refuses as truncated: an embedded message announcing more bytes than the stream held ended where the stream ended.
+- **Minimal repro**: `TruncatedStreamMessageTest`.
+- **Cause**: `StreamDecoder.isAtEnd` took the end of the stream for the end of the message, inside a pushed limit too.
+- **Fix**: the end of the stream inside a pushed limit is a `MalformedProtobufException`.

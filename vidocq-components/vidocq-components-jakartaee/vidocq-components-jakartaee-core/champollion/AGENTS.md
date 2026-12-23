@@ -89,3 +89,8 @@ application once and records what they did; the packaged application loads that 
 
 Guide: `docs/writing-a-build-compatible-extension.md` in `Vidocq/vidocq-workspace`, and Vauban's concepts page,
 "Writing an extension the build can freeze" (`docs/en/modules/ROOT/pages/concepts.adoc#writing-a-frozen-extension`).
+
+## Fuzz testing
+
+`champollion-fuzz` holds the Jazzer targets of the parsers (internals page, "Fuzz testing"). A change to a parser keeps
+them green; a new entry point that reads untrusted input gets a target, listed in `targets.txt`.

@@ -217,6 +217,22 @@ Key traits:
 | Strict `module-info.java` per artifact; `internal` packages not exported (one deliberate exception: the qualified export of `io.vidocq.champollion.jsonp.internal` to `io.vidocq.champollion.jsonb`); public SPI limited to `io.vidocq.champollion.spi` (api) and `io.vidocq.champollion.jsonb.spi` (jsonb); providers wired via `provides ... with`.
 |===
 
+== Fuzz testing
+
+The parsers that read what a client sends are fuzzed with https://github.com/CodeIntelligenceTesting/jazzer[Jazzer] (`com.code-intelligence:jazzer-junit`, Apache-2.0), a coverage-guided fuzzer. It is a test dependency of the `champollion-fuzz` module alone, which is never published: Champollion's runtime dependencies do not change. The module has no `module-info.java`, as Jazzer cannot be on the module path.
+
+The targets cover the JSON-P streaming parser (its two tokenizers and the encoding detection), the object model, JSON Patch, merge patch and pointers, JSON-B deserialization, and Protobuf binary decoding. A target accepts the documented refusal, and checks that two ways of reading the same input agree.
+
+[source,bash]
+----
+# every build replays the committed seeds
+./mvnw -pl vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/champollion/champollion-fuzz -am verify
+# fuzz every target of every *-fuzz module, one hour in all, findings and corpus kept in the given directory
+JAZZER_FUZZ=1 etc/fuzz/run.sh 3600 /path/to/findings
+----
+
+The nightly job `fuzz-nightly.yml` runs the second command. A new target goes in the `fuzz` package of the module, with its seeds in `<Class>Inputs/<method>/`, and on a line of `targets.txt`. A finding is fixed like any bug: a failing test and the fix in one pull request, an entry in `BUG.md`.
+
 == Why this architecture?
 
 * **Zero dependency**: Champollion embeds in any runtime without dragging Parsson, Yasson, Jackson, or their transitives. Minimal attack surface, fast startup.
