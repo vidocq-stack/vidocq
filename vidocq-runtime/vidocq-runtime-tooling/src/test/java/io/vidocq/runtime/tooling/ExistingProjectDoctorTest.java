@@ -151,7 +151,7 @@ class ExistingProjectDoctorTest {
 
     private static void moduleInfo(Path project, String name) throws IOException {
         source(project, "module-info.java", "module " + name + " {\n    requires jakarta.ws.rs;\n"
-                + "    requires jakarta.cdi;\n    opens " + name + ";\n}\n");
+                + "    requires jakarta.cdi;\n}\n");
     }
 
     private static String dependencies(String... dependencies) {
@@ -245,7 +245,7 @@ class ExistingProjectDoctorTest {
         String moduleInfo = Files.readString(project.resolve("src/main/java/module-info.java"));
         assertTrue(moduleInfo.startsWith("module com.acme {\n"), moduleInfo);
         assertTrue(moduleInfo.contains("requires jakarta.ws.rs; // vidocq:rest-cassini"), moduleInfo);
-        assertTrue(moduleInfo.contains("opens com.acme; // vidocq:rest-cassini"), moduleInfo);
+        assertFalse(moduleInfo.contains("opens "), moduleInfo);
 
         assertFalse(ProjectDoctor.fix(project, RUNTIME, new RecordingReporter()), "a second fix has nothing to do");
     }

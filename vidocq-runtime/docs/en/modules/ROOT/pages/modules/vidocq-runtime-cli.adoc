@@ -110,10 +110,9 @@ hello-world/
 There is no application main class: the runtime's own main boots the application
 from `vidocq.mainModule`, under `vidocq dev`, `vidocq run` and the `bin/` launchers of
 `mvn package` alike. With `-x rest-cassini`, the package also gets a `HelloResource`
-(`GET /hello`), and `module-info.java` opens it to JAX-RS and JSON-B. An extension that
-reflects on the package without the scaffold writing a class into it (`data-mansart` alone)
-gets no `opens`: the JVM refuses to open a package with no class, and `create` tells you to add
-the directive once the package has one.
+(`GET /hello`). `module-info.java` opens no package of the application: the routes, the JSON-B
+bindings, the entity models and the beans are generated at build, in the module
+(xref:java-modules.adoc[Java modules]).
 
 `--main` also writes an `@VidocqMain` trampoline, sets `vidocq.mainClass` to it and adds
 `requires io.vidocq.runtime.core;`. Ask for it when you want a right-click Run in the IDE, or
@@ -729,9 +728,9 @@ A block that lists `vidocq-runtime-core-codegen` itself, as in a pom without the
 
 In `module-info.java`, `add` declares `requires` on the extension's module, which re-exports most
 extension APIs (MicroProfile Health through `health-knock`, Fault Tolerance through
-`fault-tolerance-heisenberg`, …). `rest-cassini` also needs Jakarta REST, JSON-B and CDI, and
-`opens` the application package its resources live in; `data-mansart` needs the same `opens`. No
-extension asks for `java.compiler`: generated sources carry `@Generated` as a comment. Each
+`fault-tolerance-heisenberg`, …). `rest-cassini` also needs Jakarta REST, JSON-B and CDI. No
+extension opens a package of the application, nor asks for `java.compiler`: what it reaches there is generated at
+build, and generated sources carry `@Generated` as a comment. Each
 added line ends with `// vidocq:<id>`, which is what `remove` takes back — never a line written by
 hand, except a `requires` of the removed extension's own module, which no longer resolves.
 `vidocq create -x` writes the same directives.
@@ -755,8 +754,6 @@ description = Jakarta REST (JAX-RS) endpoints
 codegen = vidocq-runtime-cassini-rest-extension-codegen
 # What the application's module-info.java needs besides `requires` of the extension's module
 module-info.requires = jakarta.cdi, jakarta.inject, jakarta.ws.rs, jakarta.json.bind
-# Opens the application package, once it holds a class
-module-info.opens-application-package = true
 ----
 
 An extension with a dev service names it, and `add` declares it (xref:dev-services.adoc#declared-for-you[Declared for you]):
@@ -957,8 +954,8 @@ reflection, under `// added by vidocq: the runtime reaches these packages by ref
 `reflection`, so `extension remove` never takes such a line away. A file written before, with several blocks, is
 merged into that layout on the next write.
 
-A created project reports no warning. `doctor` asks for the `opens` the catalog extensions need, VDSMLT's
-`opens db.migration` included, and for those of the packages reached by reflection, with the same code as
+A created project reports no warning. `doctor` asks for the `opens` of the resource packages the catalog extensions
+read, VDSMLT's `opens db.migration`, and for those of the packages reached by reflection, with the same code as
 `vidocq:check-module-info` at `process-classes`; an extension
 outside the catalog is known to the build only, through the descriptors of the resolved dependencies, and
 `vidocq:complete-module-info` adds what they ask for. `doctor` does not summarise `vidocq:analyze-deps` either: that

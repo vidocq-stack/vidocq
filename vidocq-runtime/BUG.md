@@ -5,6 +5,56 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261223-41 — The dev console's Data panel cannot run a method a repository declares without an `opens`
+
+- **Date**: 2026-12-23
+- **Status**: OPEN
+- **Module**: `vidocq-runtime-mansart-data-extension-dev` (`RepositoryActions.accessible`, `Signature.of`)
+- **Symptom**: with `opens io.vidocq.runtime.examples.mansart;` removed from the Mansart H2 example (Vidocq/vidocq#1241,
+  an application needs no `opens` for Vidocq), `DevConsoleSnapshotTest.runsProductRepositoryMethodsFromTheConsole` and
+  `exportsAndImportsCsvFromTheConsole` fail: `mansart-data/m.product-repository.count ==> expected: <200> but was:
+  <404>`. `find-by-id`, inherited from `BasicRepository`, still runs. The application itself is unaffected (12 other
+  tests green): only the console, under `vidocq:dev`, loses the actions of the methods the repository declares.
+- **Minimal reproduction**: drop that `opens` from
+  `vidocq-runtime-examples/vidocq-runtime-mansart-h2-example/src/main/java/module-info.java`, then
+  `./mvnw -pl vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-mansart-h2-example verify`: 12 tests, 2 failures.
+- **Suspected cause (hypothesis)**: the panel calls the repository bean through `java.lang.reflect.Method.invoke`,
+  after `trySetAccessible`. `ProductRepository` is public, but its package is neither exported nor opened, so the
+  method is refused and the action is not offered (404). The JSON of the entities already goes through the model
+  Mansart's processor generates; the calls could go through generated code too (an invoker in the application module,
+  listed by the generated components), or through a `MethodHandles.Lookup` the application module hands over.
+- **Investigations**:
+  - 2026-12-23: the same suite is green with the `opens` (12/12). The example keeps it, with a comment naming this
+    bug, until the panel reaches the methods without reflection.
+
+## BUG-20261223-40 — Foy needs an `opens` to create a programmatic WebSocket endpoint
+
+- **Date**: 2026-12-23
+- **Status**: OPEN (the cause lies in Foy)
+- **Module**: `foy-core` (`WebComponentRegistry`, its reflective tier), seen through `vidocq-runtime-it-foy-websocket`
+  and `vidocq-runtime-it-create`
+- **Symptom**: an endpoint an application registers from a listener
+  (`container.addEndpoint(ServerEndpointConfig.Builder.create(EchoEndpoint.class, "/echo").build())`, `EchoEndpoint
+  extends Endpoint`) answers the upgrade with `500` when the package is not open to `io.vidocq.foy.core`:
+  `ServletException: cannot instantiate io.vidocq.runtime.it.foywebsocket.EchoEndpoint: package
+  io.vidocq.runtime.it.foywebsocket is not open to the container; add 'opens io.vidocq.runtime.it.foywebsocket to
+  io.vidocq.foy.core' to its module descriptor`, after `IllegalAccessException: class
+  io.vidocq.foy.internal.gen.WebComponentRegistry$ReflectiveComponent (in module io.vidocq.foy.core) cannot access
+  class io.vidocq.runtime.it.foywebsocket.EchoEndpoint`. Found while removing the `opens` of the runtime's examples
+  and ITs (Vidocq/vidocq#1241).
+- **Minimal reproduction**: drop `opens io.vidocq.runtime.it.foywebsocket to io.vidocq.foy.core;` from
+  `vidocq-runtime-integration-tests/vidocq-runtime-it-foy-websocket/src/main/java/module-info.java`, then
+  `./mvnw -pl vidocq-runtime/vidocq-runtime-integration-tests/vidocq-runtime-it-foy-websocket verify`: 12 tests,
+  8 failures and 1 error, every upgrade `500`.
+- **Suspected cause (hypothesis)**: Foy's processor generates a factory for an annotated endpoint, a servlet, a
+  filter and a listener, but not for a class that only extends `jakarta.websocket.Endpoint` and is named in a
+  `ServerEndpointConfig` at run time; Foy then falls back to a hidden class in the application's package, which
+  needs the package open. Generating a factory for every concrete `Endpoint` subclass of the module (the processor
+  sees them) would remove the `opens`.
+- **Investigations**:
+  - 2026-12-23: the IT keeps its qualified `opens`, and `CreateThenBuildIT` keeps the one it appends for the same
+    endpoint, until Foy generates the factory.
+
 ## BUG-20261223-07 — The Dockerfile of `vidocq:docker` says `EXPOSE 8080` even when `vidocq.http.port` is 9080
 
 - **Date**: 2026-12-23

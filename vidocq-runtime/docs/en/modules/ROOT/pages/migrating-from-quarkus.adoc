@@ -123,8 +123,8 @@ belong and listed here so you can look for them in your code first.
 
 * *Java 25.* Vidocq needs Java 25. Quarkus 4 needs Java 21 and recommends 25; Quarkus 3.x runs on 17.
 * *A named Java module.* A Vidocq application has a `src/main/java/module-info.java`. A Quarkus application has
-  none. `vidocq extension add` writes the lines each extension needs, and the build tells you the `opens` that are
-  missing (xref:java-modules.adoc[Java modules in a Vidocq application]). The file the CLI writes is shown in
+  none. `vidocq extension add` writes the lines each extension needs, and the application needs no `opens` for
+  Vidocq; the build names the rare one a library still needs (xref:java-modules.adoc[Java modules in a Vidocq application]). The file the CLI writes is shown in
   <<module-info>>.
 * *Virtual threads, no event loop.* Each REST request runs on a virtual thread. `@Blocking`, `@NonBlocking` and
   `@RunOnVirtualThread` have no meaning here: remove them, and write blocking code.
@@ -703,7 +703,7 @@ that replay code at start. Vidocq has no build-step graph and no bytecode record
 | The hooks of `VidocqExtension`: `configure`, `beforeStart`, `onStart`, `onStop`, and `configKeys()` for the keys it reads
 
 | `ReflectiveClassBuildItem`, `@RegisterForReflection`
-| Nothing: the processors generate the code, and an `opens` line is written when reflection is left
+| Nothing: the processors generate the code, in the application module, which opens nothing for it
 |===
 
 *A build compatible extension* runs on the classes of the application when it compiles, and `vidocq:generate` freezes
@@ -1844,7 +1844,6 @@ module com.acme.shop {
     requires jakarta.inject; // vidocq:rest-cassini
     requires jakarta.ws.rs; // vidocq:rest-cassini
     requires jakarta.json.bind; // vidocq:rest-cassini
-    opens com.acme.shop; // vidocq:rest-cassini
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions; // vidocq:transactions-mansart
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool; // vidocq:pool-mansart
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data; // vidocq:data-mansart
@@ -1871,9 +1870,10 @@ What the application writes by hand:
 * *Nothing for the generated classes.* The processors write `META-INF/services` files and the application layer promotes
   them to `provides` when the module is resolved. The two classes the sample registers through `META-INF/services`
   (a build compatible extension and a `Converter<Duration>`) needed no `provides` either.
-* *`opens` lines, only where the runtime reflects.* The CLI writes `opens <your package>` for `rest-cassini`, and
-  `opens db.migration` for VDSMLT. The build fails with the exact line to add when a package must be opened; `vidocq
-  doctor --fix` writes it, `vidocq dev` writes it on its own. If you would rather never think about it, make the
+* *No `opens` for your classes.* The routes, the JSON-B bindings, the entity models and the beans are generated at
+  build, in the module. The CLI writes one `opens`, `opens db.migration` for VDSMLT, which reads its scripts as
+  resources. When a library still reaches a package by reflection (a type no generated code covers), the build
+  fails with the exact line to add; `vidocq doctor --fix` writes it, `vidocq dev` writes it on its own. If you would rather never think about it, make the
   application an `open module` (`vidocq create --open-module`; xref:java-modules.adoc#open-module[Or: an open module]).
   *The `private` members of a bean need none* (<<cdi-same>>).
 * *`provides` of your own extension*, when the application has one (<<extensions-authoring>>).

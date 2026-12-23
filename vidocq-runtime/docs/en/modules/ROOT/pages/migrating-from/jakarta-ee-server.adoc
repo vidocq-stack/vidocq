@@ -210,8 +210,9 @@ The full pom, and the `dependencyManagement` that imports `vidocq-runtime-bom`, 
 xref:getting-started.adoc#without-the-cli[Getting started, without the CLI].
 
 *The module descriptor.* A WAR runs on the class path. A Vidocq application is a named module: its
-`module-info.java` says what it reads, and opens the packages that libraries reach by reflection.
-`vidocq extension add` writes the lines each extension needs. To avoid `opens` lines altogether, make it an
+`module-info.java` says what it reads; it opens nothing for Vidocq, whose extensions reach the application through
+code generated at build. `vidocq extension add` writes the lines each extension needs. To avoid `opens` lines
+altogether, should a library of your own still reflect, make it an
 `open module` (xref:java-modules.adoc#open-module[Or: an open module]). A library the server provided and the
 application used directly, such as the server's logging API or the provider classes of Hibernate or RESTEasy, is now
 a dependency to declare, or code to replace.

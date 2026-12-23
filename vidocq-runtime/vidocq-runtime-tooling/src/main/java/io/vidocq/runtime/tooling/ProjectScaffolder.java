@@ -113,7 +113,7 @@ public final class ProjectScaffolder {
         writeMavenWrapper(root);
         write(root.resolve(".gitignore"),                            GITIGNORE);
         write(root.resolve("README.md"),                             buildReadme(create));
-        write(javaRoot.resolve("module-info.java"),                  buildModuleInfo(create, reporter));
+        write(javaRoot.resolve("module-info.java"),                  buildModuleInfo(create));
         if (create.main()) {
             write(srcPkg.resolve(appClassName(create.name()) + ".java"), buildApp(create));
         }
@@ -141,15 +141,6 @@ public final class ProjectScaffolder {
                 ExtensionEditor.keepResourcePackage(root, resourcePackage, id, reporter);
             }
         }
-    }
-
-    /**
-     * Whether the scaffold writes a class into the application package. The module can only
-     * open a package that holds one: an empty package compiles with a warning, then the JVM
-     * refuses the module ("Package … not found in module").
-     */
-    private static boolean writesApplicationClass(ProjectSpec c) {
-        return c.main() || c.extensions().contains(REST_EXTENSION);
     }
 
     // -------------------------------------------------------------------------
@@ -471,13 +462,12 @@ public final class ProjectScaffolder {
     /**
      * The core requirement of the trampoline, then each selected extension's directives in
      * catalog order — the same {@link ModuleInfoEditor} edit {@code vidocq extension add}
-     * makes, so a scaffolded extension and an added one end up declared alike. The application
-     * package is opened only when the scaffold writes a class into it.
+     * makes, so a scaffolded extension and an added one end up declared alike. No package of the
+     * application is opened: what the extensions reach in it is generated at build (Vidocq/vidocq#1241).
      */
-    private static String buildModuleInfo(ProjectSpec c, Reporter reporter) {
+    private static String buildModuleInfo(ProjectSpec c) {
         String declaration = (c.openModule() ? "open module " : "module ") + moduleName(c) + " {\n";
         String source = declaration + (c.main() ? "    requires io.vidocq.runtime.core;\n" : "") + "}\n";
-        String openable = writesApplicationClass(c) ? c.pkg() : null;
         List<String> ordered = new ArrayList<>();
         KnownExtensions.catalog().forEach(e -> {
             if (c.extensions().contains(e.id())) {
@@ -486,12 +476,7 @@ public final class ProjectScaffolder {
         });
         c.extensions().stream().filter(id -> !ordered.contains(id)).sorted().forEach(ordered::add);
         for (String id : ordered) {
-            source = ModuleInfoEditor.add(source, id, KnownExtensions.moduleDirectives(id, openable)).source();
-            if (openable == null && !c.openModule()
-                    && KnownExtensions.moduleDirectives(id, c.pkg()).contains("opens " + c.pkg())) {
-                reporter.warning(id + " reflects on the application package, which has no class yet: add opens "
-                        + c.pkg() + "; to module-info.java once it has one.");
-            }
+            source = ModuleInfoEditor.add(source, id, KnownExtensions.moduleDirectives(id)).source();
         }
         // Read by the first bean, and by what is generated for it, unless the core or an extension gives it.
         return BeanApi.unread(source) ? source.replace(declaration, declaration + "    " + BeanApi.DIRECTIVE + ";\n")

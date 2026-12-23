@@ -46,7 +46,7 @@ annotations. <<concept-map>> lists them.
   the Vidocq runtime starts, with its dependencies on the module path
   (xref:migrating-from/jakarta-ee-server.adoc#shape[From a WAR to a Java module]).
 * *The module system.* JBoss Modules, with its `module.xml`, `Dependencies:` and exclusions, gives way to Java Modules
-  with `requires` and `opens` (<<modules>>).
+  with `requires`, and no `opens` for Vidocq (<<modules>>).
 * *Everything is decided when the application compiles.* Vauban builds the beans, the proxies and the REST dispatch
   with annotation processors. There is no deployment-time scan, and no subsystem that turns a feature on by detecting an
   annotation: an extension in the pom does.
@@ -598,7 +598,8 @@ the module path. The two systems solve the same problem, and the vocabulary does
 
 | Reflection reaches everything the module class loader sees
 | Reflection reaches what the module `opens`
-| `opens com.acme.orders;` for what a library reflects on. The build says which: `vidocq:check-module-info`
+| Nothing for Vidocq: what it reaches is generated at build. An `opens` only for what another library reflects on;
+  the build says which: `vidocq:check-module-info`
   (xref:java-modules.adoc[Java modules in a Vidocq application]).
 
 | `list-modules` operation

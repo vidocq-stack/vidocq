@@ -19,11 +19,10 @@
  */
 package io.vidocq.runtime.examples.mansart;
 
-import io.vidocq.runtime.core.VidocqBootstrap;
+import io.vidocq.runtime.junit.VidocqTest;
 import jakarta.data.repository.BasicRepository;
 import jakarta.enterprise.inject.Instance;
-import jakarta.enterprise.inject.spi.CDI;
-import jakarta.enterprise.util.TypeLiteral;
+import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -39,55 +38,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * parameterized ones. Mansart's own tests cover the extensions run at start.
  *
  * <p>The start runs under {@code vidocq.startup.require-frozen-extensions=true}: it fails if the record is refused
- * or missing, so this test cannot pass on extensions that ran at start. The lookup is programmatic: a bean declared
- * in the test sources is not in the registry of the main compilation (see {@link TransactionalRollbackTest}).
- *
- * <p>Launch mode and port: as {@link TransactionalRollbackTest} does, and for the same reasons.
+ * or missing, so this test cannot pass on extensions that ran at start. {@code @VidocqTest} starts the application
+ * in the test JVM, as {@link TransactionalRollbackTest} does.
  */
+@VidocqTest(properties = "vidocq.startup.require-frozen-extensions=true")
 class RoutedRepositorySupertypeFrozenTest {
 
-    private static final String LAUNCH_MODE_KEY = "vidocq.launch.mode";
-    private static final String PORT_KEY = "vidocq.chappe.listener.default.port";
-    private static final String REQUIRE_FROZEN_KEY = "vidocq.startup.require-frozen-extensions";
+    @Inject
+    Instance<BasicRepository<AuditEntry, Long>> bySupertype;
+
+    @Inject
+    AuditEntryRepository auditEntries;
 
     @Test
     void aRoutedRepositoryIsFoundByItsParameterizedSupertypeOnFrozenExtensions() {
-        String previousLaunchMode = System.getProperty(LAUNCH_MODE_KEY);
-        String previousPort = System.getProperty(PORT_KEY);
-        String previousRequire = System.getProperty(REQUIRE_FROZEN_KEY);
-        System.setProperty(LAUNCH_MODE_KEY, "test");
-        System.setProperty(PORT_KEY, "0");
-        System.setProperty(REQUIRE_FROZEN_KEY, "true");
-        VidocqBootstrap bootstrap;
-        try {
-            bootstrap = VidocqBootstrap.create().configure().start();
-        } finally {
-            restore(LAUNCH_MODE_KEY, previousLaunchMode);
-            restore(PORT_KEY, previousPort);
-            restore(REQUIRE_FROZEN_KEY, previousRequire);
-        }
-        try {
-            Instance<BasicRepository<AuditEntry, Long>> bySupertype =
-                    CDI.current().select(new TypeLiteral<BasicRepository<AuditEntry, Long>>() {});
+        assertTrue(bySupertype.isResolvable(),
+                "the routed repository must be a bean of type BasicRepository<AuditEntry, Long> (MANSART-068)");
+        long before = auditEntries.count();
+        bySupertype.get().save(new AuditEntry("frozen-supertype-lookup"));
 
-            assertTrue(bySupertype.isResolvable(),
-                    "the routed repository must be a bean of type BasicRepository<AuditEntry, Long> (MANSART-068)");
-            BasicRepository<AuditEntry, Long> audit = bySupertype.get();
-            long before = CDI.current().select(AuditEntryRepository.class).get().count();
-            audit.save(new AuditEntry("frozen-supertype-lookup"));
-
-            assertEquals(before + 1, CDI.current().select(AuditEntryRepository.class).get().count(),
-                    "a row saved through the supertype must reach the audit data store");
-        } finally {
-            bootstrap.shutdown();
-        }
-    }
-
-    private static void restore(String key, String previous) {
-        if (previous == null) {
-            System.clearProperty(key);
-        } else {
-            System.setProperty(key, previous);
-        }
+        assertEquals(before + 1, auditEntries.count(),
+                "a row saved through the supertype must reach the audit data store");
     }
 }

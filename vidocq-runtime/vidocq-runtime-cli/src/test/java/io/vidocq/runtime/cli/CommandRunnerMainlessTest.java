@@ -59,29 +59,17 @@ class CommandRunnerMainlessTest {
     }
 
     @Test
-    void anExtensionThatOpensTheEmptyApplicationPackageWarnsInstead(@TempDir Path dir) throws IOException {
-        // The main-less scaffold leaves com/acme/demo empty: opening it would make the JVM refuse
-        // the module, so the CLI says to add the opens once the package has a class.
-        captured(() -> CommandRunner.runCreate(create(false), dir));
-        Path moduleInfo = dir.resolve("demo/src/main/java/module-info.java");
-
-        String out = captured(() -> CommandRunner.updateModuleInfo(dir.resolve("demo"), List.of("rest-cassini"), true));
-
-        assertTrue(out.contains("has no class yet"), out);
-        assertTrue(out.contains("opens com.acme.demo;"), out);
-        assertFalse(Files.readString(moduleInfo).contains("opens com.acme.demo"), Files.readString(moduleInfo));
-    }
-
-    @Test
-    void anExtensionOpensTheApplicationPackageOnceItHasAClass(@TempDir Path dir) throws IOException {
+    void anExtensionOpensNoApplicationPackage(@TempDir Path dir) throws IOException {
+        // What Cassini reaches in the application is generated at build (Vidocq/vidocq#1241): no opens, no warning.
         captured(() -> CommandRunner.runCreate(create(false), dir));
         Path pkg = dir.resolve("demo/src/main/java/com/acme/demo");
         Files.writeString(pkg.resolve("HelloResource.java"), "package com.acme.demo; class HelloResource {}");
 
         String out = captured(() -> CommandRunner.updateModuleInfo(dir.resolve("demo"), List.of("rest-cassini"), true));
 
-        assertFalse(out.contains("has no class yet"), out);
-        assertTrue(Files.readString(dir.resolve("demo/src/main/java/module-info.java")).contains("opens com.acme.demo"));
+        assertFalse(out.contains("opens "), out);
+        String moduleInfo = Files.readString(dir.resolve("demo/src/main/java/module-info.java"));
+        assertFalse(moduleInfo.contains("opens "), moduleInfo);
     }
 
     private static String captured(Runnable action) {

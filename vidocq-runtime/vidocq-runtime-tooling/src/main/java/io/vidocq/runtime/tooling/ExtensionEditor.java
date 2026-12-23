@@ -284,21 +284,17 @@ public final class ExtensionEditor {
         try {
             ProjectFiles.requireInside(projectDir, file);
             String source = Files.readString(file);
-            String pkg = applicationPackage(source, file.getParent());
             String updated = source;
             for (String id : KnownExtensions.canonicalIds(ids)) {
                 updated = add
-                        ? ModuleInfoEditor.add(updated, id, directives(projectDir, id, pkg, reporter)).source()
+                        ? ModuleInfoEditor.add(updated, id, directives(projectDir, id, reporter)).source()
                         : removeDirectives(updated, id);
-                if (add && pkg == null) {
-                    warnUnopenedPackage(id, moduleName(source), reporter);
-                }
             }
             if (updated.equals(source)) {
                 return false;
             }
             ProjectFiles.write(projectDir, file, updated);
-            String added = ModuleInfoEditor.isOpenModule(updated) ? "requires for " : "requires/opens for ";
+            String added = opensLines(updated) > opensLines(source) ? "requires/opens for " : "requires for ";
             reporter.success("module-info.java updated",
                     (add ? added : "dropped ") + String.join(", ", KnownExtensions.canonicalIds(ids)));
             return true;
@@ -325,12 +321,12 @@ public final class ExtensionEditor {
      * are made to hold a file first, as the JVM refuses a module that opens a package it lacks (BUG-20261030-11,
      * BUG-20261031-03).
      */
-    private static List<String> directives(Path projectDir, String id, String pkg, Reporter reporter)
+    private static List<String> directives(Path projectDir, String id, Reporter reporter)
             throws IOException {
         for (String resourcePackage : KnownExtensions.resourcePackagesToOpen(id)) {
             keepResourcePackage(projectDir, resourcePackage, id, reporter);
         }
-        return KnownExtensions.moduleDirectives(id, pkg, projectDir.resolve("src/main/resources"));
+        return KnownExtensions.moduleDirectives(id, projectDir.resolve("src/main/resources"));
     }
 
     /**
@@ -464,38 +460,15 @@ public final class ExtensionEditor {
         }
     }
 
-    /**
-     * The module's name when it is also a package of the sources that holds a class (the scaffold's layout), else
-     * null. An empty package, or one with only a {@code package-info.java}, is not in the compiled module: opening
-     * it compiles with a warning, then the JVM refuses the module ("Package … not found in module").
-     */
-    public static String applicationPackage(String moduleInfo, Path javaRoot) throws IOException {
-        String name = moduleName(moduleInfo);
-        if (name == null) {
-            return null;
-        }
-        Path dir = javaRoot.resolve(name.replace('.', '/'));
-        if (!Files.isDirectory(dir)) {
-            return null;
-        }
-        try (var files = Files.list(dir)) {
-            return files.map(f -> f.getFileName().toString())
-                    .anyMatch(f -> f.endsWith(".java") && !f.equals("package-info.java")) ? name : null;
-        }
+    /** The {@code opens} lines of a {@code module-info.java}: an extension adds one for a resource package only. */
+    private static long opensLines(String moduleInfo) {
+        return moduleInfo.lines().filter(l -> l.strip().startsWith("opens ")).count();
     }
 
     /** The name a {@code module-info.java} declares, else null. */
     static String moduleName(String moduleInfo) {
         Matcher m = MODULE.matcher(moduleInfo);
         return m.find() ? m.group(1) : null;
-    }
-
-    /** Tells the user to open the package once it has a class, when {@code id} would have opened it. */
-    private static void warnUnopenedPackage(String id, String pkg, Reporter reporter) {
-        if (pkg != null && KnownExtensions.moduleDirectives(id, pkg).contains("opens " + pkg)) {
-            reporter.warning(id + " reflects on the application package, which has no class yet: add opens " + pkg
-                    + "; to module-info.java once it has one.");
-        }
     }
 
     /**

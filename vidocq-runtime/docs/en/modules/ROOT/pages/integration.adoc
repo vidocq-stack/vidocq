@@ -85,7 +85,7 @@ vidocq extension add health-knock
   config-ravel added too: health-knock needs an implementation of microprofile-config
 ✔ Added config-ravel  (io.vidocq.runtime.extensions.microprofile:vidocq-runtime-ravel-config-extension)
 ✔ Added health-knock  (io.vidocq.runtime.extensions.microprofile:vidocq-runtime-knock-health-extension)
-✔ module-info.java updated  (requires/opens for config-ravel, health-knock)
+✔ module-info.java updated  (requires for config-ravel, health-knock)
 
 ✔ pom.xml updated.
 ----
@@ -237,7 +237,6 @@ module com.acme.orders {
     requires jakarta.inject; // vidocq:rest-cassini
     requires jakarta.ws.rs; // vidocq:rest-cassini
     requires jakarta.json.bind; // vidocq:rest-cassini
-    opens com.acme.orders; // vidocq:rest-cassini
 }
 ----
 
@@ -397,10 +396,11 @@ module com.acme.shop.domain {
     requires jakarta.cdi;
 
     exports com.acme.shop.domain;
-    opens com.acme.shop.domain;      // <1>
 }
 ----
-<1> A module opens its own packages only: the application cannot do it for this one.
+
+No `opens`: `vidocq:generate` writes the beans of the scanned module into an enriched copy of its jar, which the
+runtime calls without reflection.
 
 .shop-app/pom.xml, after its `<parent>`
 [source,xml]

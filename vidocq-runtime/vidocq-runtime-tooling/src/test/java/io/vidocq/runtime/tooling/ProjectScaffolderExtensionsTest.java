@@ -137,8 +137,9 @@ class ProjectScaffolderExtensionsTest {
                 "the Cassini extension re-exports its API (Vidocq/vidocq#1241), module-info was:\n" + moduleInfo);
         assertFalse(moduleInfo.contains("java.compiler"),
                 "generated code carries @Generated as a comment (Vidocq/vidocq#1241), module-info was:\n" + moduleInfo);
-        assertTrue(moduleInfo.contains("opens com.acme.demo;"),
-                "JAX-RS and JSON-B reflect on resource classes");
+        assertFalse(moduleInfo.contains("opens "),
+                "Cassini's routes and Champollion's bindings are generated at build (Vidocq/vidocq#1241), module-info was:\n"
+                        + moduleInfo);
     }
 
     @Test

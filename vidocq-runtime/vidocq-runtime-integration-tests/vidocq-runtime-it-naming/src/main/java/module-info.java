@@ -35,12 +35,10 @@ module io.vidocq.runtime.it.naming {
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
     requires jakarta.transaction;
 
-    // Mansart Data creates the generated AuditJournalImpl through its public constructor, and reads the
-    // entity model from AuditEntry's fields.
-    opens io.vidocq.runtime.it.naming to io.vidocq.mansart.data.cdi, io.vidocq.mansart.data.core;
-
     // The test boots the runtime without the application layer that `Vidocq.run` creates, so the module
-    // declares the bean provider itself.
+    // declares the providers itself: the beans, and the repositories and entity models Mansart's processor generated.
     provides io.vidocq.vauban.api.VaubanComponentProvider
             with io.vidocq.runtime.it.naming._VaubanComponents;
+    provides io.vidocq.mansart.data.core.GeneratedComponents
+            with io.vidocq.runtime.it.naming._MansartComponents;
 }

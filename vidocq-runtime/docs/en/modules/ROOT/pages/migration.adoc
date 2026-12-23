@@ -680,6 +680,17 @@ generates for such a bean, `<Bean>$$Intercepted`, calls Vauban's API, `io.vidocq
 no longer the container's interceptor manager (Vidocq/vidocq#1275): the application reads neither Vauban module.
 An application compiled with an earlier Vauban is compiled again.
 
+[#no-opens]
+== An application needs no `opens` for Vidocq
+
+From 1.0.0 an application no longer needs `opens` for Vidocq: remove them. What the extensions reach in its classes —
+the beans, the REST routes, the JSON-B bindings, the entity models and repositories — is generated at build, in its
+module (Vidocq/vidocq#1241). `vidocq create`, `vidocq extension add` and `vidocq doctor --fix` no longer write
+`opens <application package>; // vidocq:rest-cassini` (nor `// vidocq:data-mansart`), and `vidocq extension remove`
+still takes such a line away. Two `opens` stay: `opens db.migration;` for VDSMLT, which reads its scripts as
+resources, and the one `vidocq:check-module-info` names for a package a library still reaches by reflection, a type no
+generated code covers (xref:java-modules.adoc[Java modules in a Vidocq application]).
+
 == Next steps
 
 * xref:getting-started.adoc[Getting started]

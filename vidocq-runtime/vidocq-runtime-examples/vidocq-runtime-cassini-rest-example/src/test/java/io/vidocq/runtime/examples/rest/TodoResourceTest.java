@@ -68,6 +68,18 @@ class TodoResourceTest {
         assertTrue(card.body().contains("\"title\":\"WATER THE PLANTS\""), card.body());
     }
 
+    /**
+     * The resource of a scanned dependency, {@code vidocq-runtime-external-rest-lib}, which opens no package: the
+     * routes and the beans {@code vidocq:generate} writes for it reach it without reflection (Vidocq/vidocq#1241).
+     */
+    @Test
+    void theResourceOfAScannedLibraryThatOpensNothingAnswers(VidocqApplication application) {
+        VidocqResponse external = application.get("/api/external");
+
+        assertEquals(200, external.status(), external.body() + "\n" + application.log());
+        assertTrue(external.body().startsWith("External: "), external.body());
+    }
+
     @Test
     void theUrlIsGivenAsAUriOrAString(@VidocqUrl URI uri, @VidocqUrl String text, VidocqApplication application) {
         assertEquals(application.url(), uri);

@@ -97,7 +97,7 @@ BUG-20261222-02, whose fix is in a separate pull request. Until then, put the ch
 * *Java 25.* Vidocq needs Java 25. Spring Boot 3.x runs on 17.
 * *A named Java module.* A Vidocq application has a `src/main/java/module-info.java`. A Spring Boot application
   usually has none and runs on the class path. `vidocq extension add` writes the lines each extension needs, and
-  the build tells you the `opens` that are missing (xref:java-modules.adoc[Java modules in a Vidocq application]). The
+  the application needs no `opens` for Vidocq (xref:java-modules.adoc[Java modules in a Vidocq application]). The
   file the CLI writes is shown in <<module-info>>.
   A library without a module descriptor still works as an automatic module; `vidocq:jlink` gives it a descriptor
   when it builds an image.
@@ -1366,7 +1366,6 @@ module com.acme.shop {
     requires jakarta.inject; // vidocq:rest-cassini
     requires jakarta.ws.rs; // vidocq:rest-cassini
     requires jakarta.json.bind; // vidocq:rest-cassini
-    opens com.acme.shop; // vidocq:rest-cassini
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions; // vidocq:transactions-mansart
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool; // vidocq:pool-mansart
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data; // vidocq:data-mansart
@@ -1381,8 +1380,8 @@ module com.acme.shop {
 }
 ----
 
-NOTE: The file is the output of the CLI today. Vidocq/vidocq#1241 plans to shorten it before 1.0.0: the Vidocq
-extensions only, and fewer `opens`. Take the CLI's output as the reference, not this listing.
+NOTE: The file is the output of the CLI today: no `opens` for the application's classes (Vidocq/vidocq#1241). Take the
+CLI's output as the reference, not this listing.
 
 What the application writes by hand:
 
@@ -1390,8 +1389,10 @@ What the application writes by hand:
   `jakarta.persistence`, `jakarta.annotation`, `jakarta.interceptor` and the MicroProfile Config, Health, Metrics, Fault
   Tolerance, JWT and Rest Client APIs, and compiles with the `requires` above and no other.
 * *No `provides`.* The application names no generated class.
-* *`opens` lines, only where the runtime reflects.* The CLI writes `opens <your package>` for `rest-cassini`, and
-  `opens db.migration` for VDSMLT. `./mvnw package` fails with the exact line to add when a package must be opened,
+* *No `opens` for your classes.* The routes, the JSON-B bindings, the entity models and the beans are generated at
+  build, in the module. The CLI writes one `opens`, `opens db.migration` for VDSMLT, which reads its scripts as
+  resources. When a library still reaches a package by reflection (a type no generated code covers), `./mvnw package`
+  fails with the exact line to add when a package must be opened,
   `vidocq doctor --fix` writes it, and `vidocq dev` writes it by itself. If you would rather never think about it, make
   the application an `open module` (`vidocq create --open-module`;
   xref:java-modules.adoc#open-module[Or: an open module]).

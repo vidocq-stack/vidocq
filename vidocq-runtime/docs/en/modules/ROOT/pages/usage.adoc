@@ -569,10 +569,9 @@ and the goal still runs once.
 </execution>
 ----
 
-Two rules for each *scanned* module's `module-info.java` — and remember that the Java module
-system only lets a module `opens` (or `exports`) packages it *owns*: you cannot open another module's package from
-the main module, which is why the single-module `opens` shown in
-xref:getting-started.adoc[Getting started] must move into the module that contains the classes.
+What each *scanned* module's `module-info.java` holds: the packages of its resources and the types they exchange
+exported, and the Jakarta APIs it uses read. It needs no `opens`: `vidocq:generate` writes the CDI and REST glue of
+its classes into an enriched copy of its jar (below), so the runtime reaches them without reflection.
 
 [source,java]
 ----
@@ -581,11 +580,6 @@ module com.acme.rest.adapter {
     exports com.acme.rest.dto;      // JSON-B reads records via their public accessors
     requires jakarta.cdi;
     requires jakarta.ws.rs;
-
-    // The consuming runtime generates/reflects the CDI plumbing for these beans.
-    // Unqualified `opens` names no runtime module: the module stays spec-only,
-    // and classpath-based runtimes ignore it entirely.
-    opens com.acme.rest;
 }
 ----
 

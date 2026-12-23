@@ -26,7 +26,4 @@ module acme.reload {
     requires io.vidocq.cassini.api;
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
     requires io.vidocq.runtime.extensions.microprofile.ravel;
-
-    // Cassini and JSON-B reflect on the resource and on the record it returns.
-    opens acme.reload;
 }

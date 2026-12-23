@@ -31,14 +31,13 @@ module io.vidocq.runtime.it.noether.data {
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
 
-    // Mansart Data creates the generated repository through its public constructor, and reads the entity model
-    // from Item's fields.
-    opens io.vidocq.runtime.it.noether.data to io.vidocq.mansart.data.cdi, io.vidocq.mansart.data.core;
-
     // The test boots the runtime without the application layer that `Vidocq.run` creates, so the module
-    // declares the providers itself: the beans, and the entity accessors Noether's processor generated.
+    // declares the providers itself: the beans, the entity accessors Noether's processor generated, and the
+    // repositories and entity models of Mansart's.
     provides io.vidocq.vauban.api.VaubanComponentProvider
             with io.vidocq.runtime.it.noether.data._VaubanComponents;
+    provides io.vidocq.mansart.data.core.GeneratedComponents
+            with io.vidocq.runtime.it.noether.data._MansartComponents;
     provides io.vidocq.noether.jpa.core.spi.ManagedAccessProvider
             with io.vidocq.runtime.it.noether.data._NoetherJpaAccess;
 }

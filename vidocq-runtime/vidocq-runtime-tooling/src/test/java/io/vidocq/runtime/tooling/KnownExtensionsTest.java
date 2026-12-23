@@ -124,7 +124,7 @@ class KnownExtensionsTest {
     @Test
     void foyServletReExportsTheApiAServletAndItsGeneratedComponentUse() {
         assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.web.foy"),
-                KnownExtensions.moduleDirectives("servlet-foy", "consumer"));
+                KnownExtensions.moduleDirectives("servlet-foy"));
     }
 
     /** BUG-20261204-72: an endpoint and a {@code @WebListener} go together, so the Servlet extension comes along. */
@@ -171,7 +171,7 @@ class KnownExtensionsTest {
         assertEquals(java.util.Optional.empty(), KnownExtensions.codegenBundle("pages-ibarra"));
         // The extension re-exports the Ibarra and Peano APIs (Vidocq/vidocq#1241).
         assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.web.ibarra"),
-                KnownExtensions.moduleDirectives("pages-ibarra", "consumer"));
+                KnownExtensions.moduleDirectives("pages-ibarra"));
     }
 
     /** vidocq#266: the pages read Bodoni's tag handlers, and the Ibarra and Peano APIs, themselves. */
@@ -181,7 +181,7 @@ class KnownExtensionsTest {
         assertEquals(java.util.Optional.empty(), KnownExtensions.codegenBundle("jstl-bodoni"));
         // The extension re-exports Bodoni's tag handlers and the Ibarra and Peano APIs (Vidocq/vidocq#1241).
         assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.web.bodoni"),
-                KnownExtensions.moduleDirectives("jstl-bodoni", "consumer"));
+                KnownExtensions.moduleDirectives("jstl-bodoni"));
     }
 
     /** vidocq#65: the endpoints of the application read the WebSocket API; the extension has no codegen bundle. */
@@ -192,7 +192,7 @@ class KnownExtensionsTest {
         assertEquals(java.util.Optional.empty(), KnownExtensions.codegenBundle("websocket-foy"));
         assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.web.websocket",
                         "requires jakarta.websocket"),
-                KnownExtensions.moduleDirectives("websocket-foy", "consumer"));
+                KnownExtensions.moduleDirectives("websocket-foy"));
     }
 
     /** vidocq#297: the java: namespace needs no codegen and no directive beyond its module. */
@@ -202,7 +202,7 @@ class KnownExtensionsTest {
         assertEquals("vidocq-runtime-naming-extension", KnownExtensions.resolve("naming").artifactId());
         assertEquals(java.util.Optional.empty(), KnownExtensions.codegenBundle("naming"));
         assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.web.naming"),
-                KnownExtensions.moduleDirectives("naming", "consumer"));
+                KnownExtensions.moduleDirectives("naming"));
     }
 
     @Test
@@ -213,7 +213,7 @@ class KnownExtensionsTest {
                 "io.vidocq.runtime.extensions.jakartaee.core","vidocq-runtime-peano-el-extension-codegen")),
                 KnownExtensions.codegenBundle("el-peano"));
         assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.core.peano"),
-                KnownExtensions.moduleDirectives("el-peano","consumer"));
+                KnownExtensions.moduleDirectives("el-peano"));
     }
 
     @Test
@@ -412,26 +412,32 @@ class KnownExtensionsTest {
         // Generated code carries @Generated as a comment (Vidocq/vidocq#1241): an application reads no java.compiler.
         for (RegistryEntry entry : KnownExtensions.catalog()) {
             assertTrue(KnownExtensions.moduleRequiresStatic(entry.id()).isEmpty(), entry.id());
-            assertFalse(KnownExtensions.moduleDirectives(entry.id(), "com.acme.app").stream()
+            assertFalse(KnownExtensions.moduleDirectives(entry.id()).stream()
                     .anyMatch(d -> d.contains("java.compiler")), entry.id());
         }
     }
 
     @Test
-    void cassiniRestNeedsWhatItsResourcesUseAndOpensTheApplicationPackage() {
-        List<String> directives = KnownExtensions.moduleDirectives("rest-cassini", "com.acme.todo");
+    void noExtensionOpensAPackageOfTheApplication() {
+        // What the extensions reach in an application is generated at build (Vidocq/vidocq#1241): the only opens an
+        // extension asks for is a resource package it reads, a folder of files and not a package of classes.
+        for (RegistryEntry entry : KnownExtensions.catalog()) {
+            List<String> resources = KnownExtensions.resourcePackagesToOpen(entry.id()).stream()
+                    .map(p -> "opens " + p).toList();
+            assertEquals(List.of(), KnownExtensions.moduleDirectives(entry.id()).stream()
+                    .filter(d -> d.startsWith("opens ") && !resources.contains(d)).toList(), entry.id());
+        }
+    }
 
-        assertTrue(directives.containsAll(List.of("requires jakarta.ws.rs", "requires jakarta.json.bind",
-                "requires io.vidocq.runtime.extensions.jakartaee.core.cassini", "opens com.acme.todo")));
-        // The extension re-exports it with requires transitive (Vidocq/vidocq#1241).
-        // Generated code carries @Generated as a comment (Vidocq/vidocq#1241).
-        assertFalse(directives.stream().anyMatch(d -> d.contains("java.compiler")), directives::toString);
-        assertFalse(directives.contains("requires io.vidocq.cassini.api"));
-        assertFalse(KnownExtensions.moduleDirectives("rest-cassini", null).stream().anyMatch(d -> d.startsWith("opens")),
-                "no package to open, no opens");
+    @Test
+    void cassiniRestNeedsWhatItsResourcesUse() {
+        List<String> directives = KnownExtensions.moduleDirectives("rest-cassini");
+
+        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.core.cassini", "requires jakarta.cdi",
+                "requires jakarta.inject", "requires jakarta.ws.rs", "requires jakarta.json.bind"), directives);
         assertEquals(List.of("requires io.vidocq.runtime.extensions.microprofile.knock"),
-                KnownExtensions.moduleDirectives("health-knock", "com.acme.todo"));
-        assertEquals(List.of(), KnownExtensions.moduleDirectives("com.acme:unknown", "com.acme.todo"));
+                KnownExtensions.moduleDirectives("health-knock"));
+        assertEquals(List.of(), KnownExtensions.moduleDirectives("com.acme:unknown"));
     }
 
     @Test

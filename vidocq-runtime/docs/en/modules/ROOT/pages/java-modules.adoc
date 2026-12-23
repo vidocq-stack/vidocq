@@ -1,13 +1,13 @@
 = Java modules in a Vidocq application
-:description: Why a Vidocq application opens some of its packages, what the tooling detects and writes for you, what it cannot see, and what the runtime says when a package is missing.
+:description: Why a Vidocq application needs no opens, when a package still has to be opened, what the tooling detects and writes for you, what it cannot see, and what the runtime says when a package is missing.
 
 [.lead]
-A Vidocq application is a named Java module: its `src/main/java/module-info.java` says which modules it reads (`requires`) and which of its packages other modules may reach. Most of the time you do not touch the `opens` part of it: the tooling writes it. This page explains what happens underneath, for the day you need it.
+A Vidocq application is a named Java module: its `src/main/java/module-info.java` says which modules it reads (`requires`) and which of its packages other modules may reach. It needs no `opens` for Vidocq: it `requires` its extensions, and that is all. What the runtime reaches in your classes — the beans, the REST routes, the JSON-B bindings, the entity models and repositories — is generated at build, inside your module, and called there. This page explains what happens underneath, and the few cases that still need an `opens`, for the day you meet one.
 
 [#why]
 == Why `opens` exists
 
-Some libraries of the runtime look inside your classes by reflection: JSON-B reads and fills the fields of the DTOs it has no generated binding for (see <<json-b-at-build-time>>), Jakarta Persistence builds your entities, Vauban calls a `private` interceptor method. Reaching private fields and constructors of a named module is *deep reflection*, and the Java module system only allows it on a package the module **opens**:
+Vidocq generates at build what would otherwise look inside your classes by reflection. When no generated code covers a class, a library falls back to reflection: JSON-B reads and fills the fields of the DTOs it has no generated binding for (see <<json-b-at-build-time>>), Jakarta Persistence builds your entities, Vauban calls a `private` interceptor method. Reaching private fields and constructors of a named module is *deep reflection*, and the Java module system only allows it on a package the module **opens**:
 
 [source,java]
 ----

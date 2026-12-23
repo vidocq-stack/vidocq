@@ -580,13 +580,12 @@ public final class KnownExtensions {
      * The {@code module-info.java} directives (without the trailing {@code ;}) an application
      * needs to use {@code id}: its module, which re-exports most extension APIs transitively,
      * plus what the extension's descriptor says it leaves to the application — Cassini does not
-     * re-export Jakarta REST, and its and Mansart Data's generated sources import {@code @Generated}.
-     * {@code opens} is added only for an existing {@code applicationPackage}, when the descriptor
-     * asks for it (JAX-RS, JSON-B and Jakarta Persistence reflect on it), and for each of the
+     * re-export Jakarta REST — and the {@code opens} of each of the
      * {@link #resourcePackagesToOpen resource packages} the extension reads, whose folder the tooling
-     * creates with the directive (BUG-20261031-01, -03). Empty for an id outside the catalog.
+     * creates with the directive (BUG-20261031-01, -03). No package of the application is opened: what the extensions
+     * reach in it is generated at build (Vidocq/vidocq#1241). Empty for an id outside the catalog.
      */
-    public static List<String> moduleDirectives(String id, String applicationPackage) {
+    public static List<String> moduleDirectives(String id) {
         Optional<String> module = moduleName(id);
         if (module.isEmpty()) {
             return List.of();
@@ -596,23 +595,19 @@ public final class KnownExtensions {
         csv(property(key, "module-info.requires.static")).forEach(m -> directives.add("requires static " + m));
         directives.add("requires " + module.get());
         csv(property(key, "module-info.requires")).forEach(m -> directives.add("requires " + m));
-        if (Boolean.parseBoolean(property(key, "module-info.opens-application-package"))
-                && applicationPackage != null && !applicationPackage.isBlank()) {
-            directives.add(OPENS + applicationPackage);
-        }
         resourcePackagesToOpen(id).forEach(p -> directives.add(OPENS + p));
         return List.copyOf(directives);
     }
 
     /**
-     * {@link #moduleDirectives(String, String)}, plus the {@code opens} of each folder below a resource package of
+     * {@link #moduleDirectives(String)}, plus the {@code opens} of each folder below a resource package of
      * {@code id} that holds resources under {@code resources} ({@link ResourcePackages}): the build check asks for
      * them, so doctor and its fix do too (BUG-20261115-10).
      *
      * @param resources the project's {@code src/main/resources}, or {@code null}
      */
-    public static List<String> moduleDirectives(String id, String applicationPackage, java.nio.file.Path resources) {
-        List<String> directives = new ArrayList<>(moduleDirectives(id, applicationPackage));
+    public static List<String> moduleDirectives(String id, java.nio.file.Path resources) {
+        List<String> directives = new ArrayList<>(moduleDirectives(id));
         if (!directives.isEmpty()) {
             resourcePackagesToOpen(id).forEach(p -> ResourcePackages.below(resources, p)
                     .forEach(sub -> directives.add(OPENS + sub)));

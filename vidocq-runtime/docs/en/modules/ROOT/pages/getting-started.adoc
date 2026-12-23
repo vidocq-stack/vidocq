@@ -30,7 +30,7 @@ todo/
     vidocq.properties                <4>
 ----
 <1> Imports `vidocq-runtime-bom` at `{project-version}`, sets `vidocq.mainModule` and declares `vidocq-runtime-maven-plugin` as a build extension, which gives the build everything else (no parent, Vidocq/vidocq#380), so `./mvnw package` produces a runnable distribution.
-<2> Module descriptor, pre-filled with the `requires`/`opens` a REST app needs.
+<2> Module descriptor, pre-filled with the `requires` a REST app needs, and no `opens`: what the runtime reaches in your classes is generated at build (xref:java-modules.adoc[Java modules]).
 <3> A first resource, written for `rest-cassini` (Step 3).
 <4> MicroProfile-style configuration (`vidocq.http.port=8080`, …).
 
@@ -71,7 +71,7 @@ public class HelloResource {
 }
 ----
 
-No further wiring: the Cassini annotation processor generates the dispatch adapter at compile time — no runtime reflection. Add your own resources next to it, in the same package: `module-info.java` already opens it.
+No further wiring: the Cassini annotation processor generates the dispatch adapter at compile time — no runtime reflection. Add your own resources next to it, in any package of the module: none needs an `opens`.
 
 == Step 4 — Build and run
 
@@ -248,20 +248,13 @@ module com.acme.todo {
     requires jakarta.json.bind;
 
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
-
-    // JAX-RS and JSON-B reflect on resource classes and payload types.
-    opens com.acme.todo;
 }
 ----
 
-[TIP]
-====
-This `opens` works because the resources live in *this* module. In a
-multi-module application (e.g. hexagonal, resources in their own Java module), the module
-system only lets a module open packages it owns: the `opens` must move into the module that contains the classes,
-and the runtime module scans it with `<scanDependencies>`. See
+No `opens`: the routes of the resources and the JSON-B bindings of their payload types are generated at build, in
+this module. In a multi-module application (e.g. hexagonal, resources in their own Java module), the runtime module
+scans the other one with `<scanDependencies>`. See
 xref:usage.adoc#multi-module-applications-scanned-dependencies[Usage — Multi-module applications].
-====
 
 `src/main/resources/vidocq.properties`:
 

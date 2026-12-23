@@ -90,6 +90,22 @@ class ExtensionReExportsTest {
     /** Vauban's public API, which the runtime SPI re-exports. */
     private static final String VAUBAN_API = "io.vidocq.vauban.api";
 
+    /**
+     * The {@code opens} an application of this repository still declares, each with its reason: none is for the
+     * classes Vidocq reaches, which it reaches through code generated at build (Vidocq/vidocq#1241).
+     */
+    private static final Map<String, String> OPENS_KEPT = Map.of(
+            "vidocq-runtime-examples/vidocq-runtime-mansart-h2-example/src/main/java/module-info.java: db.migration",
+            "VDSMLT reads its scripts as resources, which a named module encapsulates",
+            "vidocq-runtime-examples/vidocq-runtime-mansart-h2-example/src/main/java/module-info.java:"
+                    + " io.vidocq.runtime.examples.mansart",
+            "the dev console calls the repository methods by reflection (BUG-20261223-41)",
+            "vidocq-runtime-integration-tests/vidocq-runtime-it-foy-websocket/src/main/java/module-info.java:"
+                    + " io.vidocq.runtime.it.foywebsocket",
+            "Foy creates a programmatic endpoint without a generated factory (BUG-20261223-40)");
+
+    private static final Pattern OPENS = Pattern.compile("^\\s*opens\\s+([\\w.]+)", Pattern.MULTILINE);
+
     @Test
     void anExtensionReExportsTheModulesItsApplicationNoLongerRequires() {
         Map<String, Set<String>> reExports = transitiveRequiresByModule();
@@ -151,6 +167,30 @@ class ExtensionReExportsTest {
             }
         });
         assertEquals(Set.of(), reading, "these applications read " + CONTAINER);
+    }
+
+    /**
+     * No application of this repository, examples and integration tests with their fixtures, opens a package for
+     * Vidocq: an {@code opens} it keeps is listed in {@link #OPENS_KEPT} with the reason, a bug or a resource folder.
+     */
+    @Test
+    void anApplicationOpensNoPackageForVidocq() {
+        Path runtime = extensionsRoot().getParent();
+        Set<String> opened = new TreeSet<>();
+        for (Path root : List.of(runtime.resolve("vidocq-runtime-examples"),
+                runtime.resolve("vidocq-runtime-integration-tests"))) {
+            for (Path file : mainDescriptors(root, Integer.MAX_VALUE)) {
+                OPENS.matcher(withoutComments(read(file))).results()
+                        .forEach(o -> opened.add(runtime.relativize(file) + ": " + o.group(1)));
+            }
+        }
+        assertEquals(new TreeSet<>(OPENS_KEPT.keySet()), opened, "an application opens a package for Vidocq: remove"
+                + " the opens, or fix what reflects on it and list it here with the bug until then");
+    }
+
+    /** {@code source} without its comments, so that an {@code opens} a comment quotes is not one. */
+    private static String withoutComments(String source) {
+        return source.replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\\n]*", "");
     }
 
     /** The {@code requires} of every application of this repository, by its descriptor under vidocq-runtime/. */

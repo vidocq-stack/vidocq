@@ -430,29 +430,21 @@ class ExtensionEditorTest {
                 reporter.lines.toString());
     }
 
+    /** Nothing reflects on the application package any more (Vidocq/vidocq#1241): adding Cassini opens nothing. */
     @Test
-    void anApplicationPackageWithoutClassIsNotOpenedAndTheUserIsTold() throws IOException {
-        writePom("");
-        writeModuleInfo();
-        Files.createDirectories(project.resolve("src/main/java/com/acme/demo"));
-
-        edit(List.of("rest-cassini"), true);
-
-        assertFalse(Files.readString(moduleInfo()).contains("opens com.acme.demo"));
-        assertTrue(reporter.lines.stream().anyMatch(l -> l.startsWith("warning:") && l.contains("has no class yet")
-                && l.contains("opens com.acme.demo;")), reporter.lines.toString());
-    }
-
-    @Test
-    void anApplicationPackageWithAClassIsOpened() throws IOException {
+    void addingAnExtensionOpensNoApplicationPackage() throws IOException {
         writePom("");
         writeModuleInfo();
         Path pkg = Files.createDirectories(project.resolve("src/main/java/com/acme/demo"));
         Files.writeString(pkg.resolve("HelloResource.java"), "package com.acme.demo; class HelloResource {}");
+        Files.createDirectories(project.resolve("src/main/java/com/acme/empty"));
 
-        edit(List.of("rest-cassini"), true);
+        edit(List.of("rest-cassini", "data-mansart"), true);
 
-        assertTrue(Files.readString(moduleInfo()).contains("opens com.acme.demo;"));
+        String source = Files.readString(moduleInfo());
+        assertFalse(source.contains("opens "), source);
+        assertTrue(source.contains("requires io.vidocq.runtime.extensions.jakartaee.core.cassini;"), source);
+        assertFalse(reporter.lines.stream().anyMatch(l -> l.contains("opens ")), reporter.lines.toString());
     }
 
     /**

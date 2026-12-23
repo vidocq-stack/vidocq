@@ -30,8 +30,6 @@ module io.vidocq.runtime.examples.mansart {
     requires jakarta.data;
     requires jakarta.transaction;
 
-    // Only the tests, patched into this module, boot VidocqBootstrap in-process.
-    requires io.vidocq.runtime.core;
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data;
@@ -52,6 +50,7 @@ module io.vidocq.runtime.examples.mansart {
     // VDSMLT reads the SQL scripts as resources; a named module encapsulates them, so open the package.
     opens db.migration;
 
-    // JAX-RS reflects on resource classes; JSON-B reflects on the Product record.
+    // Not for the application at run time: the dev console's Data panel calls the methods the repositories declare
+    // (ProductRepository.count) by reflection, and DevConsoleSnapshotTest runs them (BUG-20261223-41).
     opens io.vidocq.runtime.examples.mansart;
 }

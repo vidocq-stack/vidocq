@@ -25,6 +25,9 @@
     -->
     <properties>
         <vidocq.mainModule>io.vidocq.runtime.examples.mansart</vidocq.mainModule>
+        <!-- As vidocq-runtime-parent sets it: the tests on the class path, the libraries on the module path that
+             vidocq:test-path adds to argLine; @VidocqTest starts the application in its own layer. -->
+        <surefire.useModulePath>false</surefire.useModulePath>
     </properties>
 
     <dependencies>
@@ -181,6 +184,11 @@
         </dependency>
 
         <dependency>
+            <groupId>io.vidocq.runtime</groupId>
+            <artifactId>vidocq-runtime-junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
@@ -284,22 +292,54 @@
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
-                <configuration>
-                    <!-- DevConsoleSnapshotTest boots this application in a dev launch, as `mvn vidocq:dev` starts it,
-                         with the dev console on a free port and the application's listener off port 8080. -->
-                    <systemPropertyVariables>
-                        <vidocq.launch.mode>dev</vidocq.launch.mode>
-                        <vidocq.devconsole.port>0</vidocq.devconsole.port>
-                        <vidocq.chappe.listener.default.host>127.0.0.1</vidocq.chappe.listener.default.host>
-                        <vidocq.chappe.listener.default.port>0</vidocq.chappe.listener.default.port>
-                    </systemPropertyVariables>
-                    <!-- A password for each pool, on the command line, where a dev service puts the one it injects:
-                         the JVM's input arguments hold them too, and the test checks the console shows neither. -->
-                    <!-- allowRestrictedHeaders: the test sends an action request with the console's Origin, a header
-                         HttpURLConnection drops otherwise. -->
-                    <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
-                    <argLine>@{argLine} -Dvidocq.pool.password=devc-it-default-7Qx4 -Dvidocq.pool.audit.password=devc-it-audit-9Kp2 -Dsun.net.http.allowRestrictedHeaders=true</argLine>
-                </configuration>
+                <executions>
+                    <execution>
+                        <!-- The tests on the class path, as an application under vidocq-runtime-parent runs them:
+                             @VidocqTest starts the application in its own layer. -->
+                        <id>default-test</id>
+                        <configuration>
+                            <excludes>
+                                <exclude>**/DevConsoleSnapshotTest.java</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <!-- DevConsoleSnapshotTest boots this application in a dev launch, as the child JVM of
+                             `mvn vidocq:dev` starts it: on the module path, which @VidocqTest does not offer (it
+                             starts the test launch mode, where the console is off). It calls VidocqBootstrap
+                             itself, so its module reads the runtime core, for the tests only (add-reads below):
+                             the application's module-info does not require it. -->
+                        <id>dev-console</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <includes>
+                                <include>**/DevConsoleSnapshotTest.java</include>
+                            </includes>
+                            <useModulePath>true</useModulePath>
+                            <!-- vidocq:test-path takes the libraries off the class path for the default
+                                 execution; this one keeps them, on the module path. -->
+                            <classpathDependencyExcludes combine.self="override">
+                                <classpathDependencyExclude>none:none</classpathDependencyExclude>
+                            </classpathDependencyExcludes>
+                            <!-- The dev console on a free port and the application's listener off port 8080. -->
+                            <systemPropertyVariables>
+                                <vidocq.launch.mode>dev</vidocq.launch.mode>
+                                <vidocq.devconsole.port>0</vidocq.devconsole.port>
+                                <vidocq.chappe.listener.default.host>127.0.0.1</vidocq.chappe.listener.default.host>
+                                <vidocq.chappe.listener.default.port>0</vidocq.chappe.listener.default.port>
+                            </systemPropertyVariables>
+                            <!-- A password for each pool, on the command line, where a dev service puts the one it
+                                 injects: the JVM's input arguments hold them too, and the test checks the console
+                                 shows neither. allowRestrictedHeaders: the test sends an action request with the
+                                 console's Origin, a header HttpURLConnection drops otherwise. No @{argLine}: it
+                                 holds the module path vidocq:test-path gives the default execution. -->
+                            <argLine>--add-reads io.vidocq.runtime.examples.mansart=io.vidocq.runtime.core -Dvidocq.pool.password=devc-it-default-7Qx4 -Dvidocq.pool.audit.password=devc-it-audit-9Kp2 -Dsun.net.http.allowRestrictedHeaders=true</argLine>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>io.vidocq.runtime</groupId>
@@ -310,6 +350,15 @@
                         <id>generate</id>
                         <goals>
                             <goal>generate</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <!-- As vidocq-runtime-parent binds it: freezes the build compatible extensions over the
+                             test deployment, for the in-process @VidocqTest. -->
+                        <id>vidocq-generate-tests</id>
+                        <phase>process-test-classes</phase>
+                        <goals>
+                            <goal>generate-tests</goal>
                         </goals>
                     </execution>
                 </executions>

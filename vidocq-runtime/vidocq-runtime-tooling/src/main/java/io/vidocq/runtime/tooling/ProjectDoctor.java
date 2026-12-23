@@ -90,7 +90,6 @@ public final class ProjectDoctor {
      *
      * @param pom                the {@code pom.xml}
      * @param moduleInfo         {@code src/main/java/module-info.java}, or {@code null} when absent
-     * @param applicationPackage the package the module opens to reflecting extensions, or {@code null}
      * @param mavenVersion       the Maven the project's wrapper runs, or {@code null} without a wrapper
      * @param httpPort           the port of the default HTTP listener
      * @param httpPortFree       whether that port could be bound when the facts were read
@@ -103,7 +102,7 @@ public final class ProjectDoctor {
      * @param poms               the {@code pom.xml} and those it inherits from
      * @param sources            the classes of {@code src/main/java}
      */
-    public record Facts(String pom, String moduleInfo, String applicationPackage, String mavenVersion, int httpPort,
+    public record Facts(String pom, String moduleInfo, String mavenVersion, int httpPort,
                         boolean httpPortFree, Map<String, String> unopenedPackages, Map<String, String> config,
                         Path resources, PomChain poms, JavaSources sources) {}
 
@@ -123,14 +122,12 @@ public final class ProjectDoctor {
             }
             Path moduleInfoFile = projectDir.resolve(MODULE_INFO);
             String moduleInfo = Files.isRegularFile(moduleInfoFile) ? Files.readString(moduleInfoFile) : null;
-            String pkg = moduleInfo == null ? null
-                    : ExtensionEditor.applicationPackage(moduleInfo, moduleInfoFile.getParent());
             Path wrapper = wrapperProperties(projectDir);
             String maven = wrapper == null ? null : mavenVersion(Files.readString(wrapper)).orElse(null);
             int port = httpPort(projectDir);
             Map<String, String> unopened = moduleInfo == null ? null
                     : ReflectedPackages.unopened(projectDir.resolve(CLASSES), moduleInfo).orElse(null);
-            return new Facts(pom, moduleInfo, pkg, maven, port, portFree.test(port), unopened, config(projectDir),
+            return new Facts(pom, moduleInfo, maven, port, portFree.test(port), unopened, config(projectDir),
                     projectDir.resolve(RESOURCES), PomChain.read(projectDir, PomChain.localRepository()),
                     JavaSources.read(moduleInfoFile.getParent()));
         } catch (IOException e) {
@@ -671,7 +668,7 @@ public final class ProjectDoctor {
         Map<String, List<String>> missing = new LinkedHashMap<>();
         for (String id : extensions.keySet()) {
             List<String> lacking = ModuleInfoEditor.missing(facts.moduleInfo(),
-                    KnownExtensions.moduleDirectives(id, facts.applicationPackage(), facts.resources()));
+                    KnownExtensions.moduleDirectives(id, facts.resources()));
             if (!lacking.isEmpty()) {
                 missing.put(id, lacking);
             }

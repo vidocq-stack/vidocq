@@ -28,7 +28,8 @@ module io.vidocq.runtime.it.foywebsocket {
 
     // Foy creates the programmatic endpoint (EchoEndpoint extends Endpoint), a class no processor generates a
     // factory for, through its Class-File tier: a hidden class defined in this package. The package is open to Foy's
-    // core, and to it alone; reflection is only Foy's last resort.
+    // core, and to it alone; reflection is only Foy's last resort. Without it the upgrade answers 500
+    // (BUG-20261223-40).
     opens io.vidocq.runtime.it.foywebsocket to io.vidocq.foy.core;
 
     // No exports. The test boots the runtime without the application layer that

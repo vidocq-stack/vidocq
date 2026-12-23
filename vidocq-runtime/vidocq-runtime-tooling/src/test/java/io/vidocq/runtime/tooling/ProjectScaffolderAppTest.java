@@ -126,34 +126,29 @@ class ProjectScaffolderAppTest {
     }
 
     @Test
-    void restScaffoldWithoutMainWritesAResourceInTheOpenedPackage(@TempDir Path dir) throws IOException {
+    void restScaffoldWithoutMainWritesAResourceAndOpensNothing(@TempDir Path dir) throws IOException {
         Path project = scaffold(dir, Set.of("rest-cassini"), false);
 
-        // An opens of a package without classes compiles with a warning, then the JVM
-        // refuses the module: "Package com.acme.demo not found in module".
         String resource = Files.readString(project.resolve("src/main/java/com/acme/demo/HelloResource.java"));
         assertTrue(resource.contains("@Path(\"/hello\")"), resource);
         assertTrue(resource.contains("@GET"), resource);
         String moduleInfo = Files.readString(project.resolve("src/main/java/module-info.java"));
-        assertTrue(moduleInfo.contains("opens com.acme.demo;"), moduleInfo);
+        assertFalse(moduleInfo.contains("opens "), moduleInfo);
     }
 
+    /**
+     * A created application needs no {@code opens} for Vidocq: what the extensions reach in it is generated at build,
+     * so its {@code module-info.java} holds {@code requires} only, with or without a main class (Vidocq/vidocq#1241).
+     */
     @Test
-    void noOpensForAPackageTheScaffoldLeavesEmpty(@TempDir Path dir) throws IOException {
-        Path project = scaffold(dir, Set.of("data-mansart"), false);
+    void aCreatedApplicationOpensNoPackage(@TempDir Path dir) throws IOException {
+        for (boolean main : new boolean[] {false, true}) {
+            Path project = scaffold(dir.resolve("main-" + main),
+                    Set.of("rest-cassini", "config-ravel", "data-mansart", "health-knock"), main);
 
-        String moduleInfo = Files.readString(project.resolve("src/main/java/module-info.java"));
-        assertFalse(moduleInfo.contains("opens com.acme.demo"),
-                "the JVM refuses to open a package with no class, module-info was:\n" + moduleInfo);
-        assertTrue(moduleInfo.contains("requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data;"),
-                "the extension's requires stay, module-info was:\n" + moduleInfo);
-    }
-
-    @Test
-    void mainOptionKeepsTheOpensItsClassAnchors(@TempDir Path dir) throws IOException {
-        Path project = scaffold(dir, Set.of("data-mansart"), true);
-
-        String moduleInfo = Files.readString(project.resolve("src/main/java/module-info.java"));
-        assertTrue(moduleInfo.contains("opens com.acme.demo;"), moduleInfo);
+            String moduleInfo = Files.readString(project.resolve("src/main/java/module-info.java"));
+            assertFalse(moduleInfo.contains("opens "), moduleInfo);
+            assertTrue(moduleInfo.contains("requires io.vidocq.runtime.extensions.jakartaee.core.cassini;"), moduleInfo);
+        }
     }
 }
