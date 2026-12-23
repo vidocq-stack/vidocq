@@ -969,20 +969,20 @@ class SessionCoreTest {
     void changeSessionIdIsRefusedWhileTheSessionIsBeingDestroyed() throws Exception {
         var events = Collections.synchronizedList(new ArrayList<String>());
         var inDestroy = new CountDownLatch(1);
-        var release = new CountDownLatch(1);
+        var destroyGate = new CountDownLatch(1);
         var store = new InMemorySessionStore();
         var m = racing(new HttpSessionListener() {
             @Override public void sessionDestroyed(HttpSessionEvent se) {
                 events.add("destroyed");
                 inDestroy.countDown();
-                try { release.await(5, TimeUnit.SECONDS); } catch (InterruptedException _) { Thread.currentThread().interrupt(); }
+                try { destroyGate.await(5, TimeUnit.SECONDS); } catch (InterruptedException _) { Thread.currentThread().interrupt(); }
             }
         }, (event, oldId) -> events.add("changed"), store);
         var s = m.createNew();
         Thread destroyer = Thread.ofVirtual().start(s::invalidate);
         assertTrue(inDestroy.await(5, TimeUnit.SECONDS));
         assertThrows(IllegalStateException.class, () -> m.changeSessionId(s));
-        release.countDown();
+        destroyGate.countDown();
         destroyer.join(5_000);
         assertEquals(List.of("destroyed"), events, "no sessionIdChanged on a session being destroyed");
         assertEquals(0, store.size(), "no store entry left under any id");
@@ -992,14 +992,14 @@ class SessionCoreTest {
     void anInvalidationDuringSessionIdChangedWaitsForTheListener() throws Exception {
         var events = Collections.synchronizedList(new ArrayList<String>());
         var inChange = new CountDownLatch(1);
-        var release = new CountDownLatch(1);
+        var changeGate = new CountDownLatch(1);
         var store = new InMemorySessionStore();
         var m = racing(new HttpSessionListener() {
             @Override public void sessionDestroyed(HttpSessionEvent se) { events.add("destroyed"); }
         }, (event, oldId) -> {
             events.add("changed");
             inChange.countDown();
-            try { release.await(5, TimeUnit.SECONDS); } catch (InterruptedException _) { Thread.currentThread().interrupt(); }
+            try { changeGate.await(5, TimeUnit.SECONDS); } catch (InterruptedException _) { Thread.currentThread().interrupt(); }
         }, store);
         var s = m.createNew();
         Thread changer = Thread.ofVirtual().start(() -> m.changeSessionId(s));
@@ -1007,7 +1007,7 @@ class SessionCoreTest {
         Thread destroyer = Thread.ofVirtual().start(s::invalidate);
         Thread.sleep(150);
         assertEquals(List.of("changed"), events, "the invalidation waits for sessionIdChanged");
-        release.countDown();
+        changeGate.countDown();
         changer.join(5_000);
         destroyer.join(5_000);
         assertEquals(List.of("changed", "destroyed"), events);
@@ -1033,13 +1033,13 @@ class SessionCoreTest {
     void closeWaitsForAnInFlightCreationAndInvalidatesIt() throws Exception {
         var events = Collections.synchronizedList(new ArrayList<String>());
         var inCreated = new CountDownLatch(1);
-        var release = new CountDownLatch(1);
+        var creationGate = new CountDownLatch(1);
         var registry = new ListenerRegistry();
         registry.register(new HttpSessionListener() {
             @Override public void sessionCreated(HttpSessionEvent se) {
                 events.add("created");
                 inCreated.countDown();
-                try { release.await(5, TimeUnit.SECONDS); } catch (InterruptedException _) { Thread.currentThread().interrupt(); }
+                try { creationGate.await(5, TimeUnit.SECONDS); } catch (InterruptedException _) { Thread.currentThread().interrupt(); }
             }
             @Override public void sessionDestroyed(HttpSessionEvent se) { events.add("destroyed"); }
         });
@@ -1051,7 +1051,7 @@ class SessionCoreTest {
         Thread closer = Thread.ofVirtual().start(manager::close);
         Thread.sleep(150);
         assertEquals(List.of("created"), events, "close waits for the creation in flight");
-        release.countDown();
+        creationGate.countDown();
         creator.join(5_000);
         closer.join(5_000);
         assertEquals(List.of("created", "destroyed"), events);

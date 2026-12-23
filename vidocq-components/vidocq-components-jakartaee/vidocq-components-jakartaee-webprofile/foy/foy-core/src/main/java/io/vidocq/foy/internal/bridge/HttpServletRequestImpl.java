@@ -881,10 +881,10 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
     @Override public ServletInputStream getInputStream() throws IOException {
         if (reader != null) throw new IllegalStateException("getReader() already called");
         if (inputStream == null) {
-            java.io.InputStream source = bodyConsumedByContainer
+            java.io.InputStream bodyStream = bodyConsumedByContainer
                     ? java.io.InputStream.nullInputStream()
                     : bodySource();
-            trackedBody = new ServletInputStreamImpl(source, nonBlockingHost);
+            trackedBody = new ServletInputStreamImpl(bodyStream, nonBlockingHost);
             inputStream = trackedBody;
             encodingLocked = true;
         }
@@ -902,10 +902,10 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
                 // comes from the Content-Type of the request: its control characters are escaped (BUG-20261212-13).
                 throw new java.io.UnsupportedEncodingException(ControlCharacters.escape(enc));
             }
-            java.io.InputStream source = bodyConsumedByContainer
+            java.io.InputStream bodyStream = bodyConsumedByContainer
                     ? java.io.InputStream.nullInputStream()
                     : bodySource();
-            trackedBody = new ServletInputStreamImpl(source, nonBlockingHost);
+            trackedBody = new ServletInputStreamImpl(bodyStream, nonBlockingHost);
             reader = new BufferedReader(new InputStreamReader(trackedBody, cs));
             encodingLocked = true;
         }
