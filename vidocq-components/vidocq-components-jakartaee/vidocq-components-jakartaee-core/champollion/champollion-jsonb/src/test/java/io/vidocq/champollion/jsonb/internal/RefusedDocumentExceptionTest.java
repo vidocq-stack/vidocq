@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.StringReader;
+import java.lang.reflect.Type;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -32,8 +33,13 @@ import java.util.stream.Stream;
 
 import jakarta.json.bind.Jsonb;
 import jakarta.json.bind.JsonbBuilder;
+import jakarta.json.bind.JsonbConfig;
 import jakarta.json.bind.JsonbException;
+import jakarta.json.bind.serializer.DeserializationContext;
+import jakarta.json.bind.serializer.JsonbDeserializer;
+import jakarta.json.stream.JsonParser;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -66,6 +72,25 @@ class RefusedDocumentExceptionTest {
             assertInstanceOf(JsonbException.class, fromString, fromString.toString());
             var fromReader = assertThrows(RuntimeException.class, () -> jsonb.fromJson(new StringReader(json), type));
             assertInstanceOf(JsonbException.class, fromReader, fromReader.toString());
+        }
+    }
+
+    /** What an application's deserializer throws on purpose reaches the caller as it is. */
+    static final class Unprocessable extends RuntimeException {}
+
+    public static final class Order {}
+
+    public static final class Refusing implements JsonbDeserializer<Order> {
+        @Override
+        public Order deserialize(JsonParser parser, DeserializationContext context, Type type) {
+            throw new Unprocessable();
+        }
+    }
+
+    @Test
+    void theExceptionOfAnApplicationDeserializerIsNotWrapped() throws Exception {
+        try (Jsonb jsonb = JsonbBuilder.create(new JsonbConfig().withDeserializers(new Refusing()))) {
+            assertThrows(Unprocessable.class, () -> jsonb.fromJson("{}", Order.class));
         }
     }
 }

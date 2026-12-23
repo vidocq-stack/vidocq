@@ -30,6 +30,7 @@ import jakarta.json.stream.JsonGenerator;
 import jakarta.json.stream.JsonParser;
 import jakarta.json.stream.JsonParsingException;
 
+import java.time.DateTimeException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -610,10 +611,9 @@ public final class ChampollionJsonb implements Jsonb {
         Object value;
         try {
             value = readValueUnguarded(p, runtimeType);
-        } catch (JsonbException | JsonException e) {
-            throw e;
-        } catch (RuntimeException e) {
-            // What the class of a value throws on a text it cannot take (a date, a UUID, an enum constant).
+        } catch (DateTimeException | IllegalArgumentException | IllegalStateException | ArithmeticException e) {
+            // What the class of a value throws on a text it cannot take (a date, a UUID, an enum constant). An
+            // application's own exception, from a deserializer or a constructor, reaches the caller as it is.
             throw new JsonbException("Cannot deserialize into " + runtimeType.getTypeName() + ": " + e.getMessage(), e);
         } catch (StackOverflowError e) {
             throw new JsonbException(TOO_DEEP, e);
