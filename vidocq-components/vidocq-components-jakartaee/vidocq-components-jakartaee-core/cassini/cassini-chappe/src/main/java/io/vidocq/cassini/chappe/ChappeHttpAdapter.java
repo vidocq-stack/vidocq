@@ -193,7 +193,7 @@ public final class ChappeHttpAdapter implements Handler {
             } else {
                 future.complete(buildChappeResponse(exchange));
             }
-        } catch (Throwable t) {
+        } catch (Throwable t) { // NOSONAR java:S1181 - the future is completed exceptionally, so no caller waits on it for ever
             logFailure(exchange, t);
             future.completeExceptionally(t);
         } finally {

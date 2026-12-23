@@ -350,6 +350,7 @@ public final class UriTemplate {
 
         /** Thrown, without a stack trace, once the reads are spent. */
         static final class Exhausted extends RuntimeException {
+            @SuppressWarnings("StaticAssignmentOfThrowable") // no stack trace and no cause: nothing in it depends on the thrower
             private static final Exhausted INSTANCE = new Exhausted();
 
             private Exhausted() {

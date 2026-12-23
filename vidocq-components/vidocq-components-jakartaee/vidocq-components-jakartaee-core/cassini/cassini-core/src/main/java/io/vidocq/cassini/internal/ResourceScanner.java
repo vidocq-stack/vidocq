@@ -137,7 +137,7 @@ public final class ResourceScanner {
 
     /** Opens a resource or locator method to the reflective invocation fallback of the Invoker. */
     private static Method accessible(Method m) {
-        m.setAccessible(true);
+        m.setAccessible(true); // NOSONAR java:S3011 - the reflective fallback of the Invoker needs it for non-public resource classes (§3.4.1)
         return m;
     }
 

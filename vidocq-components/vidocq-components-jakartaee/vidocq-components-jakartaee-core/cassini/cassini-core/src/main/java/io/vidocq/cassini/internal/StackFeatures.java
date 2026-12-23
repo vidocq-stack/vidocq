@@ -155,6 +155,7 @@ final class StackFeatures {
         @Override public boolean isEnabled(Class<? extends Feature> featureClass) {
             return enabled.stream().anyMatch(featureClass::isInstance);
         }
+        @SuppressWarnings("ReferenceEquality") // an instance is registered when it is that very object: identity
         @Override public boolean isRegistered(Object component) {
             return components.stream().anyMatch(registered -> registered == component);
         }

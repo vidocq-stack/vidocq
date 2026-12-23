@@ -122,7 +122,7 @@ public final class CassiniUriBuilder extends UriBuilder {
         }
     }
 
-    @Override public UriBuilder clone() {
+    @Override public UriBuilder clone() { // NOSONAR java:S2975, java:S1182 - abstract in UriBuilder: the API names it, and the copy is built by hand
         CassiniUriBuilder b = new CassiniUriBuilder();
         b.scheme = scheme; b.ssp = ssp;
         b.userInfo = userInfo; b.host = host; b.port = port;

@@ -1118,7 +1118,7 @@ public final class Invoker {
     CassiniHttpResponse handleResourceThrowable(Throwable cause,
                                                         ResourceMethod route,
                                                         MediaType chosen,
-                                                        CassiniRequestContext rctx) throws Exception {
+                                                        CassiniRequestContext rctx) throws Exception { // NOSONAR java:S112 - rethrows what the resource method threw: any checked exception
         CassiniHttpResponse mapped = mapResourceThrowable(cause, route, chosen, rctx);
         if (mapped != null) return mapped;
         if (cause instanceof Exception ex) throw ex;

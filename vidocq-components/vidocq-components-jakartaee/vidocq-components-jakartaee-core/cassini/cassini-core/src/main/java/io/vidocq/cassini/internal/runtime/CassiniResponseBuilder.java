@@ -64,7 +64,7 @@ public final class CassiniResponseBuilder extends Response.ResponseBuilder {
         return new CassiniResponse(s, reason, entity, annotations, copy(headers));
     }
 
-    @Override public Response.ResponseBuilder clone() {
+    @Override public Response.ResponseBuilder clone() { // NOSONAR java:S2975, java:S1182 - abstract in ResponseBuilder: the API names it, and the copy is built by hand
         CassiniResponseBuilder c = new CassiniResponseBuilder();
         c.status = status;
         c.statusExplicit = statusExplicit;

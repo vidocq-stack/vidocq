@@ -185,6 +185,7 @@ final class MethodParameters {
     }
 
     /** A parameterized type whose type arguments a resource class bound; equal to the JDK's for the same type. */
+    @SuppressWarnings("ArrayRecordComponent") // equals and hashCode are written below, over the array
     private record ResolvedType(Class<?> raw, Type[] arguments, Type owner) implements ParameterizedType {
         @Override public Type[] getActualTypeArguments() { return arguments.clone(); }
         @Override public Type getRawType() { return raw; }

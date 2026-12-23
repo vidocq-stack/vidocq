@@ -246,6 +246,7 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
     }
 
     /** The classes and singletons of the {@link Application}, singletons keyed by their JAX-RS class. */
+    @SuppressWarnings("java:S1874") // Application.getSingletons() is deprecated, but an application may still override it
     private void collectApplication(Set<Class<?>> resourceClasses, Map<Class<?>, Object> resourceSingletons) {
         if (application == null) return;
         if (application.getClasses() != null) resourceClasses.addAll(application.getClasses());

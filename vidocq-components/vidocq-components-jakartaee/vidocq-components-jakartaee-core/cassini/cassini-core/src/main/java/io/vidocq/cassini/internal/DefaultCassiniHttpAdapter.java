@@ -137,6 +137,7 @@ public final class DefaultCassiniHttpAdapter implements CassiniHttpAdapter {
     }
 
     /** Routes and answers one request; returns the status written to the exchange. */
+    @SuppressWarnings("ReferenceEquality") // whether a filter replaced the exchange object: identity
     private int dispatchInternal(CassiniHttpExchange exchange) throws Exception {
         // The parameters of the query string are counted before anything splits it, the pre-matching filters among
         // them: every reader split it whole, with no bound (vidocq-security-scans#116).
