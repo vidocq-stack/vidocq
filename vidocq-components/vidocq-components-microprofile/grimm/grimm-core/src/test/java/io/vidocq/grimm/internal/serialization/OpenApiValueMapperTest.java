@@ -39,7 +39,7 @@ class OpenApiValueMapperTest {
         var components = OASFactory.createObject(org.eclipse.microprofile.openapi.models.Components.class);
         Schema schema = OASFactory.createObject(Schema.class);
         schema.addType(Schema.SchemaType.OBJECT);
-        schema.setAdditionalPropertiesBoolean(Boolean.TRUE);
+        schema.setAdditionalPropertiesBoolean(Boolean.TRUE); // NOSONAR java:S1874 - the test pins the deprecated boolean additionalProperties form, which the implementation still serves
         components.addSchema("Payload", schema);
         openAPI.setComponents(components);
 

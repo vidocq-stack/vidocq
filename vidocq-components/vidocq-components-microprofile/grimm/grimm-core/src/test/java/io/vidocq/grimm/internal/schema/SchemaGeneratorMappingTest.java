@@ -154,7 +154,7 @@ class SchemaGeneratorMappingTest {
         @Schema(implementation = Schema.False.class) Object nothing;
         @Schema(implementation = Pet.class, description = "override") Object implemented;
         @Schema(type = SchemaType.ARRAY) Pet arrayOfRef;
-        @Schema(format = "custom", title = "T", comment = "C", pattern = "p", example = "ex",
+        @Schema(format = "custom", title = "T", comment = "C", pattern = "p", example = "ex", // NOSONAR java:S1874 - the @Schema example attribute is deprecated in the API; the test pins that it still maps
                 defaultValue = "d", minLength = 1, maxLength = 9, minProperties = 1, maxProperties = 5,
                 minItems = 2, maxItems = 4, uniqueItems = true, deprecated = true, readOnly = true,
                 writeOnly = true, contentEncoding = "base64", contentMediaType = "image/png")
@@ -377,7 +377,7 @@ class SchemaGeneratorMappingTest {
         assertEquals("T", s.getTitle());
         assertEquals("C", s.getComment());
         assertEquals("p", s.getPattern());
-        assertEquals("ex", s.getExample());
+        assertEquals("ex", s.getExample()); // NOSONAR java:S1874 - the test pins the deprecated example property, which the implementation still serves
         assertEquals(List.of("ex"), s.getExamples());
         assertEquals("d", s.getDefaultValue());
         assertEquals(1, s.getMinLength());

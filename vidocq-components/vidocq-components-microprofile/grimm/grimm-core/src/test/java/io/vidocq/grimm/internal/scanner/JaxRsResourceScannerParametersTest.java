@@ -83,7 +83,7 @@ class JaxRsResourceScannerParametersTest {
     static class ParametersResource {
         @GET
         @Path("{id}")
-        @Parameters({
+        @Parameters({ // NOSONAR java:S1710 - the test covers the explicit container next to a repeated annotation
                 @Parameter(name = TRACE, in = ParameterIn.HEADER, description = "Trace id", required = true,
                         deprecated = true, allowEmptyValue = true, example = "abc"),
                 @Parameter(description = "no name: skipped")

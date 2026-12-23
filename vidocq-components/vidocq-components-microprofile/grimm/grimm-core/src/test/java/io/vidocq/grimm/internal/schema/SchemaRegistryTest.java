@@ -145,7 +145,7 @@ class SchemaRegistryTest {
     @Test
     void mergeCopiesEveryFacetOfTheExplicitSchema() {
         Schema explicit = OASFactory.createSchema()
-                .ref("#/components/schemas/Base").format("f").defaultValue("d").example("e")
+                .ref("#/components/schemas/Base").format("f").defaultValue("d").example("e") // NOSONAR java:S1874 - the test pins that a merge keeps the deprecated example property
                 .examples(List.of("e")).readOnly(true).writeOnly(false).deprecated(true)
                 .discriminator(OASFactory.createDiscriminator().propertyName("kind"))
                 .xml(OASFactory.createXML().name("x"))
@@ -167,7 +167,7 @@ class SchemaRegistryTest {
                 .minimum(BigDecimal.ONE).exclusiveMinimum(BigDecimal.ONE)
                 .maxLength(5).minLength(1).pattern("p").maxItems(3).minItems(1).uniqueItems(true)
                 .maxProperties(4).minProperties(2).multipleOf(BigDecimal.ONE)
-                .enumeration(List.of("v")).additionalPropertiesBoolean(Boolean.FALSE)
+                .enumeration(List.of("v")).additionalPropertiesBoolean(Boolean.FALSE) // NOSONAR java:S1874 - the test pins that a merge keeps the deprecated boolean additionalProperties form
                 .comment("note").addExtension("x-k", "v");
         registry.publish(registry.reserve(First.class, ITEM), property(Schema.SchemaType.OBJECT));
         OpenAPI openAPI = openApiWith(ITEM, explicit);

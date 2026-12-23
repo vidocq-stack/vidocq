@@ -246,7 +246,7 @@ class SchemaPropertyMappingTest {
         @Schema(examples = {"x", "y"})
         String many;
 
-        @Schema(example = "solo")
+        @Schema(example = "solo") // NOSONAR java:S1874 - the @Schema example attribute is deprecated in the API; the test pins that it still maps
         String one;
     }
 
@@ -257,7 +257,7 @@ class SchemaPropertyMappingTest {
 
         assertAll(
                 () -> assertEquals(List.of("x", "y"), properties.get("many").getExamples()),
-                () -> assertEquals("solo", properties.get("one").getExample()),
+                () -> assertEquals("solo", properties.get("one").getExample()), // NOSONAR java:S1874 - the test pins the deprecated example property, which the implementation still serves
                 () -> assertEquals(List.of("solo"), properties.get("one").getExamples()));
     }
 

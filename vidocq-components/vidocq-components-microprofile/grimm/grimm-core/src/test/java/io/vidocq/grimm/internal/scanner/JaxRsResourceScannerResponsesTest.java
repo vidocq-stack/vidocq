@@ -305,7 +305,7 @@ class JaxRsResourceScannerResponsesTest {
     @Produces(JSON)
     static class MappedResource {
         @GET
-        public String get() throws ScannerFixtureException, IOException {
+        public String get() throws ScannerFixtureException, IOException { // NOSONAR java:S1130 - the scanner reads the throws clause to document the exception mappers: it is the input under test
             return DONE;
         }
 

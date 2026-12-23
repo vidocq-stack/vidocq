@@ -73,7 +73,7 @@ class SchemaAttributesTest {
         @Schema(description = V) Object a3;
         @Schema(comment = V) Object a4;
         @Schema(pattern = V) Object a5;
-        @Schema(example = V) Object a6;
+        @Schema(example = V) Object a6; // NOSONAR java:S1874 - the @Schema example attribute is deprecated in the API; the test pins that it still maps
         @Schema(examples = V) Object a7;
         @Schema(defaultValue = V) Object a8;
         @Schema(minLength = 1) Object a9;

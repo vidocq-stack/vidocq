@@ -196,7 +196,7 @@ class SchemaGeneratorTest {
         assertEquals("the name", name.getDescription());
         assertEquals(Integer.valueOf(3), name.getMinLength());
         assertEquals(Integer.valueOf(20), name.getMaxLength());
-        assertEquals("Alice", name.getExample());
+        assertEquals("Alice", name.getExample()); // NOSONAR java:S1874 - the test pins the deprecated example property, which the implementation still serves
         assertTrue(body.getRequired().contains("name"));
     }
 
@@ -206,7 +206,7 @@ class SchemaGeneratorTest {
         var body = registry.snapshot().get("GetterAnnotated");
         assertNotNull(body.getRequired());
         assertTrue(body.getRequired().contains("name"));
-        assertEquals("doggie", body.getProperties().get("name").getExample());
+        assertEquals("doggie", body.getProperties().get("name").getExample()); // NOSONAR java:S1874 - the test pins the deprecated example property, which the implementation still serves
     }
 
     @Test
@@ -400,14 +400,14 @@ class SchemaGeneratorTest {
 
     static final class Constrained {
         @Schema(description = "the name", minLength = 3, maxLength = 20,
-                example = "Alice", required = true)
+                example = "Alice", required = true) // NOSONAR java:S1874 - the @Schema example attribute is deprecated in the API; the test pins that it still maps
         String name;
     }
 
     static final class GetterAnnotated {
         String name;
 
-        @Schema(example = "doggie", required = true)
+        @Schema(example = "doggie", required = true) // NOSONAR java:S1874 - the @Schema example attribute is deprecated in the API; the test pins that it still maps
         public String getName() {
             return name;
         }

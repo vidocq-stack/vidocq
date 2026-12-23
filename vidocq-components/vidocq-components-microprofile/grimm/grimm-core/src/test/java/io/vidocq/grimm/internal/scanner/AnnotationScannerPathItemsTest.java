@@ -100,7 +100,7 @@ class AnnotationScannerPathItemsTest {
                                     security = {@SecurityRequirement(name = "oauth", scopes = "read"),
                                             @SecurityRequirement(name = "")},
                                     securitySets = {@SecurityRequirementsSet,
-                                            @SecurityRequirementsSet({@SecurityRequirement(name = "key"),
+                                            @SecurityRequirementsSet({@SecurityRequirement(name = "key"), // NOSONAR java:S1710 - @SecurityRequirementsSet groups its requirements into one alternative: it is not a container to unwrap
                                                     @SecurityRequirement(name = "")}),
                                             @SecurityRequirementsSet(@SecurityRequirement(name = ""))},
                                     requestBody = @RequestBody(ref = "#/components/requestBodies/pet",

@@ -139,7 +139,7 @@ class JaxRsResourceScannerSecurityTest {
 
     @Path("/secured")
     @SecurityRequirement(name = API_KEY)
-    @SecurityRequirementsSet({@SecurityRequirement(name = OAUTH, scopes = READ), @SecurityRequirement(name = BEARER)})
+    @SecurityRequirementsSet({@SecurityRequirement(name = OAUTH, scopes = READ), @SecurityRequirement(name = BEARER)}) // NOSONAR java:S1710 - @SecurityRequirementsSet groups its requirements into one alternative: it is not a container to unwrap
     @Server(url = "https://class.example", description = "Class server",
             variables = {@ServerVariable(name = "region", defaultValue = "eu", enumeration = {"eu", "us"},
                     description = "Region"), @ServerVariable(name = "", defaultValue = "ignored")})
@@ -205,7 +205,7 @@ class JaxRsResourceScannerSecurityTest {
     @Path(HOOKS_PATH)
     static class CallbacksResource {
         @POST
-        @Callbacks({
+        @Callbacks({ // NOSONAR java:S1710 - the test covers the explicit container next to a repeated annotation
                 @Callback(name = ON_EVENT, callbackUrlExpression = "{$request.body#/url}",
                         extensions = @org.eclipse.microprofile.openapi.annotations.extensions.Extension(
                                 name = "x-cb", value = "1"),

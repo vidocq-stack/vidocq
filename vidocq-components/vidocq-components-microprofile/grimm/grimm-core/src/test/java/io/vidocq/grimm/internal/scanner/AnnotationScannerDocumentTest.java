@@ -92,7 +92,7 @@ class AnnotationScannerDocumentTest {
             security = {@SecurityRequirement(name = "oauth", scopes = "read"), @SecurityRequirement(name = "")},
             securitySets = {
                     @SecurityRequirementsSet,
-                    @SecurityRequirementsSet({@SecurityRequirement(name = "key"), @SecurityRequirement(name = "")}),
+                    @SecurityRequirementsSet({@SecurityRequirement(name = "key"), @SecurityRequirement(name = "")}), // NOSONAR java:S1710 - @SecurityRequirementsSet groups its requirements into one alternative: it is not a container to unwrap
                     @SecurityRequirementsSet(@SecurityRequirement(name = ""))
             },
             externalDocs = @ExternalDocumentation(description = "Guide", url = "https://example.com/guide"),

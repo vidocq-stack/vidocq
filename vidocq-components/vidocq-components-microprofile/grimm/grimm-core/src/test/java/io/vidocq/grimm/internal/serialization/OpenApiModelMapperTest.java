@@ -227,7 +227,7 @@ class OpenApiModelMapperTest {
         assertEquals("docs", s.getExternalDocs().getDescription());
 
         assertEquals("fixed", s.getConstValue());
-        assertEquals("ex", s.getExample());
+        assertEquals("ex", s.getExample()); // NOSONAR java:S1874 - the test pins the deprecated example property, which the implementation still serves
         assertEquals("base64", s.getContentEncoding());
         assertEquals("text/plain", s.getContentMediaType());
     }
