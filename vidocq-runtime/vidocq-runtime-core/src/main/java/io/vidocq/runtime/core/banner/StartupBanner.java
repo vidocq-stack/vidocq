@@ -148,6 +148,7 @@ public final class StartupBanner {
     }
 
     /** Shows the banner unless this JVM already did; never throws. */
+    @SuppressWarnings("java:S106") // the banner is the first thing a developer reads: standard output, as the logs
     public static void showOnce(VidocqConfig config, Supplier<Launch> launch) {
         showOnce(config::getValue, launch, ConsoleSupport::current, System.out);
     }

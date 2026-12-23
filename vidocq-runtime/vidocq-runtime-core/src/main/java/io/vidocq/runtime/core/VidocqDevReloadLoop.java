@@ -70,7 +70,7 @@ final class VidocqDevReloadLoop {
 
     private VidocqDevReloadLoop() {}
 
-    static void run(Path reloadFile, String[] args) {
+    static void run(Path reloadFile) {
         if (!System.getProperty(VidocqAppLayer.APP_MAIN_PROPERTY, "").isBlank()) {
             LOG.log(System.Logger.Level.INFO,
                     "Hot-reload mode: ignoring " + VidocqAppLayer.APP_MAIN_PROPERTY

@@ -270,7 +270,7 @@ public final class VidocqBootstrap {
         configuring.begin("configure");
         try {
             configure(configuring);
-        } catch (RuntimeException | Error e) {
+        } catch (RuntimeException | Error e) { // NOSONAR java:S1181 - any failure is reported, then rethrown
             // No stop follows a failed configuration: the properties of this boot end here.
             endConfiguration();
             bootFailed(e);
@@ -376,7 +376,7 @@ public final class VidocqBootstrap {
         try {
             boot(booting);
             report(booting);
-        } catch (RuntimeException | Error e) {
+        } catch (RuntimeException | Error e) { // NOSONAR java:S1181 - any failure is reported, then rethrown
             bootFailed(e);
             stopFailedBoot();
             throw e;

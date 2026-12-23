@@ -268,7 +268,7 @@ class ProgrammaticShutdownTest {
         AtomicReference<Throwable> failure = new AtomicReference<>();
         Thread loop = Thread.ofPlatform().name("reload-loop").start(() -> {
             try {
-                VidocqDevReloadLoop.run(reloadFile, new String[0]);
+                VidocqDevReloadLoop.run(reloadFile);
             } catch (Throwable t) {
                 failure.set(t);
             }

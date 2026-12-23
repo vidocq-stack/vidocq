@@ -44,6 +44,7 @@ import java.util.logging.StreamHandler;
 public final class ConsoleLogHandler extends StreamHandler {
 
     /** A handler on {@code System.out}, encoding with {@code stdout.encoding}. */
+    @SuppressWarnings("java:S106") // the point of this handler is the console: banner and logs on one stream
     public static ConsoleLogHandler stdout(Formatter formatter) {
         String encoding = System.getProperty("stdout.encoding");
         return new ConsoleLogHandler(System.out,

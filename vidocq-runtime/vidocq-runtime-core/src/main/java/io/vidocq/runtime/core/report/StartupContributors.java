@@ -63,8 +63,8 @@ public final class StartupContributors {
      * console's own panels, {@code startup}, {@code config}, {@code cdi}, {@code logs}, {@code tests} and {@code jvm}, which it
      * shows next to the contributed ones.
      */
-    static final Set<String> CORE_IDS = Set.of("launch", "vidocq", "phases", CoreSections.LAYER,
-            CoreSections.CONFIGURATION, CoreSections.EXTENSIONS, "anomalies", "startup", "config", "cdi", "logs",
+    static final Set<String> CORE_IDS = Set.of("launch", "vidocq", "phases", CoreSections.LAYER_ID,
+            CoreSections.CONFIGURATION, CoreSections.EXTENSIONS_ID, "anomalies", "startup", "config", "cdi", "logs",
             "tests", "jvm");
     /**
      * How many providers the service loader may fail to load before discovery stops: a service file that cannot

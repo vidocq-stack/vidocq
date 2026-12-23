@@ -75,7 +75,7 @@ public final class Vidocq {
         // re-created application layer, in this same JVM.
         String reloadFile = System.getProperty(VidocqDevReloadLoop.RELOAD_FILE_PROPERTY, "").strip();
         if (!reloadFile.isEmpty()) {
-            VidocqDevReloadLoop.run(java.nio.file.Path.of(reloadFile), args);
+            VidocqDevReloadLoop.run(java.nio.file.Path.of(reloadFile));
             return;
         }
         // -Dvidocq.app.module=… names the application module and loads nothing: without a path, only a launch with
@@ -96,6 +96,7 @@ public final class Vidocq {
      * Boots the runtime from a {@code @VidocqMain} trampoline and blocks until shutdown.
      * See {@link #run(Class, String...)} for the application-callback variant.
      */
+    @SuppressWarnings("java:S1172") // the @VidocqMain trampoline: the application reads its own arguments
     public static void run(String... args) {
         ConsoleLogging.installIfDefault();
         var caller = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE)
@@ -104,7 +105,7 @@ public final class Vidocq {
         ensureLayer(caller);
         String reloadFile = System.getProperty(VidocqDevReloadLoop.RELOAD_FILE_PROPERTY, "").strip();
         if (!reloadFile.isEmpty()) {
-            VidocqDevReloadLoop.run(java.nio.file.Path.of(reloadFile), args);
+            VidocqDevReloadLoop.run(java.nio.file.Path.of(reloadFile));
             return;
         }
         bootAndRegister().awaitShutdown();

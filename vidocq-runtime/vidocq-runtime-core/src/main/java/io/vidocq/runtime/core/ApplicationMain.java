@@ -218,6 +218,7 @@ final class ApplicationMain {
     }
 
     /** Opens the member up, and says which package has to be opened when it cannot. */
+    @SuppressWarnings("java:S3011") // the Java launcher runs a main method and a constructor that are not public
     private static void accessible(AccessibleObject member, String what) {
         try {
             member.setAccessible(true);

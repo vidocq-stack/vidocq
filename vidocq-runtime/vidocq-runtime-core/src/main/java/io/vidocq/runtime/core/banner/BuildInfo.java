@@ -187,7 +187,7 @@ public record BuildInfo(String module, String version, String commit, Boolean di
             version = real(pom.getProperty("version"));
         }
         return new BuildInfo(module, version, real(build.getProperty("git.commit.id.abbrev")),
-                bool(build.getProperty("git.dirty")), instant(build.getProperty("git.build.time")),
+                bool(build.getProperty("git.dirty")).orElse(null), instant(build.getProperty("git.build.time")),
                 instant(build.getProperty("git.commit.time")), location, archive.directory(),
                 archive.directory() ? null : archive.dated(), real(pom.getProperty("artifactId")));
     }
@@ -291,15 +291,15 @@ public record BuildInfo(String module, String version, String commit, Boolean di
         return v.isEmpty() || v.startsWith("${") || v.equalsIgnoreCase("unknown") ? null : v;
     }
 
-    static Boolean bool(String value) {
+    static Optional<Boolean> bool(String value) {
         String v = real(value);
         if (v == null) {
-            return null;
+            return Optional.empty();
         }
         return switch (v.toLowerCase(Locale.ROOT)) {
-            case "true" -> Boolean.TRUE;
-            case "false" -> Boolean.FALSE;
-            default -> null;
+            case "true" -> Optional.of(Boolean.TRUE);
+            case "false" -> Optional.of(Boolean.FALSE);
+            default -> Optional.empty();
         };
     }
 

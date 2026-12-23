@@ -39,11 +39,11 @@ import java.util.Map;
 public final class CoreSections {
 
     /** The id of the application layer section. */
-    public static final String LAYER = "layer";
+    public static final String LAYER_ID = "layer";
     /** The id of the configuration section. */
     public static final String CONFIGURATION = "configuration";
     /** The id of the extensions section. */
-    public static final String EXTENSIONS = "extensions";
+    public static final String EXTENSIONS_ID = "extensions";
     /** The layer of an extension of the boot layer, which the extensions section names only when not all are. */
     public static final String BOOT_LAYER = "boot layer";
     /** The layer of an extension of the application layer. */
@@ -93,7 +93,7 @@ public final class CoreSections {
     }
 
     /**
-     * The {@value #LAYER} section: how many modules the application layer has and how it was found; in the
+     * The {@value #LAYER_ID} section: how many modules the application layer has and how it was found; in the
      * detailed report, one line per module (name, archive, kind), then one {@code parent layer} row per pinned module, then the load-time weaving.
      *
      * <p>The archives {@code vidocq.app.path} lists are named in the summary, by file name only:
@@ -116,7 +116,7 @@ public final class CoreSections {
     }
 
     /**
-     * The {@value #LAYER} section as {@link #layer(String, List, List, String, DisplayPaths)} writes it, plus what
+     * The {@value #LAYER_ID} section as {@link #layer(String, List, List, String, DisplayPaths)} writes it, plus what
      * the layer holds besides the application: the headline counts the libraries
      * ({@code 69 modules, 68 libraries (...)}) and one {@code parent layer} row per module pinned to the parent
      * layer gives its reason.
@@ -142,22 +142,22 @@ public final class CoreSections {
             lines.add(new Row("weaving", weaving));
         }
         if (origin == null) {
-            return new Section(LAYER, "no application layer", "no application layer", lines, -1);
+            return new Section(LAYER_ID, "no application layer", "no application layer", lines, -1);
         }
         String count = count(modules.size(), "module", "modules")
                 + (libraries > 0 ? ", " + count(libraries, "library", "libraries") : "")
                 + enriched(modules);
         String detailed = originPaths.isEmpty() ? origin
                 : origin + ", " + count(originPaths.size(), "archive", "archives");
-        return new Section(LAYER, count + " (" + detailed + ")",
+        return new Section(LAYER_ID, count + " (" + detailed + ")",
                 count + " (" + summaryOrigin(origin, originPaths, paths) + ")", lines, -1);
     }
 
     /**
-     * The {@value #LAYER} section with a {@code cdi extensions} row after its last one, the weaving row when there
+     * The {@value #LAYER_ID} section with a {@code cdi extensions} row after its last one, the weaving row when there
      * is one; the section itself when there is nothing to say.
      *
-     * @param section       the {@value #LAYER} section
+     * @param section       the {@value #LAYER_ID} section
      * @param cdiExtensions what the container start did with the build compatible extensions
      *                      ({@link #cdiExtensions}), or {@code null}
      */
@@ -202,7 +202,7 @@ public final class CoreSections {
     }
 
     /**
-     * The {@value #EXTENSIONS} section: their names in the summary report; in the detailed one, one line per
+     * The {@value #EXTENSIONS_ID} section: their names in the summary report; in the detailed one, one line per
      * extension: its priority, its name, its {@code onStart} duration ({@code onStart failed}, {@code not started}),
      * then its module followed by the namespaces it declares.
      *
@@ -222,7 +222,7 @@ public final class CoreSections {
      */
     public static Section extensions(List<Extension> extensions) {
         if (extensions.isEmpty()) {
-            return new Section(EXTENSIONS, "none", "none", List.of(), -1);
+            return new Section(EXTENSIONS_ID, "none", "none", List.of(), -1);
         }
         boolean allInBootLayer = extensions.stream().allMatch(extension -> BOOT_LAYER.equals(extension.layer()));
         List<String> names = new ArrayList<>();
@@ -244,7 +244,7 @@ public final class CoreSections {
             }
             lines.add(new Cells(List.of(String.valueOf(extension.priority()), extension.name(), onStart, where)));
         }
-        return new Section(EXTENSIONS, null, String.join(", ", StartupReportRenderer.capped(names)), lines, -1);
+        return new Section(EXTENSIONS_ID, null, String.join(", ", StartupReportRenderer.capped(names)), lines, -1);
     }
 
     /**
@@ -293,10 +293,10 @@ public final class CoreSections {
             return null;
         }
         if (!frozen) {
-            return count(ranAtStart.size(), "extension", EXTENSIONS) + " run at start"
+            return count(ranAtStart.size(), "extension", EXTENSIONS_ID) + " run at start"
                     + (recordRefused ? " (the record of the build is not this deployment's)" : "");
         }
-        String text = count(frozenAtBuild.size(), "extension", EXTENSIONS) + " frozen at build";
+        String text = count(frozenAtBuild.size(), "extension", EXTENSIONS_ID) + " frozen at build";
         if (ranAtStart.isEmpty()) {
             return text;
         }
