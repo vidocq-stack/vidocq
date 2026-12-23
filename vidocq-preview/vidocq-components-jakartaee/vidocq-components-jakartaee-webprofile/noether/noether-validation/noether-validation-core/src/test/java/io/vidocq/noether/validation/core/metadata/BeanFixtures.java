@@ -31,7 +31,6 @@ public final class BeanFixtures {
         // holds static members only: never instantiated
     }
 
-    @Deprecated
     @interface NotAConstraintEither {
     }
 

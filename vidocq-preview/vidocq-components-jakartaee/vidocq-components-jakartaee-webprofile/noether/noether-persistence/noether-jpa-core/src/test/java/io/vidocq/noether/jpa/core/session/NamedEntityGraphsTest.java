@@ -88,10 +88,10 @@ class NamedEntityGraphsTest {
                 var em = factory.createEntityManager()) {
             EntityGraph<NgTeam> graph = em.createEntityGraph(NgTeam.class);
             graph.addTreatedSubgraph(NgSquad.class).addAttributeNodes("motto");
-            assertThat(graph.addSubclassSubgraph(NgSquad.class).getClassType()).isEqualTo(NgSquad.class);
+            assertThat(graph.addSubclassSubgraph(NgSquad.class).getClassType()).isEqualTo(NgSquad.class); // NOSONAR java:S5738 - the deprecated form of addTreatedSubgraph, which a provider must still implement
             assertThat(EntityGraphs.plan(graph).attributes()).containsOnlyKeys("motto");
             EntityGraph<NgSquad> squad = em.createEntityGraph(NgSquad.class);
-            assertThatThrownBy(() -> squad.addSubclassSubgraph(NgPlayer.class))
+            assertThatThrownBy(() -> squad.addSubclassSubgraph(NgPlayer.class)) // NOSONAR java:S5738 - the deprecated form of addTreatedSubgraph, which a provider must still implement
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Not an entity subtype");
         }

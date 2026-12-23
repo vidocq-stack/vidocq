@@ -126,7 +126,7 @@ public final class ConstraintFixtures {
         @NotNull
         @Size(min = 1, max = 3)
         public String builtIns;
-        @HiddenList({@Required(level = 7), @Required(level = 8)})
+        @HiddenList({@Required(level = 7), @Required(level = 8)}) // NOSONAR java:S1710 - the container annotation is written out on purpose: it is the fixture of a container that is not public
         public String hiddenContainer;
     }
 }

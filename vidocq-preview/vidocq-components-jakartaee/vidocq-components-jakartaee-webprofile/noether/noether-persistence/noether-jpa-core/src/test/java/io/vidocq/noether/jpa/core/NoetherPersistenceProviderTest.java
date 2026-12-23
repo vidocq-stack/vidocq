@@ -281,8 +281,8 @@ class NoetherPersistenceProviderTest {
 
         @Override
         @SuppressWarnings("deprecation")
-        public jakarta.persistence.spi.PersistenceUnitTransactionType getTransactionType() {
-            return jakarta.persistence.spi.PersistenceUnitTransactionType.RESOURCE_LOCAL;
+        public jakarta.persistence.spi.PersistenceUnitTransactionType getTransactionType() { // NOSONAR java:S5738 - PersistenceUnitInfo.getTransactionType must still be implemented, and returns the type deprecated for removal
+            return jakarta.persistence.spi.PersistenceUnitTransactionType.RESOURCE_LOCAL; // NOSONAR java:S5738 - same type, deprecated for removal by Jakarta Persistence 3.2
         }
 
         @Override

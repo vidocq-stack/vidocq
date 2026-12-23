@@ -404,7 +404,7 @@ class LazyToOneTest {
         public void setId(long id) { this.id = id; }
         public String getName() { return name; }
         public void setName(String name) { this.name = name; }
-        public String getId(int ignored) { return name; }
+        public String getId(int ignored) { return name; } // NOSONAR java:S1172 - an overload of the identifier getter: the test checks that it is not mistaken for it
     }
 
     @Entity(name = "ToOneFieldOwner")
