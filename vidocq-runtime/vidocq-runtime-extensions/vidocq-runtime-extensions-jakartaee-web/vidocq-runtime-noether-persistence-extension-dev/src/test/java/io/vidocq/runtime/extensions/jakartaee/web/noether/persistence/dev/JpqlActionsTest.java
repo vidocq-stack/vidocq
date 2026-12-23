@@ -104,7 +104,7 @@ class JpqlActionsTest {
         ActionResult result = jpql.runQuery(unit, statement("SELECT n.title, n.id FROM Note n"));
 
         assertFalse(result.error(), result.summary());
-        assertEquals(ActionResult.ROWS, result.contentType());
+        assertEquals(ActionResult.TABLE, result.contentType());
         assertTrue(result.summary().matches("2 rows in \\d+ ms"), result.summary());
         assertTrue(result.body().contains("\"n.title\""), result.body());
         assertTrue(calls.contains("rollback"));

@@ -583,7 +583,7 @@ A panel answers rows with `PanelAction.ActionResult.rows(summary, columns, rows,
 `ActionResult.Column(name, type)` records, a name and a type of 200 characters at most; each row holds one value per
 column, `null`, a `Boolean`, a `Number` or a `String`, anything else written as its `toString()`. The body,
 `{"columns": [{"name", "type"}…], "rows": [[…]…], "more": bool}` of type `application/x-rows+json`
-(`ActionResult.ROWS`), stays within the 256 KiB of a result: the rows past it are left out and `more` set; `ActionResult.rowsHeld(columns,
+(`ActionResult.TABLE`), stays within the 256 KiB of a result: the rows past it are left out and `more` set; `ActionResult.rowsHeld(columns,
 rows)` says how many rows the body holds, which a summary that counts rows says, never the number read. A body of
 another shape is shown as any other JSON.
 

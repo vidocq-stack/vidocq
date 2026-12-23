@@ -192,7 +192,7 @@ class NoetherPersistencePanelModulePathTest {
                 statement("SELECT d FROM Draft d WHERE d.id < 10 ORDER BY d.id")));
 
         assertFalse(rows.error(), rows.summary() + "\n" + rows.body());
-        assertEquals(ActionResult.ROWS, rows.contentType());
+        assertEquals(ActionResult.TABLE, rows.contentType());
         assertTrue(rows.summary().startsWith("3 rows in "), rows.summary());
         assertTrue(rows.body().contains("\"first\"") && rows.body().contains("\"C3\""), rows.body());
     }

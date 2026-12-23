@@ -1625,7 +1625,7 @@ function downloadTools(text, actionId, download) {
   return tools;
 }
 
-/** Whether a content type is a table of rows: PanelAction.ActionResult.ROWS. */
+/** Whether a content type is a table of rows: PanelAction.ActionResult.TABLE. */
 const isRowsType = (type) => typeof type === "string" && type.startsWith("application/x-rows+json");
 
 /**

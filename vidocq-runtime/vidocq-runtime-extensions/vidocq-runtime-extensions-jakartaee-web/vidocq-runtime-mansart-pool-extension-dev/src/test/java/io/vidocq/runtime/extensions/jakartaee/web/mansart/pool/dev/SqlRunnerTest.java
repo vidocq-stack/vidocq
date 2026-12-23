@@ -89,7 +89,7 @@ class SqlRunnerTest {
         ActionResult result = runner.query("SELECT id, title, price, due FROM tasks ORDER BY id", Map.of());
 
         assertFalse(result.error(), result.summary());
-        assertEquals(ActionResult.ROWS, result.contentType());
+        assertEquals(ActionResult.TABLE, result.contentType());
         assertTrue(result.summary().matches("3 rows in \\d+ ms"), result.summary());
         assertEquals("{\"columns\":[{\"name\":\"id\",\"type\":\"BIGINT\"},{\"name\":\"title\",\"type\":"
                 + "\"CHARACTER VARYING\"},{\"name\":\"price\",\"type\":\"NUMERIC\"},{\"name\":\"due\",\"type\":"
@@ -166,7 +166,7 @@ class SqlRunnerTest {
                 .summary());
 
         ActionResult rows = runner.execute("SELECT COUNT(*) AS n FROM tasks", Map.of(), false);
-        assertEquals(ActionResult.ROWS, rows.contentType(), "a statement that answers rows");
+        assertEquals(ActionResult.TABLE, rows.contentType(), "a statement that answers rows");
         assertTrue(rows.summary().matches("1 row in \\d+ ms · rolled back"), rows.summary());
     }
 

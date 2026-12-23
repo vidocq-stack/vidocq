@@ -174,7 +174,7 @@ class JdqlActionsTest {
 
         assertFalse(result.error(), result.summary());
         assertTrue(result.summary().matches("2 rows in \\d+ ms"), result.summary());
-        assertEquals(ActionResult.ROWS, result.contentType(), "a table of rows (SQL spec §4.4)");
+        assertEquals(ActionResult.TABLE, result.contentType(), "a table of rows (SQL spec §4.4)");
         assertEquals("{\"columns\":[{\"name\":\"id\",\"type\":\"integer\"},{\"name\":\"name\",\"type\":"
                 + "\"string\"},{\"name\":\"stock\",\"type\":\"integer\"},{\"name\":\"level\",\"type\":\"string\"},"
                 + "{\"name\":\"due\",\"type\":\"date\"},{\"name\":\"price\",\"type\":\"number\"}],\"rows\":"
@@ -217,7 +217,7 @@ class JdqlActionsTest {
         runner.answer = new JdqlResult.Rows(List.of("name", "stock"), List.<Object[]>of(new Object[] {"bolt", 3}));
         ActionResult rows = query(actions, "{\"query\":\"SELECT name, stock FROM Gizmo\"}");
         assertTrue(rows.summary().matches("1 row in \\d+ ms"), rows.summary());
-        assertEquals(ActionResult.ROWS, rows.contentType());
+        assertEquals(ActionResult.TABLE, rows.contentType());
         assertEquals("{\"columns\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"stock\",\"type\":"
                 + "\"integer\"}],\"rows\":[[\"bolt\",3]],\"more\":false}", rows.body());
 

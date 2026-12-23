@@ -202,7 +202,7 @@ final class JdqlActions {
         String summary = value.what() + (value.rows() ? " in " + millis(start) + " ms" : "")
                 + (!write || outcome.state() == null ? "" : " · " + outcome.state());
         // a query's entities and rows are a table of rows (SQL spec §4.4); a count, a value and a write are JSON
-        return new PanelAction.ActionResult(summary, !write && value.rows() ? PanelAction.ActionResult.ROWS
+        return new PanelAction.ActionResult(summary, !write && value.rows() ? PanelAction.ActionResult.TABLE
                 : PanelAction.ActionResult.JSON, value.body(), false, details);
     }
 

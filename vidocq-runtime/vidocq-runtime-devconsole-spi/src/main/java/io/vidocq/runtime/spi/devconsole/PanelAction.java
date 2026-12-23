@@ -318,7 +318,7 @@ public record PanelAction(String id, String label, String confirmation, List<Arg
      * @param summary     one line, at most {@value #MAX_SUMMARY} characters, a longer one cut with {@code ...};
      *                    {@code null} reads as {@code done}
      * @param contentType {@value #TEXT}, {@value #JSON}, which the page pretty-prints, {@value #CSV}, which it
-     *                    shows as text with a Download button, {@value #ROWS}, which it draws as a table, or
+     *                    shows as text with a Download button, {@value #TABLE}, which it draws as a table, or
      *                    {@value #GRAPH}, which it draws as boxes and lines;
      *                    {@code null} when there is no body, {@value #TEXT} when there is one and none was given
      * @param body        what to show, or {@code null}; at most {@value #MAX_CONTENT} characters, a longer one
@@ -354,7 +354,7 @@ public record PanelAction(String id, String label, String confirmation, List<Arg
          * "arguments"}…]}: the entries of a right-click menu on the selected rows, which {@link #rowsWithMenu}
          * writes (see {@link MenuItem}).
          */
-        public static final String ROWS = "application/x-rows+json";
+        public static final String TABLE = "application/x-rows+json";
         /** What ends a body or details that was truncated. */
         public static final String TRUNCATED = "\n… truncated at 256 KiB";
 
@@ -371,7 +371,7 @@ public record PanelAction(String id, String label, String confirmation, List<Arg
          */
         public static final String SQL = "application/sql";
 
-        /** The most entries of the menu a {@link #ROWS} result offers on its selected rows. */
+        /** The most entries of the menu a {@link #TABLE} result offers on its selected rows. */
         public static final int MAX_MENU = 16;
 
         /** The most nodes a {@link #ofGraph} holds. */
@@ -383,10 +383,10 @@ public record PanelAction(String id, String label, String confirmation, List<Arg
         public ActionResult {
             summary = summary == null ? "done" : cut(summary);
             if (contentType != null && !TEXT.equals(contentType) && !JSON.equals(contentType)
-                    && !CSV.equals(contentType) && !ROWS.equals(contentType) && !GRAPH.equals(contentType)
+                    && !CSV.equals(contentType) && !TABLE.equals(contentType) && !GRAPH.equals(contentType)
                     && !SQL.equals(contentType)) {
                 throw new IllegalArgumentException("a result's content type is " + TEXT + ", " + JSON + ", " + CSV
-                        + ", " + ROWS + ", " + GRAPH + " or " + SQL);
+                        + ", " + TABLE + ", " + GRAPH + " or " + SQL);
             }
             if (body == null) {
                 contentType = null;
@@ -408,7 +408,7 @@ public record PanelAction(String id, String label, String confirmation, List<Arg
         }
 
         /**
-         * A {@link #ROWS} result: a line, and a body of these columns and rows that stays within
+         * A {@link #TABLE} result: a line, and a body of these columns and rows that stays within
          * {@value #MAX_CONTENT} characters, the rows that would pass it left out and {@code more} set.
          *
          * @param summary the line, such as {@code 3 rows in 12 ms}, or {@code null} for {@code done}
@@ -427,7 +427,7 @@ public record PanelAction(String id, String label, String confirmation, List<Arg
         }
 
         /**
-         * A {@link #ROWS} result whose table offers {@code menu} on its selected rows: the page adds a box to tick on
+         * A {@link #TABLE} result whose table offers {@code menu} on its selected rows: the page adds a box to tick on
          * each row, and a right-click menu whose entries fill another action's form, as a replay does. Nothing is
          * sent: the user still submits.
          *
@@ -443,7 +443,7 @@ public record PanelAction(String id, String label, String confirmation, List<Arg
          */
         public static ActionResult rowsWithMenu(String summary, List<Column> columns, List<? extends List<?>> rows,
                                                 boolean more, List<MenuItem> menu) {
-            return new ActionResult(summary, ROWS, RowsBody.write(columns, rows, more, menu), false, null);
+            return new ActionResult(summary, TABLE, RowsBody.write(columns, rows, more, menu), false, null);
         }
 
         /**
@@ -474,7 +474,7 @@ public record PanelAction(String id, String label, String confirmation, List<Arg
         }
 
         /**
-         * An entry of the menu a {@link #ROWS} result offers on its selected rows, such as <i>Delete these rows</i>.
+         * An entry of the menu a {@link #TABLE} result offers on its selected rows, such as <i>Delete these rows</i>.
          * Clicking it fills the form of {@code action} with {@code arguments}, where each {@code ${name}} inside one
          * of their strings, {@code name} a column of the result, becomes the selected rows' values of that column,
          * written as query literals ({@code 'it''s'}, {@code 42}, {@code TRUE}, {@code NULL}) and joined with
@@ -603,7 +603,7 @@ public record PanelAction(String id, String label, String confirmation, List<Arg
         }
 
         /**
-         * A column of a {@link #ROWS} result.
+         * A column of a {@link #TABLE} result.
          *
          * @param name its name, such as {@code title}, at most {@value #MAX_NAME} characters
          * @param type its type, shown dimmed under its name, such as {@code VARCHAR(200)}, at most

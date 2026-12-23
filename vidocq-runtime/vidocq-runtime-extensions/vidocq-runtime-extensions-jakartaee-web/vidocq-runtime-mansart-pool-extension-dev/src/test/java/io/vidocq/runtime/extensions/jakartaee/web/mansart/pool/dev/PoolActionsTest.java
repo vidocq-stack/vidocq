@@ -124,7 +124,7 @@ class PoolActionsTest {
         ActionResult tables = call("default.tables");
 
         assertFalse(tables.error(), tables.summary());
-        assertEquals(ActionResult.ROWS, tables.contentType());
+        assertEquals(ActionResult.TABLE, tables.contentType());
         assertEquals("3 tables, 1 view", tables.summary());
         assertTrue(tables.body().startsWith("{\"columns\":[{\"name\":\"schema\",\"type\":\"\"},{\"name\":\"name\","
                 + "\"type\":\"\"},{\"name\":\"kind\",\"type\":\"\"},{\"name\":\"columns\",\"type\":\"\"},"

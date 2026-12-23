@@ -1,0 +1,2 @@
+# element | reason | date (yyyy-MM-dd)
+io.vidocq.runtime.spi.devconsole.PanelAction$ActionResult#ROWS | renamed to TABLE, to avoid a name that differs only by case from the method rows(...); the value application/x-rows+json is unchanged | 2026-12-23

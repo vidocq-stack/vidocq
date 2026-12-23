@@ -103,8 +103,8 @@ class ActionResultTest {
                 List.of(new Column("id", "BIGINT"), new Column("title", "VARCHAR(200)"), new Column("done", "")),
                 List.of(List.of(1, "it's \"done\"", true), Arrays.asList(9007199254740993L, "", null)), false);
 
-        assertEquals("application/x-rows+json", ActionResult.ROWS);
-        assertEquals(ActionResult.ROWS, rows.contentType());
+        assertEquals("application/x-rows+json", ActionResult.TABLE);
+        assertEquals(ActionResult.TABLE, rows.contentType());
         assertEquals("2 rows in 3 ms", rows.summary());
         assertFalse(rows.error());
         assertEquals("{\"columns\":[{\"name\":\"id\",\"type\":\"BIGINT\"},{\"name\":\"title\",\"type\":"

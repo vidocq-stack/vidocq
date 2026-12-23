@@ -605,7 +605,7 @@ class PageTest {
         String rows = script.substring(start, script.indexOf("// ---", start));
 
         assertTrue(script.contains("const isRowsType = (type) => typeof type === \"string\""
-                + " && type.startsWith(\"application/x-rows+json\");"), "PanelAction.ActionResult.ROWS");
+                + " && type.startsWith(\"application/x-rows+json\");"), "PanelAction.ActionResult.TABLE");
         assertTrue(script.contains("const rows = readRows(answer.body);"), "its shape checked by editor-core.js");
         assertTrue(script.contains("return rows ? rowsBody(rows, answer.body, nodes, panelId) "
                 + ": textOrJson(answer.body, true, nodes);"), "a body of another shape is shown as any other JSON");

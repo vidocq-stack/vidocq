@@ -48,7 +48,7 @@ class RowsMenuTest {
                 + "\"menu\":[{\"label\":\"Delete these rows\",\"action\":\"jpql\",\"arguments\":{\"request\":"
                 + "{\"query\":\"DELETE FROM Note e WHERE e.id IN (${id})\"}}}],\"rows\":[[1,\"a\"],[3,\"b\"]],"
                 + "\"more\":false}", result.body());
-        assertEquals(ActionResult.ROWS, result.contentType());
+        assertEquals(ActionResult.TABLE, result.contentType());
     }
 
     @Test

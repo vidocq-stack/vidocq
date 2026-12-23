@@ -154,7 +154,7 @@ class ResultRowsTest {
         ActionResult result = ResultRows.shown(ResultRows.table("SELECT n.id FROM Note n", found, null, UNIT,
                 NO_IDS), 12);
 
-        assertEquals(ActionResult.ROWS, result.contentType());
+        assertEquals(ActionResult.TABLE, result.contentType());
         assertEquals("first 100 rows in 12 ms", result.summary());
         assertTrue(result.body().contains("\"more\":true"), result.body());
         assertEquals("1 row in 3 ms", ResultRows.shown(ResultRows.table("SELECT n.id FROM Note n", List.of(1L),

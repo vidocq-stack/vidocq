@@ -28,7 +28,7 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
- * The body of an {@link ActionResult#ROWS} result, written by hand: this module depends on no JSON library. It stays
+ * The body of an {@link ActionResult#TABLE} result, written by hand: this module depends on no JSON library. It stays
  * within {@link ActionResult#MAX_CONTENT} characters: the rows that would pass it are left out and {@code more} set,
  * so that the body is never truncated in the middle of its JSON.
  */

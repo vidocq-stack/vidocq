@@ -477,7 +477,7 @@ button.icon.cancel:hover { border-color: var(--crit); color: var(--crit); }
 .result-block .exchange summary { cursor: pointer; font-size: 12px; color: var(--muted); }
 .result-none { margin: 0; padding: 12px; color: var(--faint); font-size: 13px; }
 .history { margin-top: 8px; }
-/* A result of rows (ActionResult.ROWS): its header stays in view while the rows scroll, a NULL dimmed. */
+/* A result of rows (ActionResult.TABLE): its header stays in view while the rows scroll, a NULL dimmed. */
 .rows-box { margin: 6px 0 0; min-width: 0; }
 .rows-scroll { max-height: 32em; overflow: auto; border: 1px solid var(--grid); border-radius: 6px; }
 .result-block > .rows-view > .rows-box { margin: 0; }
