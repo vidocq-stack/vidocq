@@ -1164,12 +1164,13 @@ final class RuntimeReadRegistry {
     }
 
     private static Object convertNumber(Number n, Class<?> target) {
-        if (target == Integer.class) return n.intValue();
-        if (target == Long.class) return n.longValue();
+        // An integral type holds the parsed number exactly, or refuses it (BUG-20261223-70).
+        if (target == Integer.class) return (int) IntegralNumbers.exact(n, Integer.MIN_VALUE, Integer.MAX_VALUE, "int");
+        if (target == Long.class) return IntegralNumbers.exact(n, Long.MIN_VALUE, Long.MAX_VALUE, "long");
         if (target == Double.class) return n.doubleValue();
         if (target == Float.class) return n.floatValue();
-        if (target == Short.class) return n.shortValue();
-        if (target == Byte.class) return n.byteValue();
+        if (target == Short.class) return (short) IntegralNumbers.exact(n, Short.MIN_VALUE, Short.MAX_VALUE, "short");
+        if (target == Byte.class) return (byte) IntegralNumbers.exact(n, Byte.MIN_VALUE, Byte.MAX_VALUE, "byte");
         if (target == BigDecimal.class) return new BigDecimal(n.toString());
         if (target == BigInteger.class) return new BigInteger(n.toString());
         return n;
@@ -1691,15 +1692,15 @@ final class RuntimeReadRegistry {
     }
 
     private static final BindingReader BYTE_ARRAY =
-            parser -> toByteArray(collectArray(parser, q -> (byte) arrayNumber(q, byte.class).getInt()));
+            parser -> toByteArray(collectArray(parser, q -> IntegralNumbers.toByte(arrayNumber(q, byte.class))));
 
     /** The reader of an array of a primitive type other than {@code byte}, null for any other component type. */
     private static BindingReader primitiveArrayReader(Class<?> componentType) {
         if (componentType == int.class) {
-            return parser -> toIntArray(collectArray(parser, q -> arrayNumber(q, int.class).getInt()));
+            return parser -> toIntArray(collectArray(parser, q -> IntegralNumbers.toInt(arrayNumber(q, int.class))));
         }
         if (componentType == long.class) {
-            return parser -> toLongArray(collectArray(parser, q -> arrayNumber(q, long.class).getLong()));
+            return parser -> toLongArray(collectArray(parser, q -> IntegralNumbers.toLong(arrayNumber(q, long.class))));
         }
         if (componentType == double.class) {
             return parser -> toDoubleArray(collectArray(parser, q -> arrayNumber(q, double.class).getBigDecimal().doubleValue()));
@@ -1708,7 +1709,7 @@ final class RuntimeReadRegistry {
             return parser -> toBooleanArray(collectArray(parser, RuntimeReadRegistry::readArrayBoolean));
         }
         if (componentType == short.class) {
-            return parser -> toShortArray(collectArray(parser, q -> (short) arrayNumber(q, short.class).getInt()));
+            return parser -> toShortArray(collectArray(parser, q -> IntegralNumbers.toShort(arrayNumber(q, short.class))));
         }
         if (componentType == float.class) {
             return parser -> toFloatArray(collectArray(parser, q -> arrayNumber(q, float.class).getBigDecimal().floatValue()));
@@ -2295,11 +2296,11 @@ final class RuntimeReadRegistry {
         }
 
         private static Object readInt(JsonParser p) {
-            return nextIsNullNumber(p, Integer.class) ? null : p.getInt();
+            return nextIsNullNumber(p, Integer.class) ? null : IntegralNumbers.toInt(p);
         }
 
         private static Object readLong(JsonParser p) {
-            return nextIsNullNumber(p, Long.class) ? null : p.getLong();
+            return nextIsNullNumber(p, Long.class) ? null : IntegralNumbers.toLong(p);
         }
 
         private static Object readDouble(JsonParser p) {
@@ -2311,11 +2312,11 @@ final class RuntimeReadRegistry {
         }
 
         private static Object readShort(JsonParser p) {
-            return nextIsNullNumber(p, Short.class) ? null : (short) p.getInt();
+            return nextIsNullNumber(p, Short.class) ? null : IntegralNumbers.toShort(p);
         }
 
         private static Object readByte(JsonParser p) {
-            return nextIsNullNumber(p, Byte.class) ? null : (byte) p.getInt();
+            return nextIsNullNumber(p, Byte.class) ? null : IntegralNumbers.toByte(p);
         }
 
         private static Object readBigDecimal(JsonParser p) {
@@ -2362,12 +2363,12 @@ final class RuntimeReadRegistry {
 
         private static Object readOptionalInt(JsonParser p) {
             return nextIsNullNumber(p, java.util.OptionalInt.class) ? java.util.OptionalInt.empty()
-                    : java.util.OptionalInt.of(p.getInt());
+                    : java.util.OptionalInt.of(IntegralNumbers.toInt(p));
         }
 
         private static Object readOptionalLong(JsonParser p) {
             return nextIsNullNumber(p, java.util.OptionalLong.class) ? java.util.OptionalLong.empty()
-                    : java.util.OptionalLong.of(p.getLong());
+                    : java.util.OptionalLong.of(IntegralNumbers.toLong(p));
         }
 
         private static Object readOptionalDouble(JsonParser p) {

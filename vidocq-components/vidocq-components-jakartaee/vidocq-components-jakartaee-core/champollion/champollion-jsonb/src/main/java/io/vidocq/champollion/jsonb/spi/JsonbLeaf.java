@@ -19,6 +19,7 @@
  */
 package io.vidocq.champollion.jsonb.spi;
 
+import io.vidocq.champollion.jsonb.internal.IntegralNumbers;
 import io.vidocq.champollion.jsonb.internal.LeafCodecs;
 import jakarta.json.bind.JsonbException;
 import jakarta.json.stream.JsonGenerator;
@@ -93,6 +94,52 @@ public final class JsonbLeaf {
     public static JsonParser numberAt(JsonParser parser, JsonParser.Event event) {
         if (event != JsonParser.Event.VALUE_NUMBER) throw new JsonbException("Expected a number, got " + event);
         return parser;
+    }
+
+    /**
+     * The {@code int} a parser whose last event is {@code event} is on, for a generated binding.
+     *
+     * @throws JsonbException when {@code event} is not a number, or the number has a fraction or is out of the range
+     *                        of an {@code int}: {@code getInt()} keeps its low-order bits (BUG-20261223-70)
+     */
+    public static int intAt(JsonParser parser, JsonParser.Event event) {
+        return IntegralNumbers.toInt(numberParser(parser, event));
+    }
+
+    /**
+     * The {@code long} a parser whose last event is {@code event} is on, for a generated binding.
+     *
+     * @throws JsonbException when {@code event} is not a number, or the number has a fraction or is out of the range
+     *                        of a {@code long} (BUG-20261223-70)
+     */
+    public static long longAt(JsonParser parser, JsonParser.Event event) {
+        return IntegralNumbers.toLong(numberParser(parser, event));
+    }
+
+    /**
+     * The {@code short} a parser whose last event is {@code event} is on, for a generated binding.
+     *
+     * @throws JsonbException when {@code event} is not a number, or the number has a fraction or is out of the range
+     *                        of a {@code short} (BUG-20261223-70)
+     */
+    public static short shortAt(JsonParser parser, JsonParser.Event event) {
+        return IntegralNumbers.toShort(numberParser(parser, event));
+    }
+
+    /**
+     * The {@code byte} a parser whose last event is {@code event} is on, for a generated binding.
+     *
+     * @throws JsonbException when {@code event} is not a number, or the number has a fraction or is out of the range
+     *                        of a {@code byte} (BUG-20261223-70)
+     */
+    public static byte byteAt(JsonParser parser, JsonParser.Event event) {
+        return IntegralNumbers.toByte(numberParser(parser, event));
+    }
+
+    /** The parser that holds the number {@code parser} is on, past the wrapper of a nested binding. */
+    private static JsonParser numberParser(JsonParser parser, JsonParser.Event event) {
+        numberAt(parser, event);
+        return parser instanceof PrimedJsonParser primed ? primed.delegate() : parser;
     }
 
     /**

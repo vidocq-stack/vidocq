@@ -280,6 +280,16 @@ public abstract class JsonTokenizer {
         return neg ? -v : v;
     }
 
+    /**
+     * True when {@link #currentLong()} is the exact value of the pending number: an integral literal of at most 18
+     * digits, which {@code currentLong()} parses without losing a bit.
+     */
+    public final boolean currentLongIsExact() {
+        if (!currentIntegral()) return false;
+        int digits = valueChar(0) == '-' ? valLen - 1 : valLen;
+        return digits <= 18;
+    }
+
     private char valueChar(int i) {
         if (valMaterialized != null) return valMaterialized.charAt(i);
         return valScratch ? buffer.charAt(i) : rangeChar(i);

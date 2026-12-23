@@ -337,6 +337,15 @@ public final class ChampollionJsonParser implements JsonParser {
         return tokenizer.currentLong();
     }
 
+    /**
+     * Whether {@link #getLong()} is the exact value of the current number, which then needs no {@code BigDecimal} to
+     * be checked against the range of an integral type: for JSON-B (BUG-20261223-70).
+     */
+    public boolean isExactLong() {
+        requireNumber();
+        return tokenizer.currentLongIsExact();
+    }
+
     @Override public BigDecimal getBigDecimal() {
         requireNumber();
         return tokenizer.currentBigDecimal();

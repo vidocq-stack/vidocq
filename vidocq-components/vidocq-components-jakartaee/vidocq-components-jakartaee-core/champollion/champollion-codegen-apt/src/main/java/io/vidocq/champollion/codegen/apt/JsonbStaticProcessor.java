@@ -120,9 +120,18 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
     private static final String ASSIGN_ZERO = " = 0;";
     private static final String ASSIGN_NULL = " = null;";
     private static final String ASSIGN_ARR = " = __arr;";
-    private static final String GET_INT = ".getInt()";
     /** The parser on the current value, refused with a {@code JsonbException} unless a number (BUG-20261210-110). */
     private static final String NUMBER_AT = "io.vidocq.champollion.jsonb.spi.JsonbLeaf.numberAt(";
+    /**
+     * The current number as an {@code int}, {@code long}, {@code short} or {@code byte}, refused with a
+     * {@code JsonbException} unless a number that type holds exactly; {@code getInt()} kept the low-order bits
+     * (BUG-20261223-70). Followed by the parser and the event.
+     */
+    private static final String INT_AT = "io.vidocq.champollion.jsonb.spi.JsonbLeaf.intAt(";
+    private static final String LONG_AT = "io.vidocq.champollion.jsonb.spi.JsonbLeaf.longAt(";
+    private static final String SHORT_AT = "io.vidocq.champollion.jsonb.spi.JsonbLeaf.shortAt(";
+    private static final String BYTE_AT = "io.vidocq.champollion.jsonb.spi.JsonbLeaf.byteAt(";
+    private static final String P_EV = "p, __ev)";
     /** The current value as a boolean, refused with a {@code JsonbException} unless one (BUG-20261210-110). */
     private static final String BOOLEAN_AT = "io.vidocq.champollion.jsonb.spi.JsonbLeaf.booleanAt(";
     private static final String NUMBER_AT_EV = NUMBER_AT + "p, __ev)";
@@ -1033,10 +1042,10 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
             pw.println(IF_VALUE_NULL_20 + THROW_JSONB + lit(NULL_FOR_PRIMITIVE + jsonbName(c)) + ");");
         }
         switch (tm.getKind()) {
-            case INT -> pw.println(IF_VALUE_NOT_NULL_20 + target + " = " + NUMBER_AT_EV + GET_INT + ";");
-            case SHORT -> pw.println(IF_VALUE_NOT_NULL_20 + target + " = (short) " + NUMBER_AT_EV + GET_INT + ";");
-            case BYTE -> pw.println(IF_VALUE_NOT_NULL_20 + target + " = (byte) " + NUMBER_AT_EV + GET_INT + ";");
-            case LONG -> pw.println(IF_VALUE_NOT_NULL_20 + target + " = " + NUMBER_AT_EV + ".getLong();");
+            case INT -> pw.println(IF_VALUE_NOT_NULL_20 + target + " = " + INT_AT + P_EV + ";");
+            case SHORT -> pw.println(IF_VALUE_NOT_NULL_20 + target + " = " + SHORT_AT + P_EV + ";");
+            case BYTE -> pw.println(IF_VALUE_NOT_NULL_20 + target + " = " + BYTE_AT + P_EV + ";");
+            case LONG -> pw.println(IF_VALUE_NOT_NULL_20 + target + " = " + LONG_AT + P_EV + ";");
             case DOUBLE -> pw.println(IF_VALUE_NOT_NULL_20 + target + " = " + NUMBER_AT_EV + ".getBigDecimal().doubleValue();");
             case FLOAT -> pw.println(IF_VALUE_NOT_NULL_20 + target + " = " + NUMBER_AT_EV + ".getBigDecimal().floatValue();");
             case BOOLEAN -> pw.println(IF_VALUE_NOT_NULL_20 + target + " = " + BOOLEAN_AT + "__ev);");
@@ -1102,7 +1111,7 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
                     case INT -> {
                         pw.println("                    java.util.ArrayList<Integer> __ints = new java.util.ArrayList<>();");
                         pw.println(DECLARE_AEV_20);
-                        pw.println("                    while ((__aev = p.next()) != JsonParser.Event.END_ARRAY) __ints.add(" + NUMBER_AT_AEV + GET_INT + ");");
+                        pw.println("                    while ((__aev = p.next()) != JsonParser.Event.END_ARRAY) __ints.add(" + INT_AT + "p, __aev));");
                         pw.println("                    int[] __arr = new int[__ints.size()];");
                         pw.println("                    for (int __i = 0; __i < __arr.length; __i++) __arr[__i] = __ints.get(__i);");
                         pw.println(INDENT_20 + target + ASSIGN_ARR);
@@ -1110,7 +1119,7 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
                     case LONG -> {
                         pw.println("                    java.util.ArrayList<Long> __longs = new java.util.ArrayList<>();");
                         pw.println(DECLARE_AEV_20);
-                        pw.println("                    while ((__aev = p.next()) != JsonParser.Event.END_ARRAY) __longs.add(" + NUMBER_AT_AEV + ".getLong());");
+                        pw.println("                    while ((__aev = p.next()) != JsonParser.Event.END_ARRAY) __longs.add(" + LONG_AT + "p, __aev));");
                         pw.println("                    long[] __arr = new long[__longs.size()];");
                         pw.println("                    for (int __i = 0; __i < __arr.length; __i++) __arr[__i] = __longs.get(__i);");
                         pw.println(INDENT_20 + target + ASSIGN_ARR);
@@ -1164,12 +1173,12 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
     /** Reads the current value as a leaf type. {@code ev} = event already consumed for this value. */
     private static String readLeaf(String ev, String p, String fqn) {
         return switch (fqn) {
-            case JAVA_LANG_INTEGER -> NUMBER_AT + p + ", " + ev + ")" + GET_INT;
-            case JAVA_LANG_LONG -> NUMBER_AT + p + ", " + ev + ").getLong()";
+            case JAVA_LANG_INTEGER -> INT_AT + p + ", " + ev + ")";
+            case JAVA_LANG_LONG -> LONG_AT + p + ", " + ev + ")";
             case JAVA_LANG_DOUBLE -> NUMBER_AT + p + ", " + ev + ").getBigDecimal().doubleValue()";
             case JAVA_LANG_FLOAT -> NUMBER_AT + p + ", " + ev + ").getBigDecimal().floatValue()";
-            case JAVA_LANG_SHORT -> "(short) " + NUMBER_AT + p + ", " + ev + ")" + GET_INT;
-            case JAVA_LANG_BYTE -> "(byte) " + NUMBER_AT + p + ", " + ev + ")" + GET_INT;
+            case JAVA_LANG_SHORT -> SHORT_AT + p + ", " + ev + ")";
+            case JAVA_LANG_BYTE -> BYTE_AT + p + ", " + ev + ")";
             case JAVA_LANG_BOOLEAN -> BOOLEAN_AT + ev + ")";
             default -> STRING_AT + p + ", " + ev + ")";
         };
