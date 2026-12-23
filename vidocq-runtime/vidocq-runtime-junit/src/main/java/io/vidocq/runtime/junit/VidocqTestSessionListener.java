@@ -64,9 +64,9 @@ public final class VidocqTestSessionListener implements LauncherSessionListener 
             return;
         }
         DevSecrets.load(System.getProperties());
-        before = Thread.currentThread().getContextClassLoader();
-        // the façade becomes the context class loader for each discovery only: VidocqTestDiscoveryListener
-        InProcessApplications.open(before);
+        // the façade becomes the context class loader for each discovery only: VidocqTestDiscoveryListener; its
+        // parent is the context class loader of before the session, or of before EarlyTestLayer (BUG-20261223-50)
+        before = InProcessApplications.open(Thread.currentThread().getContextClassLoader()).getParent();
         warnIfParallel(before);
         if (System.getProperty(ORDER) == null && !setInPlatformProperties(before)) {
             System.setProperty(ORDER, VidocqTestClassOrderer.class.getName());

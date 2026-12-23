@@ -20,12 +20,7 @@
 package com.acme.inprocess;
 
 import java.io.IOException;
-import java.lang.management.ManagementFactory;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -42,28 +37,13 @@ class SessionPerRequestTest {
 
     @Test
     void classesDiscoveredInOneSessionRunInTheNext() throws IOException, InterruptedException {
-        List<String> command = new ArrayList<>();
-        command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
-        // The options of this JVM: the module path of the runtime libraries that vidocq:test-path gives Surefire, and
-        // the agents; a debugger's would bind its port a second time.
-        ManagementFactory.getRuntimeMXBean().getInputArguments().stream()
-                .filter(argument -> !argument.startsWith("-agentlib:jdwp"))
-                .forEach(command::add);
-        command.add("-cp");
-        command.add(System.getProperty("java.class.path"));
-        String runtimePath = System.getProperty("vidocq.test.runtimePath");
-        if (runtimePath != null) {
-            command.add("-Dvidocq.test.runtimePath=" + runtimePath);
-        }
-        command.add(SessionPerRequestRunner.class.getName());
-        command.add(SessionPerRequestFixture.class.getName());
-        command.add(InjectionTest.class.getName());
-        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertTrue(process.waitFor(2, TimeUnit.MINUTES), output);
+        OwnJvm.Run run = OwnJvm.run(SessionPerRequestRunner.class,
+                List.of(SessionPerRequestFixture.class.getName(), InjectionTest.class.getName()));
 
-        assertTrue(output.contains(SessionPerRequestFixture.class.getName() + " found=2 succeeded=2 failed=0"), output);
-        assertTrue(output.contains(InjectionTest.class.getName() + " found=3 succeeded=3 failed=0"), output);
-        assertEquals(0, process.exitValue(), output);
+        assertTrue(run.output().contains(SessionPerRequestFixture.class.getName() + " found=2 succeeded=2 failed=0"),
+                run.output());
+        assertTrue(run.output().contains(InjectionTest.class.getName() + " found=3 succeeded=3 failed=0"),
+                run.output());
+        assertEquals(0, run.exitValue(), run.output());
     }
 }

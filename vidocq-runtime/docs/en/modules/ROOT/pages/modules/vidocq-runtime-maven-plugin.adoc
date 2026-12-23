@@ -2214,6 +2214,13 @@ neither reads JUnit nor opens its test packages to it. The test agent, `io.vidoc
 fixes that from inside the test JVM: it gives the test libraries the access the class path would have given them,
 and changes nothing in a launch that already has it, such as Maven's.
 
+The agent also makes *Rerun Failed Tests* work for an in-process `@VidocqTest`. On JUnit 6, IntelliJ checks each
+method it reruns before JUnit's launcher session opens, and loads the test class there, through the application
+class loader instead of the class's application layer. Without the agent, the rerun fails with `… outside the
+application layer …`; the agent calls `io.vidocq.runtime.junit.EarlyTestLayer.install()` of `vidocq-runtime-junit`
+before the main class, so that the class comes from its layer. A launch without `vidocq-runtime-junit` is left as it
+is.
+
 So, next to the configurations of the applications, the goal writes `.run/Template JUnit.run.xml`, the shared
 template of every JUnit run configuration IntelliJ creates in the project:
 

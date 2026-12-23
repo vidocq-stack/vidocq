@@ -191,6 +191,46 @@ class PatchedModuleAgentTest {
                 result.err().strip().lines().toList());
     }
 
+    /** IntelliJ's Rerun Failed Tests loads the test classes before JUnit's session (BUG-20261223-50 of vidocq). */
+    @Test
+    void installs_the_early_test_layer_of_vidocq_runtime_junit_before_the_main_class() throws Exception {
+        Result result = launch.run(IdeLaunch.earlyTestLayerCommand(tmp.resolve("early"),
+                "System.setProperty(\"early\", Thread.currentThread().getName());", "-javaagent:" + agentJar));
+
+        assertEquals("early=main", result.out().strip());
+        assertEquals(0, result.exit());
+        assertEquals("", result.err());
+    }
+
+    @Test
+    void verbose_says_the_early_test_layer_is_installed() throws Exception {
+        Result result = launch.run(IdeLaunch.earlyTestLayerCommand(tmp.resolve("early-verbose"), "",
+                "-javaagent:" + agentJar + "=verbose"));
+
+        assertEquals("[vidocq] installed the early test layer of vidocq-runtime-junit", result.err().strip());
+    }
+
+    @Test
+    void a_launch_without_vidocq_runtime_junit_has_no_early_test_layer() throws Exception {
+        Result result = launch.run(IdeLaunch.earlyTestLayerCommand(tmp.resolve("no-early"), null,
+                "-javaagent:" + agentJar + "=verbose"));
+
+        assertEquals("early=null", result.out().strip());
+        assertEquals(0, result.exit());
+        assertEquals("", result.err());
+    }
+
+    @Test
+    void an_early_test_layer_that_fails_leaves_the_launch_running() throws Exception {
+        Result result = launch.run(IdeLaunch.earlyTestLayerCommand(tmp.resolve("early-broken"),
+                "throw new IllegalStateException(\"broken\");", "-javaagent:" + agentJar));
+
+        assertEquals("early=null", result.out().strip());
+        assertEquals(0, result.exit());
+        assertTrue(result.err().contains("[vidocq] test launch agent: the early test layer of vidocq-runtime-junit"
+                + " is not installed, java.lang.IllegalStateException: broken"), result.err());
+    }
+
     @Test
     void the_agent_loads_from_a_path_with_a_space() throws Exception {
         Path copy = Files.copy(agentJar, Files.createDirectories(tmp.resolve("with space")).resolve("agent.jar"));

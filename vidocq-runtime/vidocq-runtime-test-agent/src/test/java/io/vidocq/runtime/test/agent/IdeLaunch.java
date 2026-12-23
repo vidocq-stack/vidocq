@@ -270,6 +270,34 @@ final class IdeLaunch {
                 "starter.Main", "lib.Lib");
     }
 
+    /**
+     * A launch whose class path holds a class of the name of the early test layer of {@code vidocq-runtime-junit}, and
+     * a main class that prints {@code early=} and the system property {@code early}.
+     *
+     * @param directory where the classes are compiled
+     * @param install   the body of the hook's {@code install()}; null for a launch without the hook
+     */
+    static List<String> earlyTestLayerCommand(Path directory, String install, String... jvmOptions)
+            throws IOException {
+        Map<String, String> sources = new java.util.HashMap<>(Map.of("early/Main.java", """
+                package early;
+                public final class Main {
+                    public static void main(String[] args) { System.out.println("early=" + System.getProperty("early")); }
+                }
+                """));
+        if (install != null) {
+            sources.put("io/vidocq/runtime/junit/EarlyTestLayer.java", """
+                    package io.vidocq.runtime.junit;
+                    public final class EarlyTestLayer {
+                        public static void install() { %s }
+                    }
+                    """.formatted(install));
+        }
+        Path classes = directory.resolve("classes");
+        compile(write(directory.resolve("src"), sources), "-d", classes.toString());
+        return command(jvmOptions, "-cp", classes.toString(), "early.Main");
+    }
+
     Result run(List<String> command) throws IOException, InterruptedException {
         Path out = logs.resolve(++launches + ".out");
         Path err = logs.resolve(launches + ".err");

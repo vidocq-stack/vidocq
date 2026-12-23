@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -164,6 +165,50 @@ class InProcessApplicationsTest {
 
             assertTrue(failure.getMessage().contains("an application layer of another launcher session"),
                     failure.getMessage());
+        }
+    }
+
+    @Test
+    void aClassOfTheParentNamesTheRunnerThatResolvedItTooEarly() {
+        InProcessApplications.open(context);
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> InProcessApplications.ensure(io.vidocq.runtime.outsidefixture.Outside.class));
+
+        assertTrue(failure.getMessage().contains("Rerun Failed Tests"), failure.getMessage());
+        assertTrue(failure.getMessage().contains(EarlyTestLayer.class.getName()), failure.getMessage());
+    }
+
+    @Test
+    void anEarlyLayerDuringASessionChangesNothing() {
+        InProcessApplications.open(context);
+
+        assertNull(InProcessApplications.installEarly(context));
+        assertSame(context, Thread.currentThread().getContextClassLoader());
+    }
+
+    @Test
+    void anEarlyLayerIsInstalledOnce() {
+        InProcessApplications.close();
+        TestLayerFacade early = InProcessApplications.installEarly(context);
+
+        assertNull(InProcessApplications.installEarly(early));
+        assertSame(early, Thread.currentThread().getContextClassLoader());
+        assertSame(early, InProcessApplications.open(early));
+    }
+
+    @Test
+    void aSessionOnAnotherLoaderStillEndsTheEarlyLayer() throws IOException {
+        InProcessApplications.close();
+        TestLayerFacade early = InProcessApplications.installEarly(context);
+
+        try (URLClassLoader other = new URLClassLoader(new URL[0], context)) {
+            Thread.currentThread().setContextClassLoader(other);
+            TestLayerFacade session = InProcessApplications.open(other);
+
+            assertNotSame(early, session);
+            assertSame(other, session.getParent());
+            assertSame(other, Thread.currentThread().getContextClassLoader());
         }
     }
 

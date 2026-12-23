@@ -5,6 +5,41 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261223-50 — IntelliJ's Rerun Failed Tests runs a `@VidocqTest` class outside its application layer
+
+- **Date**: 2026-12-23
+- **Status**: FIXED in `vidocq-runtime-junit` with the IDE's help (`fix/junit-early-test-layer-hook`): a test agent
+  calls `io.vidocq.runtime.junit.EarlyTestLayer.install()` from its `premain`. `vidocq-runtime-test-agent` does it,
+  and so does the test agent of the Vidocq IntelliJ plugin (`VidocqCodeUniverse_VCU/ide_plugins`); without an agent,
+  the failure now says what happened and what to do. The cause is in IntelliJ IDEA, reported to JetBrains.
+- **Module**: `vidocq-runtime-junit` (`InProcessApplications`, `VidocqTestSessionListener`, the new
+  `EarlyTestLayer`), `vidocq-runtime-test-agent`
+- **Symptom**: IntelliJ IDEA 2026.3, JUnit 6.0.3: *Run* on a class, a method or a package of `@VidocqTest` tests
+  passes, *Rerun Failed Tests* fails every rerun method with `IllegalStateException: com.example.demo.GreetingTest
+  was loaded by jdk.internal.loader.ClassLoaders$AppClassLoader@…, outside the application layer: the runner gave
+  JUnit the class instead of its name`. Same failure on the junit runtime before and after Vidocq/vidocq#1309.
+- **Minimal reproduction**: `RerunFailedTest` of `vidocq-runtime-it-inprocess-test`: `RerunFailedRunner` does what
+  IntelliJ does, in a JVM of its own. For each `Class#method(parameter types)` it makes a `selectMethod` and checks
+  the method (`MethodSelector.getParameterTypes()`), then executes the request on `LauncherFactory.create()`. Without
+  the hook: `found=2 succeeded=0 failed=2`, the message above.
+- **Cause**: IntelliJ builds the request before any launcher session. `JUnit5TestRunnerHelper.buildRequest` makes a
+  `selectMethod("Class#method(...)")` of each line of the tests file, then `hasBrokenSelector` calls
+  `JUnit6TestRunnerHelper.loadMethodByReflection`, which calls `selector.getParameterTypes()`. In
+  junit-platform-engine 6.0.3 that loads the class lazily, `ReflectionSupport.tryToLoadClass(className)`, through the
+  context class loader of that moment, the application class loader, and the selector keeps that `Class`: Jupiter
+  resolves the selector to it, and `InProcessApplications.ensure` finds no layer for it. IntelliJ's JUnit 5 helper
+  checks with `getMethodParameterTypes()`, a string, and loads nothing. A line without parameter types for a method
+  that has some is "broken" for IntelliJ, which then selects the class by name: that rerun works. With JUnit 6,
+  `LauncherFactory.create()` returns a launcher that opens a session per request, so the session and discovery
+  listeners of this jar run inside `execute` only, too late; only a Java agent's `premain` runs before the request.
+- **Fix**: `EarlyTestLayer.install()` makes a façade over the context class loader the context class loader at once,
+  discovering, so the class comes from its layer. The first session takes that façade (`InProcessApplications.open`):
+  its parent becomes the context class loader again and is the session's, so after the discovery a plain test sees
+  that parent, one copy of the application, as #1309 guarantees.
+- **Left**: the *Rerun Failed Tests* launch does not get the Maven layout of the Vidocq IntelliJ plugin (its run
+  profile is not the JUnit configuration it wraps), so an `@VidocqIntegrationTest` class in a package IntelliJ does
+  not open fails with `InaccessibleObjectException`: a gap of the plugin, outside this repository.
+
 ## BUG-20261223-42 — The module-path dev launch reaches Cassini's and Vauban's reflective tiers
 
 - **Date**: 2026-12-23

@@ -21,6 +21,7 @@ package io.vidocq.runtime.test.agent;
 
 import java.io.File;
 import java.lang.instrument.Instrumentation;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.module.ModuleDescriptor;
 import java.lang.module.ModuleFinder;
 import java.lang.module.ModuleReference;
@@ -63,6 +64,10 @@ import java.util.stream.Collectors;
  * launch exports or opens to a friend that is on it: what that friend had under Maven, where both were on the
  * class path. A friend that is nowhere in the launch changes nothing.
  *
+ * <p>When the launch holds {@code vidocq-runtime-junit}, the agent also installs its early test layer, before the
+ * main class: IntelliJ IDEA's <em>Rerun Failed Tests</em> loads the test classes before JUnit's launcher session
+ * opens, and a {@code @VidocqTest} class must still come from its application layer (BUG-20261223-50).
+ *
  * <p>Loaded with {@code -javaagent:<jar>}. The option {@code verbose} ({@code -javaagent:<jar>=verbose}) prints
  * what was changed on the standard error stream.
  */
@@ -93,6 +98,33 @@ public final class PatchedModuleAgent {
             }
         } catch (Throwable e) { // NOSONAR a launch must never fail because of this agent
             report("test launch agent: stopped, " + e);
+        }
+        installEarlyTestLayer("verbose".equals(options));
+    }
+
+    /**
+     * Installs the early test layer of {@code vidocq-runtime-junit} when the launch holds it: a runner that loads the
+     * test classes before JUnit's launcher session opens, as IntelliJ IDEA's <em>Rerun Failed Tests</em> does on
+     * JUnit 6, then gets a {@code @VidocqTest} class from its application layer (BUG-20261223-50). The agent knows the
+     * hook by its name alone, {@code io.vidocq.runtime.junit.EarlyTestLayer.install()}: a launch without that jar, or
+     * with a version that has no hook, is left as it is.
+     */
+    private static void installEarlyTestLayer(boolean verbose) {
+        Class<?> hook;
+        try {
+            hook = Class.forName("io.vidocq.runtime.junit.EarlyTestLayer", false, ClassLoader.getSystemClassLoader());
+        } catch (ClassNotFoundException e) { // NOSONAR no vidocq-runtime-junit, or one without the hook: nothing to do
+            return;
+        }
+        try {
+            hook.getMethod("install").invoke(null);
+            if (verbose) {
+                report("installed the early test layer of vidocq-runtime-junit");
+            }
+        } catch (InvocationTargetException e) {
+            report("test launch agent: the early test layer of vidocq-runtime-junit is not installed, " + e.getCause());
+        } catch (Throwable e) { // NOSONAR a launch must never fail because of this agent
+            report("test launch agent: the early test layer of vidocq-runtime-junit is not installed, " + e);
         }
     }
 

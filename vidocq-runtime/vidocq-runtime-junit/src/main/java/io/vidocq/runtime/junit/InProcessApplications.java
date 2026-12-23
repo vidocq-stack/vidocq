@@ -47,10 +47,10 @@ final class InProcessApplications {
     private static TestLayerFacade facade;
     /** The façade of the last session that closed, with its layers: the next session over the same parent takes it. */
     private static TestLayerFacade retained;
+    /** The façade {@link EarlyTestLayer} installed before the first session, until that session takes it. */
+    private static TestLayerFacade early;
     private static Running running;
     private static final Map<TestConfiguration, RuntimeException> FAILED_STARTS = new HashMap<>();
-
-    private static final System.Logger LOG = System.getLogger(InProcessApplications.class.getName());
 
     private InProcessApplications() {
     }
@@ -65,9 +65,14 @@ final class InProcessApplications {
      * the same parent. A runner may execute in a session the test classes it discovered in an earlier one: Eclipse's
      * calls {@code discover} then {@code execute} on a launcher of {@code LauncherFactory.create()}, which opens a
      * session for each call, so a class comes from the layer of the discovery's session (BUG-20261222-22).
+     *
+     * <p>{@code context} is the context class loader the session opens with. When it is the façade of
+     * {@link EarlyTestLayer}, the session takes that façade, its parent becomes the context class loader again, and
+     * that parent is the session's (BUG-20261223-50).</p>
      */
-    static TestLayerFacade open(ClassLoader parent) {
+    static TestLayerFacade open(ClassLoader context) {
         synchronized (LOCK) {
+            ClassLoader parent = early == null ? context : takeEarly(context);
             if (retained != null && Objects.equals(retained.getParent(), parent)) {
                 facade = retained;
             } else {
@@ -79,6 +84,48 @@ final class InProcessApplications {
             retained = null;
             return facade;
         }
+    }
+
+    /**
+     * Makes a façade over {@code parent} the context class loader of the calling thread before any launcher session
+     * opens, discovering from now on: a runner that loads a {@code @VidocqTest} class through the context class loader
+     * before the session, as IntelliJ IDEA's <em>Rerun Failed Tests</em> does, gets the class of its layer
+     * (BUG-20261223-50). The first session takes the façade and ends that discovery ({@link #open}). Nothing happens
+     * during a session, or when a façade is installed already.
+     *
+     * @return the façade installed, or {@code null} when nothing was
+     */
+    static TestLayerFacade installEarly(ClassLoader parent) {
+        synchronized (LOCK) {
+            if (facade != null || early != null) {
+                return null;
+            }
+            early = new TestLayerFacade(parent);
+            early.discoveryStarted();
+            Thread.currentThread().setContextClassLoader(early);
+            return early;
+        }
+    }
+
+    /**
+     * The first session takes the early façade: its discovery ends, and the session's own discoveries take over. The
+     * classes it gave out belong to its layers, which the session keeps when it opens over the same parent.
+     *
+     * @return the parent of the session: the one of the early façade when that façade is {@code context}
+     */
+    private static ClassLoader takeEarly(ClassLoader context) {
+        TestLayerFacade taken = early;
+        early = null;
+        taken.discoveryFinished();
+        if (retained != null && retained != taken) {
+            retained.close();
+        }
+        retained = taken;
+        if (context != taken) {
+            return context;
+        }
+        Thread.currentThread().setContextClassLoader(taken.getParent());
+        return taken.getParent();
     }
 
     /**
@@ -161,8 +208,10 @@ final class InProcessApplications {
                 stopRunning();
             } catch (RuntimeException e) {
                 // the previous application's stop failure is its own, not the next class's
-                LOG.log(System.Logger.Level.WARNING, "The application of the previous configuration failed to stop: "
-                        + e, e);
+                // a logger asked for here, not in a static field: EarlyTestLayer loads this class in an agent's
+                // premain, before the application configures java.util.logging
+                System.getLogger(InProcessApplications.class.getName()).log(System.Logger.Level.WARNING,
+                        "The application of the previous configuration failed to stop: " + e, e);
             }
             running = start(wanted, facade.layerOf(wanted).orElseThrow(), facade.directoryOf(wanted));
             return running;
@@ -188,8 +237,10 @@ final class InProcessApplications {
                     + " Run the class in a session of its own, or use @VidocqIntegrationTest.");
         }
         return new IllegalStateException(name + " was loaded by " + testClass.getClassLoader()
-                + ", outside the application layer: the runner gave JUnit the class instead of its name. Run it"
-                + " from Maven Surefire, IntelliJ IDEA or Eclipse, or use @VidocqIntegrationTest.");
+                + ", outside the application layer: the runner loaded the class before JUnit's discovery, or gave"
+                + " JUnit the class instead of its name. IntelliJ IDEA's Rerun Failed Tests does so on JUnit 6"
+                + " (BUG-20261223-50): run the class or its package instead, use a Vidocq IntelliJ plugin whose test"
+                + " agent calls " + EarlyTestLayer.class.getName() + ".install(), or use @VidocqIntegrationTest.");
     }
 
     /** Whether {@code testClass} comes from {@code loader} or one of its parents. */
