@@ -25,6 +25,7 @@ import io.vidocq.vauban.indexer.model.MethodInfo;
 import io.vidocq.vauban.indexer.model.TypeInfo;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.TreeMap;
@@ -309,13 +310,32 @@ public final class ComponentCollector {
      *       (as scanned).</li>
      * </ul>
      *
-     * <p>Empty packages (no component, field, or method) are omitted.
+     * <p>Every package that holds one of {@code beans} gets a provider, even when it has no component, field or method
+     * to write: a bean whose constructor is private cannot be created in source, and the container builds it through
+     * the lookup its package's provider grants, so a package without a provider would need an {@code opens}
+     * (vauban#694). A package none of the beans is in has none.
      *
      * @param beans       eligible managed classes to process
      * @param warningsOut mutable list to accumulate diagnostic messages (never {@code null})
-     * @return one {@link PackageProvider} per non-empty package, sorted by package name
+     * @return one {@link PackageProvider} per package of {@code beans}, sorted by package name
      */
     public static List<PackageProvider> collect(List<ProvidedClass> beans, List<String> warningsOut) {
+        return collect(beans, List.of(), warningsOut);
+    }
+
+    /**
+     * As {@link #collect(List, List)}, with a provider that has nothing to write for each package of
+     * {@code grantOnlyPackages} that {@code beans} do not reach: those of the managed beans a caller cannot list among
+     * {@code beans} (a nested class, a name with a {@code $}) but whose package needs a provider all the same.
+     *
+     * @param beans             eligible managed classes to process
+     * @param grantOnlyPackages packages that hold a managed bean not among {@code beans}
+     * @param warningsOut       mutable list to accumulate diagnostic messages (never {@code null})
+     * @return one {@link PackageProvider} per package of {@code beans} and of {@code grantOnlyPackages}, sorted by
+     *         package name
+     */
+    public static List<PackageProvider> collect(List<ProvidedClass> beans, Collection<String> grantOnlyPackages,
+            List<String> warningsOut) {
         // Per-package accumulators.  TreeMap keeps packages in sorted order.
         record Bundle(
                 List<Component> components,
@@ -350,10 +370,12 @@ public final class ComponentCollector {
             bundle.methods().addAll(collectMethods(provided.classInfo(), provided.sourceFqn(), warningsOut));
         }
 
+        for (var pkg : grantOnlyPackages) {
+            byPackage.computeIfAbsent(pkg, k -> new Bundle(List.of(), List.of(), List.of()));
+        }
         var result = new ArrayList<PackageProvider>();
         for (var entry : byPackage.entrySet()) {
             var b = entry.getValue();
-            if (b.components().isEmpty() && b.fields().isEmpty() && b.methods().isEmpty()) continue;
             result.add(new PackageProvider(entry.getKey(), b.components(), b.fields(), b.methods()));
         }
         return result;

@@ -143,14 +143,17 @@ class GeneratorInputScanningTest {
     }
 
     @Test
-    void aProjectWithOnlyANestedBeanGetsNoProvider() throws IOException {
+    void aProjectWithOnlyANestedBeanGetsAProviderThatListsNothing() throws IOException {
         var classes = tmp.resolve("classes");
         writeClass(classes, "com.app.Outer$Inner", beanClass("com.app.Outer$Inner", DEPENDENT));
 
         var result = generate(List.of(), classes);
 
         assertEquals(List.of("com.app.Outer$Inner"), result.discoveredBeanClasses());
-        assertFalse(Files.exists(tmp.resolve("output").resolve(PROVIDER_SERVICE)));
+        // Nothing to write for a nested class, and its package still needs the provider that grants its lookup (vauban#694).
+        assertEquals("com.app._VaubanComponents",
+                Files.readString(tmp.resolve("output").resolve(PROVIDER_SERVICE), StandardCharsets.UTF_8).strip());
+        assertFalse(names(tmp.resolve("output/com/app/_VaubanComponents.class")).contains("com.app.Outer$Inner"));
     }
 
     @Test

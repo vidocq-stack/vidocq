@@ -5,6 +5,40 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261223-23 — A bean with a private constructor, alone in its package, fails at first use on the module path
+
+- **Date**: 2026-12-23
+- **Status**: FIXED on `fix/vauban-grant-only-provider-per-bean-package` (the processor and `vauban:generate`)
+- **Module**: `vauban-indexer` (`ComponentCollector.collect`), `vauban-processor` (`ComponentProviderArtefacts`),
+  `vauban-maven-plugin` (`VaubanGenerator`)
+- **Symptom**: a managed bean whose constructor is private (the implicit constructor of a private nested class, a
+  private no-arg constructor, a private `@Inject` constructor, a private canonical constructor of a record) works on the
+  module path with no `opens` when another bean of its package has something the provider can write, and fails when it
+  is the only bean of its package: at first use, not at boot, with `ContainerOperationException: Cannot reflectively
+  access <class> on the module path ... or open the package`. The message never mentions a constructor, and adding any
+  other bean to the package, a field injection or a method the provider reaches makes the failure go away.
+- **Minimal repro**: `PrivateConstructorModulePathTest` in `vauban-module-it` (four packages, each holding nothing but
+  beans with a private constructor, neither exported nor opened); `GrantOnlyProviderTest` (processor) and
+  `GrantOnlyProviderGenerationTest` (Maven plugin) for the providers. Before the fix, the four module-path tests failed,
+  and the build wrote no `_VaubanComponents` for those packages.
+- **Cause**: the container builds a private-constructor bean through the lookup the generated provider of its package
+  grants (`ModuleLookups`, `grantModuleLookup`): the provider cannot write `new X()` for a private constructor, but it can
+  hand the container a full-privilege lookup taken in itself. `ComponentCollector.collect` dropped a package with no
+  component, field or method ("empty packages are omitted"), so a package whose beans all have private constructors had
+  no provider, hence no lookup, and the container fell back to `privateLookupIn` through an `opens` the application
+  does not declare. The processor already wrote a grant-only provider for a package that holds an annotation type, a
+  producer proxy or the proxy of a synthetic bean; not for a package that holds a bean.
+- **Fix**: `collect` keeps every package that holds a managed bean. `vauban:generate` also writes a provider for the
+  package of a bean it does not list in a provider (a nested class, a name with a `$`), for its own classes and for a
+  dependency's. The providers of packages that already had one are unchanged. A module that declares its providers in
+  `module-info.java` by hand lists the new ones, as the processor's note says; the Vidocq runtime turns the services file
+  into `provides` itself.
+- **Not covered**: the build still says nothing when a bean is built by reflection through its constructor (the dev
+  console and `codegenCoverage()` do), and the DEBUG line of `VaubanContainerBuilder.traceReflectiveFallback` still says
+  the package must be open.
+
+---
+
 ## BUG-20261223-06 — An interceptor binding a build compatible extension adds is woven at start: `RUNTIME CODE GENERATION FALLBACK` in the packaged application
 
 - **Date**: 2026-12-23

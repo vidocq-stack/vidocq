@@ -522,7 +522,8 @@ public final class VaubanGenerator {
             reportPlacedTypes(config.outputDir(), placedTypes, warnings);
         }
 
-        var packages = ComponentCollector.collect(provided, warnings);
+        var unlistedBeanPackages = packagesOfUnlistedBeans(beans, fqn -> classFileExists(projectDir, fqn));
+        var packages = ComponentCollector.collect(provided, unlistedBeanPackages, warnings);
         if (packages.isEmpty() && producerProxiesByPackage.isEmpty()) return;
 
         var providerFqns = writeProviders(config.outputDir(), packages, clientProxyFqns, producerProxiesByPackage,
@@ -551,6 +552,24 @@ public final class VaubanGenerator {
             return Optional.empty();
         }
         return index.getClassByName(DotName.of(fqn));
+    }
+
+    /**
+     * The packages of the managed beans of the module being processed ({@code ofTheModule} tells which classes are)
+     * that the providers do not list: a nested class, or a name with a {@code $}. Such a bean keeps the reflective
+     * fallback for its constructor, and the container builds it through the lookup the provider of its package grants,
+     * so that package needs a provider all the same (vauban#694).
+     */
+    private static Set<String> packagesOfUnlistedBeans(List<BeanDescriptor> beans,
+            java.util.function.Predicate<String> ofTheModule) {
+        var packages = new TreeSet<String>();
+        for (var bean : beans) {
+            var fqn = bean.beanClass().value();
+            if (bean.kind() == BeanKind.MANAGED && fqn.contains("$") && ofTheModule.test(fqn)) {
+                packages.add(packageOf(fqn));
+            }
+        }
+        return packages;
     }
 
     /**
@@ -733,7 +752,8 @@ public final class VaubanGenerator {
             }
         }
         var providerFqns = new ArrayList<String>();
-        for (var pkg : ComponentCollector.collect(provided, warnings)) {
+        var unlistedBeanPackages = packagesOfUnlistedBeans(beans, dependencyClasses::contains);
+        for (var pkg : ComponentCollector.collect(provided, unlistedBeanPackages, warnings)) {
             var pkgProxies = clientProxyFqns.stream()
                     .filter(p -> packageOf(p).equals(pkg.packageName()))
                     .sorted()

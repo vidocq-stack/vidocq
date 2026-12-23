@@ -51,5 +51,11 @@ module io.vidocq.vauban.moduleit {
     provides io.vidocq.vauban.api.VaubanComponentProvider
             with io.vidocq.vauban.moduleit._VaubanComponents,
                  // io.vidocq.vauban.moduleit.internal is neither exported nor opened.
-                 io.vidocq.vauban.moduleit.internal._VaubanComponents;
+                 io.vidocq.vauban.moduleit.internal._VaubanComponents,
+                 // Packages that hold nothing but beans with a private constructor: neither exported nor opened, and
+                 // the container builds them through the lookup their provider grants (vauban#694).
+                 io.vidocq.vauban.moduleit.privatector.alone._VaubanComponents,
+                 io.vidocq.vauban.moduleit.privatector.injected._VaubanComponents,
+                 io.vidocq.vauban.moduleit.privatector.nested._VaubanComponents,
+                 io.vidocq.vauban.moduleit.privatector.record._VaubanComponents;
 }

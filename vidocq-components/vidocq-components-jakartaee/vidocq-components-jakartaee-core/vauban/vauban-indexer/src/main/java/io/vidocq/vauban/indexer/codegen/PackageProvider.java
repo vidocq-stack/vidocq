@@ -23,7 +23,8 @@ import java.util.List;
 
 /**
  * The complete descriptor for a single {@code <pkg>/_VaubanComponents} provider: one record
- * per package that contains at least one component, field injection, or method invocation.
+ * per package that holds at least one managed bean. A package whose beans give the provider nothing to write in source,
+ * because every constructor is private, still has one: it grants the lookup the container builds them with.
  *
  * <p>Both the APT path and the Maven-plugin path produce one {@code PackageProvider} per package
  * and then hand it to their respective emitters (source generator vs. Class-File API generator).
