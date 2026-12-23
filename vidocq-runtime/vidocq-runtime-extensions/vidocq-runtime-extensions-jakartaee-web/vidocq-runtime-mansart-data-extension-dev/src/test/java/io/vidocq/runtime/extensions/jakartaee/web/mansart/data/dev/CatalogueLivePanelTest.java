@@ -29,7 +29,6 @@ import io.vidocq.runtime.extensions.jakartaee.web.mansart.data.live.MansartDataC
 import io.vidocq.runtime.extensions.jakartaee.web.mansart.data.live.MansartDataCatalogue.Repository;
 import io.vidocq.runtime.extensions.jakartaee.web.mansart.data.live.MansartDataLive;
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.devconsole.PanelAction;
 import io.vidocq.runtime.spi.devconsole.PanelLanguage;
@@ -294,11 +293,6 @@ class CatalogueLivePanelTest {
 
     /** What {@code start} reads: the bean manager only. */
     private record FakeContext(BeanManager beanManager) implements ExtensionContext {
-
-        @Override
-        public VidocqConfiguration configuration() {
-            throw new UnsupportedOperationException("start reads the bean manager only");
-        }
 
         @Override
         public VidocqConfig config() {

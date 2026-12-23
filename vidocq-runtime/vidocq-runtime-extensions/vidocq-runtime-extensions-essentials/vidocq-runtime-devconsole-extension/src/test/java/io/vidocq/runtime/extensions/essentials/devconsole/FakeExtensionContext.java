@@ -21,7 +21,6 @@ package io.vidocq.runtime.extensions.essentials.devconsole;
 
 import jakarta.enterprise.inject.spi.BeanManager;
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.report.LaunchMode;
 import io.vidocq.runtime.spi.report.StartupReportView;
@@ -64,11 +63,6 @@ final class FakeExtensionContext implements ExtensionContext {
     @Override
     public BeanManager beanManager() {
         return null;
-    }
-
-    @Override
-    public VidocqConfiguration configuration() {
-        return config::getValue;
     }
 
     @Override

@@ -21,7 +21,6 @@ package io.vidocq.runtime.extensions.jakartaee.web.mansart.data;
 
 import jakarta.enterprise.inject.spi.BeanManager;
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.config.ConfigSource;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.vauban.core.container.VaubanContainer;
@@ -233,11 +232,6 @@ class DataStoreCheckTest {
         @Override
         public BeanManager beanManager() {
             return container.getBeanManager();
-        }
-
-        @Override
-        public VidocqConfiguration configuration() {
-            return config::getValue;
         }
     }
 

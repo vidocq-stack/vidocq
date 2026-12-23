@@ -21,7 +21,6 @@ package io.vidocq.runtime.extensions.microprofile.knock.dev;
 
 import jakarta.enterprise.inject.spi.BeanManager;
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.vauban.core.container.VaubanContainer;
 
@@ -36,11 +35,6 @@ record FakeExtensionContext(VaubanContainer container) implements ExtensionConte
     @Override
     public BeanManager beanManager() {
         return container.getBeanManager();
-    }
-
-    @Override
-    public VidocqConfiguration configuration() {
-        throw new UnsupportedOperationException("onStart reads the bean manager only");
     }
 
     @Override
