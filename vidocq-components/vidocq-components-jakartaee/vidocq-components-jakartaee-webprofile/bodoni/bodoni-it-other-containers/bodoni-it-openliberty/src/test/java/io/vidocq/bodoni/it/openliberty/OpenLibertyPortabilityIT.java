@@ -27,7 +27,6 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -112,13 +111,13 @@ class OpenLibertyPortabilityIT {
         assertFalse(response.body().contains("Illegal \"c:when\""), response.body());
     }
 
-    /** The servlet source Liberty keeps for a page (server.xml: keepGenerated), found under the workarea. */
+    /**
+     * The servlet source Liberty keeps for a page (server.xml: keepGenerated), found under the workarea of
+     * the running server, which removes its temporary files meanwhile (BOD-012).
+     */
     private static String generatedSource(String jspName) throws IOException {
         Path workarea = Path.of(System.getProperty("bodoni.it.workarea"));
-        List<Path> found;
-        try (Stream<Path> files = Files.walk(workarea)) {
-            found = files.filter(f -> f.getFileName().toString().equals("_" + jspName + ".java")).toList();
-        }
+        List<Path> found = WorkareaSearch.find(workarea, "_" + jspName + ".java");
         assertEquals(1, found.size(),
                 "expected exactly one _" + jspName + ".java under " + workarea + ", found " + found);
         return Files.readString(found.get(0));

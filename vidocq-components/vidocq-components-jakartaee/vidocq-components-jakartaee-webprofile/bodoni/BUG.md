@@ -3,6 +3,24 @@
 Reproducible bugs (internal issue, regression, incorrect behavior not yet fixed).
 Entry format: `short id · date · symptom · minimal repro · cause hypothesis · status`.
 
+## BOD-012 · 2026-12-23 · The Open Liberty IT fails when Liberty removes a temporary file of its workarea during the search
+
+- Symptom: `OpenLibertyPortabilityIT#fnFunctionsAreBodoni` fails now and then with
+  `UncheckedIOException: NoSuchFileException …/workarea/org.eclipse.osgi/framework.info5.tmp`, before it reads the
+  generated servlet source of `fn.jsp`. The page itself answered as expected. Present since the test was written
+  (October).
+- Minimal repro: not deterministic. Seen in CI on Vidocq/vidocq#1278 (run 10331, job 3, 2026-12-23T00:48Z); the
+  failure path is `WorkareaSearchTest#aFileRemovedDuringTheWalkIsSkipped`, which hands the search visitor the
+  `NoSuchFileException` Liberty's rename causes.
+- Cause: `generatedSource` looked for `_fn.java` with `Files.walk` over the whole workarea of the running server.
+  Liberty creates and renames OSGi temporary files there meanwhile (`framework.info<N>.tmp`); `Files.walk` lists a
+  directory, then reads the attributes of each entry, and an entry renamed in between ends the stream with an
+  `UncheckedIOException`.
+- Status: fixed 2026-12-23 (branch `fix/bodoni-liberty-it-workarea-walk`): the search moved to the test-side
+  `WorkareaSearch`, a `Files.walkFileTree` whose visitor skips a file or directory that vanished during the walk
+  (`NoSuchFileException`) and still fails on any other `IOException`; `generatedSource` keeps its "exactly one"
+  assertion. `WorkareaSearchTest` (five tests, surefire, no Liberty) covers both failure paths and a real tree.
+
 ## BUG-20261214-06 · 2026-12-14 · The `fmt:` actions take every `Accept-Language` locale of a request
 
 - Symptom: a client could list hundreds of distinct locales in one `Accept-Language` header (`xqa, xqb, …`,
