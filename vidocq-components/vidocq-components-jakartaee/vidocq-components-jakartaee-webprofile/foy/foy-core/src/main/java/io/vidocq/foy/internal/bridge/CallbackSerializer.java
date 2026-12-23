@@ -240,7 +240,7 @@ final class CallbackSerializer {
         try (var _ = ContextLoaderScope.enter(loader)) {
             code.run();
             return null;
-        } catch (Throwable t) {
+        } catch (Throwable t) { // NOSONAR java:S1181 - deliberate: the boundary of the application's callback, see above
             return t;
         }
     }

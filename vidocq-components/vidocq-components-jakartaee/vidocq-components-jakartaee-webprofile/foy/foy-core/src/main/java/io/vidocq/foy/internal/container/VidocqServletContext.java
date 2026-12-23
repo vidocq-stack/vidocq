@@ -815,8 +815,9 @@ public final class VidocqServletContext implements ServletContext {
     public void setResourceProvider(ResourceProvider provider) { this.resourceProvider = provider; }
 
     @Override public Set<String> getResourcePaths(String path) {
-        if (path == null || !path.startsWith("/")) return null;
-        if (resourceProvider == null) return null;
+        // Servlet 6.1 ServletContext.getResourcePaths: null when no resource path starts with the given one.
+        if (path == null || !path.startsWith("/")) return null; // NOSONAR java:S1168 - the specification returns null
+        if (resourceProvider == null) return null; // NOSONAR java:S1168 - the specification returns null
         Set<String> out = resourceProvider.listPaths(path);
         return (out == null || out.isEmpty()) ? null : out;
     }

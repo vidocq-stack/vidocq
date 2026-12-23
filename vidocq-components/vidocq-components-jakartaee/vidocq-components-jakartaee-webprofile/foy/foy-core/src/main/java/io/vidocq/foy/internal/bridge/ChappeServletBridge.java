@@ -298,7 +298,7 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         try {
             response = CurrentRequest.callWhere(() -> requests.isEmpty() ? null : requests.getLast(),
                     () -> handle(request, requests, res));
-        } catch (Throwable t) {
+        } catch (Throwable t) { // NOSONAR java:S1181 - deliberate: the boundary of the application code, see below
             // The boundary of the application code on this thread: whatever it throws, an Error
             // included, still settles the head chappe's thread is parked on.
             failure = t;

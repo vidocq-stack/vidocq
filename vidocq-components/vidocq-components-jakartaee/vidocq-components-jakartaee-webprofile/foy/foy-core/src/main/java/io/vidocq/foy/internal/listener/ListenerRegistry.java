@@ -259,7 +259,7 @@ public final class ListenerRegistry {
                 l.contextDestroyed(evt);
             } catch (VirtualMachineError e) {
                 throw e;
-            } catch (RuntimeException | Error e) {
+            } catch (RuntimeException | Error e) { // NOSONAR java:S1181 - deliberate: the boundary of the listener, the others are still told
                 System.getLogger(ListenerRegistry.class.getName()).log(System.Logger.Level.WARNING,
                         "contextDestroyed failed for listener " + l.getClass().getName(), e);
             }

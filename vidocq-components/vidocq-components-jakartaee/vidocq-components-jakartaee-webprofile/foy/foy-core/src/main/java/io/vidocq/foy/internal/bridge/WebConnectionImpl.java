@@ -132,7 +132,7 @@ final class WebConnectionImpl implements WebConnection {
         callbacks.hold();
         try (var _ = ContextLoaderScope.enter(applicationLoader)) {
             handler.init(this);
-        } catch (Throwable t) {
+        } catch (Throwable t) { // NOSONAR java:S1181 - deliberate: the boundary of the application's init
             // The boundary of the application's init on chappe's connection thread: whatever it
             // throws, an Error included, closes the connection and leaves the thread to chappe.
             LOG.log(System.Logger.Level.WARNING, "HttpUpgradeHandler.init failed; connection closed", t);
@@ -185,7 +185,7 @@ final class WebConnectionImpl implements WebConnection {
     private void destroy() {
         try (var _ = ContextLoaderScope.enter(applicationLoader)) {
             handler.destroy();
-        } catch (Throwable t) {
+        } catch (Throwable t) { // NOSONAR java:S1181 - deliberate: the boundary of the application's destroy
             // The boundary of the application's destroy, which may run on the undeploy hook: whatever
             // it throws, an Error included, must not stop the close of the other connections.
             LOG.log(System.Logger.Level.WARNING, "HttpUpgradeHandler.destroy failed", t);

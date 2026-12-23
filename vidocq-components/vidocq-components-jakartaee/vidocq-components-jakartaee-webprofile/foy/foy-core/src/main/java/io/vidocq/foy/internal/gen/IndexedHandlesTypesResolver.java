@@ -150,7 +150,7 @@ public final class IndexedHandlesTypesResolver implements HandlesTypesResolver {
     public Set<Class<?>> resolve(ServletContainerInitializer sci) {
         List<String> handled = registry.lookup(sci.getClass()).descriptor().handlesTypes();
         if (handled.isEmpty()) {
-            return null;
+            return null; // NOSONAR java:S1168 - HandlesTypesResolver: null means no @HandlesTypes, Servlet 6.1 section 8.2.4 passes null to onStartup
         }
         Set<String> handledSet = Set.copyOf(handled);
         Set<Class<?>> result = new HashSet<>();

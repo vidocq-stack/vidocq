@@ -233,13 +233,13 @@ public final class ClassPathResourceProvider implements ResourceProvider {
     }
 
     @Override public Set<String> listPaths(String path) {
-        if (!safe(path)) return null;
+        if (!safe(path)) return null; // NOSONAR java:S1168 - null means "nothing to list", as Servlet 6.1 getResourcePaths does
         String dir = path.endsWith("/") ? path : path + "/";
         Set<String> out = new TreeSet<>();
         for (Loc loc : locate(dir.substring(1))) {
             if (loc.isDirectory()) for (String child : loc.children()) out.add(dir + child);
         }
-        return out.isEmpty() ? null : new LinkedHashSet<>(out);
+        return out.isEmpty() ? null : new LinkedHashSet<>(out); // NOSONAR java:S1168 - null means "nothing to list", as Servlet 6.1 getResourcePaths does
     }
 
     /**
