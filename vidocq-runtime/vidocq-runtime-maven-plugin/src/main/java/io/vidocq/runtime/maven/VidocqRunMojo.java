@@ -78,7 +78,6 @@ import java.util.function.Function;
 @Mojo(name = "run",
         defaultPhase = LifecyclePhase.NONE,
         requiresDependencyResolution = ResolutionScope.RUNTIME,
-        requiresDirectInvocation = true,
         threadSafe = true)
 @Execute(phase = LifecyclePhase.PROCESS_CLASSES)
 public class VidocqRunMojo extends AbstractMojo {
@@ -420,7 +419,7 @@ public class VidocqRunMojo extends AbstractMojo {
             Thread.currentThread().interrupt();
             stop(running.getAndSet(null));
             getLog().info(PREFIX + "interrupted — the application was stopped.");
-            return;
+            return; // NOSONAR java:S3626 - not redundant: exitCode is unassigned on this path
         } finally {
             running.set(null);
             try {

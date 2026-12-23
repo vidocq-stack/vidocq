@@ -23,7 +23,6 @@ import io.vidocq.runtime.core.LayerSplit;
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
-import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -129,6 +128,7 @@ public class VidocqPackageMojo extends AbstractMojo {
     @Parameter(defaultValue = "${project.build.outputDirectory}", readonly = true)
     private File classesDir;
 
+    @SuppressWarnings("java:S6813") // Maven fills the fields of a mojo, its parameters too
     @javax.inject.Inject
     private MavenProjectHelper projectHelper;
 
@@ -138,7 +138,8 @@ public class VidocqPackageMojo extends AbstractMojo {
     @Parameter(defaultValue = "${project.remoteProjectRepositories}", readonly = true)
     private List<RemoteRepository> remoteRepos;
 
-    @Component
+    @SuppressWarnings("java:S6813") // Maven fills the fields of a mojo, its parameters too
+    @javax.inject.Inject
     private RepositorySystem repoSystem;
 
     @Override

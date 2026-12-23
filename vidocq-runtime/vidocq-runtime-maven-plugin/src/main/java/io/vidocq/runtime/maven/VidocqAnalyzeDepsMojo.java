@@ -22,7 +22,6 @@ package io.vidocq.runtime.maven;
 import io.vidocq.runtime.maven.depgen.DependencyCodegenCache;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
-import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.plugins.annotations.ResolutionScope;
@@ -67,7 +66,8 @@ public class VidocqAnalyzeDepsMojo extends AbstractMojo {
     @Parameter(defaultValue = "${project.remoteProjectRepositories}", readonly = true)
     private List<RemoteRepository> remoteRepos;
 
-    @Component
+    @SuppressWarnings("java:S6813") // Maven fills the fields of a mojo, its parameters too
+    @javax.inject.Inject
     private RepositorySystem repoSystem;
 
     @Override

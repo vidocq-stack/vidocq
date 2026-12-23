@@ -402,8 +402,8 @@ final class SourceWatcher implements AutoCloseable {
 
     /** Notes the watched files already under {@code dir}, of a main or a test directory. */
     private void noteSourcesIn(Path dir, Touched touched) throws IOException {
-        try (Stream<Path> files = Files.walk(dir)) {
-            if (files.anyMatch(file -> isWatchedExtension(file.getFileName().toString()))) {
+        try (Stream<Path> found = Files.walk(dir)) {
+            if (found.anyMatch(file -> isWatchedExtension(file.getFileName().toString()))) {
                 if (under(dir, testRoots)) {
                     touched.test = true;
                 } else {

@@ -180,7 +180,7 @@ final class AttributedProcessors implements AutoCloseable {
         public void init(ProcessingEnvironment env) {
             try {
                 delegate.init(new Env(env, new Recording(brick, env.getMessager(), env.getElementUtils())));
-            } catch (RuntimeException | Error e) {
+            } catch (RuntimeException | Error e) { // NOSONAR java:S1181 - notes whose processor failed, then rethrows
                 thrownBy = brick;
                 throw e;
             }
@@ -191,7 +191,7 @@ final class AttributedProcessors implements AutoCloseable {
         public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment round) {
             try {
                 return delegate.process(annotations, round);
-            } catch (RuntimeException | Error e) {
+            } catch (RuntimeException | Error e) { // NOSONAR java:S1181 - notes whose processor failed, then rethrows
                 thrownBy = brick;
                 throw e;
             }

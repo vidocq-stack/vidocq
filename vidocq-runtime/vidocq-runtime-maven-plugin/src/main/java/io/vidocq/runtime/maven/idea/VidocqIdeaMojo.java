@@ -101,7 +101,6 @@ import java.util.stream.Stream;
 @Mojo(name = "idea",
       aggregator = true,
       threadSafe = true,
-      requiresDirectInvocation = true,
       requiresDependencyResolution = ResolutionScope.NONE)
 public class VidocqIdeaMojo extends AbstractMojo {
 

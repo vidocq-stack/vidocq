@@ -128,7 +128,7 @@ public final class CodegenPathsParticipant extends AbstractMavenLifecyclePartici
                 }
             }
             return true;
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException e) { // NOSONAR java:S7467 - compiled for Java 17, no unnamed variable
             return false;
         }
     }
