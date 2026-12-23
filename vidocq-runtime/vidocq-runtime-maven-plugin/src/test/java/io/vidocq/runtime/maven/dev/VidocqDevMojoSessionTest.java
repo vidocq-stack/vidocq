@@ -314,7 +314,22 @@ class VidocqDevMojoSessionTest {
 
         assertFalse(session.isAlive(), "the session did not end on interrupt");
         assertNull(failure.get(), () -> "the session failed: " + failure.get());
+        awaitTheTestWorker();
         return log;
+    }
+
+    /**
+     * Waits for the worker of continuous testing, which the session closed but did not wait for (BUG-20261223-13): the
+     * interrupt that ends the session stays set on its thread, so closing the tests there returns at once. The worker
+     * still writes the result of the run it cancelled, into the {@code target} folder that JUnit deletes next.
+     */
+    private static void awaitTheTestWorker() throws InterruptedException {
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (ContinuousTesting.WORKER_NAME.equals(thread.getName())) {
+                thread.join(TimeUnit.SECONDS.toMillis(30));
+                assertFalse(thread.isAlive(), "the worker of continuous testing did not end");
+            }
+        }
     }
 
     /**

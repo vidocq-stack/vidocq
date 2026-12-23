@@ -149,6 +149,8 @@ final class ContinuousTesting implements TestControl, AutoCloseable {
     static final String STARTED = "continuous testing started: the tests run now, then after each change";
     /** What {@code rerun-failed} answers when the last result has no failure. */
     static final String NOTHING_TO_RERUN = "no failed test to rerun";
+    /** The name of the worker thread. */
+    static final String WORKER_NAME = "vidocq-tests";
     /** How long {@link #close} waits for the worker. */
     static final Duration CLOSE_WAIT = Duration.ofSeconds(15);
 
@@ -263,7 +265,7 @@ final class ContinuousTesting implements TestControl, AutoCloseable {
     void start() {
         synchronized (lock) {
             if (worker == null && !closed) {
-                worker = Thread.ofPlatform().name("vidocq-tests").daemon(true).start(this::work);
+                worker = Thread.ofPlatform().name(WORKER_NAME).daemon(true).start(this::work);
             }
         }
     }
