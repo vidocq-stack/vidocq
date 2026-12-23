@@ -222,6 +222,7 @@ The complete recipes, with Weld, Tomcat, Open Liberty and Quarkus: xref:integrat
 * JAX-RS 4.0 (Cassini or any conformant runtime).
 * CDI 4.1 Lite (Vauban) or Lite-compatible — proven on Weld SE 6.0 and Open Liberty (CDI 4.0): see <<other-containers>>.
 * No Jakarta EE Full Profile dependency.
+* **Deprecated forms of the schema model stay through all of 1.x.** MicroProfile OpenAPI 4.2 deprecates, since 4.0, `Schema.example` (use `examples`) and the boolean `additionalProperties` (`Schema.getAdditionalPropertiesBoolean()`, `setAdditionalPropertiesBoolean(...)` and `additionalPropertiesBoolean(...)`; use a boolean schema), and its interface still declares them. Grimm implements, reads, writes and merges both forms for the whole 1.x line, so an `OASFilter`, a static file or a `@Schema(example = ...)` that uses them keeps working; they are removed no earlier than 2.0.
 
 == Bugs and benchmarks
 
