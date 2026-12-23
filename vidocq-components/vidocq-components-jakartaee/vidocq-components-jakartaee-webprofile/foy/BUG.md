@@ -1,5 +1,19 @@
 # BUG.md — foy
 
+## BUG-20261222-65 — `multipart/form-data`: what follows the close delimiter counted in `maxRequestSize` only by chance
+- **Date**: 2026-12-23
+- **Symptom**: a body whose epilogue takes it past `maxRequestSize` was refused when the epilogue arrived with the close delimiter, and accepted when it arrived later.
+- **Repro**: `MultipartParserTest#theEpilogueCountsInTheRequestSize`.
+- **Cause**: `MultipartParser.parse` stopped reading at the close delimiter.
+- **Status**: FIXED (test/foy-fuzz).
+
+## BUG-20261222-66 — `multipart/form-data`: an encoded `filename*` kept control characters
+- **Date**: 2026-12-23
+- **Symptom**: `filename*=UTF-8''a%0D%0A%00b` gave a submitted file name holding CR, LF and NUL, which the plain `filename` form refuses.
+- **Repro**: `MultipartParserTest#anEncodedFileNameWithAControlCharacterIsIgnored`.
+- **Cause**: the check of control characters ran on the header text, before percent-decoding.
+- **Status**: FIXED (test/foy-fuzz): such a `filename*` is ignored, like any other invalid one.
+
 ## Programmatic WebSocket endpoints had no generated companion (cross-reference: BUG-20261223-40)
 
 - Date: 2026-12-23.

@@ -124,6 +124,10 @@ public final class MultipartParser {
                             headers));
                 }
             }
+            // The epilogue is read here, so that it counts in maxRequestSize however the network cuts the body.
+            while (in.read() >= 0) {
+                // Ignored (RFC 2046 §5.1.1).
+            }
             complete = true;
             return parts;
         } finally {
@@ -198,7 +202,7 @@ public final class MultipartParser {
         if (colon <= 0 || !isToken(text, 0, colon)) throw new MalformedMultipartException("malformed part header");
         for (int i = colon + 1; i < text.length(); i++) {
             char ch = text.charAt(i);
-            if ((ch < 0x20 && ch != '\t') || ch == 0x7F) {
+            if (isRefusedControl(ch)) {
                 throw new MalformedMultipartException("control character in a part header");
             }
         }
@@ -315,15 +319,21 @@ public final class MultipartParser {
         var bytes = new ByteArrayOutputStream();
         if (!percentDecode(value.substring(second + 1), bytes)) return null;
         try {
-            return charset.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+            String decoded = charset.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
                     .decode(ByteBuffer.wrap(bytes.toByteArray())).toString();
+            return decoded.chars().anyMatch(MultipartParser::isRefusedControl) ? null : decoded;
         } catch (CharacterCodingException _) {
             return null;
         }
     }
 
     /** Writes the bytes of an RFC 8187 {@code pct-encoded} value to {@code out}; {@code false} when malformed. */
+    /** A control character a part header may not hold: all but the horizontal tab. */
+    private static boolean isRefusedControl(int c) {
+        return (c < 0x20 && c != '\t') || c == 0x7F;
+    }
+
     private static boolean percentDecode(String encoded, ByteArrayOutputStream out) {
         int i = 0;
         while (i < encoded.length()) {

@@ -93,6 +93,26 @@ class MultipartParserTest {
         assertNull(MultipartParser.extractBoundary(null));
     }
 
+    /** What follows the close delimiter counts in the size of the request, however the network cuts it (BUG-20261222-65). */
+    @Test
+    void theEpilogueCountsInTheRequestSize() {
+        var limits = new MultipartParser.Limits(-1, 4096, 1024, -1, 8192, -1);
+        String body = "--B--\r\n" + "x".repeat(5000);
+
+        assertThrows(MultipartLimitException.class, () -> parse(body, "B", limits));
+        var cut = trickle(body);
+        assertThrows(MultipartLimitException.class, () -> parse(cut, "B", limits));
+    }
+
+    /** The encoded form of a file name takes no control character, as the plain form does not (BUG-20261222-66). */
+    @Test
+    void anEncodedFileNameWithAControlCharacterIsIgnored() throws IOException {
+        String body = "--B\r\nContent-Disposition: form-data; name=\"f\"; filename=\"plain.txt\"; "
+                + "filename*=UTF-8''a%0D%0A%00b\r\n\r\nv\r\n--B--\r\n";
+
+        assertEquals("plain.txt", parse(body, "B", OPEN).getFirst().getSubmittedFileName());
+    }
+
     @Test
     void parsesFieldsAndFilesInOrder() throws IOException {
         String body = field("B", "a", "1")
