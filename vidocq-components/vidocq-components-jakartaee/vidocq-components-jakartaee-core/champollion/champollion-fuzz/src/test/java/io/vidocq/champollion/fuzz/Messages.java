@@ -37,6 +37,8 @@ public final class Messages {
         SOME
     }
 
+    // A bytes field is a byte[] in the binding under test; the record is never compared.
+    @SuppressWarnings("ArrayRecordComponent")
     @ProtobufMessage
     public record Everything(
             @ProtobufField(number = 1, type = FieldType.INT32) int int32,
