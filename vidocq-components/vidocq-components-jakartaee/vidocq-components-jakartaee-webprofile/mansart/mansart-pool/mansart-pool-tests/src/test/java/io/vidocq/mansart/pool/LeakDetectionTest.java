@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import java.sql.Connection;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -76,7 +77,7 @@ class LeakDetectionTest {
             waitFor(() -> ds.snapshot().totalLeaks() >= 1L, Duration.ofSeconds(2));
             long firstCount = ds.snapshot().totalLeaks();
             // Let several more sweeps run.
-            Thread.sleep(500);
+            Thread.sleep(500); // NOSONAR java:S2925 - the absence of a new leak can only be observed over a window; the pool exposes no sweep counter to wait on
             assertThat(ds.snapshot().totalLeaks())
                     .as("leak counter must not advance on repeated sweeps over the same leaker")
                     .isEqualTo(firstCount);
@@ -94,7 +95,7 @@ class LeakDetectionTest {
 
         Connection c = ds.getConnection();
         try {
-            Thread.sleep(200);
+            Thread.sleep(200); // NOSONAR java:S2925 - the absence of a leak can only be observed over a window; the pool exposes no sweep counter to wait on
             assertThat(ds.snapshot().totalLeaks()).isZero();
         } finally {
             c.close();
@@ -120,19 +121,18 @@ class LeakDetectionTest {
         Connection b = ds.getConnection();
         try {
             // Hold it briefly under the threshold, no new leak should be reported.
-            Thread.sleep(50);
+            Thread.sleep(50); // NOSONAR java:S2925 - the absence of a new leak can only be observed over a window; the pool exposes no sweep counter to wait on
             assertThat(ds.snapshot().totalLeaks()).isEqualTo(afterFirst);
         } finally {
             b.close();
         }
     }
 
-    private static void waitFor(java.util.function.BooleanSupplier cond, Duration timeout)
-            throws InterruptedException {
+    private static void waitFor(java.util.function.BooleanSupplier cond, Duration timeout) {
         long deadline = System.nanoTime() + timeout.toNanos();
         while (System.nanoTime() < deadline) {
             if (cond.getAsBoolean()) return;
-            Thread.sleep(20);
+            LockSupport.parkNanos(Duration.ofMillis(20).toNanos());
         }
         throw new AssertionError("condition not met within " + timeout);
     }

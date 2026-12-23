@@ -86,7 +86,7 @@ final class Housekeeper {
                 pool.validateIdle();
                 pool.refill();
                 pool.detectLeaks(now);
-            } catch (Throwable t) {
+            } catch (Throwable t) { // NOSONAR java:S1181 - the sweep thread must survive anything a JDBC driver throws, an Error included; it is logged
                 LOG.log(Level.WARNING, "housekeeper sweep failed", t);
                 // intentional: do not propagate, keep the loop alive
             }

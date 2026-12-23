@@ -728,7 +728,7 @@ public final class RepositoryRuntime {
         };
     }
 
-    private static Object zero(Class<?> type) {
+    private static Object zero(Class<?> type) { // NOSONAR java:S3516 - returns the zero of the @Version type asked for (Integer, Long, Short): boxed values of different types
         if (type == Integer.class) return 0;
         if (type == Long.class)    return 0L;
         if (type == Short.class)   return (short) 0;

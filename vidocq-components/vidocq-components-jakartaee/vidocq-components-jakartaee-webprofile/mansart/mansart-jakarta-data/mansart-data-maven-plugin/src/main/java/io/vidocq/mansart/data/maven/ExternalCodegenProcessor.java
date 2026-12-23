@@ -56,7 +56,7 @@ final class ExternalCodegenProcessor extends AbstractProcessor {
     }
 
     @Override
-    public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment round) {
+    public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment round) { // NOSONAR java:S3516 - false by annotation-processor contract: this processor claims no annotation, so other processors still see them
         if (done) return false;
         done = true;
         SourceSink sink = fqn -> processingEnv.getFiler().createSourceFile(fqn).openWriter();

@@ -59,12 +59,12 @@ public final class ConnectionScope {
 
     @FunctionalInterface
     public interface TxAction<T> {
-        T run() throws Exception;
+        T run() throws Exception; // NOSONAR java:S112 - a transaction body may throw anything, as Callable.call does; the caller decides what rolls back
     }
 
     @FunctionalInterface
     public interface TxRunnable {
-        void run() throws Exception;
+        void run() throws Exception; // NOSONAR java:S112 - a transaction body may throw anything, as Callable.call does; the caller decides what rolls back
     }
 
     public static <T> T withConnection(DataSource dataSource, SqlAction<T> action) {

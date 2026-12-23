@@ -510,7 +510,7 @@ public final class JdqlExecutor {
             return null;
         }
 
-        private static Object zeroFor(Class<?> c) {
+        private static Object zeroFor(Class<?> c) { // NOSONAR java:S3516 - returns the zero of the primitive type asked for (0, 0L, 0.0, 0.0f): boxed values of different types
             if (c == long.class)   return 0L;
             if (c == double.class) return 0.0;
             if (c == float.class)  return 0.0f;
