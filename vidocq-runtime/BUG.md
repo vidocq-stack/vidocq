@@ -5,6 +5,23 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261223-20 — `FailuresTest.aHostileMessageIsMaskedInLinearTime` fails now and then on a loaded runner
+
+- **Date**: 2026-12-23
+- **Status**: OPEN (found on the `producer` job of a pull request that changed comments only)
+- **Affected module**: vidocq-runtime-mansart-data-extension-dev (test only, `FailuresTest`)
+- **Symptom**: the test fails with `//a: 2458694 ns, then 100020049 ns ==> expected: <true> but was: <false>`: the
+  masking of the 16 000-repeat input took 100 ms, 40 times the 4 000-repeat one, past `10 * small + 50 ms`.
+- **Minimal reproduction**: none on a quiet machine (the module's tests pass locally). The failure came on a shared
+  CI runner, where the run of the shape `//a` was descheduled or paused (garbage collection) during one of its three
+  timed attempts.
+- **Hypothesised cause**: the test asserts a wall-clock ratio. The `fastest` of three runs smooths a pause only when
+  one attempt escapes it, and the 50 ms slack is under a pause of a loaded runner. The masking itself is not shown to
+  be non-linear.
+- **Fix to study**: compare a count of steps instead of a duration, or take more attempts and a wider slack.
+
+---
+
 ## BUG-20261223-50 — IntelliJ's Rerun Failed Tests runs a `@VidocqTest` class outside its application layer
 
 - **Date**: 2026-12-23
