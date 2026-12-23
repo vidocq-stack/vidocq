@@ -59,6 +59,11 @@ class JsonbFuzzTest {
                 outcome(() -> JSONB.fromJson(text, type)),
                 outcome(() -> JSONB.fromJson(new StringReader(text), type)),
                 "a String and a Reader of the same text bind differently");
+        var bytes = Arrays.copyOfRange(input, 1, input.length);
+        assertEquals(
+                outcome(() -> JSONB.fromJson(new ChunkedInputStream(bytes, Integer.MAX_VALUE), type)),
+                outcome(() -> JSONB.fromJson(new ChunkedInputStream(bytes, ChunkedReader.chunkSize(input[0])), type)),
+                "the size of the reads changes what is bound");
         // Whatever the document did, the instance still reads the next one.
         assertEquals(
                 new Shapes.Tree("after", List.of(), null),
@@ -77,6 +82,9 @@ class JsonbFuzzTest {
         try {
             return "bound " + (bound == null ? null : JSONB.toJson(bound));
         } catch (NumberFormatException e) {
+            if (!String.valueOf(e.getMessage()).contains("NaN or Infinity")) {
+                throw e;
+            }
             // 1e999999 binds to an infinite double, which JSON cannot hold: refused when written back
             return "bound, not writable: " + e.getMessage();
         }

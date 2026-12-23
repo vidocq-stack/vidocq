@@ -35,4 +35,10 @@ final class ChunkedInputStream extends ByteArrayInputStream {
     public synchronized int read(byte[] target, int offset, int length) {
         return super.read(target, offset, Math.min(length, chunk));
     }
+
+    /** Nothing announced by the slowest stream, and never more than a read gives. */
+    @Override
+    public synchronized int available() {
+        return chunk == 1 ? 0 : Math.min(super.available(), chunk);
+    }
 }
