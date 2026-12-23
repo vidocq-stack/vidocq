@@ -70,7 +70,8 @@ class RefusedDocumentExceptionTest {
         try (Jsonb jsonb = JsonbBuilder.create()) {
             var fromString = assertThrows(RuntimeException.class, () -> jsonb.fromJson(json, type));
             assertInstanceOf(JsonbException.class, fromString, fromString.toString());
-            var fromReader = assertThrows(RuntimeException.class, () -> jsonb.fromJson(new StringReader(json), type));
+            var reader = new StringReader(json);
+            var fromReader = assertThrows(RuntimeException.class, () -> jsonb.fromJson(reader, type));
             assertInstanceOf(JsonbException.class, fromReader, fromReader.toString());
         }
     }

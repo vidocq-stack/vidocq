@@ -60,7 +60,7 @@ class JsonPatchFuzzTest {
                 case 1 -> JSON.createMergePatch(read(text)).apply(DOCUMENT).getValueType();
                 default -> JSON.createPointer(text).getValue(DOCUMENT).getValueType();
             }
-        } catch (JsonException e) {
+        } catch (JsonException _) {
             // the documented refusal
         }
     }

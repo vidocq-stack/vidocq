@@ -44,7 +44,7 @@ class ProtobufDecodeFuzzTest {
     };
 
     @FuzzTest(maxDuration = "1m")
-    void decode(byte[] input) throws IOException {
+    void decode(byte[] input) {
         if (input.length < 2) {
             return;
         }
@@ -65,7 +65,7 @@ class ProtobufDecodeFuzzTest {
         Object message;
         try {
             message = chunk == 0 ? parser.parseFrom(bytes) : parser.parseFrom(new ChunkedInputStream(bytes, chunk));
-        } catch (IOException e) {
+        } catch (IOException _) {
             return null;
         }
         var again = Protobuf.toByteArray(message);

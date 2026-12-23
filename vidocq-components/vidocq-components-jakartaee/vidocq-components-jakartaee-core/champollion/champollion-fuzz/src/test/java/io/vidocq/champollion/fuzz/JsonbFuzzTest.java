@@ -75,7 +75,7 @@ class JsonbFuzzTest {
         Object bound;
         try {
             bound = binding.get();
-        } catch (JsonbException | JsonException e) {
+        } catch (JsonbException | JsonException _) {
             // a text that is not JSON is refused by the parser, with its own exception
             return "refused";
         }

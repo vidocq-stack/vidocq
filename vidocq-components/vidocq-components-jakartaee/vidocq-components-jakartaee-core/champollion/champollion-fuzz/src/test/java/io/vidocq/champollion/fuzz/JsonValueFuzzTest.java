@@ -41,7 +41,7 @@ class JsonValueFuzzTest {
         JsonValue value;
         try (var reader = JSON.createReader(new StringReader(new String(input, StandardCharsets.UTF_8)))) {
             value = reader.readValue();
-        } catch (JsonException e) {
+        } catch (JsonException _) {
             return;
         }
         var text = new StringWriter();

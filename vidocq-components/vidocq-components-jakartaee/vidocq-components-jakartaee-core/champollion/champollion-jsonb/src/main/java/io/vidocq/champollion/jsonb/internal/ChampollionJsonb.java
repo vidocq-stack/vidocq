@@ -20,7 +20,6 @@
 package io.vidocq.champollion.jsonb.internal;
 
 import io.vidocq.champollion.jsonb.spi.JsonbBinding;
-import jakarta.json.JsonException;
 import jakarta.json.bind.Jsonb;
 import jakarta.json.bind.JsonbConfig;
 import jakarta.json.bind.JsonbException;
