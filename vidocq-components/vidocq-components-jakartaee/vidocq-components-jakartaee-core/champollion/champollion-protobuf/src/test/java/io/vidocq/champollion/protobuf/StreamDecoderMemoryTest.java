@@ -244,6 +244,13 @@ class StreamDecoderMemoryTest {
             public int read() {
                 return position < head.length ? head[position++] & 0xFF : 0;
             }
+
+            @Override
+            public int read(byte[] into, int offset, int length) {
+                java.util.Objects.checkFromIndexSize(offset, length, into.length);
+                for (int i = 0; i < length; i++) into[offset + i] = (byte) read();
+                return length;
+            }
         };
     }
 

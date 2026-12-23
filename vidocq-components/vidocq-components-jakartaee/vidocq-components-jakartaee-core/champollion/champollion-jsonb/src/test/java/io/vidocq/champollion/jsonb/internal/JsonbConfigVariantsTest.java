@@ -89,6 +89,8 @@ class JsonbConfigVariantsTest {
         private final Integer age;
         public String extra;
 
+        // The test pins the deprecated JsonbProperty.nillable(), which JSON-B 3.0 still specifies.
+        @SuppressWarnings("java:S1874")
         @JsonbCreator
         public Creator(@JsonbProperty("name") String name, @JsonbProperty(value = "age", nillable = true) Integer age) {
             this.name = name;

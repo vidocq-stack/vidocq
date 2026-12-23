@@ -600,6 +600,7 @@ class ProtobufStaticProcessorTest {
 
     record Attempt(boolean ok, String diagnostics, CompileResult result) {}
 
+    @SuppressWarnings("StringSplitter") // path entries: a trailing empty one is no entry, and blanks are skipped below
     private static Attempt attempt(Path tmp, Map<String, String> sources) throws Exception {
         Path src = tmp.resolve("src");
         Path classes = tmp.resolve("classes");
