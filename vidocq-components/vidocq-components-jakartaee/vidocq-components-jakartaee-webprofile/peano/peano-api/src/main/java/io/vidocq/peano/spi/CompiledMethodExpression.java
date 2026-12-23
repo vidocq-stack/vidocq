@@ -224,7 +224,7 @@ public abstract class CompiledMethodExpression extends MethodExpression {
     protected final LambdaExpression createLambda(ELContext context,int ordinal,String[] parameters,String[] names) {
         return bridge.createLambda(context,ordinal,parameters,names);
     }
-    private static final class Bridge extends CompiledLambdaValueExpression {
+    private static final class Bridge extends CompiledLambdaValueExpression { // NOSONAR java:S110 - private, never exposed: it reuses the lambda and resolver machinery of CompiledLambdaValueExpression, whose depth comes from the compiled expression protocol
         private static final long serialVersionUID=1L;
         private final CompiledMethodExpression owner;
         Bridge(CompiledMethodExpression owner,String source,String identity,ELContext context,String[] names,String[] functions) {
