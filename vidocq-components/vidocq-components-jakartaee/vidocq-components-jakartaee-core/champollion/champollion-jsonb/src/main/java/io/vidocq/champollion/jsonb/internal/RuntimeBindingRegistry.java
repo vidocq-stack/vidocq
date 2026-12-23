@@ -1827,6 +1827,8 @@ final class RuntimeBindingRegistry {
         return ann == null ? writeNullValues : ann.value();
     }
 
+    // JsonbProperty.nillable() is deprecated in JSON-B 3.0 but still part of the specification: the implementation honours it
+    @SuppressWarnings("java:S1874")
     private static java.util.Optional<Boolean> directNillable(java.lang.reflect.AnnotatedElement el) {
         if (el == null) return java.util.Optional.empty();
         var n = el.getAnnotation(jakarta.json.bind.annotation.JsonbNillable.class);
@@ -2271,7 +2273,7 @@ final class RuntimeBindingRegistry {
 
     @FunctionalInterface
     private interface Accessor {
-        Object read(Object target) throws Throwable;
+        Object read(Object target) throws Throwable; // NOSONAR java:S112 - MethodHandle.invoke declares Throwable, and this contract wraps it
     }
 
     private record MethodAccessor(Method m) implements Accessor {

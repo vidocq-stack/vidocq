@@ -45,6 +45,8 @@ import java.math.BigDecimal;
  * boundaries (the parser's look-ahead case). See the contract on
  * {@link JsonTokenizer}.</p>
  */
+// java:S3776 on skipWhitespace (P11) and readString (P11/P12): hand-tuned in-buffer scans on the hot path of every read, with position tracking inlined and the string range recorded without allocation; a split needs a JMH run recorded in BENCH.md
+@SuppressWarnings("java:S3776")
 public final class JsonReaderTokenizer extends JsonTokenizer {
 
     /** Size of the read {@code char[]} buffer. */
@@ -173,7 +175,7 @@ public final class JsonReaderTokenizer extends JsonTokenizer {
             if (c != ' ' && c != '\t' && c != '\n' && c != '\r') return c;
         }
         while (true) {
-            while (bufPos < bufEnd) {
+            while (bufPos < bufEnd) { // NOSONAR java:S135 - the newline and blank cases continue the in-buffer scan; a flag would slow this hot loop (P11)
                 char ch = buf[bufPos++];
                 offset++;
                 if (ch == '\n') {

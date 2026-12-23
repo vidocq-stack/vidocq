@@ -103,8 +103,9 @@ public final class EnumValueMap {
     }
 
     /** Returns the enum constant corresponding to {@code value}, or {@code null}
-     * if unmapped (unknown value — proto3 forward compat). */
-    public Enum<?> byValue(int value) {
+     * if unmapped (unknown value — proto3 forward compat). Typed {@code Object}: every caller stores the
+     * constant as an {@code Object} in a message slot, and a wildcard return type would only be cast away. */
+    public Object byValue(int value) {
         return intToEnum.get(value);
     }
 

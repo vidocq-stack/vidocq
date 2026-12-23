@@ -185,6 +185,8 @@ public final class ChampollionJsonParser implements JsonParser {
         return next;
     }
 
+    // the whole parser state machine in one switch, on the hot path of every parse: splitting it per state costs a call per event, and a split needs a JMH run recorded in BENCH.md
+    @SuppressWarnings({"java:S3776", "java:S6541"})
     private Event computeNext() {
         // Separator scopes (colon, comma) loop back instead of recursing.
         while (true) {

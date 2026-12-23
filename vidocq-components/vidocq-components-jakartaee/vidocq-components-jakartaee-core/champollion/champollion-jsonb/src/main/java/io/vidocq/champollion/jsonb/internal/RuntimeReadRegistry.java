@@ -1279,7 +1279,7 @@ final class RuntimeReadRegistry {
         }
         @Override
         public void applyValue(Object target, Object value) {
-            try { f.set(target, value); }
+            try { f.set(target, value); } // NOSONAR java:S3011 - documented runtime-mode reflection fallback (ArchitectureRules.REFLECTIVE_FALLBACKS), made accessible with trySetAccessible
             catch (IllegalAccessException e) {
                 throw new JsonbException("Field set failed: " + f, e);
             }

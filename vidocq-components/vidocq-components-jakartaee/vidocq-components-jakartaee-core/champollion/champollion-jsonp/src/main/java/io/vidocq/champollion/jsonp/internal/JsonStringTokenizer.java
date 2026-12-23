@@ -40,6 +40,8 @@ import java.math.BigDecimal;
  * loops with bulk position tracking, mirroring the Reader-mode P11 fast
  * paths. See the contract on {@link JsonTokenizer}.</p>
  */
+// java:S3776 on readString (P12): in-source fast path and per-character slow path kept in one method on the hot path of every parse, the string range recorded without allocation; a split needs a JMH run recorded in BENCH.md
+@SuppressWarnings("java:S3776")
 public final class JsonStringTokenizer extends JsonTokenizer {
 
     private String src;

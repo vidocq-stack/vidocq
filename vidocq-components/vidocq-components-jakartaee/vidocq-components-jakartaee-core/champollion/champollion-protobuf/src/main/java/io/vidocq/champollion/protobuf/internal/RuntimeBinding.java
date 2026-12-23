@@ -823,6 +823,9 @@ public final class RuntimeBinding {
         };
     }
 
+    // The record default of a field, kept beside defaultForMapType, which has the same switch: moved into MessageState,
+    // its only caller, the two blocks would count as duplicated code.
+    @SuppressWarnings("java:S3398")
     private static Object defaultFor(FieldBinding fb) {
         if (fb.repeated) return List.of();
         // explicitPresence (oneof / proto2 / Edition 2023 EXPLICIT): a field

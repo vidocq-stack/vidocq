@@ -50,7 +50,7 @@ public final class ProtoToJavaCli {
 
     public static void main(String[] args) throws IOException {
         if (args.length < 3) {
-            System.err.println(
+            System.err.println( // NOSONAR java:S106 - a command-line tool: its console is its interface, and it runs outside any application
                     "usage: ProtoToJavaCli <sourceDir> <outputDir> <javaPackage> [--static-parser]");
             System.exit(2);
         }
@@ -75,7 +75,7 @@ public final class ProtoToJavaCli {
                     .toList();
         }
         if (files.isEmpty()) {
-            System.err.println("ProtoToJavaCli: no .proto under " + sourceDir);
+            System.err.println("ProtoToJavaCli: no .proto under " + sourceDir); // NOSONAR java:S106 - a command-line tool: its console is its interface, and it runs outside any application
             return;
         }
         Map<String, Descriptors.FileDescriptor> resolved = SchemaResolver.resolveAll(files);
@@ -95,6 +95,6 @@ public final class ProtoToJavaCli {
                 emitted++;
             }
         }
-        System.out.println("ProtoToJavaCli: " + emitted + " source(s) written to " + pkgRoot);
+        System.out.println("ProtoToJavaCli: " + emitted + " source(s) written to " + pkgRoot); // NOSONAR java:S106 - a command-line tool: its console is its interface, and it runs outside any application
     }
 }
