@@ -752,8 +752,18 @@ id = rest-cassini
 description = Jakarta REST (JAX-RS) endpoints
 # The APT bundle that goes on the annotationProcessorPaths, with the extension's groupId and version
 codegen = vidocq-runtime-cassini-rest-extension-codegen
-# What the application's module-info.java needs besides `requires` of the extension's module
-module-info.requires = jakarta.cdi, jakarta.inject, jakarta.ws.rs, jakarta.json.bind
+----
+
+An application `requires` the module of each of its extensions, and nothing else for them: an extension re-exports,
+with `requires transitive`, the APIs its application is written with. Cassini gives CDI, Inject, Jakarta REST and
+JSON-B, and an application of it requires `io.vidocq.runtime.extensions.jakartaee.core.cassini` alone. An extension
+whose application reads a module it does not re-export names it; no descriptor names a module its extension
+re-exports, which an architecture test of the runtime checks (Vidocq/vidocq#1241):
+
+[source,properties]
+----
+# websocket-foy: what the application's module-info.java needs besides `requires` of the extension's module
+module-info.requires = jakarta.websocket
 ----
 
 An extension with a dev service names it, and `add` declares it (xref:dev-services.adoc#declared-for-you[Declared for you]):

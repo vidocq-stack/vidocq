@@ -148,7 +148,7 @@ class VidocqProjectReportMojoTest {
 
         mojo.execute();
 
-        assertTrue(Files.readString(moduleInfo).contains("requires jakarta.ws.rs; // vidocq:rest-cassini"),
+        assertTrue(Files.readString(moduleInfo).contains("requires io.vidocq.runtime.extensions.jakartaee.core.cassini; // vidocq:rest-cassini"),
                 Files.readString(moduleInfo));
         assertTrue(Files.isRegularFile(dir.resolve("mvnw")), "the missing wrapper is written");
         assertTrue(lines.stream().anyMatch(l -> l.matches("info: ✔ Module directives +module-info.java declares.*")),

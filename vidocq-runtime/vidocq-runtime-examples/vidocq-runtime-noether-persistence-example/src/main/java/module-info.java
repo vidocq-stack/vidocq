@@ -22,13 +22,6 @@
  * by Cassini.
  */
 module io.vidocq.runtime.examples.noether {
-    requires jakarta.cdi;
-    requires jakarta.inject;
-    requires jakarta.ws.rs;
-    requires jakarta.json.bind;
-    requires jakarta.persistence;
-    requires jakarta.transaction;
-
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
 
     requires io.vidocq.runtime.extensions.jakartaee.web.noether.persistence;

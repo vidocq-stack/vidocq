@@ -1362,10 +1362,6 @@ A Spring Boot application usually has none. A Vidocq application has one, and *y
 module com.acme.shop {
     requires io.vidocq.runtime.extensions.microprofile.ravel; // vidocq:config-ravel
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini; // vidocq:rest-cassini
-    requires jakarta.cdi; // vidocq:rest-cassini
-    requires jakarta.inject; // vidocq:rest-cassini
-    requires jakarta.ws.rs; // vidocq:rest-cassini
-    requires jakarta.json.bind; // vidocq:rest-cassini
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions; // vidocq:transactions-mansart
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool; // vidocq:pool-mansart
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data; // vidocq:data-mansart

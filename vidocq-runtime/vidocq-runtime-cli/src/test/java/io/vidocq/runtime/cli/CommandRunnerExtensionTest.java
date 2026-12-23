@@ -84,7 +84,7 @@ class CommandRunnerExtensionTest {
         assertFalse(run.out().contains("Wired"), run.out());
         assertTrue(run.out().contains("Added rest-cassini"), run.out());
         assertTrue(run.out().contains("pom.xml updated."), run.out());
-        assertTrue(Files.readString(moduleInfo()).contains("requires jakarta.ws.rs;"));
+        assertTrue(Files.readString(moduleInfo()).contains("requires io.vidocq.runtime.extensions.jakartaee.core.cassini;"));
     }
 
     @Test

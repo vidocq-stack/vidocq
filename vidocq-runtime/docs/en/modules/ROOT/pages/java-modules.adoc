@@ -4,6 +4,64 @@
 [.lead]
 A Vidocq application is a named Java module: its `src/main/java/module-info.java` says which modules it reads (`requires`) and which of its packages other modules may reach. It needs no `opens` for Vidocq: it `requires` its extensions, and that is all. What the runtime reaches in your classes — the beans, the REST routes, the JSON-B bindings, the entity models and repositories — is generated at build, inside your module, and called there. This page explains what happens underneath, and the few cases that still need an `opens`, for the day you meet one.
 
+[#requires]
+== An application requires its extensions [.tag-new]#NEW#
+
+The `requires` of an application name its extensions, and no Jakarta API they give. Each extension re-exports, with
+`requires transitive`, the APIs its application is written with, and an API module re-exports those it builds on:
+`jakarta.cdi` gives `jakarta.inject`, `jakarta.annotation` and `jakarta.interceptor`. A `requires jakarta.*` that an
+extension of the module gives is redundant: `vidocq create`, `vidocq extension add` and `vidocq doctor --fix` do not
+write one (Vidocq/vidocq#1241).
+
+[cols="1,3"]
+|===
+| Extension | Gives, through its module
+
+| `rest-cassini`
+| `jakarta.cdi` (with `jakarta.inject`, `jakarta.annotation`, `jakarta.interceptor`), `jakarta.ws.rs`, `jakarta.json.bind`, `jakarta.json`
+
+| `data-mansart`
+| `jakarta.cdi`, `jakarta.data`, `jakarta.persistence`
+
+| `transactions-mansart`
+| `jakarta.cdi`, `jakarta.transaction`
+
+| `persistence-noether`
+| `jakarta.cdi`, `jakarta.persistence`
+
+| `servlet-foy`
+| `jakarta.cdi`, `jakarta.servlet`
+
+| `security-kerckhoffs`
+| `jakarta.cdi`, `jakarta.security`, `jakarta.servlet`, `jakarta.json`
+
+| `el-peano`, `pages-ibarra`, `jstl-bodoni`
+| `jakarta.el`; Pages adds `jakarta.servlet.jsp`, the Standard Tag Library `jakarta.servlet.jsp.jstl`
+
+| `rest-client-cyrano`
+| `jakarta.ws.rs`
+
+| `webserver-chappe`, `pool-mansart`, `health-knock`, `metrics-dirac`, `migration`, `naming`
+| `jakarta.cdi`
+|===
+
+An application keeps a `requires jakarta.*` that none of its extensions gives:
+
+* `jakarta.websocket` for `websocket-foy`, whose module does not re-export the API: `vidocq extension add` writes it;
+* the APIs of a library module, which `requires` no extension: a module of entities, or of resources an application
+  scans (xref:usage.adoc#multi-module-applications-scanned-dependencies[Multi-module applications]).
+
+An application whose extensions do not give CDI, `config-ravel` with MicroProfile extensions that do not go through
+the runtime SPI (Fault Tolerance, JWT, Telemetry, OpenAPI), needs no `requires jakarta.cdi` either: the tooling
+writes `requires io.vidocq.vauban.api` for its beans, which gives it.
+
+The one `opens` an application keeps for Vidocq is `opens db.migration;`, when it runs migrations with VDSMLT, a
+resource package, not a package of classes: the scripts are
+resources, which a named module encapsulates (<<what-is-written-for-you>>). `vidocq extension add migration-vdsmlt`
+and `vidocq doctor --fix` write it.
+
+The architecture tests of the runtime hold its examples and integration tests to this rule.
+
 [#why]
 == Why `opens` exists
 

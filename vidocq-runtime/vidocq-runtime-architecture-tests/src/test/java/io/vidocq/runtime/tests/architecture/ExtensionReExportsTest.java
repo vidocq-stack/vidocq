@@ -22,8 +22,13 @@ package io.vidocq.runtime.tests.architecture;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.module.FindException;
+import java.lang.module.ModuleDescriptor;
+import java.lang.module.ModuleFinder;
+import java.lang.module.ModuleReference;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -32,12 +37,14 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
@@ -83,6 +90,12 @@ class ExtensionReExportsTest {
     }
 
     private static final Pattern MODULE_NAME = Pattern.compile("[^,\\s]+");
+
+    /** The prefix of the Jakarta API modules. */
+    private static final String JAKARTA = "jakarta.";
+
+    /** What separates the entries of a class or module path. */
+    private static final Pattern PATH_SEPARATOR = Pattern.compile(Pattern.quote(File.pathSeparator));
 
     /** The module of the container: an extension may require it, never re-export it. */
     private static final String CONTAINER = "io.vidocq.vauban.core";
@@ -190,15 +203,19 @@ class ExtensionReExportsTest {
         return source.replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\\n]*", "");
     }
 
-    /** The {@code requires} of every application of this repository, by its descriptor under vidocq-runtime/. */
+    /**
+     * The {@code requires} of every application of this repository, by its descriptor under vidocq-runtime/: the
+     * examples, the integration tests and their fixtures, and the projects the Maven plugin's invoker tests build.
+     */
     private static Map<String, Set<String>> applicationRequires() {
         Path runtime = extensionsRoot().getParent();
         Map<String, Set<String>> byApplication = new TreeMap<>();
         for (Path root : List.of(runtime.resolve("vidocq-runtime-examples"),
-                runtime.resolve("vidocq-runtime-integration-tests"))) {
+                runtime.resolve("vidocq-runtime-integration-tests"),
+                runtime.resolve("vidocq-runtime-maven-plugin/src/it"))) {
             for (Path file : mainDescriptors(root, Integer.MAX_VALUE)) {
                 Set<String> requires = new TreeSet<>();
-                REQUIRES.matcher(read(file)).results().forEach(r -> requires.add(r.group(1)));
+                REQUIRES.matcher(withoutComments(read(file))).results().forEach(r -> requires.add(r.group(1)));
                 byApplication.put(runtime.relativize(file).toString(), requires);
             }
         }
@@ -206,11 +223,45 @@ class ExtensionReExportsTest {
         return byApplication;
     }
 
+    /**
+     * The applications of this repository, its examples and the modules of its integration tests, fixtures included:
+     * none names a Jakarta API another of its {@code requires} gives already, an extension most often. Cassini gives
+     * CDI, Inject, REST and JSON-B, the data extension Jakarta Data and Persistence, the transactions extension Jakarta
+     * Transactions (Vidocq/vidocq#1241). The API jars count: {@code jakarta.cdi} re-exports {@code jakarta.inject}.
+     */
+    @Test
+    void anApplicationDoesNotRequireAJakartaApiItsOtherRequiresGive() {
+        Map<String, Set<String>> reExports = allReExports();
+        Set<String> redundant = new TreeSet<>();
+        applicationRequires().forEach((application, requires) -> {
+            for (String module : requires) {
+                if (module.startsWith(JAKARTA) && requires.stream().filter(other -> !other.equals(module))
+                        .anyMatch(other -> closure(other, reExports).contains(module))) {
+                    redundant.add(application + ": " + module);
+                }
+            }
+        });
+        assertEquals(Set.of(), redundant, "these applications require a Jakarta API their other requires give: drop"
+                + " the line");
+    }
+
+    /** The rule above reads what the API jars re-export, or it would miss {@code jakarta.cdi}'s Inject. */
+    @Test
+    void theApiJarsOfTheClassPathAreRead() {
+        Map<String, Set<String>> apis = apiReExports();
+        assertTrue(apis.getOrDefault("jakarta.cdi", Set.of()).contains("jakarta.inject"),
+                "jakarta.cdi re-exports jakarta.inject, read: " + apis.get("jakarta.cdi"));
+    }
+
+    /**
+     * No extension asks its application, in {@code module-info.requires}, for a module it re-exports: the tooling writes
+     * the line into every application of the extension, and the line is redundant there (Vidocq/vidocq#1241).
+     */
     @Test
     void anExtensionDoesNotAskTheApplicationForWhatItReExports() throws IOException {
-        for (var entry : BROUGHT.entrySet()) {
-            Path file = extensionsRoot().resolve(entry.getKey())
-                    .resolve("src/main/resources/META-INF/vidocq/extension.properties");
+        Map<String, Set<String>> reExports = allReExports();
+        Map<String, Set<String>> asking = new TreeMap<>();
+        for (Path file : descriptors()) {
             Properties properties = new Properties();
             try (var in = Files.newBufferedReader(file)) {
                 properties.load(in);
@@ -218,8 +269,67 @@ class ExtensionReExportsTest {
             Set<String> asked = new TreeSet<>();
             MODULE_NAME.matcher(properties.getProperty("module-info.requires", "")).results()
                     .forEach(module -> asked.add(module.group()));
-            asked.retainAll(entry.getValue());
-            assertEquals(Set.of(), asked, entry.getKey() + " asks the application for modules it re-exports");
+            // <group>/<extension>/src/main/resources/META-INF/vidocq/extension.properties
+            Path folder = extensionsRoot().resolve(extensionsRoot().relativize(file).subpath(0, 2));
+            asked.retainAll(closure(moduleName(folder), reExports));
+            if (!asked.isEmpty()) {
+                asking.put(extensionsRoot().relativize(folder).toString(), asked);
+            }
+        }
+        assertEquals(Map.of(), asking, "these extensions ask the application for modules they re-export");
+    }
+
+    /** The descriptor of every extension of this repository. */
+    private static List<Path> descriptors() {
+        try (Stream<Path> walk = Files.walk(extensionsRoot(), 8)) {
+            List<Path> found = walk.filter(p -> p.endsWith("src/main/resources/META-INF/vidocq/extension.properties"))
+                    .filter(p -> !extensionsRoot().relativize(p).toString().contains("target")).sorted().toList();
+            assertTrue(found.size() > 20, "the extension descriptors of this repository, found: " + found);
+            return found;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** What every module re-exports: the modules of this repository, from their sources, and the API jars. */
+    private static Map<String, Set<String>> allReExports() {
+        Map<String, Set<String>> all = new HashMap<>(apiReExports());
+        transitiveRequiresByModule(repositoryRoot(), Integer.MAX_VALUE)
+                .forEach((module, transitive) -> all.merge(module, transitive, (a, b) -> {
+                    Set<String> union = new HashSet<>(a);
+                    union.addAll(b);
+                    return union;
+                }));
+        return all;
+    }
+
+    /**
+     * Module name → the modules it re-exports, for the named {@code jakarta.*} modules of this test's class and module
+     * paths: the API jars, whose module descriptor is compiled, the extensions bring.
+     */
+    private static Map<String, Set<String>> apiReExports() {
+        Map<String, Set<String>> byModule = new HashMap<>();
+        for (String property : List.of("java.class.path", "jdk.module.path")) {
+            for (String entry : PATH_SEPARATOR.splitAsStream(System.getProperty(property, "")).toList()) {
+                if (entry.endsWith(".jar")) {
+                    descriptor(Path.of(entry)).filter(d -> d.name().startsWith(JAKARTA))
+                            .ifPresent(d -> byModule.put(d.name(), d.requires().stream()
+                                    .filter(r -> r.modifiers().contains(ModuleDescriptor.Requires.Modifier.TRANSITIVE))
+                                    .map(ModuleDescriptor.Requires::name)
+                                    .collect(Collectors.toSet())));
+                }
+            }
+        }
+        return byModule;
+    }
+
+    /** The compiled descriptor of {@code jar}, none for an automatic module or a jar the finder refuses. */
+    private static Optional<ModuleDescriptor> descriptor(Path jar) {
+        try {
+            return ModuleFinder.of(jar).findAll().stream().map(ModuleReference::descriptor)
+                    .filter(d -> !d.isAutomatic()).findFirst();
+        } catch (FindException _) {
+            return Optional.empty();
         }
     }
 

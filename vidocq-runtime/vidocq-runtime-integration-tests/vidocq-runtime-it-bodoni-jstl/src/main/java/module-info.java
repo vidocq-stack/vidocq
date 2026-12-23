@@ -18,7 +18,6 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 module io.vidocq.runtime.it.bodonijstl {
-    requires jakarta.servlet;
     requires io.vidocq.runtime.core;
     requires io.vidocq.runtime.extensions.jakartaee.web.bodoni;
     // Read by the generated servlet factory and bean provider.

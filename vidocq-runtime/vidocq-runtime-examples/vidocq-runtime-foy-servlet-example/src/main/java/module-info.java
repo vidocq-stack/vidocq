@@ -18,11 +18,6 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 module io.vidocq.runtime.examples.servlet {
-    requires jakarta.annotation;
-    requires jakarta.cdi;
-    requires jakarta.inject;
-    requires jakarta.servlet;
-
     requires io.vidocq.runtime.extensions.jakartaee.web.foy;
     // JSP pages: vidocq:generate compiles them into this module, which reads what they use.
     requires io.vidocq.runtime.extensions.jakartaee.web.ibarra;

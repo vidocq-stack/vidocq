@@ -23,8 +23,6 @@
  * of its own — the bug surface is in the <em>wrapper</em> module.
  */
 module io.vidocq.runtime.it.cyranojavamodule {
-    requires jakarta.cdi;
-    requires jakarta.inject;
     requires io.vidocq.runtime.core;
     requires io.vidocq.runtime.extensions.microprofile.cyrano;
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;

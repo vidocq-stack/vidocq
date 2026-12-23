@@ -55,7 +55,7 @@ class CommandRunnerDoctorTest {
         Path project = dir.resolve("demo");
         Path moduleInfo = project.resolve("src/main/java/module-info.java");
         Files.writeString(moduleInfo, Files.readString(moduleInfo).lines()
-                .filter(l -> !l.contains("jakarta.ws.rs")).collect(Collectors.joining("\n", "", "\n")));
+                .filter(l -> !l.contains("io.vidocq.runtime.extensions.jakartaee.core.cassini;")).collect(Collectors.joining("\n", "", "\n")));
         return project;
     }
 
@@ -72,7 +72,7 @@ class CommandRunnerDoctorTest {
         assertEquals(1, doctor(project(dir), false, out));
 
         assertTrue(out.toString().contains("Module directives"), out.toString());
-        assertTrue(out.toString().contains("rest-cassini: requires jakarta.ws.rs"), out.toString());
+        assertTrue(out.toString().contains("rest-cassini: requires io.vidocq.runtime.extensions.jakartaee.core.cassini"), out.toString());
         assertTrue(out.toString().contains("Fix: vidocq doctor --fix"), out.toString());
     }
 
@@ -84,7 +84,7 @@ class CommandRunnerDoctorTest {
         assertEquals(0, doctor(project, true, out));
 
         assertTrue(Files.readString(project.resolve("src/main/java/module-info.java"))
-                .contains("requires jakarta.ws.rs; // vidocq:rest-cassini"));
+                .contains("requires io.vidocq.runtime.extensions.jakartaee.core.cassini; // vidocq:rest-cassini"));
         assertTrue(out.toString().contains("module-info.java updated"), out.toString());
         assertFalse(out.toString().contains("Fix: vidocq doctor --fix"), out.toString());
     }

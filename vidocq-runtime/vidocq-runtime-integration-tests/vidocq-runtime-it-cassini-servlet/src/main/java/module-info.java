@@ -18,9 +18,6 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 module io.vidocq.runtime.it.restservlet {
-    requires jakarta.cdi;
-    requires jakarta.inject;
-    requires jakarta.ws.rs;
     requires io.vidocq.runtime.core;
     requires io.vidocq.runtime.extensions.jakartaee.web.foy;
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;

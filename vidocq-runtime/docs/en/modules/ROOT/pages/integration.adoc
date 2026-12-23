@@ -233,10 +233,6 @@ vidocq doctor --fix
 ----
 module com.acme.orders {
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini; // vidocq:rest-cassini
-    requires jakarta.cdi; // vidocq:rest-cassini
-    requires jakarta.inject; // vidocq:rest-cassini
-    requires jakarta.ws.rs; // vidocq:rest-cassini
-    requires jakarta.json.bind; // vidocq:rest-cassini
 }
 ----
 

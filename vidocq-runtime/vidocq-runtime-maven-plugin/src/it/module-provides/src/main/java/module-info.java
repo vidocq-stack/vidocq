@@ -20,8 +20,7 @@
 
 // No opens and no provides: vidocq:module-provides declares the generated provider in the compiled descriptor.
 module it.provides {
-    requires jakarta.cdi;
-    requires jakarta.inject;
-    // The generated _VaubanComponents implements io.vidocq.vauban.api.VaubanComponentProvider.
+    // The generated _VaubanComponents implements io.vidocq.vauban.api.VaubanComponentProvider. The module also gives
+    // CDI and Inject, which the bean is written with.
     requires io.vidocq.vauban.api;
 }

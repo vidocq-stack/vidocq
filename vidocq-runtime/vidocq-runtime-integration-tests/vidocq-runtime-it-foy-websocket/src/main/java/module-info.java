@@ -18,8 +18,6 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 module io.vidocq.runtime.it.foywebsocket {
-    requires jakarta.cdi;
-    requires jakarta.servlet;
     requires jakarta.websocket;
     requires io.vidocq.runtime.core;
     requires io.vidocq.runtime.extensions.jakartaee.web.foy;

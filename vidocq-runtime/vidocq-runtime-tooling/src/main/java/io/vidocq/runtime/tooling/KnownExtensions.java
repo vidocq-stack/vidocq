@@ -556,8 +556,10 @@ public final class KnownExtensions {
 
     /**
      * The modules an application must {@code requires} <em>besides</em> the extension's own module, because
-     * {@code id} does not re-export them -- Cassini does not re-export Jakarta REST. Empty for an id outside
-     * the catalog.
+     * {@code id} does not re-export them: the WebSocket extension does not re-export Jakarta WebSocket. A module the
+     * extension re-exports is never listed: Cassini gives CDI, Inject, Jakarta REST and JSON-B, and an application of
+     * it requires the extension alone (Vidocq/vidocq#1241). Empty for most extensions, and for an id outside the
+     * catalog.
      *
      * <p>The {@code module-info.requires.static} entries are not part of this list: they are a separate
      * key with a weaker directive, served by {@link #moduleRequiresStatic(String)}.</p>
@@ -579,8 +581,8 @@ public final class KnownExtensions {
     /**
      * The {@code module-info.java} directives (without the trailing {@code ;}) an application
      * needs to use {@code id}: its module, which re-exports most extension APIs transitively,
-     * plus what the extension's descriptor says it leaves to the application — Cassini does not
-     * re-export Jakarta REST — and the {@code opens} of each of the
+     * plus what the extension's descriptor says it leaves to the application — the WebSocket extension does not
+     * re-export Jakarta WebSocket — and the {@code opens} of each of the
      * {@link #resourcePackagesToOpen resource packages} the extension reads, whose folder the tooling
      * creates with the directive (BUG-20261031-01, -03). No package of the application is opened: what the extensions
      * reach in it is generated at build (Vidocq/vidocq#1241). Empty for an id outside the catalog.

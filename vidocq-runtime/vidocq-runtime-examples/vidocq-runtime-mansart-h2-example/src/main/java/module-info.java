@@ -22,13 +22,6 @@
  */
 module io.vidocq.runtime.examples.mansart {
     requires java.logging;
-    requires jakarta.cdi;
-    requires jakarta.inject;
-    requires jakarta.ws.rs;
-    requires jakarta.json.bind;
-    requires jakarta.persistence;
-    requires jakarta.data;
-    requires jakarta.transaction;
 
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;

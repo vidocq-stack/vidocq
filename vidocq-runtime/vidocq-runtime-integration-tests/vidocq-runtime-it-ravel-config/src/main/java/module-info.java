@@ -23,8 +23,6 @@
  * the runtime brings MicroProfile Config itself (Vidocq/vidocq#925).
  */
 module io.vidocq.runtime.it.ravelconfig {
-    requires jakarta.cdi;
-    requires jakarta.inject;
     requires org.eclipse.microprofile.config;
     requires io.vidocq.runtime.core;
 

@@ -18,12 +18,6 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 module io.vidocq.runtime.examples.knock {
-    requires jakarta.cdi;
-    requires jakarta.inject;
-    requires jakarta.ws.rs;
-    requires jakarta.annotation;
-    requires jakarta.json.bind;
-
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
     // Pulls all of knock transitively (api/core/cdi-vauban/jaxrs) and activates the
     // @Liveness/@Readiness/@Startup discovery BCE + the auto-mounted KnockHealthResource.

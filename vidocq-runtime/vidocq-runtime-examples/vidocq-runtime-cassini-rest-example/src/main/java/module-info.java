@@ -18,11 +18,6 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 module io.vidocq.runtime.examples.rest {
-    requires jakarta.cdi;
-    requires jakarta.inject;
-    requires jakarta.ws.rs;
-    requires jakarta.json.bind;
-
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
     // The external library's beans are served by this application: the module must be
     // in the resolved graph, otherwise its classes are silently unloadable at runtime

@@ -19,9 +19,6 @@
  */
 module io.vidocq.runtime.it.noether {
     requires java.sql;
-    requires jakarta.cdi;
-    requires jakarta.inject;
-    requires jakarta.transaction;
 
     requires io.vidocq.runtime.core;
     requires io.vidocq.runtime.extensions.jakartaee.web.noether.persistence;

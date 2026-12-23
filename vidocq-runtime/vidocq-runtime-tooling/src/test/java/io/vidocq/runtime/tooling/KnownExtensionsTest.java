@@ -433,8 +433,8 @@ class KnownExtensionsTest {
     void cassiniRestNeedsWhatItsResourcesUse() {
         List<String> directives = KnownExtensions.moduleDirectives("rest-cassini");
 
-        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.core.cassini", "requires jakarta.cdi",
-                "requires jakarta.inject", "requires jakarta.ws.rs", "requires jakarta.json.bind"), directives);
+        // The extension gives CDI, Inject, Jakarta REST and JSON-B through its requires transitive (Vidocq/vidocq#1241).
+        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.core.cassini"), directives);
         assertEquals(List.of("requires io.vidocq.runtime.extensions.microprofile.knock"),
                 KnownExtensions.moduleDirectives("health-knock"));
         assertEquals(List.of(), KnownExtensions.moduleDirectives("com.acme:unknown"));

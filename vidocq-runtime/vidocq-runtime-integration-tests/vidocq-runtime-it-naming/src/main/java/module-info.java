@@ -23,17 +23,12 @@
 module io.vidocq.runtime.it.naming {
     requires java.naming;
     requires java.sql;
-    requires jakarta.cdi;
-    requires jakarta.inject;
-    requires jakarta.data;
-    requires jakarta.persistence;
 
     requires io.vidocq.runtime.core;
     requires io.vidocq.runtime.extensions.jakartaee.web.naming;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
-    requires jakarta.transaction;
 
     // The test boots the runtime without the application layer that `Vidocq.run` creates, so the module
     // declares the providers itself: the beans, and the repositories and entity models Mansart's processor generated.

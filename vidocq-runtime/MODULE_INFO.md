@@ -52,8 +52,9 @@ builds its catalog from (Vidocq/vidocq#314). Its `module-info.*` keys are what `
 new application, and what `check-module-info` asks of a module that depends on the extension:
 
 ```properties
-# requires the application declares itself, because the extension does not re-export them
-module-info.requires = jakarta.cdi, jakarta.inject, jakarta.ws.rs
+# requires the application declares itself, because the extension does not re-export them (websocket-foy);
+# never a module the extension re-exports: Cassini's application requires the extension alone (Vidocq/vidocq#1241)
+module-info.requires = jakarta.websocket
 # requires static, for the sources the extension's codegen generates (no first-party extension needs one:
 # generated sources carry @Generated as a comment, so they need no java.compiler, Vidocq/vidocq#1241)
 # module-info.requires.static = <module>

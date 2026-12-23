@@ -110,7 +110,7 @@ class ExtensionEditorTest {
         assertTrue(pom.contains("<artifactId>vidocq-runtime-cassini-rest-extension</artifactId>"), pom);
         assertTrue(pom.contains("<artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>"), pom);
         assertEquals(List.of("9.9.9", "3.15.0"), versions(pom), "the BOM's and the compiler plugin's:\n" + pom);
-        assertTrue(Files.readString(moduleInfo()).contains("requires jakarta.ws.rs;"));
+        assertTrue(Files.readString(moduleInfo()).contains("requires io.vidocq.runtime.extensions.jakartaee.core.cassini;"));
         assertTrue(reporter.lines.contains(
                 "success: Added rest-cassini (io.vidocq.runtime.extensions.jakartaee.core:vidocq-runtime-cassini-rest-extension)"),
                 reporter.lines.toString());
@@ -134,7 +134,7 @@ class ExtensionEditorTest {
         assertTrue(pom.contains("<artifactId>vidocq-runtime-cassini-rest-extension</artifactId>"), pom);
         assertFalse(pom.contains("codegen"), pom);
         assertFalse(pom.contains("annotationProcessorPaths"), pom);
-        assertTrue(Files.readString(moduleInfo()).contains("requires jakarta.ws.rs;"));
+        assertTrue(Files.readString(moduleInfo()).contains("requires io.vidocq.runtime.extensions.jakartaee.core.cassini;"));
         assertFalse(reporter.lines.stream().anyMatch(l -> l.contains("Wired")), reporter.lines.toString());
     }
 
@@ -235,7 +235,7 @@ class ExtensionEditorTest {
 
         assertEquals(new ExtensionEditor.Outcome(true, true, true), outcome);
         assertTrue(pom().contains("<artifactId>vidocq-runtime-cassini-rest-extension</artifactId>"), pom());
-        assertTrue(Files.readString(moduleInfo()).contains("requires jakarta.ws.rs; // vidocq:rest-cassini"),
+        assertTrue(Files.readString(moduleInfo()).contains("requires io.vidocq.runtime.extensions.jakartaee.core.cassini; // vidocq:rest-cassini"),
                 Files.readString(moduleInfo()));
         assertTrue(reporter.lines.contains("note: cassini-rest is rest-cassini"), reporter.lines.toString());
     }

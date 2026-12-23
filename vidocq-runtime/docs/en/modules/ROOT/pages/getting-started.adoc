@@ -242,17 +242,13 @@ so it builds with the ecosystem's Maven version and `vidocq doctor` finds it.
 [source,java]
 ----
 module com.acme.todo {
-    requires jakarta.cdi;
-    requires jakarta.inject;
-    requires jakarta.ws.rs;
-    requires jakarta.json.bind;
-
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
 }
 ----
 
-No `opens`: the routes of the resources and the JSON-B bindings of their payload types are generated at build, in
-this module. In a multi-module application (e.g. hexagonal, resources in their own Java module), the runtime module
+No `requires jakarta.*`: the extension gives the application the Jakarta APIs it is written with (CDI, Inject, REST,
+JSON-B) through `requires transitive`. No `opens`: the routes of the resources and the JSON-B bindings of their
+payload types are generated at build, in this module. In a multi-module application (e.g. hexagonal, resources in their own Java module), the runtime module
 scans the other one with `<scanDependencies>`. See
 xref:usage.adoc#multi-module-applications-scanned-dependencies[Usage — Multi-module applications].
 

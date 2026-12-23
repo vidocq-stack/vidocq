@@ -244,7 +244,7 @@ class ExistingProjectDoctorTest {
                 """ + BUILD + "</project>\n", pom());
         String moduleInfo = Files.readString(project.resolve("src/main/java/module-info.java"));
         assertTrue(moduleInfo.startsWith("module com.acme {\n"), moduleInfo);
-        assertTrue(moduleInfo.contains("requires jakarta.ws.rs; // vidocq:rest-cassini"), moduleInfo);
+        assertTrue(moduleInfo.contains("requires io.vidocq.runtime.extensions.jakartaee.core.cassini; // vidocq:rest-cassini"), moduleInfo);
         assertFalse(moduleInfo.contains("opens "), moduleInfo);
 
         assertFalse(ProjectDoctor.fix(project, RUNTIME, new RecordingReporter()), "a second fix has nothing to do");

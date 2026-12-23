@@ -71,8 +71,9 @@ final class ModuleRequirementsCollector {
      * The {@code requires} the extension catalog states an application needs besides the extension's own
      * module, and the {@code opens} of the resource packages it reads. No first-party extension ships a
      * {@link ModuleRequirementsDescriptor#RESOURCE} descriptor: the catalog carries the same
-     * information -- so without this the check could not see, for instance, that an application using {@code rest-cassini} has to require
-     * {@code jakarta.ws.rs} itself.
+     * information -- so without this the check could not see, for instance, that an application using
+     * {@code websocket-foy} has to require {@code jakarta.websocket} itself. An extension lists no module it
+     * re-exports (Vidocq/vidocq#1241).
      *
      * <p>The {@code requires static} of the catalog, a separate key, are reported too: the modules the sources an
      * extension generates into the application need to compile, and not at run time.</p>

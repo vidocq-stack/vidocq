@@ -18,7 +18,6 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 module acme.servlet {
-    requires jakarta.servlet;
     requires io.vidocq.runtime.extensions.jakartaee.web.foy;
     // Read by the code the Servlet codegen bundle generates: the $$FoyComponent factories.
     requires io.vidocq.foy.api;

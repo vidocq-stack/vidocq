@@ -146,13 +146,15 @@ public class Catalogue {
 <3> Opened again after the restore.
 <4> The image can be days old: check that the data is still fresh enough.
 
-The module of the application reads the two modules these types come from:
+The module of the application reads the module these types come from:
 
 [source,java]
 ----
-requires io.vidocq.runtime.spi;   // Checkpoint, Restore
-requires jakarta.annotation;      // @Priority
+requires io.vidocq.runtime.spi;   // Checkpoint, Restore; @Priority through jakarta.cdi
 ----
+
+The SPI gives `jakarta.annotation`, through `jakarta.cdi`: the module needs no `requires jakarta.annotation`
+(xref:java-modules.adoc#requires[An application requires its extensions]).
 
 What to know about these observers:
 
