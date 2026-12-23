@@ -124,10 +124,7 @@ public final class MultipartParser {
                             headers));
                 }
             }
-            // The epilogue is read here, so that it counts in maxRequestSize however the network cuts the body.
-            while (in.read() >= 0) {
-                // Ignored (RFC 2046 §5.1.1).
-            }
+            skipEpilogue(in);
             complete = true;
             return parts;
         } finally {
@@ -136,6 +133,16 @@ public final class MultipartParser {
     }
 
     /** After a delimiter: {@code --} closes the body; else optional padding then CRLF open a part. */
+    /**
+     * Reads what follows the close delimiter, which is ignored (RFC 2046 §5.1.1) but counts in maxRequestSize however
+     * the network cuts the body.
+     */
+    private static void skipEpilogue(CountingReader in) throws IOException {
+        while (in.read() >= 0) {
+            // Nothing to keep.
+        }
+    }
+
     private static boolean atCloseDelimiter(CountingReader in) throws IOException {
         int c = in.read();
         if (c == '-') {
@@ -328,12 +335,12 @@ public final class MultipartParser {
         }
     }
 
-    /** Writes the bytes of an RFC 8187 {@code pct-encoded} value to {@code out}; {@code false} when malformed. */
     /** A control character a part header may not hold: all but the horizontal tab. */
     private static boolean isRefusedControl(int c) {
         return (c < 0x20 && c != '\t') || c == 0x7F;
     }
 
+    /** Writes the bytes of an RFC 8187 {@code pct-encoded} value to {@code out}; {@code false} when malformed. */
     private static boolean percentDecode(String encoded, ByteArrayOutputStream out) {
         int i = 0;
         while (i < encoded.length()) {

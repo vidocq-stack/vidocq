@@ -107,8 +107,13 @@ class MultipartParserTest {
     /** The encoded form of a file name takes no control character, as the plain form does not (BUG-20261222-66). */
     @Test
     void anEncodedFileNameWithAControlCharacterIsIgnored() throws IOException {
-        String body = "--B\r\nContent-Disposition: form-data; name=\"f\"; filename=\"plain.txt\"; "
-                + "filename*=UTF-8''a%0D%0A%00b\r\n\r\nv\r\n--B--\r\n";
+        String body = """
+                --B\r
+                Content-Disposition: form-data; name="f"; filename="plain.txt"; filename*=UTF-8''a%0D%0A%00b\r
+                \r
+                v\r
+                --B--\r
+                """;
 
         assertEquals("plain.txt", parse(body, "B", OPEN).getFirst().getSubmittedFileName());
     }
