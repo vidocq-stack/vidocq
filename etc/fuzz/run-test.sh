@@ -4,16 +4,19 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-module=$(dirname "$(find . -name targets.txt -path '*-fuzz/*' | head -1)")
-planted="$module/src/test/resources/planted-by-run-test"
+# The findings a failing run plants, one per module, as Jazzer writes them into the module it fuzzes.
+planted=planted-by-run-test
+left() { find . -name "$planted" -not -path '*/target/*'; }
 
-fail() { echo "FAIL: $*" >&2; rm -f "$planted"; exit 1; }
+fail() { echo "FAIL: $*" >&2; left | xargs rm -f; exit 1; }
 
-cat > "$tmp/failing" <<STUB
+cat > "$tmp/failing" <<'STUB'
 #!/usr/bin/env bash
-case "\$*" in *test-compile*) exit 0 ;; esac
+case "$*" in *test-compile*) exit 0 ;; esac
 echo SECRET-INPUT
-echo SECRET-INPUT > "$PWD/$planted"
+while [ "$1" != -pl ]; do shift; done
+mkdir -p "$2/src/test/resources"
+echo SECRET-INPUT > "$2/src/test/resources/planted-by-run-test"
 exit 1
 STUB
 cat > "$tmp/passing" <<'STUB'
@@ -26,6 +29,7 @@ echo "BUILD SUCCESS"
 STUB
 chmod +x "$tmp"/failing "$tmp"/passing "$tmp"/matching-nothing
 targets=$(find . -name targets.txt -path '*-fuzz/*' -not -path '*/target/*' -exec cat {} + | grep -c '#')
+modules=$(find . -name targets.txt -path '*-fuzz/*' -not -path '*/target/*' | wc -l)
 
 # A private directory nobody prepared is a volume that is not mounted: the findings would vanish with the job.
 mkdir "$tmp/unmounted"
@@ -37,8 +41,8 @@ if FUZZ_MAVEN="$tmp/failing" etc/fuzz/run.sh 80 "$tmp/private" > "$tmp/out" 2>&1
 [ "$(grep -c ' FAIL ' "$tmp/out")" -eq "$targets" ] || fail "one FAIL line per target expected"
 if grep -q SECRET-INPUT "$tmp/out"; then fail "the input reached the public output"; fi
 grep -rq SECRET-INPUT "$tmp/private" || fail "the private logs hold nothing"
-[ ! -e "$planted" ] || fail "a finding stayed in the checkout"
-[ -n "$(find "$tmp/private" -name planted-by-run-test)" ] || fail "the finding was not moved to the private directory"
+[ -z "$(left)" ] || fail "a finding stayed in the checkout: $(left)"
+[ "$(find "$tmp/private" -name "$planted" | wc -l)" -eq "$modules" ] || fail "a finding per module expected in the private directory"
 
 FUZZ_MAVEN="$tmp/passing" etc/fuzz/run.sh 80 "$tmp/private2" > "$tmp/out" 2>&1 || fail "passing targets must pass: $(cat "$tmp/out")"
 [ "$(grep -c ' PASS ' "$tmp/out")" -eq "$targets" ] || fail "one PASS line per target expected"
