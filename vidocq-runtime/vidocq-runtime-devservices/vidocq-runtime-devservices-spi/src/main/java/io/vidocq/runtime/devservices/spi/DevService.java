@@ -102,6 +102,7 @@ public interface DevService {
      * @return the {@code key -> value} pairs to expose to the application (never {@code null})
      * @throws Exception if the service could not be started (the goal aborts with a clear message)
      */
+    @SuppressWarnings("java:S112") // any failure of a service aborts the goal, as Callable.call
     Map<String, String> start(DevServiceContext ctx) throws Exception;
 
     /**

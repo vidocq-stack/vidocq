@@ -47,5 +47,6 @@ package io.vidocq.runtime.spi;
  */
 public interface VidocqApp {
 
+    @SuppressWarnings("java:S112") // the entry point of an application: any failure ends the run, as Callable.call
     int run(String... args) throws Exception;
 }

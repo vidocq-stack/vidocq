@@ -155,7 +155,7 @@ public final class DevServicesSession implements AutoCloseable {
             mgr.close();
             throw new DevServicesException(
                     "Cannot write the dev services state file " + stateFile + ": " + e.getMessage(), e);
-        } catch (Throwable t) {
+        } catch (Throwable t) { // NOSONAR java:S1181 - the containers stop whatever failed, then it is rethrown
             // Nothing holds the session yet, so nothing else could stop the containers: stop them, then go on.
             mgr.close();
             throw t;

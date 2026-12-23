@@ -194,6 +194,7 @@ public final class KeycloakDevService implements DevService {
      *
      * @param dockerHost where this machine reaches the Docker daemon's ports, for {@link DevContainers#host}
      */
+    @SuppressWarnings("java:S1452") // GenericContainer<SELF> has no useful argument here
     static GenericContainer<?> container(DevServiceContext ctx, String image, Optional<String> realmImport,
             String realm, String adminPassword, boolean reuse, String dockerHost) {
         Path realmFile = realmImport.map(ctx::resolve).orElse(null);

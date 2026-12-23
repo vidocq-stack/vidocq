@@ -43,6 +43,7 @@ import java.util.List;
 public class VidocqCdiTestEnricher implements TestEnricher {
 
     @Override
+    @SuppressWarnings("java:S3011") // a test class keeps its @Inject fields private: injecting them is the contract
     public void enrich(Object testCase) {
         VaubanContainer container = VaubanContainer.current();
         if (container == null || testCase == null) {

@@ -168,7 +168,7 @@ public final class PostgresDevService implements DevService {
         c.withEnv("POSTGRES_DB", ds.db())
                 .withEnv("POSTGRES_USER", ds.username())
                 .withEnv("POSTGRES_PASSWORD", ds.password())
-                .withCommand("postgres", "-c", "fsync=off")
+                .withCommand("postgres", "-c", "fsync=off") // NOSONAR java:S1192 - the server of the image, not the id
                 .withExposedPorts(PORT)
                 .waitingFor(Wait.forLogMessage(".*database system is ready to accept connections.*\\s", 2)
                         .withStartupTimeout(Duration.ofSeconds(60)))

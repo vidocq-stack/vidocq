@@ -68,6 +68,7 @@ public final class DevServicesSessionListener implements LauncherSessionListener
     private DevServicesSession session;
 
     /** Used by the JUnit Platform, through {@code META-INF/services}. */
+    @SuppressWarnings("java:S106") // the dev services report on the console of the test run, as the Maven goal does
     public DevServicesSessionListener() {
         this((basedir, classes) -> {
             try {
