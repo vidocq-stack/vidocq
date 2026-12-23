@@ -262,6 +262,6 @@ class BceProcessorFailureToleranceTest {
             }
         };
 
-        assertEquals(0, BceProcessor.getDeclaredMethodsSafe(loader.define()).length);
+        assertEquals(0, ExtensionReflection.getDeclaredMethodsSafe(loader.define()).length);
     }
 }

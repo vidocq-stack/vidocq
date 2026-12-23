@@ -30,7 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>An extension asks when part of its work depends on where the application starts: it does that
  * part only when the container runs it at start. A build that freezes what the extensions produce
  * (VAU-PERF-005) must therefore run such an extension again at start, and only it. The build records
- * the extensions that asked {@link #recordingInto into a set}; {@link BceProcessor} runs each step of
+ * the extensions that asked {@link #recordingInto into a set}; the phases of {@link BceProcessor} run each step of
  * each extension through {@link #of}, which names the extension when it asks. Nothing is recorded,
  * and nothing is paid, outside a recording.
  */

@@ -41,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * simply cannot be inspected member-by-member.</p>
  *
  * <p>Every other reflective consumer in Vauban already guards against this —
- * {@code BceTypeMatcher}, {@code BceProcessor.getDeclaredMethodsSafe}, {@code ContainerScanner},
+ * {@code BceTypeMatcher}, {@code ExtensionReflection.getDeclaredMethodsSafe}, {@code ContainerScanner},
  * {@code VaubanContainerBuilder}. {@code ReflectionValidator} was the last one that did not,
  * which turned an uninspectable class into a hard boot failure (Vidocq/vidocq#38: 93 TCK
  * deployments aborted by a single unresolvable field type).</p>

@@ -330,10 +330,16 @@ final class ArchitectureRules {
                 "the Build Compatible Extensions and Invokers API (CDI Lite) hands extensions and users"
                         + " java.lang.reflect Method and Type objects, and the container reads an extension class's"
                         + " methods, which no build-time index holds",
-                "core.extensions.BceProcessor",
+                "core.extensions.BceDiscoveryPhase",
+                "core.extensions.BceEnhancementPhase",
+                "core.extensions.BceRegistrationPhase",
+                "core.extensions.BceSynthesisPhase",
                 "core.extensions.BceTypeMatcher",
+                "core.extensions.BceValidationPhase",
+                "core.extensions.EnhancedBeans",
                 "core.extensions.EnhancementApplier",
                 "core.extensions.ExtensionMethodValidator",
+                "core.extensions.ExtensionReflection",
                 "core.extensions.ReflectionMethodInfo",
                 "core.extensions.VaubanInvoker",
                 "core.extensions.VaubanInvokerBuilder",

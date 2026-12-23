@@ -118,7 +118,7 @@ final class BceTypeMatcher {
         if (withAnnotations == null || withAnnotations.length == 0) return true;
         for (var ann : withAnnotations) {
             if (targetClass.isAnnotationPresent(ann)
-                    || anyAnnotated(BceProcessor.getDeclaredMethodsSafe(targetClass), ann)
+                    || anyAnnotated(ExtensionReflection.getDeclaredMethodsSafe(targetClass), ann)
                     || anyFieldAnnotated(targetClass, ann)
                     || anyConstructorAnnotated(targetClass, ann)) {
                 return true;

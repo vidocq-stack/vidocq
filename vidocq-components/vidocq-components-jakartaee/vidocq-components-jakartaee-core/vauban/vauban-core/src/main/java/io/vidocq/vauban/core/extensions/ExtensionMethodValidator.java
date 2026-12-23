@@ -98,7 +98,7 @@ final class ExtensionMethodValidator {
      */
     static void validateExtensionMethods(Class<?> bceClass, List<String> definitionErrors,
                                          List<String> deploymentErrors) {
-        for (var method : BceProcessor.getDeclaredMethodsSafe(bceClass)) {
+        for (var method : ExtensionReflection.getDeclaredMethodsSafe(bceClass)) {
             if (method.getAnnotation(Enhancement.class) != null) {
                 validateEnhancementMethod(bceClass, method, definitionErrors, deploymentErrors);
             }
@@ -123,7 +123,7 @@ final class ExtensionMethodValidator {
      */
     static void validateEnhancementMethods(Class<?> bceClass, List<String> definitionErrors,
                                            List<String> deploymentErrors) {
-        for (var method : BceProcessor.getDeclaredMethodsSafe(bceClass)) {
+        for (var method : ExtensionReflection.getDeclaredMethodsSafe(bceClass)) {
             if (method.getAnnotation(Enhancement.class) != null) {
                 validateEnhancementMethod(bceClass, method, definitionErrors, deploymentErrors);
             }

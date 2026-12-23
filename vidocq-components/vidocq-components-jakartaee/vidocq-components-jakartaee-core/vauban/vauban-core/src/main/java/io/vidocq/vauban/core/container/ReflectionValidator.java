@@ -71,7 +71,7 @@ final class ReflectionValidator {
             // and absent at runtime, or a stale .class left by an interrupted build.
             // Such a class cannot be inspected member-by-member, so we skip it rather than
             // let validation abort the whole deployment. Same guard as BceTypeMatcher,
-            // BceProcessor.getDeclaredMethodsSafe, ContainerScanner and VaubanContainerBuilder.
+            // ExtensionReflection.getDeclaredMethodsSafe, ContainerScanner and VaubanContainerBuilder.
             try {
                 validateStereotypeNamed(clazz, errors);
                 validateGenericBeanScope(clazz, errors);
