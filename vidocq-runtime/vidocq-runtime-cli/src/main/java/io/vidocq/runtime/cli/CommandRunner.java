@@ -636,7 +636,8 @@ public final class CommandRunner {
         }
     }
 
-    private static final String CLI_PATH = "/io/vidocq/runtime/vidocq-runtime-cli";
+    /** Where the CLI lives in a Maven repository, whose layout fixes it. */
+    private static final String CLI_PATH = "/io/vidocq/runtime/vidocq-runtime-cli"; // NOSONAR java:S1075 - the repository layout
 
     private static int runUpdate(Command.Update update) {
         Path installed = installedCliDirectory();
