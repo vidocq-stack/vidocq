@@ -60,6 +60,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
+/**
+ * Maps the generic tree read from a JSON or YAML document onto the MicroProfile OpenAPI model.
+ *
+ * <p>Every {@code to...} converter returns {@code null} when the value is not of the shape it converts (an object
+ * for a map, an array for a list, ...). The model reads {@code null} as "not set" and the callers leave the
+ * property unset, or keep the raw value ({@code setTyped}): an empty collection would write {@code []} or {@code {}}
+ * into the document where the source had something else, so the rule on {@code null} instead of an empty collection
+ * does not apply to this class.
+ */
+@SuppressWarnings("java:S1168") // null is the model's "not set": see the class comment
 final class OpenApiModelMapper {
 
     private static final String EXTERNAL_DOCS = "externalDocs";
@@ -1154,7 +1164,7 @@ final class OpenApiModelMapper {
                     value instanceof String s ? s : null, schema::setContentEncoding);
             case "contentMediaType" -> setTyped(schema, key, value,
                     value instanceof String s ? s : null, schema::setContentMediaType);
-            case EXAMPLE -> schema.setExample(value);
+            case EXAMPLE -> schema.setExample(value); // NOSONAR java:S1874 - a document's example keyword is read into the legacy example property
             case "$ref" -> AbstractExtensibleRef.setVerbatimRef(schema, asString(value));
             case "$schema" -> schema.setSchemaDialect(asString(value));
             case "$comment" -> schema.setComment(asString(value));
@@ -1191,7 +1201,7 @@ final class OpenApiModelMapper {
         if (value instanceof Map<?, ?>) {
             schema.setAdditionalPropertiesSchema(toSchema(value));
         } else if (value instanceof Boolean b) {
-            schema.setAdditionalPropertiesBoolean(b);
+            schema.setAdditionalPropertiesBoolean(b); // NOSONAR java:S1874 - a boolean additionalProperties is read into the boolean form
         }
     }
 
@@ -1371,7 +1381,7 @@ final class OpenApiModelMapper {
             return b;
         }
         if (raw == null) {
-            return null;
+            return null; // NOSONAR java:S2447 - the model's Boolean properties are nullable: null is "not set"
         }
         return Boolean.valueOf(String.valueOf(raw));
     }

@@ -150,22 +150,16 @@ public final class SchemaRegistry {
         copySchema(generated, merged);
         copySchema(explicit, merged);
 
-        Map<String, Schema> properties = mergedProperties(generated.getProperties(), explicit.getProperties());
-        if (properties != null) {
-            merged.setProperties(properties);
-        }
-        List<String> required = mergedRequired(generated.getRequired(), explicit.getRequired());
-        if (required != null) {
-            merged.setRequired(required);
-        }
+        mergeProperties(generated.getProperties(), explicit.getProperties(), merged);
+        mergeRequired(generated.getRequired(), explicit.getRequired(), merged);
         return merged;
     }
 
-    /** The union of both property maps, the explicit entries winning; {@code null} when both are unset. */
-    private static Map<String, Schema> mergedProperties(Map<String, Schema> generatedProperties,
-            Map<String, Schema> explicitProperties) {
+    /** Sets on {@code merged} the union of both property maps, the explicit entries winning; nothing when both are unset. */
+    private static void mergeProperties(Map<String, Schema> generatedProperties,
+            Map<String, Schema> explicitProperties, Schema merged) {
         if (generatedProperties == null && explicitProperties == null) {
-            return null;
+            return;
         }
         Map<String, Schema> mergedProperties = new LinkedHashMap<>();
         if (generatedProperties != null) {
@@ -174,13 +168,13 @@ public final class SchemaRegistry {
         if (explicitProperties != null) {
             mergedProperties.putAll(explicitProperties);
         }
-        return mergedProperties;
+        merged.setProperties(mergedProperties);
     }
 
-    /** The generated required names followed by the new explicit ones; {@code null} when both are unset. */
-    private static List<String> mergedRequired(List<String> generatedRequired, List<String> explicitRequired) {
+    /** Sets on {@code merged} the generated required names followed by the new explicit ones; nothing when both are unset. */
+    private static void mergeRequired(List<String> generatedRequired, List<String> explicitRequired, Schema merged) {
         if (generatedRequired == null && explicitRequired == null) {
-            return null;
+            return;
         }
         List<String> required = new java.util.ArrayList<>();
         if (generatedRequired != null) {
@@ -193,7 +187,7 @@ public final class SchemaRegistry {
                 }
             }
         }
-        return required;
+        merged.setRequired(required);
     }
 
     private void copySchema(Schema source, Schema target) {
@@ -202,8 +196,8 @@ public final class SchemaRegistry {
         // additionalProperties is a union (boolean OR schema); copy the active form only,
         // otherwise the synthesised Schema returned by getAdditionalPropertiesSchema() for the
         // boolean form would clobber the boolean (cf. SchemaImpl).
-        if (source.getAdditionalPropertiesBoolean() != null) {
-            target.setAdditionalPropertiesBoolean(source.getAdditionalPropertiesBoolean());
+        if (source.getAdditionalPropertiesBoolean() != null) { // NOSONAR java:S1874 - the boolean form is kept as is: the replacement stores a boolean schema, a different form
+            target.setAdditionalPropertiesBoolean(source.getAdditionalPropertiesBoolean()); // NOSONAR java:S1874 - same
         } else if (source.getAdditionalPropertiesSchema() != null) {
             target.setAdditionalPropertiesSchema(source.getAdditionalPropertiesSchema());
         }
@@ -222,7 +216,7 @@ public final class SchemaRegistry {
         copyIfSet(source::getType, target::setType);
         copyIfSet(source::getFormat, target::setFormat);
         copyIfSet(source::getDefaultValue, target::setDefaultValue);
-        copyIfSet(source::getExample, target::setExample);
+        copyIfSet(source::getExample, target::setExample); // NOSONAR java:S1874 - the model keeps the legacy example next to examples; a copy keeps both
         copyIfSet(source::getExamples, target::setExamples);
         copyIfSet(source::getReadOnly, target::setReadOnly);
         copyIfSet(source::getWriteOnly, target::setWriteOnly);

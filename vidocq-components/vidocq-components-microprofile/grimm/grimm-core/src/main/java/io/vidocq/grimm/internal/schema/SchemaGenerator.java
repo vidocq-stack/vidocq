@@ -568,7 +568,7 @@ public final class SchemaGenerator {
         if (!ann.comment().isEmpty()) base.setComment(ann.comment());
         if (!ann.pattern().isEmpty()) base.setPattern(ann.pattern());
         if (!ann.example().isEmpty()) {
-            base.setExample(ann.example());
+            base.setExample(ann.example()); // NOSONAR java:S1874 - @Schema(example) still writes the legacy example keyword; examples is set next line
             base.setExamples(List.of(ann.example()));
         }
         if (!ann.examples().isEmpty()) {
@@ -710,9 +710,9 @@ public final class SchemaGenerator {
     private void applyAdditionalProperties(Schema base, SchemaAttributes ann) {
         Class<?> additionalProperties = ann.additionalProperties();
         if (additionalProperties == org.eclipse.microprofile.openapi.annotations.media.Schema.True.class) {
-            base.setAdditionalPropertiesBoolean(Boolean.TRUE);
+            base.setAdditionalPropertiesBoolean(Boolean.TRUE); // NOSONAR java:S1874 - keeps the boolean form that getAdditionalPropertiesBoolean() reads; the replacement is a boolean schema, another form
         } else if (additionalProperties == org.eclipse.microprofile.openapi.annotations.media.Schema.False.class) {
-            base.setAdditionalPropertiesBoolean(Boolean.FALSE);
+            base.setAdditionalPropertiesBoolean(Boolean.FALSE); // NOSONAR java:S1874 - same
         } else if (additionalProperties != Void.class) {
             base.setAdditionalPropertiesSchema(generate(additionalProperties));
         }
