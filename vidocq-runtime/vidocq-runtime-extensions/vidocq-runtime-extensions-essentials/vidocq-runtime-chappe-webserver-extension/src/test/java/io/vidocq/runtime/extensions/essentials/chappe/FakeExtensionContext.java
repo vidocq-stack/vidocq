@@ -23,8 +23,6 @@ import jakarta.enterprise.inject.spi.BeanManager;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 
-import java.util.Optional;
-
 /** Minimal {@link ExtensionContext} stub for integration testing. */
 final class FakeExtensionContext implements ExtensionContext {
 

@@ -353,7 +353,7 @@ class SnapshotTest {
             @Override
             public void sample(PanelSample sample) {
                 try {
-                    Thread.sleep(8);
+                    Thread.sleep(8); // NOSONAR java:S2925 - the scenario is a sample that really takes time: the console times it
                 } catch (InterruptedException _) {
                     Thread.currentThread().interrupt();
                 }

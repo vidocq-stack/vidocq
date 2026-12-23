@@ -76,7 +76,7 @@ class ChappeListenerTest {
     // --- httpUrl: the address a listener bound, as a browser opens it ------------------------------
 
     @Test
-    void ipv4LiteralStaysLiteral() throws Exception {
+    void ipv4LiteralStaysLiteral() {
         assertEquals("http://127.0.0.1:8888/",
                 ChappeListener.httpUrl(new InetSocketAddress(InetAddress.ofLiteral("127.0.0.1"), 8888)));
     }
@@ -87,13 +87,13 @@ class ChappeListenerTest {
     }
 
     @Test
-    void ipv6WildcardReadsLocalhost() throws Exception {
+    void ipv6WildcardReadsLocalhost() {
         assertEquals("http://localhost:8080/",
                 ChappeListener.httpUrl(new InetSocketAddress(InetAddress.ofLiteral("::"), 8080)));
     }
 
     @Test
-    void ipv6LiteralIsBracketedAndCompressed() throws Exception {
+    void ipv6LiteralIsBracketedAndCompressed() {
         assertEquals("http://[::1]:8888/",
                 ChappeListener.httpUrl(new InetSocketAddress(InetAddress.ofLiteral("::1"), 8888)));
         assertEquals("http://[2001:db8::1:0:0:1]:80/",

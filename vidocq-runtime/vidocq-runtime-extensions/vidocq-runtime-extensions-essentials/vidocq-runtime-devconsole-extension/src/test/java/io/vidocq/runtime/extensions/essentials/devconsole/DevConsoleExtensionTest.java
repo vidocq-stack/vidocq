@@ -466,7 +466,7 @@ class DevConsoleExtensionTest {
     }
 
     @Test
-    void aNonLoopbackBindWarnsInAnyMode() throws Exception {
+    void aNonLoopbackBindWarnsInAnyMode() {
         new ChappeEngineExtension().configure((io.vidocq.runtime.spi.config.VidocqConfig) null);
         DevConsoleExtension console = new DevConsoleExtension(memory);
         try {
