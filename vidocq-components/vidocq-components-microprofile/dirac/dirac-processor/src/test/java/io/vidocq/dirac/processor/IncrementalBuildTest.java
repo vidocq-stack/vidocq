@@ -124,7 +124,7 @@ class IncrementalBuildTest {
         try (var files = compiler.getStandardFileManager(diagnostics, Locale.ROOT, null)) {
             List<File> classPath = new ArrayList<>();
             classPath.add(out.toFile());
-            for (String entry : System.getProperty("java.class.path", "").split(File.pathSeparator)) {
+            for (String entry : System.getProperty("java.class.path", "").split(File.pathSeparator, -1)) {
                 if (!entry.isBlank()) classPath.add(new File(entry));
             }
             ModuleLayer layer = IncrementalBuildTest.class.getModule().getLayer();
