@@ -75,8 +75,8 @@ class StaticBindingTrailingContentTest {
     void contentAfterTheRecordIsRefused(String trailing) {
         String json = QUOTE + trailing;
         assertThrows(JsonbException.class, () -> jsonb.fromJson(json, rec));
-        assertThrows(JsonbException.class, () -> jsonb.fromJson(
-                new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)), rec));
+        var stream = new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8));
+        assertThrows(JsonbException.class, () -> jsonb.fromJson(stream, rec));
     }
 
     @Test

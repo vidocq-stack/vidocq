@@ -83,7 +83,7 @@ public final class IntegralNumbers {
         long exact;
         try {
             exact = value.longValueExact();
-        } catch (ArithmeticException e) {
+        } catch (ArithmeticException _) {
             throw outOfRange(abbreviated(value), type);
         }
         return inRange(exact, min, max, type);

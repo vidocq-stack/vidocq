@@ -69,9 +69,10 @@ class TrailingContentTest {
     void contentAfterTheValueIsRefused(String trailing) {
         String json = QUOTE + trailing;
         assertThrows(JsonbException.class, () -> jsonb.fromJson(json, QuoteInput.class));
-        assertThrows(JsonbException.class, () -> jsonb.fromJson(new StringReader(json), QuoteInput.class));
-        assertThrows(JsonbException.class, () -> jsonb.fromJson(
-                new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)), QuoteInput.class));
+        var reader = new StringReader(json);
+        assertThrows(JsonbException.class, () -> jsonb.fromJson(reader, QuoteInput.class));
+        var stream = new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8));
+        assertThrows(JsonbException.class, () -> jsonb.fromJson(stream, QuoteInput.class));
     }
 
     @ParameterizedTest
@@ -84,8 +85,8 @@ class TrailingContentTest {
     void contentAfterTheValueOfALongStreamIsRefused() {
         // Past the buffer of the stream path: the streaming parser reads it.
         String json = "[" + "1,".repeat(40_000) + "1]}";
-        assertThrows(JsonbException.class, () -> jsonb.fromJson(
-                new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)), int[].class));
+        var stream = new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8));
+        assertThrows(JsonbException.class, () -> jsonb.fromJson(stream, int[].class));
     }
 
     @Test

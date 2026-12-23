@@ -132,6 +132,8 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
     private static final String SHORT_AT = "io.vidocq.champollion.jsonb.spi.JsonbLeaf.shortAt(";
     private static final String BYTE_AT = "io.vidocq.champollion.jsonb.spi.JsonbLeaf.byteAt(";
     private static final String P_EV = "p, __ev)";
+    /** The arguments of a call on the current array element, closing the call and the statement around it. */
+    private static final String P_AEV_CLOSE = "p, __aev));";
     /** The current value as a boolean, refused with a {@code JsonbException} unless one (BUG-20261210-110). */
     private static final String BOOLEAN_AT = "io.vidocq.champollion.jsonb.spi.JsonbLeaf.booleanAt(";
     private static final String NUMBER_AT_EV = NUMBER_AT + "p, __ev)";
@@ -1111,7 +1113,7 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
                     case INT -> {
                         pw.println("                    java.util.ArrayList<Integer> __ints = new java.util.ArrayList<>();");
                         pw.println(DECLARE_AEV_20);
-                        pw.println("                    while ((__aev = p.next()) != JsonParser.Event.END_ARRAY) __ints.add(" + INT_AT + "p, __aev));");
+                        pw.println("                    while ((__aev = p.next()) != JsonParser.Event.END_ARRAY) __ints.add(" + INT_AT + P_AEV_CLOSE);
                         pw.println("                    int[] __arr = new int[__ints.size()];");
                         pw.println("                    for (int __i = 0; __i < __arr.length; __i++) __arr[__i] = __ints.get(__i);");
                         pw.println(INDENT_20 + target + ASSIGN_ARR);
@@ -1119,7 +1121,7 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
                     case LONG -> {
                         pw.println("                    java.util.ArrayList<Long> __longs = new java.util.ArrayList<>();");
                         pw.println(DECLARE_AEV_20);
-                        pw.println("                    while ((__aev = p.next()) != JsonParser.Event.END_ARRAY) __longs.add(" + LONG_AT + "p, __aev));");
+                        pw.println("                    while ((__aev = p.next()) != JsonParser.Event.END_ARRAY) __longs.add(" + LONG_AT + P_AEV_CLOSE);
                         pw.println("                    long[] __arr = new long[__longs.size()];");
                         pw.println("                    for (int __i = 0; __i < __arr.length; __i++) __arr[__i] = __longs.get(__i);");
                         pw.println(INDENT_20 + target + ASSIGN_ARR);
@@ -1145,7 +1147,7 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
                         pw.println("                    java.util.ArrayList<String> __ss = new java.util.ArrayList<>();");
                         pw.println(DECLARE_AEV_20);
                         pw.println("                    while ((__aev = p.next()) != JsonParser.Event.END_ARRAY) {");
-                        pw.println("                        __ss.add(__aev == JsonParser.Event.VALUE_NULL ? null : " + STRING_AT + "p, __aev));");
+                        pw.println("                        __ss.add(__aev == JsonParser.Event.VALUE_NULL ? null : " + STRING_AT + P_AEV_CLOSE);
                         pw.println(CLOSE_20);
                         pw.println(INDENT_20 + target + " = __ss.toArray(new String[0]);");
                     }
