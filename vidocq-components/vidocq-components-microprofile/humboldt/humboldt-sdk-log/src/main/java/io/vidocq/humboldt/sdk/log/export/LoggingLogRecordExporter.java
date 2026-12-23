@@ -178,7 +178,7 @@ public final class LoggingLogRecordExporter implements LogRecordExporter {
     }
 
     private static Writer stdoutWriter() {
-        PrintStream out = System.out;
+        PrintStream out = System.out; // NOSONAR java:S106 - the stdout exporter exists to write to the standard output
         return new OutputStreamWriter(new OutputStream() {
             @Override
             public void write(int b) {

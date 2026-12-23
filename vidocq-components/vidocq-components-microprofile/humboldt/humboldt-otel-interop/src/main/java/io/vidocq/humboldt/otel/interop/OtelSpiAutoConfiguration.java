@@ -318,7 +318,7 @@ public final class OtelSpiAutoConfiguration {
                 case "baggage" -> chosen.add(io.opentelemetry.api.baggage.propagation.W3CBaggagePropagator.getInstance());
                 case "b3" -> chosen.add(io.opentelemetry.extension.trace.propagation.B3Propagator.injectingSingleHeader());
                 case "b3multi" -> chosen.add(io.opentelemetry.extension.trace.propagation.B3Propagator.injectingMultiHeaders());
-                case "jaeger" -> chosen.add(io.opentelemetry.extension.trace.propagation.JaegerPropagator.getInstance());
+                case "jaeger" -> chosen.add(io.opentelemetry.extension.trace.propagation.JaegerPropagator.getInstance()); // NOSONAR java:S1874 - keeps the jaeger value of otel.propagators working for as long as the SDK ships the class
                 default -> {
                     var p = byName.get(n);
                     if (p != null) chosen.add(p);

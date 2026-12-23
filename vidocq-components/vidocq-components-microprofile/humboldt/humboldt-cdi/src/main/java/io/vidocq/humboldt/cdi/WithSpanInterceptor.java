@@ -108,7 +108,7 @@ public class WithSpanInterceptor {
         plan.applyAttributes(span, ctx.getParameters());
         try (var _ = parent.with(span).makeCurrent()) {
             return ctx.proceed();
-        } catch (Throwable th) {
+        } catch (Throwable th) { // NOSONAR java:S1181 - rethrown below: the span records an Error as it records an Exception
             span.recordException(th);
             span.setStatus(StatusCode.ERROR,
                     th.getClass().getSimpleName() + ": " + (th.getMessage() != null ? th.getMessage() : ""));

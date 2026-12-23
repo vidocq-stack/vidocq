@@ -65,7 +65,7 @@ public final class LoggingMetricExporter implements MetricExporter {
     }
 
     public static LoggingMetricExporter toStdout() {
-        Writer w = new BufferedWriter(new OutputStreamWriter(System.out, StandardCharsets.UTF_8));
+        Writer w = new BufferedWriter(new OutputStreamWriter(System.out, StandardCharsets.UTF_8)); // NOSONAR java:S106 - the stdout exporter exists to write to the standard output
         return new LoggingMetricExporter(w, false);
     }
 

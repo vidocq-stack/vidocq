@@ -428,7 +428,7 @@ class HumboldtServerRequestFilterTest {
 
         @Override public <C> Context extract(Context context, C carrier, TextMapGetter<C> getter) {
             keys = new java.util.HashSet<>();
-            getter.keys(carrier).forEach(keys::add);
+            getter.keys(carrier).forEach(keys::add); // NOSONAR java:S1874 - the test reads the keys the filter getter overrides
             custom = getter.get(carrier, X_CUSTOM);
             empty = getter.get(carrier, X_EMPTY);
             missing = getter.get(carrier, "x-missing");

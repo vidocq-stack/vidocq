@@ -93,7 +93,7 @@ public class HumboldtServerRequestFilter implements ContainerRequestFilter {
 
     private static final TextMapGetter<ContainerRequestContext> HEADER_GETTER = new TextMapGetter<>() {
         @Override
-        public Iterable<String> keys(ContainerRequestContext carrier) {
+        public Iterable<String> keys(ContainerRequestContext carrier) { // NOSONAR java:S1874 - the API still calls keys() for propagators that list the carrier (Jaeger baggage)
             return carrier.getHeaders().keySet();
         }
 

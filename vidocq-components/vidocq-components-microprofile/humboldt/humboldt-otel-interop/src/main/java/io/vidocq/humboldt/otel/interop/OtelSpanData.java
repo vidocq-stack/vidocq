@@ -140,7 +140,7 @@ record OtelSpanData(
     @Override
     @Deprecated(since = "OpenTelemetry SDK 1.14")
     @SuppressWarnings("deprecation")
-    public io.opentelemetry.sdk.common.InstrumentationLibraryInfo getInstrumentationLibraryInfo() {
+    public io.opentelemetry.sdk.common.InstrumentationLibraryInfo getInstrumentationLibraryInfo() { // NOSONAR java:S1133 - SpanData still declares it abstract: it goes when the SDK drops it
         return io.opentelemetry.sdk.common.InstrumentationLibraryInfo.create(
                 instrumentationScopeInfo.getName(), instrumentationScopeInfo.getVersion(),
                 instrumentationScopeInfo.getSchemaUrl());
