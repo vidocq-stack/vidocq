@@ -45,7 +45,7 @@ class RequestPathsFuzzTest {
         assertFalse(path.contains("//"), path);
         assertFalse(path.contains("\\"), path);
         assertFalse(path.chars().anyMatch(c -> c < 0x20 || c == 0x7f), path);
-        for (String segment : path.split("/")) {
+        for (String segment : path.split("/", -1)) {
             assertFalse(segment.equals(".") || segment.equals(".."), path);
         }
         assertEquals(path, RequestPaths.normalize(path));

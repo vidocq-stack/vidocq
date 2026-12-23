@@ -34,8 +34,8 @@ class RangeHeaderFuzzTest {
             if (range.isSpan()) {
                 assertTrue(range.first() <= range.last() && range.last() < length, header + " " + range);
             } else {
-                assertTrue(range == DefaultServlet.ByteRange.IGNORED
-                        || range == DefaultServlet.ByteRange.UNSATISFIABLE, header + " " + range);
+                assertTrue(range.equals(DefaultServlet.ByteRange.IGNORED)
+                        || range.equals(DefaultServlet.ByteRange.UNSATISFIABLE), header + " " + range);
             }
         }
     }

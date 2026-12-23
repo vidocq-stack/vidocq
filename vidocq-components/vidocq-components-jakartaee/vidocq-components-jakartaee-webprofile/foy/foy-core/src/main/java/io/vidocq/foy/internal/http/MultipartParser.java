@@ -132,7 +132,6 @@ public final class MultipartParser {
         }
     }
 
-    /** After a delimiter: {@code --} closes the body; else optional padding then CRLF open a part. */
     /**
      * Reads what follows the close delimiter, which is ignored (RFC 2046 §5.1.1) but counts in maxRequestSize however
      * the network cuts the body.
@@ -143,6 +142,7 @@ public final class MultipartParser {
         }
     }
 
+    /** After a delimiter: {@code --} closes the body; else optional padding then CRLF open a part. */
     private static boolean atCloseDelimiter(CountingReader in) throws IOException {
         int c = in.read();
         if (c == '-') {
