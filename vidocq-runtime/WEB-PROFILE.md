@@ -23,7 +23,7 @@ already tracked in `CERTIFICATION.md`) plus:
 | Jakarta Expression Language | 6.0 | `peano` | ✅ official TCK 361/361 and signatures; extension `vidocq-runtime-peano-el-extension` | done |
 | Jakarta Data | 1.0 | `mansart-jakarta-data` | ✅ official TCK 73/73 + signature (SQL; NoSQL out of scope) | done |
 | Jakarta Transactions (JTA) | 2.0 | `mansart-transactions` | 🟡 minimal JTA, no XA recovery; smoke 5/5 + signatures, full suite in progress | 1.1.0 |
-| Jakarta Persistence (JPA) | 3.2 | [`noether`](https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-preview/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/noether) (Antoine's project, split out of Mansart) | 🟡 (2026-11-16) extension `vidocq-runtime-noether-persistence-extension` on `main` ([#541](https://codefloe.com/Vidocq/vidocq/pulls/541)): the persistence units an application injects, declared in a `persistence.xml` or by `vidocq.persistence.*` keys, are created at start, so a unit that cannot be created fails the start; three integration test modules, and the Persistence panel of the dev console. TCK 2131/2135 (0 failures, 4 skips of the TCK itself) on the full 3.2.1 suite with one fixture backported from upstream, PostgreSQL 17, measured on 2026-10-22 on the brick alone and not rerun since: a local run, not an official result. Released as a preview in 0.4.0 (2026-11-24), no certification claim — [#283](https://codefloe.com/Vidocq/vidocq/issues/283) | 1.0.0 (certification) |
+| Jakarta Persistence (JPA) | 3.2 | [`noether`](https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-preview/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/noether) (Antoine's project, split out of Mansart) | 🟡 (2026-11-16) extension `vidocq-runtime-noether-persistence-extension` on `main` ([#541](https://codefloe.com/Vidocq/vidocq/pulls/541)): the persistence units an application injects, declared in a `persistence.xml` or by `vidocq.persistence.*` keys, are created at start, so a unit that cannot be created fails the start; three integration test modules, and the Persistence panel of the dev console. TCK 2131/2135 (0 failures, 4 skips of the TCK itself) on the full 3.2.1 suite with one fixture backported from upstream, PostgreSQL 17, measured on 2026-10-22 on the brick alone and not rerun since: a local run, not an official result. Released as a preview in 0.4.0 (2026-11-24), no certification claim; it stays a preview in 1.0.0 (decided on 2026-12-23), and the official unpatched TCK run and the move out of `vidocq-preview/` are the work of 1.1.0 — [#283](https://codefloe.com/Vidocq/vidocq/issues/283) | 1.1.0 (official TCK run, out of preview) |
 | Jakarta Validation (Bean Validation) | 3.1 | `erasmus` | 🟡 21/22 built-in constraints; cascading, groups, executable validation, TCK and runtime extension to do — [#64](https://codefloe.com/Vidocq/vidocq/issues/64) | 1.1.0 |
 | Jakarta Concurrency | 3.1 | — | ❌ no implementation, a natural fit for virtual threads — [#72](https://codefloe.com/Vidocq/vidocq/issues/72) | 1.1.0 |
 | Jakarta WebSocket | 2.2 | `foy` (`foy-websocket`) on Chappe | 🚧 lot 1: programmatic server API (`vidocq-runtime-foy-websocket-extension`, on Foy); annotated endpoints, client, TCK to come — [#65](https://codefloe.com/Vidocq/vidocq/issues/65) | 1.1.0 |
@@ -169,14 +169,14 @@ solves the *operations* half of the "application server" problem; the *semantics
 
 ## 6. Status
 
-Updated on 2026-11-25 (Persistence and Security released as previews in 0.4.0; the other lines are those of
-2026-11-14 and 2026-11-16).
+Updated on 2026-12-23 (Persistence stays a preview in 1.0.0, see the release plan; Persistence and Security were
+released as previews in 0.4.0; the other lines are those of 2026-11-14 and 2026-11-16).
 
 - **Delivered:** Servlet 6.1 (Foy), Server Pages 4.0 (Ibarra, precompiled at build time),
   Expression Language 6.0 (Peano), Data 1.0 (Mansart), each with its runtime extension and
   its official TCK passing; the `java:comp/env` naming context for data sources
   (`vidocq-runtime-naming-extension`, Vauban Naming).
-- **In progress:** Persistence 3.2 (Noether, Antoine's project: released as a preview in 0.4.0, certified in 1.0.0), Validation 3.1 (Erasmus),
+- **In progress:** Persistence 3.2 (Noether, Antoine's project: released as a preview in 0.4.0, a preview in 1.0.0 too, official TCK run and move out of preview in 1.1.0), Validation 3.1 (Erasmus),
   Transactions 2.0 beyond minimal JTA, WebSocket 2.2 (programmatic server API on Foy; annotated endpoints, client, TCK to come),
   Security 4.0 with Authentication 3.1 and Authorization 3.0 (Kerckhoffs: released as a preview in 0.4.0, default set of the official Security TCK green
   on the assembled runtime, 81 tests), Standard Tag Library 3.0 (Bodoni: runtime extension, official Tags TCK 541/541).

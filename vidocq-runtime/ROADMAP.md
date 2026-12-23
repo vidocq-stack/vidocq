@@ -24,7 +24,7 @@ else by quarter (Q1–Q4) or by half-year (S1, S2), and revisited at each releas
 already carries Servlet, Pages, Expression Language and the Standard Tag Library. A component
 is **certified** — declared ready for production, with its certification filed where a
 specification has one — only once it has passed the security audits and the comparative
-performance tests. 1.0.0 certifies the Core Profile, MicroProfile 7.2 and Persistence 3.2 (for MicroProfile, the formal
+performance tests. 1.0.0 certifies the Core Profile and MicroProfile 7.2 (for MicroProfile, the formal
 certification request waits for API jars with a `module-info`: see
 [MicroProfile certification and Java Modules](#microprofile-certification-and-java-modules)); the
 Web Profile is certified later, after the same audits and tests on the web tier.
@@ -33,31 +33,32 @@ Web Profile is certified later, after the same audits and tests on the web tier.
 |---|---|---|
 | **0.4.0-RC1** | MicroProfile 7.2 on the staging artifacts; Servlet (Foy), Pages (Ibarra), Expression Language (Peano), Standard Tag Library (Bodoni) | **released on 2026-10-26** |
 | **0.4.0-RC2** | Second release candidate of 0.4.0: Checkpoint and Restore (CRaC) of an application, its Chappe listeners, Mansart pools, telemetry connections and transaction journal released and taken again; drift detection in `checkpom` for an application with its own parent | **released on 2026-11-06** |
-| **0.4.0** | **MicroProfile 7.2 ready**: every specification of the platform passes its TCK on the assembled runtime (some on release-candidate TCKs byte-identical to the finals); the certification claim waited for the platform release (published on Maven Central on 2026-11-30, see 0.5.0) and still waits for API jars with a `module-info` (see [below](#microprofile-certification-and-java-modules)); security baseline: `SECURITY.md` and a CVE process, dependency and code scanning in CI, a self-hosted SonarQube Community Build with the community branch plugin analysing every pull request (report mode), the ecosystem's architecture rules as tests, an Error Prone profile in the parent POM (inactive by default), a CycloneDX SBOM per release; the scheduled re-scan of released SBOMs, Error Prone in every module and image scans, first planned for a 0.4.1, shipped in 0.5.0 instead, and the SonarQube gate blocks pull requests since the monorepo (2026-11-20); Persistence 3.2 (Noether, Antoine's project) ships in 0.4.0 as a preview, and is certified in 1.0.0 | **released on 2026-11-24** |
+| **0.4.0** | **MicroProfile 7.2 ready**: every specification of the platform passes its TCK on the assembled runtime (some on release-candidate TCKs byte-identical to the finals); the certification claim waited for the platform release (published on Maven Central on 2026-11-30, see 0.5.0) and still waits for API jars with a `module-info` (see [below](#microprofile-certification-and-java-modules)); security baseline: `SECURITY.md` and a CVE process, dependency and code scanning in CI, a self-hosted SonarQube Community Build with the community branch plugin analysing every pull request (report mode), the ecosystem's architecture rules as tests, an Error Prone profile in the parent POM (inactive by default), a CycloneDX SBOM per release; the scheduled re-scan of released SBOMs, Error Prone in every module and image scans, first planned for a 0.4.1, shipped in 0.5.0 instead, and the SonarQube gate blocks pull requests since the monorepo (2026-11-20); Persistence 3.2 (Noether, Antoine's project) ships in 0.4.0 as a preview, and stays a preview in 1.0.0 (see 1.1.0) | **released on 2026-11-24** |
 | **0.5.0** | **The application leaves the laptop**: HTTPS with the JDK alone (PEM or key store, client certificates and `CLIENT-CERT`, TLS on named listeners, plain HTTP redirected or off, HSTS, a self-signed certificate in dev), forwarding headers read from trusted reverse proxies only, static files, REST and servlets on one prefix, OTLP over gRPC through Chappe's own gRPC client and OTLP/HTTP in protobuf by default; **MicroProfile 7.2 finals** (OpenAPI 4.2, Telemetry 2.2, JWT 2.2.1; same TCK counts); migration guides from Spring Boot, Quarkus and Jakarta EE servers; patch releases (`x.y.Z` from `maintenance/x.y`, japicmp gate), one aggregate SBOM per release, released SBOMs re-scanned daily (OSV-Scanner), Trivy on the example images, Error Prone in the SonarQube analysis, the Servlet 6.1 TCK in the nightly. Dev line since: 0.6.0-SNAPSHOT | **released on 2026-12-01** |
 | **1.0.0-RC1 — production readiness** | The fixes found by the comparative benchmarks (exceptions thrown on the hot path, generated code left unused such as the static JSON-B generation); fuzzing of every parser exposed to the network; soak and chaos tests; end-to-end benchmarks on a dedicated bench with an external load generator, with a published, reproducible method and a performance regression gate in CI; threat model and internal audit; the static analysis findings fixed on the network-facing bricks. It also carries everything built since 0.5.0 on the 0.6.0-SNAPSHOT line: there is no 0.6.0 | 2027-01-15 |
-| **1.0.0 — ready for production** | Certified: Core Profile + MicroProfile 7.2 + Persistence 3.2 (the MicroProfile certification request itself is filed once the API jars carry a `module-info`, see below), clean, documented, fast; the other components keep shipping, not certified yet. The fixes of the release candidate; transactional observer methods (`@Observes(during = ...)`) notified in their transaction phase, with a solid test suite ([#1239](https://codefloe.com/Vidocq/vidocq/issues/1239)); migration tooling from Spring Boot. The first stable line: the public APIs, configuration keys, extension SPI and Maven plugin goals stay compatible within 1.x | 2027-01-31 |
+| **1.0.0 — ready for production** | Certified: Core Profile + MicroProfile 7.2 (the MicroProfile certification request itself is filed once the API jars carry a `module-info`, see below), clean, documented, fast; the other components keep shipping, not certified yet, Persistence 3.2 (Noether) among them: it stays a preview in 1.0.0 and moves with the Web Profile (1.1.0). The fixes of the release candidate; transactional observer methods (`@Observes(during = ...)`) notified in their transaction phase, with a solid test suite ([#1239](https://codefloe.com/Vidocq/vidocq/issues/1239)); migration tooling from Spring Boot. The first stable line: the public APIs, configuration keys, extension SPI and Maven plugin goals stay compatible within 1.x | 2027-01-31 |
 | **1.0.x — external audit** | The external security audit, scoped and time-boxed ([#278](https://codefloe.com/Vidocq/vidocq/issues/278)), after 1.0.0, and its fixes as patch releases. Not ordered yet (2026-12-22) | 2027-03-31 |
-| **1.1.0 — Web Profile, part 1** | Validation 3.1, Concurrency 3.1, WebSocket 2.2, Security 4.0 + Authentication 3.1 + Authorization 3.0, Transactions full TCK and XA, Debugging Support 2.0; CDI 4.1 Full groundwork (Vauban: Full runner, failure map, deployment and archive model) | S2 2027 |
+| **1.1.0 — Web Profile, part 1** | Persistence 3.2 (Noether): the official TCK run without a patched fixture, or with the challenges accepted by the Jakarta EE Platform project, and the move out of `vidocq-preview/`; Validation 3.1, Concurrency 3.1, WebSocket 2.2, Security 4.0 + Authentication 3.1 + Authorization 3.0, Transactions full TCK and XA, Debugging Support 2.0; CDI 4.1 Full groundwork (Vauban: Full runner, failure map, deployment and archive model) | S2 2027 |
 | **1.2.0 — Web Profile, part 2** | **CDI 4.1 Full**, Enterprise Beans Lite 4.0 | S1 2028 |
 | **1.3.0 — Web Profile, part 3** | Faces 4.1, written from scratch | S2 2028 |
 | **1.4.0** | Jakarta EE Web Profile 11 certification, after the security audit and the comparative performance tests of the web tier | S2 2028 |
 
 **Why a narrow 1.0.0.** A 1.0 is a promise of stability, not the end of the feature
 list, and a rushed one would get Vidocq taken for a toy. What it certifies is kept narrow so the
-promise holds: the Core Profile, MicroProfile 7.2 and Persistence 3.2. Servlet, Pages,
-Expression Language and the Standard Tag Library ship before it and alongside it, but are not
-certified by it.
+promise holds: the Core Profile and MicroProfile 7.2. Servlet, Pages,
+Expression Language, the Standard Tag Library and Persistence 3.2 ship before it and alongside it, but are not
+certified by it. Persistence stays at the preview level (decided on 2026-12-23): it belongs to the Web Profile, and its
+official TCK run and its move out of `vidocq-preview/` are the work of 1.1.0.
 What 1.0.0 adds is the proof that the runtime holds in production: robustness, performance and
 security, measured and published, and evidence gathered from two sides — the project's own
 certifications, and users who confirm it runs their workloads. The release candidate comes on 2027-01-15 and
 1.0.0 on 2027-01-31; the time between them goes to the fixes of the release candidate and to those outside
 validations. The external audit comes after 1.0.0, and its fixes ship as 1.0.x patch releases. The Web Profile then comes as 1.x releases,
-which add without breaking; a breaking change would make a 2.0. The 1.0.0 date depended on two
-outside events: the MicroProfile 7.2 platform release, which happened on 2026-11-30, and the Persistence
-certification (Noether shipped in 0.4.0 as a preview; its certification needs the unmodified official TCK or
-accepted challenges), on which it still depends. Filing the MicroProfile certification request depends on a third
-one, MicroProfile API jars with a `module-info`, expected in 2027 (see
+which add without breaking; a breaking change would make a 2.0. The 1.0.0 date depended on an
+outside event, the MicroProfile 7.2 platform release, which happened on 2026-11-30. It no longer depends on the Persistence
+certification: Noether shipped in 0.4.0 as a preview and stays one in 1.0.0, and its certification, which needs the
+unmodified official TCK or accepted challenges, is part of the Web Profile work from 1.1.0 on. Filing the MicroProfile
+certification request depends on another outside event, MicroProfile API jars with a `module-info`, expected in 2027 (see
 [MicroProfile certification and Java Modules](#microprofile-certification-and-java-modules)). From
 1.1.0 on, the dates follow the CDI Full estimates of the Vauban study (below). Gap analysis and
 per-spec status of the Web Profile: [`WEB-PROFILE.md`](WEB-PROFILE.md).
@@ -196,7 +197,7 @@ Additional infrastructure bricks delivered as Vidocq extensions, useful to the e
 | Jakarta Data 1.0 (repositories) | [mansart-jakarta-data](../mansart) | `vidocq-runtime-mansart-data-extension` ✅ |
 | Virtual-thread-native JDBC pool | [mansart-pool](../mansart) | `vidocq-runtime-mansart-pool-extension` ✅ |
 | JTA transactions | [mansart-transactions](../mansart) | `vidocq-runtime-mansart-transactions-extension` ✅ |
-| Jakarta Persistence 3.2 (JPA) | [noether](../vidocq-preview/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/noether) (Antoine's project, split out of Mansart) | `vidocq-runtime-noether-persistence-extension` 🟡 **preview**, released in 0.4.0 (2026-11-24); certified in 1.0.0. TCK 2131/2135 on the 3.2.1 suite with one fixture backported from upstream (2026-10-22), a local run, not an official result |
+| Jakarta Persistence 3.2 (JPA) | [noether](../vidocq-preview/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/noether) (Antoine's project, split out of Mansart) | `vidocq-runtime-noether-persistence-extension` 🟡 **preview**, released in 0.4.0 (2026-11-24); stays a preview in 1.0.0 (decided on 2026-12-23), the official unpatched TCK run and the move out of `vidocq-preview/` are 1.1.0. The extension and its integration tests stand. TCK 2131/2135 on the 3.2.1 suite with one fixture backported from upstream (2026-10-22), a local run, not an official result |
 
 ## Jakarta EE Core Profile 11 certification
 

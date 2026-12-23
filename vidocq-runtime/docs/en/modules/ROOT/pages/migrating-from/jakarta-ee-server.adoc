@@ -61,7 +61,7 @@ the Web Profile. An application that needs a missing part either waits for its r
 | Persistence 3.2
 | xref:{page-component-version}@noether::index.adoc[Noether]
 | `persistence-noether`
-| Preview, H2 and PostgreSQL only. Certified in 1.0.0.
+| Preview, H2 and PostgreSQL only. Stays a preview in 1.0.0; the official TCK run and the end of the preview are planned for 1.1.0.
 
 | Security 4.0
 | xref:{page-component-version}@kerckhoffs::index.adoc[Kerckhoffs]

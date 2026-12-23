@@ -13,7 +13,7 @@
 >
 > **Ambition**: a scope-based Jakarta Persistence implementation with reproducible conformance evidence and
 > measured comparisons against Hibernate ORM and EclipseLink (`BENCH.md`). Since 2026-11-09 Vidocq targets Jakarta
-> EE Web Profile 11 certification, so Jakarta Persistence 3.2 certification is a target (planned for Vidocq 1.0.0)
+> EE Web Profile 11 certification, so Jakarta Persistence 3.2 certification is a target (Noether stays a preview in Vidocq 1.0.0; the official TCK run is planned for Vidocq 1.1.0)
 > and no longer out of scope; it is not claimed today (the TCK score below uses a locally patched fixture).
 > This is the opposite of `noether-validation`, a stopgap that only has to run for its TCK.
 
