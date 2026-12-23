@@ -38,6 +38,33 @@ suspected cause, status. Updated on every investigation.
   the package must be open.
 
 ---
+## BUG-20261223-21 — A normal-scoped bean with private constructors only builds with a warning, then the container refuses its proxy
+
+- **Date**: 2026-12-23
+- **Status**: FIXED on `fix/vauban-processlink-normal-scoped-private-ctor` (#694)
+- **Module**: `vauban-core` (`InterceptorBeanWrapper.checkNormalScopedProxyable`), `vauban-processor` (`VaubanProcessor.reportValidationError`)
+- **Symptom**: `@ApplicationScoped class Svc { private Svc() {} ... }` compiles. The processor warns that the class "must
+  have a non-private no-arg constructor, or declare a non-private constructor taking ProxyLink" and that the
+  `vauban-maven-plugin` weaves it. The javac plugin of the processor does weave `protected Svc(ProxyLink)` (checked with
+  `javap`), and the generated client proxy chains to it. At the first request of the bean the container throws
+  `UnproxyableResolutionException: Normal scoped bean ...Svc has only a private no-arg constructor`. The build and the
+  container disagree: `DeploymentValidator` counts a non-private `(ProxyLink)` constructor as a proxy entry point,
+  `checkNormalScopedProxyable` did not. A bean with a private `@Inject` constructor with parameters worked, because
+  that check looks at no-arg constructors only. The warning also named the Maven plugin alone, though the javac
+  plugin weaves first and the container weaves at start when neither did.
+- **Minimal reproduction**: `PrivateConstructorNormalScopedTest.wovenIsProxyable` (`vauban-core`: a bean with a private
+  no-arg constructor and a hand-written `protected (ProxyLink)` constructor) and
+  `PrivateConstructorNormalScopedModulePathTest.privateNoArgConstructor` (`vauban-module-it`, module path, the javac
+  plugin weaves the bean). Both threw the exception above on `39cceec326`.
+- **Cause**: `checkNormalScopedProxyable` returned the error as soon as a private no-arg constructor existed and no
+  non-private no-arg one did, without looking at the `(ProxyLink)` constructor.
+- **Fix**: the check returns when the class holds a non-private `(ProxyLink)` constructor, the same rule as
+  `DeploymentValidator`. An unwoven bean, or one whose `(ProxyLink)` constructor is private, still throws: the CDI Lite
+  TCK (`PrivateConstructorTest`, `UnproxyableManagedBeanTest`, `BeanConstructorWithParametersTest`) loads its classes
+  unwoven and expects exactly that. The warning now names the javac plugin, the Maven plugin and the start-up weaving.
+  Tests: `PrivateConstructorNormalScopedTest` (`vauban-core`), `PrivateConstructorNormalScopedModulePathTest`
+  (`vauban-module-it`), `UnproxyableBeanValidationTest.privateConstructorBeanWarnsAndNamesTheWeavingTiers`
+  (`vauban-processor`).
 
 ## BUG-20261223-06 — An interceptor binding a build compatible extension adds is woven at start: `RUNTIME CODE GENERATION FALLBACK` in the packaged application
 

@@ -1070,15 +1070,18 @@ public class VaubanProcessor extends AbstractProcessor {
                             + "resolution deferred to the runtime container.");
             return false;
         }
-        // A missing proxy-entry constructor is fixable without touching the source: the
-        // vauban-maven-plugin weaves a synthetic (ProxyLink) constructor at process-classes
-        // (Vidocq/vauban#24 phase 2). Warn here; a deployment that skips the plugin still
-        // fails at container start. Final classes/methods stay fatal — weaving cannot fix them.
+        // A missing proxy-entry constructor is fixable without touching the source: the auto-started
+        // javac plugin of this processor weaves a synthetic (ProxyLink) constructor when compilation
+        // finishes, and the vauban-maven-plugin does at process-classes (Vidocq/vauban#24). Warn
+        // here; a class that no tier wove (an IDE build) is woven at container start, else it still
+        // fails there. Final classes/methods stay fatal — weaving cannot fix them.
         if (error.kind() == DeploymentValidator.ValidationError.Kind.UNPROXYABLE_BEAN) {
             processingEnv.getMessager().printMessage(Diagnostic.Kind.WARNING,
                     LOG_PREFIX + error.message()
-                            + " — the vauban-maven-plugin weaves this constructor at "
-                            + "process-classes; without the plugin this fails at container start.");
+                            + " — the javac plugin of the Vauban processor weaves this constructor when "
+                            + "compilation finishes, and the vauban-maven-plugin at process-classes; "
+                            + "a class that neither wove (an IDE build) is woven when the container "
+                            + "starts, or fails there.");
             return false;
         }
         processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR,

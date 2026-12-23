@@ -491,7 +491,11 @@ final class InterceptorBeanWrapper {
         }
     }
 
-    /** A normal-scoped bean's class must be proxyable: not only a private no-arg constructor. */
+    /**
+     * A normal-scoped bean's class must be proxyable: not only a private no-arg constructor, unless the class holds the
+     * non-private {@code (ProxyLink)} entry constructor the weavers add, which the proxy chains to instead. The same
+     * rule as {@code DeploymentValidator}, so the build and the container agree (BUG-20261223-21).
+     */
     private static void checkNormalScopedProxyable(Class<?> beanClass) {
         // A final class or a final method is the requested type's to judge (getOrCreateProxy(bean, type),
         // BUG-20261118-19, BUG-20261118-21): such a bean is still proxied as an interface it implements.
@@ -500,8 +504,11 @@ final class InterceptorBeanWrapper {
         boolean hasPrivateNoArgCtor = false;
         boolean hasNonPrivateNoArgCtor = false;
         for (var ctor : beanClass.getDeclaredConstructors()) {
+            boolean isPrivate = java.lang.reflect.Modifier.isPrivate(ctor.getModifiers());
+            if (!isPrivate && io.vidocq.vauban.core.proxy.ClientProxyShape.isProxyLinkConstructor(ctor)) {
+                return;
+            }
             if (ctor.getParameterCount() == 0) {
-                boolean isPrivate = java.lang.reflect.Modifier.isPrivate(ctor.getModifiers());
                 hasPrivateNoArgCtor |= isPrivate;
                 hasNonPrivateNoArgCtor |= !isPrivate;
             }

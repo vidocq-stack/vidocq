@@ -45,8 +45,8 @@ Normal-scoped beans (`@ApplicationScoped`, `@RequestScoped`) get a `_ClientProxy
 Because the client proxy subclasses the bean, CDI 4.1 declares some classes _unproxyable_
 for normal scopes: `final` classes, classes with non-private `final` methods, and classes
 without a non-private no-arg constructor. Final members are reported as errors (weaving
-cannot fix them); the missing-constructor case — the common single-`@Inject`-constructor
-style — is handled automatically:
+cannot fix them); the missing-constructor case (the common single-`@Inject`-constructor
+style, or constructors that are all private) is handled automatically:
 
 **In any javac-based build (Maven, Gradle, plain `javac`, the standard Vidocq setup),
 nothing to do.** The Vauban annotation processor ships an auto-started javac plugin that,

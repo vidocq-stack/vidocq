@@ -117,6 +117,31 @@ class UnproxyableBeanValidationTest {
     }
 
     @Test
+    @DisplayName("a normal-scoped bean with private constructors only compiles with a warning naming both weaving tiers")
+    void privateConstructorBeanWarnsAndNamesTheWeavingTiers() throws IOException {
+        var result = compile(CONFIG, CONSUMER, """
+                package io.repro.app;
+
+                import jakarta.enterprise.context.ApplicationScoped;
+
+                @ApplicationScoped
+                public class Oidc {
+                    private Oidc() { }
+
+                    public String issuer() { return "x"; }
+                }
+                """);
+
+        assertTrue(result.success(), "a weavable bean must not fail the build: " + result.messages());
+        assertTrue(result.messages().stream()
+                        .anyMatch(m -> m.startsWith("WARNING") && m.contains("[Vauban]")
+                                && m.contains("ProxyLink") && m.contains("javac plugin")
+                                && m.contains("vauban-maven-plugin") && m.contains("process-classes")),
+                "the warning must name the javac plugin and the Maven plugin that weave the constructor: "
+                        + result.messages());
+    }
+
+    @Test
     @DisplayName("the ProxyLink marker constructor lifts the restriction and the proxy targets it")
     void markerConstructorCompilesAndIsTargetedByTheProxy() throws IOException {
         var result = compile(CONFIG, CONSUMER, """
