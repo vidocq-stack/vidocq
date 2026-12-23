@@ -353,7 +353,7 @@ final class JdqlActions {
         }
     }
 
-    EntityModel<?> model(Class<?> entity) throws Refused {
+    EntityModel<?> model(Class<?> entity) throws Refused { // NOSONAR java:S1452 - the entity is picked by name at run time: its type is unknown here
         try {
             EntityModel<?> model = models.apply(entity);
             if (model == null) {

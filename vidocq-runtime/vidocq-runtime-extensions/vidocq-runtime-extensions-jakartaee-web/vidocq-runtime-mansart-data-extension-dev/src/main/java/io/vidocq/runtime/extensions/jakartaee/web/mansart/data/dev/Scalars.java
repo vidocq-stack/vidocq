@@ -105,7 +105,7 @@ final class Scalars {
         if (type == UUID.class) {
             return object("type", STRING, FORMAT, "uuid");
         }
-        return null;
+        return null; // NOSONAR java:S1168 - null says "unsupported"; an empty map is a schema that accepts anything
     }
 
     /**

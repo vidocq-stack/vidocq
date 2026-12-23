@@ -415,7 +415,7 @@ final class RepositoryActions {
                 && entry.candidate().method().getDeclaringClass() == entry.repository() ? generated : null;
     }
 
-    private static Object invoke(Method method, Object bean, Object[] arguments) throws Throwable {
+    private static Object invoke(Method method, Object bean, Object[] arguments) throws Throwable { // NOSONAR java:S112 - rethrows what the repository method threw, whatever it is
         try {
             return method.invoke(bean, arguments);
         } catch (InvocationTargetException thrown) {

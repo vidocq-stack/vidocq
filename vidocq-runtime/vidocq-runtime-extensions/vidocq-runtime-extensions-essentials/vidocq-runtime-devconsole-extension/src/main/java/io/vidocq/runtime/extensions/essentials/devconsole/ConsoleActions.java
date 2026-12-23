@@ -78,7 +78,7 @@ import java.util.function.LongSupplier;
 final class ConsoleActions {
 
     /** The prefix of an action's path: {@code /api/action/<panel>/<action>}. */
-    static final String PATH_PREFIX = "/api/action/";
+    static final String PATH_PREFIX = "/api/action/"; // NOSONAR java:S1075 - the path of the console's HTTP API, fixed: the page calls it
     /** The header that carries the token. */
     static final String TOKEN_HEADER = "X-Vidocq-Console-Token";
     /** The header that carries {@value DevConsoleSettings#SECRET_KEY}, on a console open to the network. */
@@ -320,7 +320,7 @@ final class ConsoleActions {
         try {
             Thread.ofVirtual().name("vidocq-devconsole-action-" + panelId + "/" + actionId)
                     .start(() -> done.complete(execute(panelId, action, arguments, by)));
-        } catch (RuntimeException | Error notStarted) {
+        } catch (RuntimeException | Error notStarted) { // NOSONAR java:S1181 - frees the panel and rethrows: an Error must not leave it locked
             running.remove(panelId, actionId);
             throw notStarted;
         }
@@ -375,7 +375,7 @@ final class ConsoleActions {
             outcome = new Outcome(Texts.clean(result.summary()), clock.getAsLong(), true, result);
             LOG.log(System.Logger.Level.INFO, "Vidocq dev console: action " + name + " by " + by + ": "
                     + outcome.text());
-        } catch (Throwable failure) {
+        } catch (Throwable failure) { // NOSONAR java:S1181 - an action may throw anything: it is recorded, and a VirtualMachineError is rethrown below
             outcome = new Outcome(Snapshot.className(failure), clock.getAsLong(), false, null);
             LOG.log(System.Logger.Level.WARNING, "Vidocq dev console: action " + name + " by " + by + " failed: "
                     + outcome.text());

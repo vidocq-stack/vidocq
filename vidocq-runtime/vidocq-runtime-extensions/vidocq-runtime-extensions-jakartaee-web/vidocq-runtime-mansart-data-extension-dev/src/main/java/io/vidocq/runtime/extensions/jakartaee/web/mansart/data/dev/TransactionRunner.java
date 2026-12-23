@@ -45,17 +45,17 @@ final class TransactionRunner {
 
     /** Begins, commits and rolls back a transaction of the application. */
     interface Demarcation {
-        void begin() throws Exception;
+        void begin() throws Exception; // NOSONAR java:S112 - the JTA exceptions are not named here, see the class comment
 
-        void commit() throws Exception;
+        void commit() throws Exception; // NOSONAR java:S112 - same: the JTA exceptions are not named here
 
-        void rollback() throws Exception;
+        void rollback() throws Exception; // NOSONAR java:S112 - same: the JTA exceptions are not named here
     }
 
     /** The call, and whatever reads its result, run inside the transaction. */
     @FunctionalInterface
     interface Work<T> {
-        T run() throws Throwable;
+        T run() throws Throwable; // NOSONAR java:S112 - the call of a repository method may throw anything, it is reported as it is
     }
 
     /**
