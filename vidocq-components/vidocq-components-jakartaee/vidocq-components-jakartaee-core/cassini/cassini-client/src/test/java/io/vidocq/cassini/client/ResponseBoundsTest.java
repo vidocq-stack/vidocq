@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.OutputStream;
 import java.net.http.HttpTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -91,7 +92,7 @@ class ResponseBoundsTest {
         try (FakeHttpServer server = new FakeHttpServer(exchange -> {
                 exchange.sendResponseHeaders(200, 0);
                 OutputStream out = exchange.getResponseBody();
-                out.write("first piece".getBytes());
+                out.write("first piece".getBytes(StandardCharsets.UTF_8));
                 out.flush();
                 try {
                     end.await(10, TimeUnit.SECONDS);
@@ -118,7 +119,7 @@ class ResponseBoundsTest {
                 exchange.sendResponseHeaders(200, 0);
                 try (OutputStream out = exchange.getResponseBody()) {
                     for (int i = 0; i < 6; i++) {
-                        out.write("piece".getBytes());
+                        out.write("piece".getBytes(StandardCharsets.UTF_8));
                         out.flush();
                         java.util.concurrent.locks.LockSupport.parkNanos(Duration.ofMillis(100).toNanos());
                     }

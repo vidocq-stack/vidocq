@@ -36,6 +36,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
@@ -91,7 +92,7 @@ class SseBufferedModeTest {
         ExecutionException failure = assertThrows(ExecutionException.class, () -> third.get(5, TimeUnit.SECONDS));
         assertInstanceOf(IOException.class, failure.getCause());
         assertTrue(sink.isClosed());
-        assertEquals("data: one\n\ndata: two\n\n", new String(sink.toByteArray()));
+        assertEquals("data: one\n\ndata: two\n\n", new String(sink.toByteArray(), StandardCharsets.UTF_8));
         sink.awaitClose();
     }
 

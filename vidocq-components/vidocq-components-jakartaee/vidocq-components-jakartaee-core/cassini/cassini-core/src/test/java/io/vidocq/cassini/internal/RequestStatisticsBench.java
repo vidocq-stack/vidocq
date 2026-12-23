@@ -47,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * figures go to {@code BENCH.md}.
  */
 @EnabledIfSystemProperty(named = "cassini.bench", matches = "true")
+@SuppressWarnings("java:S3577") // a manual bench: a name ending in Test would put it in every build
 class RequestStatisticsBench {
 
     private static final int THREADS = Integer.getInteger("cassini.bench.threads", 64);

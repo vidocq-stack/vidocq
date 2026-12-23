@@ -52,6 +52,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  *     -Dtest=SuspendedLoadBench -Dcassini.bench=true -Dcassini.bench.n=10000
  * }</pre>
  */
+@SuppressWarnings("java:S3577") // a manual bench: a name ending in Test would put it in every build
 class SuspendedLoadBench {
 
     @Test
@@ -80,7 +81,7 @@ class SuspendedLoadBench {
             // 2. Wait until all are parked server-side.
             int parked = 0;
             for (int tries = 0; tries < 600 && parked < n; tries++) {
-                Thread.sleep(100);
+                Thread.sleep(100); // NOSONAR java:S2925 - the interval of a bounded poll: the server only answers over HTTP
                 parked = Integer.parseInt(http.send(
                         HttpRequest.newBuilder(URI.create(server.baseUrl() + "/async/parked")).GET().build(),
                         HttpResponse.BodyHandlers.ofString()).body());
@@ -140,7 +141,7 @@ class SuspendedLoadBench {
     private static void gc() throws InterruptedException {
         for (int i = 0; i < 3; i++) {
             System.gc();
-            Thread.sleep(100);
+            Thread.sleep(100); // NOSONAR java:S2925 - lets the collector settle between two measures of the heap
         }
     }
 

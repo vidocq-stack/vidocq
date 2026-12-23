@@ -135,6 +135,7 @@ class FileEntityLifetimeTest {
         Set<String> before = uploads();
         InputStream failing = new SequenceInputStream(new ByteArrayInputStream(new byte[64 * 1024]), new InputStream() {
             @Override public int read() throws IOException { throw new IOException("client gone"); }
+            @Override public int read(byte[] b, int off, int len) throws IOException { return read(); }
         });
         var reader = new MessageBodyRegistry.FileReader();
         var headers = new MultivaluedHashMap<String, String>();

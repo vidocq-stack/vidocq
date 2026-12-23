@@ -257,7 +257,7 @@ class FeatureServicesTest {
     void anApplicationTurnsTheServicesOff() {
         CassiniStack stack = build(loader(Map.of(Feature.class, List.of(ServiceFeature.class),
                         DynamicFeature.class, List.of(ServiceDynamicFeature.class))),
-                application(Set.of(Probe.class), Map.of("jakarta.ws.rs.loadServices", Boolean.FALSE)));
+                application(Set.of(Probe.class), Map.of("jakarta.ws.rs.loadServices", false)));
         InMemoryExchange exchange = probe(stack);
         assertNull(exchange.responseHeader(STAMP));
         assertNull(exchange.responseHeader(DYNAMIC));

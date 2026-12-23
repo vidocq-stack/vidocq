@@ -112,7 +112,7 @@ class ConstructorInjectionTest {
         public EverySource(@PathParam("id") String id, @QueryParam("q") String q, @HeaderParam(PROBE) String header,
                            @CookieParam("c") String cookie, @MatrixParam("m") String matrix,
                            @Context UriInfo uri) {
-            this.values = String.join(",", id.split(";")[0], q, header, cookie, matrix,
+            this.values = String.join(",", id.split(";", 2)[0], q, header, cookie, matrix,
                     uri.getPathSegments().get(0).getPath());
         }
 

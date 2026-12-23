@@ -44,6 +44,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -187,6 +188,7 @@ class ProviderContextsTest {
     }
 
     @Test
+    @SuppressWarnings("JavaUtilDate") // Request.evaluatePreconditions takes a java.util.Date
     void requestAnswersForTheCurrentRequest() throws Exception {
         var match = match();
         var exchange = exchange();
@@ -228,7 +230,7 @@ class ProviderContextsTest {
     void resourceContextAnswersForTheCurrentRequest() throws Exception {
         inRequest(match(), exchange(), () -> {
             ResourceContext shared = shared(ResourceContext.class);
-            assertTrue(shared.getResource(Things.class) instanceof Things);
+            assertNotNull(shared.getResource(Things.class));
             var things = new Things();
             assertSame(things, shared.initResource(things));
         });

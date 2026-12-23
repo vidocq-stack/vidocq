@@ -37,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -75,7 +76,7 @@ class RequestEntityLimitTest {
         public String text(String body) { return body; }
 
         @POST @Path("/stream") @Consumes(MediaType.APPLICATION_OCTET_STREAM)
-        public String stream(InputStream body) throws IOException { return new String(body.readAllBytes()); }
+        public String stream(InputStream body) throws IOException { return new String(body.readAllBytes(), StandardCharsets.UTF_8); }
 
         @POST @Path("/form") @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
         public String form(@FormParam("a") String a) { return a; }
@@ -85,7 +86,7 @@ class RequestEntityLimitTest {
     public static class Inflating implements ContainerRequestFilter {
         @Override
         public void filter(ContainerRequestContext request) {
-            request.setEntityStream(new ByteArrayInputStream((SEVENTEEN + SEVENTEEN).getBytes()));
+            request.setEntityStream(new ByteArrayInputStream((SEVENTEEN + SEVENTEEN).getBytes(StandardCharsets.UTF_8)));
         }
     }
 

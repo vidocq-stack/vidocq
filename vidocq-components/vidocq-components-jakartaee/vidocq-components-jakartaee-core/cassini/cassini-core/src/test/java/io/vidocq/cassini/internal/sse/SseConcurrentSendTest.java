@@ -62,6 +62,7 @@ class SseConcurrentSendTest {
      * waits a little for another writer, so that two concurrent writes mix for sure.
      */
     private static final class SlowStream implements CassiniStreamingSink {
+        @SuppressWarnings("JdkObsolete") // concurrent writers mix on purpose: the buffer has to survive them to show it
         final StringBuffer wire = new StringBuffer();
         final AtomicInteger inside = new AtomicInteger();
         final AtomicInteger mostInside = new AtomicInteger();
