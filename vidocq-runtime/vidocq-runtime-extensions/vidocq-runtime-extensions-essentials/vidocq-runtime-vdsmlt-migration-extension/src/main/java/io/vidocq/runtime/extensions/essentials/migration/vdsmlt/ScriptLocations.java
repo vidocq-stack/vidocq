@@ -55,6 +55,12 @@ final class ScriptLocations {
     /** The most a script may hold: 16 MiB, far above any migration, so that a stray file cannot fill the heap. */
     static final int MAX_SCRIPT_BYTES = 16 * 1024 * 1024;
 
+    /** The most scripts one call reads, all locations together: far above any migration. */
+    static final int MAX_SCRIPTS = 10_000;
+
+    /** The most bytes of scripts one call reads, all locations together: 64 MiB, so that a bomb of small files cannot fill the heap. */
+    static final int MAX_TOTAL_BYTES = 64 * 1024 * 1024;
+
     private ScriptLocations() {}
 
     /**
@@ -72,7 +78,9 @@ final class ScriptLocations {
      * @throws IllegalStateException    for an empty location when {@code failOnMissingLocations}, and for two
      *                                  scripts of one version
      * @throws UncheckedIOException     when a directory or a file cannot be read
-     * @throws IllegalStateException    also for a script above {@link #MAX_SCRIPT_BYTES}
+     * @throws IllegalStateException    also for a script above {@link #MAX_SCRIPT_BYTES}, for more than
+     *                                  {@link #MAX_SCRIPTS} scripts, and for scripts of more than
+     *                                  {@link #MAX_TOTAL_BYTES} bytes together
      */
     static List<Script> find(List<String> locations, boolean failOnMissingLocations,
                              Function<String, List<String>> lister, ClassLoader loader) {
@@ -82,15 +90,23 @@ final class ScriptLocations {
     /** {@link #find(List, boolean, Function, ClassLoader)} with the size cap of a script given, for the tests. */
     static List<Script> find(List<String> locations, boolean failOnMissingLocations,
                              Function<String, List<String>> lister, ClassLoader loader, int maxBytes) {
+        return find(locations, failOnMissingLocations, lister, loader, maxBytes, MAX_SCRIPTS, MAX_TOTAL_BYTES);
+    }
+
+    /** {@link #find(List, boolean, Function, ClassLoader)} with the three caps given, for the tests. */
+    static List<Script> find(List<String> locations, boolean failOnMissingLocations,
+                             Function<String, List<String>> lister, ClassLoader loader, int maxBytes,
+                             int maxScripts, int maxTotalBytes) {
+        Budget budget = new Budget(maxBytes, maxScripts, maxTotalBytes);
         List<Script> scripts = new ArrayList<>();
         for (String location : locations) {
             String directory = directory(location);
             List<Source> sources = new ArrayList<>();
             try {
                 if (lister != null) {
-                    listed(directory, lister, loader, maxBytes, sources);
+                    listed(directory, lister, loader, budget, sources);
                 } else {
-                    scanned(directory, loader, maxBytes, sources);
+                    scanned(directory, loader, budget, sources);
                 }
             } catch (IOException e) {
                 throw new UncheckedIOException("vdsmlt: cannot read the location '" + location + "'", e);
@@ -135,6 +151,47 @@ final class ScriptLocations {
     /** One {@code .sql} file of a location. */
     private record Source(String relativePath, String text) {}
 
+    /**
+     * What one call may read: the size of a script, their number and their size together, whatever the number of
+     * locations. A script is counted before it is read, and its bytes once read.
+     */
+    private static final class Budget {
+        private final int maxBytes;
+        private final int maxScripts;
+        private final int maxTotalBytes;
+        private int scripts;
+        private long totalBytes;
+
+        Budget(int maxBytes, int maxScripts, int maxTotalBytes) {
+            this.maxBytes = maxBytes;
+            this.maxScripts = maxScripts;
+            this.maxTotalBytes = maxTotalBytes;
+        }
+
+        int maxBytes() {
+            return maxBytes;
+        }
+
+        /** Counts one more script, which is about to be read. */
+        void script(String name) {
+            if (++scripts > maxScripts) {
+                throw new IllegalStateException("vdsmlt: the locations hold more than " + maxScripts + " scripts"
+                        + " (at '" + name + "'): keep the migrations in fewer, or point the locations at the right"
+                        + " folders");
+            }
+        }
+
+        /** Counts the bytes of a script that has been read. */
+        void bytes(String name, int length) {
+            totalBytes += length;
+            if (totalBytes > maxTotalBytes) {
+                throw new IllegalStateException("vdsmlt: the scripts of the locations hold more than " + maxTotalBytes
+                        + " bytes together (at '" + name + "'): keep the migrations smaller, or point the locations"
+                        + " at the right folders");
+            }
+        }
+    }
+
     /** The resource directory of a location, without its prefix and its slashes. */
     private static String directory(String location) {
         String path = location.strip();
@@ -160,36 +217,37 @@ final class ScriptLocations {
 
     /** The files the application layer lists under {@code directory}, read by name through {@code loader}. */
     private static void listed(String directory, Function<String, List<String>> lister, ClassLoader loader,
-                               int maxBytes, List<Source> sources) throws IOException {
+                               Budget budget, List<Source> sources) throws IOException {
         String prefix = directory.isEmpty() ? "" : directory + "/";
         for (String name : lister.apply(directory)) {
             if (name.startsWith(prefix) && isSql(name)) {
+                budget.script(name);
                 try (InputStream in = loader.getResourceAsStream(name)) {
                     if (in == null) {
                         throw new IOException("the application lists " + name + " but cannot read it");
                     }
-                    sources.add(new Source(name.substring(prefix.length()), decode(name, read(name, in, maxBytes))));
+                    sources.add(new Source(name.substring(prefix.length()), decode(name, read(name, in, budget))));
                 }
             }
         }
     }
 
     /** The files of every directory {@code loader} finds under {@code directory}. */
-    private static void scanned(String directory, ClassLoader loader, int maxBytes, List<Source> sources)
+    private static void scanned(String directory, ClassLoader loader, Budget budget, List<Source> sources)
             throws IOException {
         Enumeration<URL> roots = loader.getResources(directory);
         while (roots.hasMoreElements()) {
             URL root = roots.nextElement();
             if ("jar".equals(root.getProtocol())) {
-                jar(root, maxBytes, sources);
+                jar(root, budget, sources);
             } else {
-                walk(root, maxBytes, sources);
+                walk(root, budget, sources);
             }
         }
     }
 
     /** A {@code file:} directory or a {@code jrt:} path. */
-    private static void walk(URL url, int maxBytes, List<Source> sources) throws IOException {
+    private static void walk(URL url, Budget budget, List<Source> sources) throws IOException {
         Path root;
         try {
             root = Path.of(url.toURI());
@@ -204,28 +262,30 @@ final class ScriptLocations {
             for (Path file : (Iterable<Path>) files.filter(Files::isRegularFile)::iterator) {
                 String relative = root.relativize(file).toString().replace('\\', '/');
                 if (isSql(relative)) {
-                    sources.add(new Source(relative, decode(file.toString(), readFile(file, maxBytes))));
+                    budget.script(file.toString());
+                    sources.add(new Source(relative, decode(file.toString(), readFile(file, budget))));
                 }
             }
         }
     }
 
     /** The entries of a jar under the directory of {@code url}. */
-    private static void jar(URL url, int maxBytes, List<Source> sources) throws IOException {
+    private static void jar(URL url, Budget budget, List<Source> sources) throws IOException {
         JarURLConnection connection = (JarURLConnection) url.openConnection();
         connection.setUseCaches(false);
         String entryName = connection.getEntryName();
         String prefix = entryName == null || entryName.isEmpty() ? "" : withoutTrailingSlashes(entryName) + "/";
         try (JarFile jar = connection.getJarFile()) {
-            for (var entries = jar.entries(); entries.hasMoreElements();) {
+            for (var entries = jar.entries(); entries.hasMoreElements();) { // NOSONAR java:S5042 - entries are only read in memory, under the Budget caps
                 var entry = entries.nextElement();
                 String name = entry.getName();
                 if (!entry.isDirectory() && name.startsWith(prefix) && isSql(name)) {
-                    if (entry.getSize() > maxBytes) {
-                        throw tooLarge(name, maxBytes);
+                    budget.script(name);
+                    if (entry.getSize() > budget.maxBytes()) { // NOSONAR java:S5042 - a quick refusal, the read stays bounded by the cap
+                        throw tooLarge(name, budget.maxBytes());
                     }
                     try (InputStream in = jar.getInputStream(entry)) {
-                        String text = decode(name, read(name, in, maxBytes));
+                        String text = decode(name, read(name, in, budget));
                         sources.add(new Source(name.substring(prefix.length()), text));
                     }
                 }
@@ -241,21 +301,22 @@ final class ScriptLocations {
         return name.substring(0, end);
     }
 
-    private static byte[] readFile(Path file, int maxBytes) throws IOException {
-        if (Files.size(file) > maxBytes) {
-            throw tooLarge(file.toString(), maxBytes);
+    private static byte[] readFile(Path file, Budget budget) throws IOException {
+        if (Files.size(file) > budget.maxBytes()) {
+            throw tooLarge(file.toString(), budget.maxBytes());
         }
         try (InputStream in = Files.newInputStream(file)) {
-            return read(file.toString(), in, maxBytes);
+            return read(file.toString(), in, budget);
         }
     }
 
     /** The bytes of a script, read through a bounded stream: a size announced beforehand can lie. */
-    private static byte[] read(String name, InputStream in, int maxBytes) throws IOException {
-        byte[] bytes = in.readNBytes(maxBytes + 1);
-        if (bytes.length > maxBytes) {
-            throw tooLarge(name, maxBytes);
+    private static byte[] read(String name, InputStream in, Budget budget) throws IOException {
+        byte[] bytes = in.readNBytes(budget.maxBytes() + 1);
+        if (bytes.length > budget.maxBytes()) {
+            throw tooLarge(name, budget.maxBytes());
         }
+        budget.bytes(name, bytes.length);
         return bytes;
     }
 

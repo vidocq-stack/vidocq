@@ -262,6 +262,85 @@ class ScriptLocationsTest {
         return new URLClassLoader(new URL[]{jar.toUri().toURL()}, null);
     }
 
+    private static final int MAX_BYTES = 1024;
+
+    @Test
+    void moreScriptsThanTheCountCapAreRefusedInADirectoryAndAtTheCapAccepted() throws Exception {
+        ClassLoader atTheCap = loader(files(Map.of("db/migration/V1__one.sql", "SELECT 1",
+                "db/migration/V2__two.sql", "SELECT 2")));
+        ClassLoader overTheCap = loader(files(Map.of("db/migration/V1__one.sql", "SELECT 1",
+                "db/migration/V2__two.sql", "SELECT 2", "db/migration/V3__three.sql", "SELECT 3")));
+
+        assertEquals(2, ScriptLocations.find(DEFAULT, false, null, atTheCap, MAX_BYTES, 2, MAX_BYTES).size());
+        var e = assertThrows(IllegalStateException.class,
+                () -> ScriptLocations.find(DEFAULT, false, null, overTheCap, MAX_BYTES, 2, MAX_BYTES));
+
+        assertTrue(e.getMessage().contains("more than 2 scripts"), e.getMessage());
+    }
+
+    @Test
+    void moreScriptsThanTheCountCapAreRefusedInAJar() throws Exception {
+        Path jar = dir.resolve("many.jar");
+        try (OutputStream file = Files.newOutputStream(jar); JarOutputStream zip = new JarOutputStream(file)) {
+            for (String directory : List.of("db/", "db/migration/")) {
+                zip.putNextEntry(new JarEntry(directory));
+            }
+            for (int i = 1; i <= 3; i++) {
+                put(zip, "db/migration/V" + i + "__s.sql", "SELECT " + i);
+            }
+        }
+        ClassLoader loader = new URLClassLoader(new URL[]{jar.toUri().toURL()}, null);
+
+        assertEquals(3, ScriptLocations.find(DEFAULT, false, null, loader, MAX_BYTES, 3, MAX_BYTES).size());
+        var e = assertThrows(IllegalStateException.class,
+                () -> ScriptLocations.find(DEFAULT, false, null, loader, MAX_BYTES, 2, MAX_BYTES));
+
+        assertTrue(e.getMessage().contains("more than 2 scripts"), e.getMessage());
+    }
+
+    @Test
+    void moreScriptsThanTheCountCapAreRefusedWhenTheLayerListsThem() {
+        Function<String, List<String>> lister = directory -> List.of("db/migration/V1__a.sql",
+                "db/migration/V2__b.sql", "db/migration/V3__c.sql");
+        ClassLoader serving = new ServingLoader(Map.of("db/migration/V1__a.sql", "SELECT 1",
+                "db/migration/V2__b.sql", "SELECT 2", "db/migration/V3__c.sql", "SELECT 3"));
+
+        assertEquals(3, ScriptLocations.find(DEFAULT, false, lister, serving, MAX_BYTES, 3, MAX_BYTES).size());
+        assertThrows(IllegalStateException.class,
+                () -> ScriptLocations.find(DEFAULT, false, lister, serving, MAX_BYTES, 2, MAX_BYTES));
+    }
+
+    @Test
+    void theScriptsTogetherAboveTheTotalCapAreRefusedInAJarEachBelowTheScriptCap() throws Exception {
+        String ten = "SELECT 1; ";
+        Path jar = dir.resolve("heavy.jar");
+        try (OutputStream file = Files.newOutputStream(jar); JarOutputStream zip = new JarOutputStream(file)) {
+            for (String directory : List.of("db/", "db/migration/")) {
+                zip.putNextEntry(new JarEntry(directory));
+            }
+            put(zip, "db/migration/V1__a.sql", ten);
+            put(zip, "db/migration/V2__b.sql", ten);
+            put(zip, "db/migration/V3__c.sql", ten);
+        }
+        ClassLoader loader = new URLClassLoader(new URL[]{jar.toUri().toURL()}, null);
+
+        assertEquals(3, ScriptLocations.find(DEFAULT, false, null, loader, MAX_BYTES, 10, 30).size());
+        var e = assertThrows(IllegalStateException.class,
+                () -> ScriptLocations.find(DEFAULT, false, null, loader, MAX_BYTES, 10, 29));
+
+        assertTrue(e.getMessage().contains("more than 29 bytes"), e.getMessage());
+    }
+
+    @Test
+    void theCapsCountTheScriptsOfAllTheLocationsTogether() throws Exception {
+        ClassLoader loader = loader(files(Map.of("db/one/V1__a.sql", "SELECT 1", "db/two/V2__b.sql", "SELECT 2")));
+        List<String> locations = List.of("db/one", "db/two");
+
+        assertEquals(2, ScriptLocations.find(locations, false, null, loader, MAX_BYTES, 2, MAX_BYTES).size());
+        assertThrows(IllegalStateException.class,
+                () -> ScriptLocations.find(locations, false, null, loader, MAX_BYTES, 1, MAX_BYTES));
+    }
+
     /** The JDK's own packages are listed through {@code jrt:}: the scan walks them as it walks a directory. */
     @Test
     void aJrtDirectoryIsWalked() {

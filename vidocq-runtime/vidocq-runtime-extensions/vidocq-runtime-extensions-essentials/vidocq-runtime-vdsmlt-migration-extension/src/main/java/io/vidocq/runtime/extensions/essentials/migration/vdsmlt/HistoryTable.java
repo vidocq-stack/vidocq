@@ -164,7 +164,7 @@ final class HistoryTable {
     /** Takes the lock: a write to the lock row, which a second instance blocks on until this transaction ends. */
     void lock(Connection c) throws SQLException {
         try (Statement statement = c.createStatement()) {
-            if (statement.executeUpdate("UPDATE " + name + " SET installed_by = installed_by WHERE installed_rank = "
+            if (statement.executeUpdate("UPDATE " + name + " SET installed_by = installed_by WHERE installed_rank = " // NOSONAR java:S2077 - name is a final identifier checked by the constructor
                     + LOCK_RANK) != 1) {
                 throw new SQLException("the lock row of " + name + " is missing");
             }
@@ -175,7 +175,7 @@ final class HistoryTable {
     List<Row> rows(Connection c) throws SQLException {
         List<Row> rows = new ArrayList<>();
         try (Statement statement = c.createStatement();
-             ResultSet rs = statement.executeQuery("SELECT installed_rank, version, description, script, checksum,"
+             ResultSet rs = statement.executeQuery("SELECT installed_rank, version, description, script, checksum," // NOSONAR java:S2077 - name is a final identifier checked by the constructor
                      + " installed_on, success FROM " + name + " WHERE installed_rank > " + LOCK_RANK
                      + " ORDER BY installed_rank")) {
             while (rs.next()) {
@@ -198,7 +198,7 @@ final class HistoryTable {
 
     /** Writes the checksum of a row that had none. Does not commit. */
     void setChecksum(Connection c, int rank, String checksum) throws SQLException {
-        try (PreparedStatement statement = c.prepareStatement("UPDATE " + name
+        try (PreparedStatement statement = c.prepareStatement("UPDATE " + name // NOSONAR java:S2077 - name is a final identifier checked by the constructor
                 + " SET checksum = ? WHERE installed_rank = ?")) {
             statement.setString(1, checksum);
             statement.setInt(2, rank);
@@ -208,7 +208,7 @@ final class HistoryTable {
 
     private void insert(Connection c, Entry entry) throws SQLException {
         String user = c.getMetaData().getUserName();
-        try (PreparedStatement statement = c.prepareStatement("INSERT INTO " + name + " (installed_rank, version,"
+        try (PreparedStatement statement = c.prepareStatement("INSERT INTO " + name + " (installed_rank, version," // NOSONAR java:S2077 - name is a final identifier checked by the constructor
                 + " description, script, checksum, installed_by, installed_on, execution_time, success)"
                 + " VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?)")) {
             statement.setInt(1, entry.rank());
@@ -225,7 +225,7 @@ final class HistoryTable {
 
     private boolean hasLockRow(Connection c) throws SQLException {
         try (Statement statement = c.createStatement();
-             ResultSet rs = statement.executeQuery("SELECT COUNT(*) FROM " + name + " WHERE installed_rank = "
+             ResultSet rs = statement.executeQuery("SELECT COUNT(*) FROM " + name + " WHERE installed_rank = " // NOSONAR java:S2077 - name is a final identifier checked by the constructor
                      + LOCK_RANK)) {
             return rs.next() && rs.getInt(1) > 0;
         }
