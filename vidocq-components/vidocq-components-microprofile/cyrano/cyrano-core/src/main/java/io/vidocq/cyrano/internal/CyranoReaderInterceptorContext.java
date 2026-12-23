@@ -52,6 +52,8 @@ final class CyranoReaderInterceptorContext implements ReaderInterceptorContext {
     private InputStream inputStream;
     private final Map<String, Object> properties = new HashMap<>();
 
+    // One parameter per value of the state ReaderInterceptorContext exposes: a parameter object would only move them.
+    @SuppressWarnings("java:S107")
     CyranoReaderInterceptorContext(List<ReaderInterceptor> interceptors,
                                    MessageBodyReader<?> terminalReader,
                                    Class<?> type, Type genericType,

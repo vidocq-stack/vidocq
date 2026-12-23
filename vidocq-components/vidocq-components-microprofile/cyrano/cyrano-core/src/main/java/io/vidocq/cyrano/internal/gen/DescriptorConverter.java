@@ -146,7 +146,7 @@ public final class DescriptorConverter {
         // Same accessibility contract as CyranoInterfaceScanner#fb — bean POJOs
         // are expected to be open to the framework (M2 trade-off).
         try {
-            f.setAccessible(true);
+            f.setAccessible(true); // NOSONAR java:S3011 - same contract as CyranoInterfaceScanner#fb: a @BeanParam field is read by reflection
         } catch (RuntimeException _) {
             // field already accessible
         }

@@ -53,6 +53,8 @@ final class CyranoWriterInterceptorContext implements WriterInterceptorContext {
     private OutputStream outputStream;
     private final Map<String, Object> properties = new HashMap<>();
 
+    // One parameter per value of the state WriterInterceptorContext exposes: a parameter object would only move them.
+    @SuppressWarnings("java:S107")
     CyranoWriterInterceptorContext(List<WriterInterceptor> interceptors,
                                    MessageBodyWriter<?> terminalWriter,
                                    Object entity, Class<?> type, Type genericType,

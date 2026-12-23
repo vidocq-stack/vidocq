@@ -103,7 +103,7 @@ public interface ProviderInstantiator {
         return cls -> {
             try {
                 var ctor = cls.getDeclaredConstructor();
-                ctor.setAccessible(true);
+                ctor.setAccessible(true); // NOSONAR java:S3011 - plain Java mode: a provider may declare a non-public constructor
                 return ctor.newInstance();
             } catch (ReflectiveOperationException e) {
                 throw new IllegalArgumentException("Provider is not instantiable: " + cls, e);

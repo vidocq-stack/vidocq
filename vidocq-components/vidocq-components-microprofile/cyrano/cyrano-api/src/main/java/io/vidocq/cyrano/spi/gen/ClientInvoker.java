@@ -38,7 +38,7 @@ public interface ClientInvoker {
      * @return the deserialized return value
      * @throws Exception any transport, mapping or user-provider failure
      */
-    Object invoke(Object proxy, int methodIndex, Object[] args) throws Exception;
+    Object invoke(Object proxy, int methodIndex, Object[] args) throws Exception; // NOSONAR java:S112 - any transport, mapping or user-provider failure travels as it is
 
     /**
      * Marks the client as closed — subsequent {@link #invoke} calls must fail
