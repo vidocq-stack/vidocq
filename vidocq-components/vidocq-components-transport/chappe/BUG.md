@@ -5,6 +5,24 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261223-08 — `Http2RequestFlowControlTest.theBytesNobodyReadGoBackWhenTheStreamsEnd` fails now and then
+
+- **Date**: 2026-12-23
+- **Status**: OPEN (test only, no defect of the server shown)
+- **Module**: `chappe-tests`
+- **Symptom**: once in about 10 full runs of `chappe-tests`, while other builds loaded the machine:
+  `credited 32768 ==> expected: <true> but was: <false>` at the `assertTrue` that follows `h2.await(TYPE_WINDOW_UPDATE, 0)`.
+  Six runs of the class alone, on an idle machine, were green.
+- **Minimal repro**: `./mvnw -pl vidocq-components/vidocq-components-transport/chappe/chappe-tests verify
+  -Dtest=Http2RequestFlowControlTest` in a loop, with the CPU loaded.
+- **Cause (hypothesis, not checked)**: the test reads the first connection-level `WINDOW_UPDATE` and expects it to give
+  back the 3 x 65,535 bytes of the three unread bodies. The three handlers are released together and their streams end
+  one after the other, so the first update may carry only what was given back so far (32,768 here), the others
+  following in later frames. The assertion would then have to add up the updates until 65,535 has come back.
+- **Not fixed here**: it came up during a Sonar clean-up that does not touch this test.
+
+---
+
 ## BUG-20261221-26 — The Docker images of `chappe-bench` no longer build since the protocol modules
 
 - **Date**: 2026-12-21
