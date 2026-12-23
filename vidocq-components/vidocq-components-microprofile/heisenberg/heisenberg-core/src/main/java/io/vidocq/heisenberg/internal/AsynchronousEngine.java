@@ -84,7 +84,7 @@ public final class AsynchronousEngine {
             if (!future.isDone()) {
                 future.complete(result);
             }
-        } catch (Throwable e) {
+        } catch (Throwable e) { // NOSONAR java:S1181 - the future must complete whatever the invocation throws, an Error included, or its caller waits for ever
             if (!future.isDone()) {
                 future.completeExceptionally(e);
             }
@@ -107,7 +107,7 @@ public final class AsynchronousEngine {
             if (!outer.isDone()) {
                 outer.completeExceptionally(cause);
             }
-        } catch (Throwable failure) {
+        } catch (Throwable failure) { // NOSONAR java:S1181 - the future must complete whatever the nested future throws, an Error included, or its caller waits for ever
             if (!outer.isDone()) {
                 outer.completeExceptionally(failure);
             }

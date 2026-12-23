@@ -83,7 +83,7 @@ public final class TimeoutEngine {
                 .start(() -> {
                     try {
                         resultRef.set(invocation.proceed());
-                    } catch (Throwable t) {
+                    } catch (Throwable t) { // NOSONAR java:S1181 - kept and rethrown on the caller thread: the guarded method may throw an Error
                         errorRef.set(t);
                     }
                 });
@@ -139,7 +139,7 @@ public final class TimeoutEngine {
         Object result;
         try {
             result = invocation.proceed();
-        } catch (Throwable t) {
+        } catch (Throwable t) { // NOSONAR java:S1181 - rethrown through Failures.asException unless the timeout fired: the guarded method may throw an Error
             if (timedOut(state, interrupted, watchdog)) {
                 throw timeoutException(timeout);
             }

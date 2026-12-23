@@ -58,6 +58,8 @@ import jakarta.interceptor.InvocationContext;
 @Interceptor
 @Priority(FaultToleranceInterceptor.BASE_PRIORITY)
 @FaultToleranceBinding
+// Field injection on purpose: the generated _VaubanComponents assigns the package-private fields with an in-package putfield (see below)
+@SuppressWarnings("java:S6813")
 public class FaultToleranceInterceptor {
 
     static {

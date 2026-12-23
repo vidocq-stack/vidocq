@@ -52,7 +52,7 @@ public final class PolicyComposer {
 
     @FunctionalInterface
     public interface Invocation {
-        Object proceed() throws Exception;
+        Object proceed() throws Exception; // NOSONAR java:S112 - the guarded method is user code: what it throws travels through the chain as it is
     }
 
     /**
@@ -267,7 +267,7 @@ public final class PolicyComposer {
                 } catch (CircuitBreakerOpenException e) {
                     cbResult = FtMetricsRecorder.CBCallResult.CIRCUIT_BREAKER_OPEN;
                     throw e;
-                } catch (Throwable t) {
+                } catch (Throwable t) { // NOSONAR java:S1181 - rethrown at once: failOn and skipOn may name an Error
                     // MP FT 4.1 §5.1.1: an exception not listed in failOn (or listed in
                     // skipOn) does NOT count as a CB failure — it must be reported as
                     // SUCCESS in the ft.circuitbreaker.calls.total metric.
@@ -348,7 +348,7 @@ public final class PolicyComposer {
          * {@link CompletionStage} or a {@link java.util.concurrent.Future}, waits for its completion
          * and propagates the causal exception as-is so the policies can see it (§8.2).
          */
-        private static Object unwrapAsyncResult(Object result) throws Exception {
+        private static Object unwrapAsyncResult(Object result) throws Exception { // NOSONAR java:S112 - unwraps the result of user code: what it throws travels as it is
             if (result instanceof CompletionStage<?> stage) {
                 try {
                     return stage.toCompletableFuture().get();

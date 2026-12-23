@@ -45,7 +45,7 @@ public final class RetryEngine {
                 Object result = invocation.proceed();
                 recorder.recordRetry(beanClass, method, attempt, FtMetricsRecorder.RetryResult.VALUE_RETURNED);
                 return result;
-            } catch (Throwable failure) {
+            } catch (Throwable failure) { // NOSONAR java:S1181 - retried or rethrown by the rules: retryOn and abortOn may name an Error
                 Throwable effectiveFailure = unwrapInvocationFailure(failure);
                 Duration attemptDuration = Duration.ofNanos(System.nanoTime() - attemptStartedAt);
                 if (!shouldRetry(effectiveFailure, config)) {

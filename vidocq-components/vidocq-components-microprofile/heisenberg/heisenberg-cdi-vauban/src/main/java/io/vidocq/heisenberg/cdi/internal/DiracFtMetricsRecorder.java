@@ -45,7 +45,7 @@ public class DiracFtMetricsRecorder extends DelegatingFtMetricsRecorder {
     // MetricRegistry.BASE_SCOPE is a compile-time constant, inlined by javac.
     // Package-private (not private): the co-located _VaubanComponents provider assigns it with an
     // in-package putfield, so Vauban needs no `opens … to io.vidocq.vauban.core` for field injection.
-    @Inject
+    @Inject // NOSONAR java:S6813 - the generated provider assigns the package-private field with an in-package putfield (see above)
     @RegistryScope(scope = MetricRegistry.BASE_SCOPE)
     Instance<Object> baseRegistry;
 

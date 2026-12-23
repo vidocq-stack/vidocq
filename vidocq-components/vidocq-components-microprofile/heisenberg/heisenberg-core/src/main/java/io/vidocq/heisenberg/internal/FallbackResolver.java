@@ -122,7 +122,7 @@ public final class FallbackResolver {
     }
 
     private Object invokeFallbackMethod(Object target, Method guardedMethod, String fallbackMethodName, Object[] parameters)
-            throws Exception {
+            throws Exception { // NOSONAR java:S112 - the fallback method is user code: what it throws travels as it is
         MethodHandle methodHandle = resolveFallbackMethodHandle(resolveUserClass(target.getClass()), guardedMethod, fallbackMethodName);
         Object[] args = parameters == null ? new Object[0] : parameters;
         try {

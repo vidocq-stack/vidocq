@@ -403,9 +403,7 @@ public final class ConfigResolver {
 
     private static java.util.Optional<Boolean> getBooleanByName(
             Config config, Method method, Class<?> beanClass, Class<? extends Annotation> annotationType, String annotationName, String parameter) {
-        return getValueByName(config, method, beanClass, annotationType, annotationName, parameter, String.class).map(value -> {
-            return "true".equalsIgnoreCase(value.trim());
-        });
+        return getValueByName(config, method, beanClass, annotationType, annotationName, parameter, String.class).map(value -> "true".equalsIgnoreCase(value.trim()));
     }
 
     /**

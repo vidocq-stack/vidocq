@@ -38,6 +38,9 @@ public interface FtMetricsRecorder {
      *
      * @param asyncBulkhead {@code true} if @Bulkhead is in async mode (@Asynchronous present)
      */
+    // Eight parameters on purpose: one flag per policy of MicroProfile Fault Tolerance 4.1, a set that only a new
+    // version of the specification changes; a record here would break the implementors of this SPI for no gain.
+    @SuppressWarnings("java:S107")
     void register(Class<?> beanClass, Method method,
                   boolean hasRetry, boolean hasTimeout, boolean hasCircuitBreaker,
                   boolean hasBulkhead, boolean hasFallback, boolean asyncBulkhead);
