@@ -195,7 +195,13 @@ public final class ChampollionJsonPointer implements JsonPointer {
             char c = tok.charAt(i);
             if (c < '0' || c > '9') throw new JsonException("Invalid array index: " + tok);
         }
-        int idx = Integer.parseInt(tok);
+        int idx;
+        try {
+            idx = Integer.parseInt(tok);
+        } catch (NumberFormatException e) {
+            // digits only, so past int: no array holds that many items
+            throw new JsonException("Array index out of bounds: " + tok, e);
+        }
         if (idx > size) throw new JsonException("Array index out of bounds: " + idx);
         return idx;
     }
