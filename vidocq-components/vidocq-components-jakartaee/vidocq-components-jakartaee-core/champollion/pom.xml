@@ -117,6 +117,7 @@
         <module>champollion-bench</module>
         <module>champollion-examples</module>
         <module>champollion-architecture-tests</module>
+        <module>champollion-fuzz</module>
     </modules>
 
     <dependencyManagement>

@@ -1,0 +1,6 @@
+JsonParserFuzzTest#parseText
+JsonParserFuzzTest#parseBytes
+JsonValueFuzzTest#readAndWrite
+JsonPatchFuzzTest#apply
+JsonbFuzzTest#fromJson
+ProtobufDecodeFuzzTest#decode
