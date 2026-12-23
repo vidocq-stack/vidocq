@@ -74,6 +74,11 @@ reason, and into the list of `internals.adoc`.
 
 > Keep this section the same in `AGENTS.md` and `CLAUDE.md`.
 
+## Fuzz testing
+
+`foy-fuzz` holds the Jazzer targets of the parsers (internals page, "Fuzz testing"). A change to a parser keeps them
+green; a new entry point that reads untrusted input gets a target, listed in `targets.txt`.
+
 ## Locks
 
 `synchronized` stays for short blocks that do no I/O and call no application code: on Java 25 (JEP 491) a virtual thread

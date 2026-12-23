@@ -110,6 +110,7 @@
         <module>foy-architecture-tests</module>
         <!-- The target of the nightly ZAP scan (zap-nightly-foy.yml): a test vehicle, never published. -->
         <module>foy-zap-target</module>
+        <module>foy-fuzz</module>
     </modules>
 
     <dependencyManagement>

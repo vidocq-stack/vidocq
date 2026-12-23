@@ -469,3 +469,19 @@ A request body has exactly one owner, decided by the first reader: the applicati
 * Security: DIGEST is not supported (it fails closed with `403`); security constraints match url-patterns case-sensitively, and a resource is served only under its exact real name, so a request that differs in case gets 404 on macOS and Windows (BUG-20261011-05). On a Linux case-insensitive mount (ext4 casefold, vfat/exFAT, CIFS) `toRealPath` returns the requested spelling and the folding goes undetected (BUG-20261013-01); serve static resources from jars or from a case-sensitive file system there.
 
 No comparative numbers (Tomcat, Jetty) have been recorded yet — a `BENCH.md` will be created with the first measured run (workspace convention).
+
+== Fuzz testing
+
+The parsers that read what a client sends, and the deployment descriptors, are fuzzed with https://github.com/CodeIntelligenceTesting/jazzer[Jazzer] (`com.code-intelligence:jazzer-junit`, Apache-2.0), a coverage-guided fuzzer. It is a test dependency of the `foy-fuzz` module alone, which is never published: Foy's runtime dependencies do not change. The module has no `module-info.java`, as Jazzer cannot be on the module path.
+
+The targets cover the `Cookie` header, the canonicalization of the request path, the query string and form parameters, `multipart/form-data` bodies, and `web.xml` and `web-fragment.xml`. A target accepts the documented refusal, and checks what the accepted result promises: a canonical path holds no dot segment, parts stay within their limits and leave no file behind.
+
+[source,bash]
+----
+# every build replays the committed seeds
+./mvnw -pl vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/foy/foy-fuzz -am verify
+# fuzz every target of every *-fuzz module, one hour in all, findings and corpus kept in the given directory
+JAZZER_FUZZ=1 etc/fuzz/run.sh 3600 /path/to/findings
+----
+
+The nightly job `fuzz-nightly.yml` runs the second command. A new target goes in the package of the class it fuzzes, with its seeds in `<Class>Inputs/<method>/`, and on a line of `targets.txt`. A finding is fixed like any bug: a failing test and the fix in one pull request, an entry in `BUG.md`.

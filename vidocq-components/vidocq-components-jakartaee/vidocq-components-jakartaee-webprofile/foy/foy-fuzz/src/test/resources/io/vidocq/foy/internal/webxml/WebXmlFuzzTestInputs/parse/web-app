@@ -1,0 +1,1 @@
+<web-app version="6.1"><servlet><servlet-name>a</servlet-name><servlet-class>x.A</servlet-class><load-on-startup>1</load-on-startup></servlet><servlet-mapping><servlet-name>a</servlet-name><url-pattern>/a</url-pattern></servlet-mapping><session-config><session-timeout>5</session-timeout></session-config></web-app>
