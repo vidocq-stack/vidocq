@@ -20,7 +20,6 @@
 package io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
 
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.report.LaunchMode;
 import io.vidocq.runtime.spi.report.StartupReportContext;
@@ -44,7 +43,7 @@ final class TestContexts {
     private TestContexts() {
     }
 
-    /** A {@link VidocqConfiguration} backed by a map, which lists its keys. */
+    /** A {@link VidocqConfig} backed by a map, which lists its keys. */
     record MapConfig(Map<String, String> data) implements VidocqConfig {
         @Override public <T> Optional<T> getValue(String key, Class<T> type) {
             return getValue(key).map(type::cast);
@@ -133,11 +132,6 @@ final class TestContexts {
         /** The names the bean manager was asked for, in order. */
         List<String> asked() {
             return List.copyOf(asked);
-        }
-
-        @Override
-        public VidocqConfiguration configuration() {
-            return key -> Optional.empty();
         }
 
         @Override

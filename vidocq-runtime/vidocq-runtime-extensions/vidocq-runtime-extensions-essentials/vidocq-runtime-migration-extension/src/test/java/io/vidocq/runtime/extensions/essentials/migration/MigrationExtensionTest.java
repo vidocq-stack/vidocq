@@ -25,7 +25,6 @@ import io.vidocq.runtime.core.config.VidocqConfigImpl;
 import io.vidocq.runtime.extensions.essentials.migration.live.MigrationControl;
 import io.vidocq.runtime.extensions.essentials.migration.live.MigrationLive;
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.report.LaunchMode;
 import io.vidocq.runtime.spi.report.StartupReportContext;
@@ -523,7 +522,6 @@ class MigrationExtensionTest {
 
     private record StartContext(LaunchMode launchMode) implements ExtensionContext {
         @Override public BeanManager beanManager() { return null; }
-        @Override public VidocqConfiguration configuration() { return null; }
         @Override public VidocqConfig config() { return null; }
     }
 

@@ -99,7 +99,7 @@ Hello from Vidocq! ...
 ```mermaid
 graph TB
     subgraph "vidocq-runtime-spi"
-        SPI[VidocqExtension<br/>VidocqConfiguration<br/>ExtensionContext]
+        SPI[VidocqExtension<br/>VidocqConfig<br/>ExtensionContext]
     end
     subgraph "vidocq-runtime-core"
         BOOT[VidocqBootstrap<br/><i>Lifecycle orchestrator</i>]
@@ -123,7 +123,7 @@ graph TB
 
 ```
 vidocq/
-├── vidocq-runtime-spi                   Extension interfaces (VidocqExtension, VidocqConfiguration)
+├── vidocq-runtime-spi                   Extension interfaces (VidocqExtension, VidocqConfig)
 ├── vidocq-runtime-core                  Bootstrap, extension discovery, lifecycle
 ├── vidocq-runtime-maven-plugin          Bean indexing (vauban-beans.list) + ZIP packaging
 ├── vidocq-runtime-extensions/           Runtime extensions, grouped by domain

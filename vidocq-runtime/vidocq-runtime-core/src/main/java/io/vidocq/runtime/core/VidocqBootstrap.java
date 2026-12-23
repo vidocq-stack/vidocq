@@ -42,7 +42,6 @@ import io.vidocq.runtime.core.report.VerbosityResolver;
 import io.vidocq.runtime.spi.ContainerCustomizer;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.config.StartProperties;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.Suspendable;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.config.VidocqConfig;
@@ -146,7 +145,6 @@ public final class VidocqBootstrap {
     private VidocqConfig config;
     /** The class loader the configuration of this boot is registered under; {@code null} before and after it. */
     private ClassLoader configLoader;
-    private VidocqConfiguration configuration;
     private List<VidocqExtension> extensions = List.of();
     /** How many extensions, from the first, had their {@code beforeStart} called: those a failed boot stops. */
     private int beforeStartCalled;
@@ -331,20 +329,12 @@ public final class VidocqBootstrap {
         // The banner needs the configuration (vidocq.banner.*) and comes before the first boot log line.
         StartupBanner.showOnce(config, () -> resolved);
         LOG.log(System.Logger.Level.INFO, "Vidocq - Configuration phase");
-        this.configuration = new VidocqConfigurationImpl(config);
         this.extensions = givenExtensions != null ? givenExtensions : ExtensionLoader.load();
 
         for (VidocqExtension ext : extensions) {
             recorder.step("configure " + nameOf(ext));
-            configure(ext);
+            ext.configure(config);
         }
-    }
-
-    /** Both forms of {@code configure}: the deprecated one first, for an extension written before 0.6.0. */
-    @SuppressWarnings("deprecation")
-    private void configure(VidocqExtension extension) {
-        extension.configure(configuration);
-        extension.configure(config);
     }
 
     /**
@@ -877,7 +867,7 @@ public final class VidocqBootstrap {
 
     /** The context every extension's {@code onStart} receives. */
     ExtensionContext extensionContext() {
-        return new ExtensionContextImpl(container, configuration, config, launchMode(), this::publishedView,
+        return new ExtensionContextImpl(container, config, launchMode(), this::publishedView,
                 suspendables(), Optional.ofNullable(devHandover));
     }
 

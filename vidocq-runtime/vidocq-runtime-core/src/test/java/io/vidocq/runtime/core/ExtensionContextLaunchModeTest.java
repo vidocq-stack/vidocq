@@ -22,7 +22,6 @@ package io.vidocq.runtime.core;
 import jakarta.enterprise.inject.spi.BeanManager;
 import io.vidocq.runtime.core.banner.LaunchModeResolver;
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.report.LaunchMode;
 import org.junit.jupiter.api.AfterEach;
@@ -60,11 +59,6 @@ class ExtensionContextLaunchModeTest {
         ExtensionContext context = new ExtensionContext() {
             @Override
             public BeanManager beanManager() {
-                return null;
-            }
-
-            @Override
-            public VidocqConfiguration configuration() {
                 return null;
             }
 
@@ -107,6 +101,6 @@ class ExtensionContextLaunchModeTest {
     @Test
     void theContextOfTheBootstrapCarriesTheModeItIsGiven() {
         assertEquals(LaunchMode.DEV,
-                new ExtensionContextImpl(null, null, null, LaunchMode.DEV, Optional::empty).launchMode());
+                new ExtensionContextImpl(null, null, LaunchMode.DEV, Optional::empty).launchMode());
     }
 }

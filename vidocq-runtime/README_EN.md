@@ -7,7 +7,7 @@ Modular Java SE application runtime built on [Vauban](https://github.com/VidocqM
 Vidocq is a lightweight runtime with a Quarkus-inspired extension mechanism, but simpler:
 
 ```
-vidocq-runtime-spi          Extension interfaces (VidocqExtension, VidocqConfiguration)
+vidocq-runtime-spi          Extension interfaces (VidocqExtension, VidocqConfig)
 vidocq-runtime-core         Engine: bootstrap, extension discovery, lifecycle
 vidocq-runtime-maven-plugin Maven plugin: bean indexing + distribution ZIP packaging
 ```

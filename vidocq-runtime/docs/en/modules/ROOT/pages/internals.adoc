@@ -318,7 +318,7 @@ The `vidocq-runtime-spi` module exposes the contribution interfaces. The main ty
 | Handed to `onStart` — the CDI `beanManager()`, the container through `engine(Class)`, the `config()`, the `launchMode()` and the `startupReport()` of the boot.
 
 | `io.vidocq.runtime.spi.config.VidocqConfig`
-| The configuration of the application, for an extension: `getValue(key, type)` returns `Optional<T>`, `getValues(key, elementType)`, `getConfigSources()`, `activeProfile()`. A facade over the MicroProfile `Config` Ravel builds, which `vidocq-runtime-core` always brings; an extension does not depend on MicroProfile. `VidocqConfiguration`, the text-only form, is deprecated.
+| The configuration of the application, for an extension: `getValue(key, type)` returns `Optional<T>`, `getValues(key, elementType)`, `getConfigSources()`, `activeProfile()`. A facade over the MicroProfile `Config` Ravel builds, which `vidocq-runtime-core` always brings; an extension does not depend on MicroProfile.
 
 | `io.vidocq.runtime.spi.report.StartupReportContributor`
 | Adds a section to the startup report logged at the end of the boot; implemented by an extension or declared as a service. See xref:modules/vidocq-runtime-spi.adoc#startup-report-contributors[Contributing to the startup report].

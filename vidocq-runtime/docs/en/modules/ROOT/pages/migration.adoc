@@ -536,13 +536,15 @@ stops the start on a value that is neither true nor false. Two messages change: 
 |===
 | Before | From 1.0.0
 
-| `VidocqExtension.configure(VidocqConfiguration)`
-| `configure(VidocqConfig)`. The old method is deprecated and still called, just before the new one, so an extension
-  compiled for 0.5.0 that only overrides it keeps working. `property(key)` is `getValue(key)`, `propertyNames()` is
-  `getPropertyNames()`.
+| [[configuration-view-removed]]`VidocqExtension.configure(VidocqConfiguration)`, and the `VidocqConfiguration` type
+| removed, with no deprecation cycle, before the 1.x promise starts (Vidocq/vidocq#925): override
+  `configure(VidocqConfig)`. An extension that overrides the old method no longer compiles, and the runtime no longer
+  calls it: one built against 0.5.0 must be rebuilt. `property(key)` is `getValue(key)`, `property(key, default)` is
+  `getValue(key).orElse(default)`, `propertyNames()` is `getPropertyNames()` and `portFor(name, default)` is
+  `getValue("vidocq." + name + ".port", Integer.class).orElse(default)`.
 
 | `ExtensionContext.configuration()`
-| deprecated: `config()`
+| removed: `config()`, the same `VidocqConfig` that `configure` receives
 
 | a `io.vidocq.runtime.spi.config.ConfigSource` service
 | no longer loaded: provide a MicroProfile `ConfigSource`

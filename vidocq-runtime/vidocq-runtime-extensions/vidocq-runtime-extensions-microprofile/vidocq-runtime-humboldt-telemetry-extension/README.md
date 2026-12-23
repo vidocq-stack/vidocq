@@ -6,7 +6,7 @@ tracing, metrics, logs) into the Vidocq lifecycle.
 ## What the extension does
 
 - **`configure()`**: reads all standard OTel env vars/system properties
-  via `VidocqConfiguration` (priority: sys-prop > env > vidocq.properties).
+  via `VidocqConfig` (priority: sys-prop > env > vidocq.properties).
 - **`beforeStart()`**: calls `HumboldtAutoConfigure.configure(env)` which assembles
   the 3 SDKs (`SdkTracerProvider` + `SdkMeterProvider` + `SdkLoggerProvider`)
   with OTLP exporters (`otel.exporter.otlp.protocol`: `http/protobuf`, the

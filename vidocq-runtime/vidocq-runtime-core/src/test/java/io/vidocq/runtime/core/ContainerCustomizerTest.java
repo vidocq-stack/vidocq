@@ -76,7 +76,7 @@ class ContainerCustomizerTest {
     @Test
     void theContextAnswersTheStartedContainerAndItsBeanManager() {
         try (VaubanContainer container = VaubanContainer.builder().build()) {
-            ExtensionContext context = new ExtensionContextImpl(container, null, null, null, Optional::empty);
+            ExtensionContext context = new ExtensionContextImpl(container, null, null, Optional::empty);
 
             assertSame(container, context.engine(VaubanContainer.class).orElseThrow());
             assertSame(container.getBeanManager(), context.beanManager());
@@ -86,7 +86,7 @@ class ContainerCustomizerTest {
 
     @Test
     void aContextWithoutAContainerAnswersNoEngine() {
-        ExtensionContext context = new ExtensionContextImpl(null, null, null, null, Optional::empty);
+        ExtensionContext context = new ExtensionContextImpl(null, null, null, Optional::empty);
 
         assertTrue(context.engine(VaubanContainer.class).isEmpty());
     }

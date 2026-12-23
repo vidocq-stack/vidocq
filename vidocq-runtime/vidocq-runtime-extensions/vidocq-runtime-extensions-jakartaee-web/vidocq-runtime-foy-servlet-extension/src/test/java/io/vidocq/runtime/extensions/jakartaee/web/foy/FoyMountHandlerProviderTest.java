@@ -23,7 +23,6 @@ import io.vidocq.chappe.api.Handler;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.MountConfig;
 import io.vidocq.runtime.spi.DevHandover;
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import jakarta.enterprise.inject.spi.BeanManager;
 import io.vidocq.runtime.extensions.jakartaee.web.foy.fixture.LifecycleListener;
@@ -138,11 +137,6 @@ class FoyMountHandlerProviderTest {
             @Override
             public BeanManager beanManager() {
                 return null;
-            }
-
-            @Override
-            public VidocqConfiguration configuration() {
-                return key -> Optional.empty();
             }
 
             @Override

@@ -58,16 +58,6 @@ public interface VidocqExtension {
     default void configure(VidocqConfig config) {}
 
     /**
-     * Configuration phase, as extensions written before 0.6.0 override it; the runtime calls it just before
-     * {@link #configure(VidocqConfig)}.
-     *
-     * @deprecated override {@link #configure(VidocqConfig)}: {@link VidocqConfiguration} is the same configuration
-     *     with fewer operations
-     */
-    @Deprecated(since = "0.6.0")
-    default void configure(VidocqConfiguration config) {}
-
-    /**
      * Pre-start phase: add the extension's own beans to the container, through {@code container}.
      *
      * @param container what an extension adds to the container before it starts

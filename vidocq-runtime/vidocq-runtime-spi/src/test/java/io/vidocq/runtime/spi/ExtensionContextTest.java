@@ -48,11 +48,6 @@ class ExtensionContextTest {
             }
 
             @Override
-            public VidocqConfiguration configuration() {
-                return key -> Optional.empty();
-            }
-
-            @Override
             public VidocqConfig config() {
                 return null;
             }

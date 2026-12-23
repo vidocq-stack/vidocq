@@ -1,0 +1,4 @@
+# element | reason | date (yyyy-MM-dd)
+io.vidocq.runtime.spi.VidocqConfiguration | removed before RC1, deprecated since 0.6.0 and replaced by io.vidocq.runtime.spi.config.VidocqConfig, no deprecation cycle (#925) | 2026-12-23
+io.vidocq.runtime.spi.ExtensionContext#configuration() | removed with VidocqConfiguration, replaced by config() (#925) | 2026-12-23
+io.vidocq.runtime.spi.VidocqExtension#configure(io.vidocq.runtime.spi.VidocqConfiguration) | removed with VidocqConfiguration, replaced by configure(VidocqConfig) (#925) | 2026-12-23

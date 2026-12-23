@@ -28,7 +28,6 @@ import io.vidocq.runtime.extensions.essentials.migration.SchemaMigrator;
 import io.vidocq.runtime.extensions.essentials.migration.live.MigrationControl.LiveOutcome;
 import io.vidocq.runtime.extensions.essentials.migration.live.MigrationLive;
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.devconsole.PanelAction;
 import io.vidocq.runtime.spi.report.LaunchMode;
@@ -351,7 +350,6 @@ class MigrationLivePanelTest {
 
     private record StartContext(LaunchMode launchMode) implements ExtensionContext {
         @Override public BeanManager beanManager() { return null; }
-        @Override public VidocqConfiguration configuration() { return null; }
         @Override public VidocqConfig config() { return null; }
     }
 }

@@ -60,28 +60,6 @@ public interface ExtensionContext {
     }
 
     /**
-     * The configuration of the application, in its form before 0.6.0.
-     *
-     * @deprecated read {@link #config()}
-     */
-    @Deprecated(since = "0.6.0")
-    @SuppressWarnings("java:S1133") // goes with VidocqConfiguration, once no extension outside this repository reads it
-    default VidocqConfiguration configuration() {
-        VidocqConfig config = config();
-        return new VidocqConfiguration() {
-            @Override
-            public Optional<String> property(String key) {
-                return config.getValue(key);
-            }
-
-            @Override
-            public Iterable<String> propertyNames() {
-                return config.getPropertyNames();
-            }
-        };
-    }
-
-    /**
      * The configuration of the application: MicroProfile Config's, read without depending on MicroProfile.
      */
     VidocqConfig config();

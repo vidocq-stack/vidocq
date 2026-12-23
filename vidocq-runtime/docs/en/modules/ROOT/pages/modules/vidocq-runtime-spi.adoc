@@ -42,9 +42,6 @@ List indexed from the existing sources:
 | `config.ConfigSource`
 | A source as `VidocqConfig.getConfigSources()` shows it: name, ordinal, values. Read-only: a source is added as a MicroProfile `ConfigSource` (<<configuration-spi>>).
 
-| `VidocqConfiguration`
-| Deprecated since 1.0.0: the same configuration as text, `property(key)`. `configure(VidocqConfiguration)` is still called, before `configure(VidocqConfig)`.
-
 | `VidocqApp` / `@VidocqMain`
 | Application-side entry points — the class run inside the Vauban application layer by `Vidocq.run(Class, args)`, and the annotation of the optional trampoline `main` (an application needs none, see xref:usage.adoc#entry-point[The application entry point]).
 

@@ -23,7 +23,6 @@ import io.vidocq.vauban.core.container.VaubanContainer;
 import io.vidocq.runtime.spi.DevHandover;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.Suspendable;
-import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.report.LaunchMode;
 import io.vidocq.runtime.spi.report.StartupReportView;
@@ -37,7 +36,6 @@ import java.util.function.Supplier;
  * Implementation of the extension context provided during {@code onStart}.
  *
  * @param container     the built container, which an extension reaches through {@link #engine(Class)} only
- * @param configuration the configuration in its form before 0.6.0
  * @param config        the configuration
  * @param launchMode    the launch mode the bootstrap resolved for this boot
  * @param startupReport the startup report of this boot, read-only: empty until the bootstrap has written it, and
@@ -46,10 +44,8 @@ import java.util.function.Supplier;
  * @param devHandover   the handover store of the reload loop of {@code vidocq:dev}, empty in any other boot; never
  *                      {@code null}
  */
-@SuppressWarnings("deprecation")
 record ExtensionContextImpl(
         VaubanContainer container,
-        VidocqConfiguration configuration,
         VidocqConfig config,
         LaunchMode launchMode,
         Supplier<Optional<StartupReportView>> startupReport,
@@ -73,14 +69,14 @@ record ExtensionContextImpl(
         return type.isInstance(container) ? Optional.of(type.cast(container)) : Optional.empty();
     }
 
-    ExtensionContextImpl(VaubanContainer container, VidocqConfiguration configuration, VidocqConfig config,
+    ExtensionContextImpl(VaubanContainer container, VidocqConfig config,
             LaunchMode launchMode, Supplier<Optional<StartupReportView>> startupReport,
             List<Suspendable> suspendables) {
-        this(container, configuration, config, launchMode, startupReport, suspendables, Optional.empty());
+        this(container, config, launchMode, startupReport, suspendables, Optional.empty());
     }
 
-    ExtensionContextImpl(VaubanContainer container, VidocqConfiguration configuration, VidocqConfig config,
+    ExtensionContextImpl(VaubanContainer container, VidocqConfig config,
             LaunchMode launchMode, Supplier<Optional<StartupReportView>> startupReport) {
-        this(container, configuration, config, launchMode, startupReport, List.of());
+        this(container, config, launchMode, startupReport, List.of());
     }
 }
