@@ -100,7 +100,7 @@ public class ForEachTag extends RangeLoopTagSupport {
         deferredExpression = null;
     }
 
-    static Iterator<?> toIterator(Object value) throws JspTagException {
+    static Iterator<Object> toIterator(Object value) throws JspTagException {
         return switch (value) {
             case null -> Collections.emptyIterator();
             case Object[] a -> java.util.Arrays.asList(a).iterator();
@@ -112,14 +112,20 @@ public class ForEachTag extends RangeLoopTagSupport {
             case boolean[] a -> box(a.length, i -> a[i]);
             case float[] a -> box(a.length, i -> a[i]);
             case double[] a -> box(a.length, i -> a[i]);
-            case Collection<?> c -> c.iterator();
-            case Iterator<?> it -> it;
-            case Enumeration<?> e -> Collections.list(e).iterator();
-            case Map<?, ?> m -> m.entrySet().iterator();
+            case Collection<?> c -> objects(c.iterator());
+            case Iterator<?> it -> objects(it);
+            case Enumeration<?> e -> objects(Collections.list(e).iterator());
+            case Map<?, ?> m -> objects(m.entrySet().iterator());
             case String s -> tokens(s, ",");
             default -> throw new JspTagException("Unsupported type for <c:forEach> items: "
                     + value.getClass().getName());
         };
+    }
+
+    /** A read-only view: an {@code Iterator<?>} only produces elements, so seeing them as {@code Object} is safe. */
+    @SuppressWarnings("unchecked")
+    private static Iterator<Object> objects(Iterator<?> source) {
+        return (Iterator<Object>) source;
     }
 
     static Iterator<Object> tokens(String s, String delims) {

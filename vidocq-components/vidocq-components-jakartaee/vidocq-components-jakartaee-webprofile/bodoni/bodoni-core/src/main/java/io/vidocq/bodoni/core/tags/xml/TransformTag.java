@@ -98,7 +98,7 @@ public class TransformTag extends DocumentTagSupport {
     // A JavaBeans setter the container calls for the xmlSystemId attribute: no caller to inline, and @InlineMe would
     // make the published method final.
     @SuppressWarnings("InlineMeSuggester")
-    public void setXmlSystemId(String systemId) {
+    public void setXmlSystemId(String systemId) { // NOSONAR java:S1133 - the TLD still declares the xmlSystemId attribute (JSTL 1.1 alias) and the container calls this setter
         setDocSystemId(systemId);
     }
 

@@ -70,7 +70,7 @@ abstract class DocumentTagSupport extends TagSupport implements BodyTag {
     // A JavaBeans setter the container calls for the xml attribute: no caller to inline, and @InlineMe would make
     // the published method final.
     @SuppressWarnings("InlineMeSuggester")
-    public void setXml(Object xml) {
+    public void setXml(Object xml) { // NOSONAR java:S1133 - the TLD still declares the xml attribute (JSTL 1.1 alias) and the container calls this setter
         setDoc(xml);
     }
 
