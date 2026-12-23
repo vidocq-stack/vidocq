@@ -26,6 +26,8 @@ import java.util.concurrent.Flow;
 /**
  * Empty body: a single shared instance, held as the only constant of this enum.
  */
+// One shared, immutable, package-private empty body: the enum keeps it a singleton (java:S6548 is a false alarm here).
+@SuppressWarnings("java:S6548")
 enum EmptyBody implements Body {
     INSTANCE;
 

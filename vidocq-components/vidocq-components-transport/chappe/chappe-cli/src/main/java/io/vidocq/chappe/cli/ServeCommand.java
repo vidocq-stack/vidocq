@@ -180,6 +180,8 @@ public final class ServeCommand {
     }
 
     /** Loads config (YAML + CLI), starts the server, and blocks until a signal arrives. */
+    // The launcher reports to the terminal: System.out is its interface (java:S106 is a false alarm here).
+    @SuppressWarnings("java:S106")
     public static void run(CliArgs args) throws IOException, InterruptedException {
         ChappeConfig yaml = args.configPath() != null ? ConfigLoader.load(args.configPath()) : ChappeConfig.EMPTY;
         Effective cfg = Effective.resolve(args, yaml);

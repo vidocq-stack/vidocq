@@ -24,6 +24,8 @@ public final class Main {
 
     private Main() {}
 
+    // The launcher reports to the terminal: System.err and System.out are its interface (java:S106 is a false alarm).
+    @SuppressWarnings("java:S106")
     public static void main(String[] argv) throws Exception {
         CliArgs args;
         try {

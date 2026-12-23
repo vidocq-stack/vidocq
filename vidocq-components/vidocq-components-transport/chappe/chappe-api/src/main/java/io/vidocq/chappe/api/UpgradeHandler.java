@@ -44,5 +44,7 @@ public interface UpgradeHandler {
      * @param connection the raw byte streams of the upgraded connection
      * @throws Exception any failure; the transport then closes the connection
      */
+    // Application code may throw anything; the transport then closes the connection (java:S112 is a false alarm here).
+    @SuppressWarnings("java:S112")
     void onUpgrade(UpgradedConnection connection) throws Exception;
 }

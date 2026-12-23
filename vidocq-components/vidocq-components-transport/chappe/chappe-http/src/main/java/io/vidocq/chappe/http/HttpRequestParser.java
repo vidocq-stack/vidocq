@@ -201,16 +201,15 @@ public final class HttpRequestParser {
     }
 
     private void onVersionByte(int b, HttpRequestImpl target) throws ParseException {
-        switch (b) {
-            case LF -> {
-                target.version = resolveVersion(token);
-                // A method unknown is answered once the request line is known to be one: a malformed line is a 400,
-                // whatever its first word (BUG-20261211-15)
-                if (target.method == null) throw new ParseException(StatusCode.NOT_IMPLEMENTED, "Unknown method");
-                token.setLength(0);
-                state = State.HEADER_LINE_START;
-            }
-            default -> token.append((char) b);
+        if (b == LF) {
+            target.version = resolveVersion(token);
+            // A method unknown is answered once the request line is known to be one: a malformed line is a 400,
+            // whatever its first word (BUG-20261211-15)
+            if (target.method == null) throw new ParseException(StatusCode.NOT_IMPLEMENTED, "Unknown method");
+            token.setLength(0);
+            state = State.HEADER_LINE_START;
+        } else {
+            token.append((char) b);
         }
     }
 
@@ -284,17 +283,14 @@ public final class HttpRequestParser {
     }
 
     private void onHeaderValueByte(int b, HttpRequestImpl target) throws ParseException {
-        switch (b) {
-            case LF -> {
-                // Trim trailing OWS
-                var value = trimTrailingOws(token);
-                addHeader(target, currentHeaderName, value);
-                state = State.HEADER_LINE_START;
-            }
-            default -> {
-                checkValueByte(b);
-                token.append((char) b);
-            }
+        if (b == LF) {
+            // Trim trailing OWS
+            var value = trimTrailingOws(token);
+            addHeader(target, currentHeaderName, value);
+            state = State.HEADER_LINE_START;
+        } else {
+            checkValueByte(b);
+            token.append((char) b);
         }
     }
 

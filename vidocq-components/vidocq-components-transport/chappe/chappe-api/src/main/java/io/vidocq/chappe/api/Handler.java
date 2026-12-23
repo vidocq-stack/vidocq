@@ -39,5 +39,7 @@ public interface Handler {
      * @return the response to send to the client
      * @throws Exception if processing fails (it will be converted to 500 by the server)
      */
+    // Application code may throw anything, as Callable does; the server answers 500 (java:S112 is a false alarm here).
+    @SuppressWarnings("java:S112")
     Response handle(Request request) throws Exception;
 }

@@ -37,6 +37,8 @@ import io.vidocq.chappe.files.StaticFileHandler;
 public final class StaticIndexedExample {
 
     /** Starts the example on port 8080; it takes no argument (a Java 25 argument-free {@code main}). */
+    // An example prints the address to open (java:S106 is a false alarm here).
+    @SuppressWarnings("java:S106")
     public static void main() throws Exception {
         var router = Router.builder()
                 .mount(
