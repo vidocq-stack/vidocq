@@ -49,7 +49,7 @@ public final class PathResolver {
 
     private PathResolver() {}
 
-    public static Attribute<?, ?> resolve(EntityModel<?> rootModel, String path) {
+    public static Attribute<?, ?> resolve(EntityModel<?> rootModel, String path) { // NOSONAR java:S1452 - signature called by the generated repository implementations, frozen for 1.x
         int dot = path.indexOf('.');
         if (dot < 0) {
             return rootModel.attribute(path).orElseThrow(() ->

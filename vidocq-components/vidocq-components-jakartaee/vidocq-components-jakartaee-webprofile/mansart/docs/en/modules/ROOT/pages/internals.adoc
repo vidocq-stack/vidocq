@@ -45,6 +45,10 @@ entity by reflection stay as the fallback, unchanged (<<runtime-fallback>>).
 | A repository is found only when the extension sees its interface.
 |===
 
+The signatures that generated code calls follow the 1.x compatibility promise: the classes a 1.0 processor generated run
+on any later 1.y runtime. Among them, `PathResolver.resolve`, which a generated repository implementation calls for a
+dotted attribute path (`mansart-data-core`).
+
 A `@Query` the processor cannot compile entirely is still implemented at build, but its JDQL is parsed when the
 method is first called (`JdqlExecutor.executeJdql`), with the repository method resolved once.
 
