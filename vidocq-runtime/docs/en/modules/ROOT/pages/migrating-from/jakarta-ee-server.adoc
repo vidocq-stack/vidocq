@@ -459,6 +459,10 @@ implements the standard API only, and maps `AUTO` identifiers its own way.
   comes with `transactions-mansart`, which `vidocq extension add persistence-noether` adds.
 * A `<provider>` element naming Hibernate or EclipseLink hands the unit to that provider, if the application ships
   it; remove it to run on Noether.
+* A pool and a persistence unit must not share a name. Vidocq makes a bean named after the unit from its factory, and
+  a bean named after the pool from the pool, so a unit `orders` on a pool `orders` stops the start with
+  `Duplicate bean name 'orders' on non-alternative beans` (Vidocq/vidocq#1293). Servers invite it: the unit is often
+  `orders` and the resource `jdbc/orders`. Name the unit otherwise, `shop` for example.
 * `<jta-data-source>` names a Mansart pool, not a JNDI name. Change it, or set the pool by key:
 
 [source,xml]
@@ -518,7 +522,8 @@ Vidocq runs no Enterprise Beans before 1.2.0. Most session beans become CDI bean
 and returns a `CompletionStage` or a `Future`.
 
 | `@Schedule`, `TimerService`
-| No equivalent (<<no-equivalent-yet>>).
+| No equivalent: no annotation, no timer service. A `ScheduledExecutorService` the application starts and stops
+replaces them (<<no-equivalent-yet>>).
 
 | `@Remote` interfaces, message-driven beans
 | No equivalent. Expose a REST resource instead of a remote interface.
@@ -671,6 +676,12 @@ class OrdersTest {
     }
 }
 ----
+
+NOTE: A test that injects beans with `@VidocqTest` cannot hold a persistence unit today. With a
+`META-INF/persistence.xml` the start fails with _Persistence unit ... is declared 2 times_ (BUG-20261223-01), and a
+unit declared by keys reports `0 entities` and fails at the first query (BUG-20261223-02). Both come with the test
+layer of `@VidocqTest`: the same application works packaged and under `@VidocqIntegrationTest`. Use
+`@VidocqIntegrationTest` for a test of an application with a persistence unit, and read the effects through HTTP.
 
 There is no micro-deployment: the test runs the application as it ships. Its dependencies are
 `vidocq-runtime-junit` and `junit-jupiter`, at `test` scope.
