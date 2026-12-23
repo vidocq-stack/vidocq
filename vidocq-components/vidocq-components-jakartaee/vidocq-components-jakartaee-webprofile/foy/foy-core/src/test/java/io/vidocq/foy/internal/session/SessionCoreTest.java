@@ -490,13 +490,13 @@ class SessionCoreTest {
         String cookie = first.headers("Set-Cookie").getFirst().split(";", -1)[0];
         assertEquals(first.value("CT"), first.value("LA"), "a new session was last accessed at creation");
         long afterFirst = System.currentTimeMillis();
-        Thread.sleep(30);
+        SessionWaits.clockAdvances(30);
         long beforeSecond = System.currentTimeMillis();
         var second = get("/ctx/s/last", cookie);
         long la = Long.parseLong(second.value("LA"));
         assertTrue(la <= afterFirst, "last accessed " + la + " must be the previous request, before " + afterFirst);
         assertTrue(la < beforeSecond);
-        Thread.sleep(30);
+        SessionWaits.clockAdvances(30);
         var third = get("/ctx/s/last", cookie);
         assertTrue(Long.parseLong(third.value("LA")) >= beforeSecond, "the second request is now the last access");
     }
@@ -511,11 +511,11 @@ class SessionCoreTest {
         deploy(WebAppModel.builder("/ctx").servlet(ops()));
         var first = get("/ctx/s/last", null);
         String cookie = first.headers("Set-Cookie").getFirst().split(";", -1)[0];
-        Thread.sleep(30);
+        SessionWaits.clockAdvances(30);
         long before = System.currentTimeMillis();
         assertEquals("UNTOUCHED", get("/ctx/s/untouched", cookie).body());
         long after = System.currentTimeMillis();
-        Thread.sleep(30);
+        SessionWaits.clockAdvances(30);
         long la = Long.parseLong(get("/ctx/s/last", cookie).value("LA"));
         assertTrue(la >= before && la <= after,
                 "last accessed " + la + " must be the request that did not call getSession, in [" + before
@@ -627,7 +627,7 @@ class SessionCoreTest {
         var m = shortLived(probe, store);
         var s = m.createNew();
         s.setAttribute("probe", probe);
-        Thread.sleep(1_200);
+        SessionWaits.clockAdvances(1_200);
         assertNull(m.find(s.getId()));
         assertEquals(0, probe.destroyed.getCount());
         assertEquals(0, probe.unbound.getCount());
@@ -640,11 +640,11 @@ class SessionCoreTest {
         var m = shortLived(probe, new InMemorySessionStore());
         var s = m.createNew();
         s.beginAccess();
-        Thread.sleep(1_200);
+        SessionWaits.clockAdvances(1_200);
         m.reap();
         assertFalse(s.isInvalidated(), "an in-flight request keeps its session alive");
         s.endAccess();
-        Thread.sleep(1_200);
+        SessionWaits.clockAdvances(1_200);
         m.reap();
         assertTrue(s.isInvalidated());
         assertEquals(0, probe.destroyed.getCount());
@@ -1005,7 +1005,7 @@ class SessionCoreTest {
         Thread changer = Thread.ofVirtual().start(() -> m.changeSessionId(s));
         assertTrue(inChange.await(5, TimeUnit.SECONDS));
         Thread destroyer = Thread.ofVirtual().start(s::invalidate);
-        Thread.sleep(150);
+        SessionWaits.isBlockedOrEnded(destroyer);
         assertEquals(List.of("changed"), events, "the invalidation waits for sessionIdChanged");
         changeGate.countDown();
         changer.join(5_000);
@@ -1049,7 +1049,7 @@ class SessionCoreTest {
         Thread creator = Thread.ofVirtual().start(manager::createNew);
         assertTrue(inCreated.await(5, TimeUnit.SECONDS));
         Thread closer = Thread.ofVirtual().start(manager::close);
-        Thread.sleep(150);
+        SessionWaits.isBlockedOrEnded(closer);
         assertEquals(List.of("created"), events, "close waits for the creation in flight");
         creationGate.countDown();
         creator.join(5_000);

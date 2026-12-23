@@ -45,10 +45,10 @@ class SessionManagerTest {
     }
 
     @Test
-    void findReturnsStoredSessionAndUpdatesLastAccess() throws InterruptedException {
+    void findReturnsStoredSessionAndUpdatesLastAccess() {
         var s = manager.createNew();
         long initial = s.getLastAccessedTime();
-        Thread.sleep(5);
+        SessionWaits.clockAdvances(1);
         var found = manager.find(s.getId());
         assertNotNull(found);
         assertEquals(s.getId(), found.getId());
@@ -61,10 +61,10 @@ class SessionManagerTest {
     }
 
     @Test
-    void findReturnsNullForExpiredSession() throws InterruptedException {
+    void findReturnsNullForExpiredSession() {
         var shortLived = new SessionManager(store, new VidocqServletContext("/"), 1);
         var s = shortLived.createNew();
-        Thread.sleep(1500);
+        SessionWaits.clockAdvances(1500);
         assertNull(shortLived.find(s.getId()));
         assertEquals(0, store.size());
     }

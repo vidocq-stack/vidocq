@@ -75,13 +75,20 @@ class ServletStreamingEndToEndTest {
 
     @Test
     void flushBufferSendsTheFirstChunkWhileTheServletRuns() throws Exception {
+        var firstLineRead = new CountDownLatch(1);
+        var firstLineArrivedWhileRunning = new AtomicBoolean();
         start("/flush", new HttpServlet() {
             @Override protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
                 resp.setContentType("text/plain");
                 PrintWriter w = resp.getWriter();
                 w.println("first line");
                 resp.flushBuffer();
-                try { Thread.sleep(1500); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                try {
+                    // the servlet resumes once the client read the first line: it was sent before the servlet ended
+                    firstLineArrivedWhileRunning.set(firstLineRead.await(5, TimeUnit.SECONDS));
+                } catch (InterruptedException _) {
+                    Thread.currentThread().interrupt();
+                }
                 w.println("second line");
             }
         });
@@ -91,10 +98,9 @@ class ServletStreamingEndToEndTest {
             assertEquals(200, head.status());
             InputStream body = c.body(head);
             assertEquals("first line", readLine(body));
-            long first = System.nanoTime();
+            firstLineRead.countDown();
             assertEquals("second line", readLine(body));
-            long deltaMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - first);
-            assertTrue(deltaMs >= 1000, "the first line must arrive before the servlet resumes; delta=" + deltaMs);
+            assertTrue(firstLineArrivedWhileRunning.get(), "the first line must arrive before the servlet resumes");
         }
     }
 
@@ -230,7 +236,7 @@ class ServletStreamingEndToEndTest {
                     while (System.nanoTime() < deadline) {
                         out.write("tick\n".getBytes(StandardCharsets.US_ASCII));
                         out.flush();
-                        Thread.sleep(50);
+                        if (destroyed.await(50, TimeUnit.MILLISECONDS)) break; // the request ended: the write failed
                     }
                     writeFailure.completeExceptionally(new AssertionError("no write failed within 10 s"));
                 } catch (IOException e) {

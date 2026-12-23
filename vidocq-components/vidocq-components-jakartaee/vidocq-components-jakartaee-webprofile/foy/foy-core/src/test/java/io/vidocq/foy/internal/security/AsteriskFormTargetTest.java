@@ -221,6 +221,7 @@ class AsteriskFormTargetTest {
     }
 
     /** One HTTP/2 frame as read: its type, flags, stream and payload. */
+    @SuppressWarnings("ArrayRecordComponent") // a read-only view of the payload, compared with assertArrayEquals, never with equals
     private record Frame(int type, int flags, int stream, byte[] payload) {}
 
     /** The first frame of stream 1; a SETTINGS frame of the server met on the way is acknowledged. */
@@ -290,7 +291,7 @@ class AsteriskFormTargetTest {
 
     private record Reply(int status, String head, String body, String raw) {
         String header(String name) {
-            for (String line : head.split("\r\n")) {
+            for (String line : head.split("\r\n", -1)) {
                 int colon = line.indexOf(':');
                 if (colon > 0 && line.substring(0, colon).equalsIgnoreCase(name)) return line.substring(colon + 1).strip();
             }

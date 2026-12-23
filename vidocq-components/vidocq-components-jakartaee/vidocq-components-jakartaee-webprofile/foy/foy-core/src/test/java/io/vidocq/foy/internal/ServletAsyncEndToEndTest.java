@@ -61,13 +61,24 @@ class ServletAsyncEndToEndTest {
 
     @Test
     void asyncWriteFromAnotherThread() throws Exception {
+        var serviceReturned = new CountDownLatch(1);
         HttpServlet s = new HttpServlet() {
+            @Override
+            protected void service(HttpServletRequest req, HttpServletResponse resp)
+                    throws jakarta.servlet.ServletException, IOException {
+                try {
+                    super.service(req, resp);
+                } finally {
+                    serviceReturned.countDown();
+                }
+            }
             @Override
             protected void doGet(HttpServletRequest req, HttpServletResponse resp) {
                 AsyncContext ac = req.startAsync();
                 ac.start(() -> {
                     try {
-                        Thread.sleep(30);
+                        // the write comes after the service call returned: the response stays open until complete()
+                        assertTrue(serviceReturned.await(5, TimeUnit.SECONDS), "the service call never returned");
                         HttpServletResponse r = (HttpServletResponse) ac.getResponse();
                         r.setContentType("text/plain");
                         r.getWriter().write("async-ok");
@@ -503,7 +514,7 @@ class ServletAsyncEndToEndTest {
                 out.write('x');
                 if (flush) out.flush();
                 if (timedOut.getCount() == 0) afterTimeout++;
-                else Thread.sleep(1);
+                else timedOut.await(1, TimeUnit.MILLISECONDS);
             }
             done.complete(null);
         } catch (Throwable t) {

@@ -54,6 +54,9 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -368,13 +371,15 @@ class DispatcherSemanticsTest {
 
     @Test
     void responseStaysOpenUntilCompleteWhenTheForwardTargetStartsAsync() throws Exception {
+        var targetReturned = new CountDownLatch(1);
         start(map("/C", servlet((req, resp) -> req.getRequestDispatcher("/T").forward(req, resp)), "C"),
                 map("/T", servlet((req, resp) -> {
                     resp.getWriter().write("early;");
                     var ac = req.startAsync();
                     ac.start(() -> {
                         try {
-                            Thread.sleep(50);
+                            // the late write comes once the target's service call returned
+                            if (!targetReturned.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("no return");
                             ac.getResponse().getWriter().write("late;");
                         } catch (Exception e) {
                             throw new IllegalStateException(e);
@@ -382,6 +387,7 @@ class DispatcherSemanticsTest {
                             ac.complete();
                         }
                     });
+                    targetReturned.countDown();
                 }), "T"));
         assertEquals("early;late;", get("/C"));
     }
@@ -831,9 +837,9 @@ class DispatcherSemanticsTest {
         return a == b;
     }
 
-    private void awaitEvents(int count) throws InterruptedException {
+    private void awaitEvents(int count) {
         long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
-        while (events.size() < count && System.nanoTime() < deadline) Thread.sleep(5);
+        while (events.size() < count && System.nanoTime() < deadline) LockSupport.parkNanos(Duration.ofMillis(1).toNanos());
     }
 
     private void start(ServletDispatcher.Mapping... mappings) {
