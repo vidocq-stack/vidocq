@@ -147,7 +147,7 @@ class VaubanClassLoaderTest {
     @DisplayName("the disable property turns the cdi-proxifier off")
     void disableProperty(@TempDir Path dir) throws Exception {
         System.setProperty(VaubanClassLoader.DISABLED_TRANSFORMERS_PROPERTY,
-                CdiProxifierTransformer.NAME);
+                new CdiProxifierTransformer().name());
         var app = appArchive(dir, "com.example.lapp.Service", true);
         try (var loader = VaubanClassLoader.of(List.of(app), getClass().getClassLoader(),
                 PluginContext.empty())) {

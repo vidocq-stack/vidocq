@@ -278,7 +278,7 @@ public final class InterceptorManager implements InterceptionDriver {
         return INTERCEPTION.get().bindings();
     }
 
-    public static CreationalContext<?> $$getAroundConstructContext() {
+    public static CreationalContext<?> $$getAroundConstructContext() { // NOSONAR java:S1452 - the $$ prefix is the generated-code convention, used inside InterceptorManager only; it returns the CDI API's CreationalContext<?>, which has no type to bind
         return INTERCEPTION.isBound() ? INTERCEPTION.get().ctx() : null;
     }
 
@@ -984,21 +984,6 @@ public final class InterceptorManager implements InterceptionDriver {
         }
 
         return chain;
-    }
-
-    /**
-     * Share interceptor instances with the provided creational context.
-     *
-     * @deprecated nothing fills the instances it shares: it only stays for {@code $$Intercepted} classes generated
-     *             before vauban#227, which call it after every intercepted call
-     */
-    @Deprecated(forRemoval = true)
-    public void shareInstances(CreationalContext<?> ctx) {
-        if (ctx instanceof io.vidocq.vauban.core.context.CreationalContextImpl<?> vCtx) {
-            for (var entry : interceptorInstances.entrySet()) {
-                vCtx.addInterceptorInstance(entry.getKey().toString(), entry.getValue());
-            }
-        }
     }
 
     /**

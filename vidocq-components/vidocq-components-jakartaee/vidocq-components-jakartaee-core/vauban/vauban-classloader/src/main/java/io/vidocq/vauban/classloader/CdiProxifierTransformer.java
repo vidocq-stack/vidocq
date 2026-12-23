@@ -63,7 +63,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class CdiProxifierTransformer implements ClassTransformerPlugin {
 
-    public static final String NAME = "cdi-proxifier";
+    private static final String NAME = "cdi-proxifier";
     private static final String CLIENT_PROXY_SUFFIX = "_ClientProxy";
     private static final System.Logger LOG = System.getLogger(CdiProxifierTransformer.class.getName());
     /** Guard against a malformed hierarchy when walking superclasses. */
