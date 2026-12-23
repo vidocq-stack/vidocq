@@ -723,7 +723,7 @@ public final class MessageBodyRegistry {
     }
 
     /** Helper qui suppress le type-cast nécessaire au writeTo typé. */
-    @SuppressWarnings({"rawtypes", "unchecked"})
+    @SuppressWarnings({"rawtypes", "unchecked", "java:S107"}) // the 7 parameters of MessageBodyWriter.writeTo, and the writer
     public static void writeTo(MessageBodyWriter w, Object value, Class<?> type,
                                Type genericType, Annotation[] anns, MediaType mt,
                                MultivaluedMap<String, Object> headers, OutputStream os) throws IOException {

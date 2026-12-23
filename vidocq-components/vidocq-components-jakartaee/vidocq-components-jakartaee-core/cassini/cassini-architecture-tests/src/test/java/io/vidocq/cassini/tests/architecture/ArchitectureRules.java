@@ -311,6 +311,7 @@ final class ArchitectureRules {
         String internal = "io.vidocq.cassini.internal.";
         // The entity type, as the JAX-RS API passes it.
         for (String type : new String[] {
+            internal + "EntityDescriptor",
             internal + "filter.CassiniReaderInterceptorContext",
             internal + "filter.CassiniWriterInterceptorContext",
             internal + "filter.CassiniResponseContext",

@@ -19,6 +19,7 @@
  */
 package io.vidocq.cassini.internal.filter;
 
+import io.vidocq.cassini.internal.EntityDescriptor;
 import io.vidocq.cassini.internal.MessageBodyRegistry;
 import io.vidocq.cassini.spi.http.CassiniHttpExchange;
 import jakarta.ws.rs.core.MediaType;
@@ -54,25 +55,16 @@ public final class CassiniReaderInterceptorContext implements ReaderInterceptorC
 
     @SuppressWarnings("rawtypes")
     public CassiniReaderInterceptorContext(List<FilterEntry<ReaderInterceptor>> interceptors,
-                                           MessageBodyReader terminal, Class<?> type, Type genericType,
-                                           Annotation[] annotations, MediaType mediaType,
-                                           MultivaluedMap<String, String> headers, InputStream stream) {
-        this(interceptors, terminal, null, type, genericType, annotations, mediaType, headers, stream);
-    }
-
-    @SuppressWarnings("rawtypes")
-    public CassiniReaderInterceptorContext(List<FilterEntry<ReaderInterceptor>> interceptors,
                                            MessageBodyReader terminal, MessageBodyRegistry registry,
-                                           Class<?> type, Type genericType,
-                                           Annotation[] annotations, MediaType mediaType,
+                                           EntityDescriptor entity,
                                            MultivaluedMap<String, String> headers, InputStream stream) {
         this.interceptors = interceptors;
         this.terminal = terminal;
         this.registry = registry;
-        this.type = type;
-        this.genericType = genericType;
-        this.annotations = annotations == null ? new Annotation[0] : annotations;
-        this.mediaType = mediaType;
+        this.type = entity.type();
+        this.genericType = entity.genericType();
+        this.annotations = entity.annotations() == null ? new Annotation[0] : entity.annotations();
+        this.mediaType = entity.mediaType();
         this.headers = headers;
         this.stream = stream;
     }

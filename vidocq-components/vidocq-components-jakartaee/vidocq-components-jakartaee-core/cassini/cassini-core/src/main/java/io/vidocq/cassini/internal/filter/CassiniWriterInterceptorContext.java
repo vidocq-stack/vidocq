@@ -19,6 +19,7 @@
  */
 package io.vidocq.cassini.internal.filter;
 
+import io.vidocq.cassini.internal.EntityDescriptor;
 import io.vidocq.cassini.internal.MessageBodyRegistry;
 import io.vidocq.cassini.spi.http.CassiniHttpExchange;
 import jakarta.ws.rs.core.MediaType;
@@ -58,27 +59,17 @@ public final class CassiniWriterInterceptorContext implements WriterInterceptorC
 
     @SuppressWarnings("rawtypes")
     public CassiniWriterInterceptorContext(List<FilterEntry<WriterInterceptor>> interceptors,
-                                           MessageBodyWriter terminal, Object entity,
-                                           Class<?> type, Type genericType, Annotation[] annotations,
-                                           MediaType mediaType, MultivaluedMap<String, Object> headers,
-                                           OutputStream stream) {
-        this(interceptors, terminal, null, entity, type, genericType, annotations, mediaType, headers, stream);
-    }
-
-    @SuppressWarnings("rawtypes")
-    public CassiniWriterInterceptorContext(List<FilterEntry<WriterInterceptor>> interceptors,
                                            MessageBodyWriter terminal, MessageBodyRegistry registry,
-                                           Object entity, Class<?> type, Type genericType,
-                                           Annotation[] annotations, MediaType mediaType,
+                                           Object entity, EntityDescriptor descriptor,
                                            MultivaluedMap<String, Object> headers, OutputStream stream) {
         this.interceptors = interceptors;
         this.terminal = terminal;
         this.registry = registry;
         this.entity = entity;
-        this.type = type;
-        this.genericType = genericType;
-        this.annotations = annotations == null ? new Annotation[0] : annotations;
-        this.mediaType = mediaType;
+        this.type = descriptor.type();
+        this.genericType = descriptor.genericType();
+        this.annotations = descriptor.annotations() == null ? new Annotation[0] : descriptor.annotations();
+        this.mediaType = descriptor.mediaType();
         this.headers = headers;
         this.stream = stream;
     }

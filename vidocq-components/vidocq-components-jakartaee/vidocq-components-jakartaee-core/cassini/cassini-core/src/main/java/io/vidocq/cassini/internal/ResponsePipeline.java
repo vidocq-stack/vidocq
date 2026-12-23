@@ -266,7 +266,7 @@ final class ResponsePipeline {
                 return java.util.Objects.requireNonNull(reader).readFrom(type, genericType, anns, ct, headers, in);
             }
             return new CassiniReaderInterceptorContext(rInterceptors,
-                    reader, host.registry(), type, genericType, anns, ct, headers, in)
+                    reader, host.registry(), new EntityDescriptor(type, genericType, anns, ct), headers, in)
                     .shareProperties(request).proceed();
         } catch (NoContentException nce) {
             // §4.2.4: a NoContentException thrown while reading a server request
@@ -337,7 +337,7 @@ final class ResponsePipeline {
             MessageBodyRegistry.writeTo(writer, entity, type, genericType, anns, finalMt, outHeaders, bos);
         } else {
             new CassiniWriterInterceptorContext(wInterceptors, writer, host.registry(),
-                    entity, type, genericType, anns, finalMt, outHeaders, bos)
+                    entity, new EntityDescriptor(type, genericType, anns, finalMt), outHeaders, bos)
                     .shareProperties(exchange).proceed();
         }
 

@@ -19,6 +19,7 @@
  */
 package io.vidocq.cassini.internal.filter;
 
+import io.vidocq.cassini.internal.EntityDescriptor;
 import io.vidocq.cassini.internal.MessageBodyRegistry;
 import io.vidocq.cassini.internal.runtime.CassiniRuntimeDelegate;
 import jakarta.ws.rs.WebApplicationException;
@@ -84,8 +85,8 @@ class CassiniReaderInterceptorContextTest {
     private static CassiniReaderInterceptorContext context(List<FilterEntry<ReaderInterceptor>> interceptors,
                                                            MessageBodyReader<?> terminal,
                                                            MessageBodyRegistry registry, Class<?> type) {
-        return new CassiniReaderInterceptorContext(interceptors, terminal, registry, type, type,
-                null, MediaType.TEXT_PLAIN_TYPE, new MultivaluedHashMap<>(), body());
+        return new CassiniReaderInterceptorContext(interceptors, terminal, registry,
+                new EntityDescriptor(type, type, null, MediaType.TEXT_PLAIN_TYPE), new MultivaluedHashMap<>(), body());
     }
 
     @Test
