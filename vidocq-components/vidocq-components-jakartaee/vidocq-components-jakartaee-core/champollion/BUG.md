@@ -6,6 +6,26 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261223-71 — JSON-B: `fromJson` accepts content after the value
+
+- **Date**: 2026-12-23
+- **Status**: FIXED (fix/champollion-jsonb-int-range-trailing)
+- **Severity**: low (input validation: a malformed body is accepted)
+- **Module**: `champollion-jsonb` (`ChampollionJsonb.readValue`).
+- **Symptom**: behind a REST resource, `{"postalCode":"80331","weightGrams":1800,"maxDeliveryDays":2}}` (one closing
+  brace too many) is read as the record and the request answers 200. Any `fromJson` (String, Reader, InputStream; a
+  `@JsonbStatic` record or the runtime binding) reads the first value and ignores what follows it.
+- **Minimal repro**: `jsonb.fromJson("1 2", Object.class)` returns `1`.
+- **Cause**: in JSON-B, not in JSON-P. `ChampollionJsonParser` refuses content after the root value
+  (`Unexpected token after root value`), but only when asked for an event past it, as JSON-P's contract wants: a
+  parser may read one value of a longer stream. `ChampollionJsonb.readValue` never asked.
+- **Fix**: `readValue` asks the parser for the events left after the value (the rest of a value a reader left unread,
+  then the end) and turns the parser's refusal into a `JsonbException`. Whitespace after the value is still accepted;
+  the JSON-P parser is unchanged.
+- **Verification**: `TrailingContentTest` (runtime: String, Reader, short and long InputStream, any value type; a
+  parser still reads the first value of a stream) and `StaticBindingTrailingContentTest` (generated binding): red before
+  the fix (16 of 18, 5 of 6), green after.
+
 ## BUG-20261223-70 — JSON-B: a number out of an integral type's range is bound with its low-order bits
 
 - **Date**: 2026-12-23

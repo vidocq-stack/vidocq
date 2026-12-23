@@ -27,6 +27,7 @@ import jakarta.json.spi.JsonProvider;
 import jakarta.json.stream.JsonGenerationException;
 import jakarta.json.stream.JsonGenerator;
 import jakarta.json.stream.JsonParser;
+import jakarta.json.stream.JsonParsingException;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -326,6 +327,9 @@ public final class ChampollionJsonb implements Jsonb {
     private static final String TOO_DEEP = "JSON nested too deeply for the stack of this thread: a structure built in"
             + " memory, or a document under a nesting limit raised with io.vidocq.champollion.jsonp.maxNestingDepth";
 
+    /** The message of the {@code JsonbException} a document with content after its value is refused with. */
+    private static final String TRAILING_CONTENT = "Unexpected content after the JSON value";
+
     /**
      * Writes {@code object}; a {@code StackOverflowError} of a structure too deep becomes a {@code JsonbException}
      * (BUG-20261206-109). The writers recurse once per level, and nothing bounds the depth of an object graph. The
@@ -598,12 +602,31 @@ public final class ChampollionJsonb implements Jsonb {
      * Reads a value; a {@code StackOverflowError} becomes a {@code JsonbException} (BUG-20261206-109). The parser
      * refuses a document nested beyond its limit, but a limit raised past what the stack of the thread holds, or a
      * thread of a small stack, still overflows the readers, which recurse once per level.
+     *
+     * <p>The value must be the whole document: only whitespace may follow it (BUG-20261223-71).</p>
      */
     private Object readValue(JsonParser p, Type runtimeType) {
+        Object value;
         try {
-            return readValueUnguarded(p, runtimeType);
+            value = readValueUnguarded(p, runtimeType);
         } catch (StackOverflowError e) {
             throw new JsonbException(TOO_DEEP, e);
+        }
+        requireEnd(p);
+        return value;
+    }
+
+    /**
+     * Refuses content after the value just read, with a {@code JsonbException}: {@code fromJson} read the value and
+     * ignored the rest (BUG-20261223-71). The check belongs here, not in the parser: a {@code JsonParser} may read one
+     * value of a longer stream, and reports what follows only when asked for another event, as JSON-P's does. A reader
+     * that left part of its value unread (a deserializer that stops early) has the rest of the value consumed first.
+     */
+    private static void requireEnd(JsonParser p) {
+        try {
+            while (p.hasNext()) p.next();
+        } catch (JsonParsingException e) {
+            throw new JsonbException(TRAILING_CONTENT + ": " + e.getMessage(), e);
         }
     }
 
