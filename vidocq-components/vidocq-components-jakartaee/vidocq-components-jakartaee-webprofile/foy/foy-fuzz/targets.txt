@@ -3,3 +3,5 @@ RequestPathsFuzzTest#canonicalize
 ParametersFuzzTest#decode
 MultipartFuzzTest#parse
 WebXmlFuzzTest#parse
+RangeHeaderFuzzTest#parse
+BasicAuthorizationFuzzTest#parse

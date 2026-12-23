@@ -1,8 +1,7 @@
 --B
 Content-Disposition: form-data; name="f"; filename="a.txt"
-Content-Type: text/plain
 
-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 --B
 Content-Disposition: form-data; name="n"; filename*=UTF-8''%c3%a9
 

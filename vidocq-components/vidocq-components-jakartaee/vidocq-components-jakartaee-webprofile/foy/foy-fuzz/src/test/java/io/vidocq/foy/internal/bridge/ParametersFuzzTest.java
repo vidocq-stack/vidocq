@@ -28,22 +28,28 @@ import com.code_intelligence.jazzer.junit.FuzzTest;
 
 import io.vidocq.foy.internal.http.TooManyParametersException;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A query string or a form body: the only refusal is the parameter limit, and no input passes it. */
 class ParametersFuzzTest {
 
-    private static final int LIMIT = 100;
+    private static final int LIMIT = 16;
 
     @FuzzTest
     void decode(byte[] input) {
+        var encoded = new String(input, StandardCharsets.ISO_8859_1);
+        // A pair with a name counts, whether it decodes or not.
+        long pairs = java.util.Arrays.stream(encoded.split("&")).filter(p -> !p.isEmpty() && p.charAt(0) != '=').count();
         Map<String, List<String>> parameters = new LinkedHashMap<>();
+        boolean refused = false;
         try {
-            HttpServletRequestImpl.decodeInto(parameters, new String(input, StandardCharsets.ISO_8859_1),
-                    StandardCharsets.UTF_8, new HttpServletRequestImpl.ParameterCount(LIMIT, 0));
+            HttpServletRequestImpl.decodeInto(parameters, encoded, StandardCharsets.UTF_8,
+                    new HttpServletRequestImpl.ParameterCount(LIMIT, 0));
         } catch (TooManyParametersException _) {
-            // The limit is the refusal; what was read before it is within it.
+            refused = true;
         }
+        assertEquals(pairs > LIMIT, refused);
         assertTrue(parameters.values().stream().mapToInt(List::size).sum() <= LIMIT);
     }
 }

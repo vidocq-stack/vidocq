@@ -39,38 +39,63 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class MultipartFuzzTest {
 
-    private static final MultipartParser.Limits LIMITS = new MultipartParser.Limits(1024, 4096, 64, 8, 512, 8);
+    private static final MultipartParser.Limits LIMITS = new MultipartParser.Limits(64, 1024, 16, 4, 128, 4);
 
     @FuzzTest
     void parse(byte[] input) throws IOException {
         var text = new String(input, java.nio.charset.StandardCharsets.ISO_8859_1);
-        MultipartParser.extractBoundary(text);
+        boundary(text);
+        boundary("multipart/form-data; " + text);
 
-        assertEquals(read(new ByteArrayInputStream(input)), read(oneByteAtATime(input)));
+        List<String> atOnce = read(new ByteArrayInputStream(input));
+        List<String> byteByByte = read(oneByteAtATime(input));
+        // Which refusal a body over several limits gets depends on where the reads fall; whether it is refused not.
+        if (atOnce != null || byteByByte != null) {
+            assertEquals(atOnce, byteByByte);
+        }
     }
 
-    /** What the body gives: its parts, or the kind of its refusal. */
+    private static void boundary(String contentType) {
+        String boundary = MultipartParser.extractBoundary(contentType);
+        if (boundary != null) {
+            assertTrue(!boundary.isEmpty() && boundary.length() <= 70 && !boundary.endsWith(" "), boundary);
+            assertTrue(boundary.matches("[0-9A-Za-z'()+_,./:=? -]+"), boundary);
+        }
+    }
+
+    /** The parts of an accepted body, {@code null} for a refused one. */
     private static List<String> read(InputStream body) throws IOException {
         Path directory = Files.createTempDirectory("foy-fuzz");
-        var seen = new ArrayList<String>();
+        List<String> seen = new ArrayList<>();
         try (var storage = new PartStorage(directory)) {
-            var parts = MultipartParser.parse(body, "B", LIMITS, storage);
-            assertTrue(parts.size() <= LIMITS.maxParts());
-            for (var part : parts) {
-                assertTrue(part.getSize() <= LIMITS.maxFileSize());
-                try (var content = part.getInputStream()) {
-                    seen.add(part.getName() + '|' + part.getSubmittedFileName() + '|'
-                            + java.util.Arrays.hashCode(content.readAllBytes()));
+            try {
+                var parts = MultipartParser.parse(body, "B", LIMITS, storage);
+                assertTrue(parts.size() <= LIMITS.maxParts());
+                for (var part : parts) {
+                    assertTrue(part.getSize() <= LIMITS.maxFileSize());
+                    String fileName = part.getSubmittedFileName();
+                    assertTrue(fileName == null || fileName.chars().noneMatch(c -> c != '\t' && Character.isISOControl(c)
+                            && c < 0x80), fileName);
+                    try (var content = part.getInputStream()) {
+                        seen.add(part.getName() + '|' + fileName + '|'
+                                + java.util.Arrays.hashCode(content.readAllBytes()));
+                    }
                 }
+            } catch (IOException | MultipartLimitException _) {
+                seen = null;
+                // Before the storage closes and deletes what it owns: a refusal leaves nothing by itself.
+                assertEquals(List.of(), files(directory));
             }
-        } catch (IOException | MultipartLimitException refused) {
-            seen.add(refused.getClass().getSimpleName());
         }
-        try (var left = Files.list(directory)) {
-            assertEquals(List.of(), left.toList());
-        }
+        assertEquals(List.of(), files(directory));
         Files.delete(directory);
         return seen;
+    }
+
+    private static List<Path> files(Path directory) throws IOException {
+        try (var left = Files.list(directory)) {
+            return left.toList();
+        }
     }
 
     private static InputStream oneByteAtATime(byte[] input) {

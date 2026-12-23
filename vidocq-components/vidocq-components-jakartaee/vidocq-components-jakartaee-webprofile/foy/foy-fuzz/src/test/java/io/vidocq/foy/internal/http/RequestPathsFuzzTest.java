@@ -35,6 +35,9 @@ class RequestPathsFuzzTest {
     void canonicalize(byte[] input) {
         var raw = new String(input, java.nio.charset.StandardCharsets.ISO_8859_1);
 
+        String inContext = RequestPaths.stripContextPath(raw, "/app");
+        if (inContext != null) assertTrue(inContext.startsWith("/") || raw.isEmpty(), inContext);
+
         String path = RequestPaths.canonicalize(raw);
 
         if (path == null) return;

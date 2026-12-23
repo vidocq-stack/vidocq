@@ -22,11 +22,46 @@ package io.vidocq.foy.internal.webxml;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 
+import com.code_intelligence.jazzer.junit.DictionaryEntries;
 import com.code_intelligence.jazzer.junit.FuzzTest;
 
 /** A {@code web.xml} or a {@code web-fragment.xml}: it parses or is refused with an {@code IOException}. */
 class WebXmlFuzzTest {
 
+    @DictionaryEntries({
+        "<absolute-ordering>", "</absolute-ordering>", "<after>", "</after>", "<async-supported>",
+        "</async-supported>", "<auth-constraint>", "</auth-constraint>", "<auth-method>", "</auth-method>",
+        "<before>", "</before>", "<context-param>", "</context-param>", "<cookie-config>", "</cookie-config>",
+        "<deny-uncovered-http-methods>", "</deny-uncovered-http-methods>", "<description>", "</description>",
+        "<dispatcher>", "</dispatcher>", "<distributable>", "</distributable>", "<enabled>", "</enabled>",
+        "<error-code>", "</error-code>", "<error-page>", "</error-page>", "<exception-type>",
+        "</exception-type>", "<extension>", "</extension>", "<filter>", "</filter>", "<filter-class>",
+        "</filter-class>", "<filter-mapping>", "</filter-mapping>", "<filter-name>", "</filter-name>",
+        "<form-error-page>", "</form-error-page>", "<form-login-config>", "</form-login-config>",
+        "<form-login-page>", "</form-login-page>", "<http-method>", "</http-method>", "<http-method-omission>",
+        "</http-method-omission>", "<http-only>", "</http-only>", "<init-param>", "</init-param>",
+        "<jsp-config>", "</jsp-config>", "<jsp-file>", "</jsp-file>", "<jsp-property-group>",
+        "</jsp-property-group>", "<listener>", "</listener>", "<listener-class>", "</listener-class>",
+        "<load-on-startup>", "</load-on-startup>", "<locale>", "</locale>", "<locale-encoding-mapping>",
+        "</locale-encoding-mapping>", "<locale-encoding-mapping-list>", "</locale-encoding-mapping-list>",
+        "<location>", "</location>", "<login-config>", "</login-config>", "<max-age>", "</max-age>",
+        "<max-file-size>", "</max-file-size>", "<max-request-size>", "</max-request-size>", "<mime-mapping>",
+        "</mime-mapping>", "<mime-type>", "</mime-type>", "<multipart-config>", "</multipart-config>", "<name>",
+        "</name>", "<ordering>", "</ordering>", "<others>", "</others>", "<param-name>", "</param-name>",
+        "<param-value>", "</param-value>", "<realm-name>", "</realm-name>", "<request-character-encoding>",
+        "</request-character-encoding>", "<response-character-encoding>", "</response-character-encoding>",
+        "<role-link>", "</role-link>", "<role-name>", "</role-name>", "<run-as>", "</run-as>", "<secure>",
+        "</secure>", "<security-constraint>", "</security-constraint>", "<security-role>", "</security-role>",
+        "<security-role-ref>", "</security-role-ref>", "<servlet>", "</servlet>", "<servlet-class>",
+        "</servlet-class>", "<servlet-mapping>", "</servlet-mapping>", "<servlet-name>", "</servlet-name>",
+        "<session-config>", "</session-config>", "<session-timeout>", "</session-timeout>", "<taglib>",
+        "</taglib>", "<taglib-location>", "</taglib-location>", "<taglib-uri>", "</taglib-uri>",
+        "<tracking-mode>", "</tracking-mode>", "<transport-guarantee>", "</transport-guarantee>",
+        "<url-pattern>", "</url-pattern>", "<user-data-constraint>", "</user-data-constraint>",
+        "<web-resource-collection>", "</web-resource-collection>", "<web-resource-name>",
+        "</web-resource-name>", "<welcome-file>", "</welcome-file>", "<welcome-file-list>",
+        "</welcome-file-list>", "<web-app>", "</web-app>", "<web-fragment>", "</web-fragment>"
+    })
     @FuzzTest
     void parse(byte[] input) {
         try {

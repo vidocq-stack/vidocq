@@ -474,7 +474,7 @@ No comparative numbers (Tomcat, Jetty) have been recorded yet — a `BENCH.md` w
 
 The parsers that read what a client sends, and the deployment descriptors, are fuzzed with https://github.com/CodeIntelligenceTesting/jazzer[Jazzer] (`com.code-intelligence:jazzer-junit`, Apache-2.0), a coverage-guided fuzzer. It is a test dependency of the `foy-fuzz` module alone, which is never published: Foy's runtime dependencies do not change. The module has no `module-info.java`, as Jazzer cannot be on the module path.
 
-The targets cover the `Cookie` header, the canonicalization of the request path, the query string and form parameters, `multipart/form-data` bodies, and `web.xml` and `web-fragment.xml`. A target accepts the documented refusal, and checks what the accepted result promises: a canonical path holds no dot segment, parts stay within their limits and leave no file behind.
+The targets cover the `Cookie` header, the canonicalization of the request path, the query string and form parameters, `multipart/form-data` bodies, the `Range` header, the BASIC `Authorization` header, and `web.xml` and `web-fragment.xml`. A target accepts the documented refusal, and checks what the accepted result promises: a canonical path holds no dot segment, parts stay within their limits and leave no file behind.
 
 [source,bash]
 ----
