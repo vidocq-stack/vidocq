@@ -25,6 +25,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
 import java.time.temporal.ChronoUnit;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import jakarta.interceptor.InvocationContext;
 import org.eclipse.microprofile.faulttolerance.Fallback;
 import org.eclipse.microprofile.faulttolerance.Retry;
@@ -85,10 +87,15 @@ class TimeoutIntegrationTest {
 
     // ---- Test services ----
 
+    /** What a guarded method that overruns its timeout waits for: the interruption the timeout sends it. */
+    private static void blockUntilInterrupted() throws InterruptedException {
+        new CountDownLatch(1).await(30, TimeUnit.SECONDS);
+    }
+
     static class TimeoutService {
         @Timeout(value = 100, unit = ChronoUnit.MILLIS)
         String slow() throws Exception {
-            Thread.sleep(500);
+            blockUntilInterrupted();
             return "too-late";
         }
     }
@@ -107,7 +114,7 @@ class TimeoutIntegrationTest {
         @Retry(maxRetries = 2, retryOn = TimeoutException.class)
         String call() throws Exception {
             attempts++;
-            Thread.sleep(500);
+            blockUntilInterrupted();
             return "too-late";
         }
     }
@@ -116,7 +123,7 @@ class TimeoutIntegrationTest {
         @Timeout(value = 100, unit = ChronoUnit.MILLIS)
         @Fallback(fallbackMethod = "recover")
         String slow() throws Exception {
-            Thread.sleep(500);
+            blockUntilInterrupted();
             return "too-late";
         }
 

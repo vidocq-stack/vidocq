@@ -25,6 +25,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.time.temporal.ChronoUnit;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.eclipse.microprofile.faulttolerance.exceptions.TimeoutException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -49,7 +51,8 @@ class TimeoutEngineTest {
 
         assertThrows(TimeoutException.class, () ->
                 TimeoutEngine.execute(() -> {
-                    Thread.sleep(600);
+                    // Waits for the interruption the timeout sends: nothing releases the latch.
+                    new CountDownLatch(1).await(30, TimeUnit.SECONDS);
                     return "too-late";
                 }, config)
         );

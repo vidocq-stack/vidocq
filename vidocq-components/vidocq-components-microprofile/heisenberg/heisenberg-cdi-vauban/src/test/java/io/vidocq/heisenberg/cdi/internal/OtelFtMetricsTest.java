@@ -40,7 +40,7 @@ import org.junit.jupiter.api.Test;
 class OtelFtMetricsTest {
 
     /** An instance of an anonymous class, whose canonical name is null. */
-    private static final Object ANONYMOUS_BEAN = new Object() { };
+    private static final Object ANONYMOUS_BEAN = new Object() { }; // NOSONAR java:S2133 - the anonymous class is the point: Object.class has a canonical name
 
     private static final String INVOCATIONS = "ft.invocations.total";
     private static final String RETRY_CALLS = "ft.retry.calls.total";

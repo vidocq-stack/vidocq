@@ -19,6 +19,8 @@
  */
 package io.vidocq.heisenberg.it.weld;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import jakarta.enterprise.context.ApplicationScoped;
 import org.eclipse.microprofile.faulttolerance.Timeout;
 
@@ -27,7 +29,8 @@ public class TimeoutService {
 
     @Timeout(100)
     public String slow() throws InterruptedException {
-        Thread.sleep(5_000);
+        // Waits for the interruption the timeout sends: it never gets the latch released.
+        new CountDownLatch(1).await(30, TimeUnit.SECONDS);
         return "too late";
     }
 }

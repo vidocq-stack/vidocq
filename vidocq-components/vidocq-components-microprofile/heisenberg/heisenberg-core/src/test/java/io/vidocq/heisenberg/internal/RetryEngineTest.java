@@ -95,7 +95,6 @@ class RetryEngineTest {
 
         assertThrows(IOException.class, () -> RetryEngine.execute(() -> {
             calls.incrementAndGet();
-            Thread.sleep(10);
             throw new IOException("boom");
         }, config));
 

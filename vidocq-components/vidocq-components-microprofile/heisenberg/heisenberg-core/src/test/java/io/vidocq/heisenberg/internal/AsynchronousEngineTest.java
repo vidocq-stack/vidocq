@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -129,22 +130,22 @@ class AsynchronousEngineTest {
 
     @Test
     void doesNotBlockCallerThread() throws Exception {
-        // Arrange: slow invocation
+        // Arrange: an invocation that runs until the test lets it go
+        CountDownLatch release = new CountDownLatch(1);
         PolicyComposer.Invocation slowInvocation = () -> {
-            Thread.sleep(500);
+            release.await(30, TimeUnit.SECONDS);
             return "delayed";
         };
-        long startNano = System.nanoTime();
 
         // Act
         CompletionStage<Object> result = AsynchronousEngine.executeAsync(slowInvocation, THREAD_NAME);
-        long elapsedBeforeWait = System.nanoTime() - startNano;
 
-        // Assert: the caller returned immediately (< 100 ms)
-        assertTrue(elapsedBeforeWait < 100_000_000, "Should return immediately to caller");
+        // Assert: the caller got its stage back while the invocation is still held
+        assertFalse(result.toCompletableFuture().isDone(), "Should return to the caller before the invocation ends");
 
-        // Verify that the result completes correctly
-        assertEquals("delayed", result.toCompletableFuture().get());
+        // Verify that the result completes correctly once the invocation is let go
+        release.countDown();
+        assertEquals("delayed", result.toCompletableFuture().get(5, TimeUnit.SECONDS));
     }
 }
 
