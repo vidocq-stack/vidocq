@@ -46,7 +46,6 @@ public final class InterceptorManager implements InterceptionDriver {
     private static final String INTERCEPTED_SUFFIX = InterceptedShape.SUBCLASS_SUFFIX;
 
     private final List<InterceptorDescriptor> interceptors;
-    private final Map<DotName, Object> interceptorInstances = new LinkedHashMap<>();
     private BiFunction<InterceptorDescriptor, CreationalContext<?>, Object> instanceFactory;
     private io.vidocq.vauban.core.container.VaubanLookup vaubanLookup;
     private io.vidocq.vauban.core.annotation.AnnotationTypes annotationTypes;
