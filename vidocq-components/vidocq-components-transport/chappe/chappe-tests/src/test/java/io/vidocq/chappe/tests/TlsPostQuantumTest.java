@@ -28,6 +28,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.ByteBuffer;
@@ -131,7 +132,7 @@ class TlsPostQuantumTest {
         assertTimeoutPreemptively(TIMEOUT, () -> {
             try (var socket = new Socket()) {
                 socket.setTcpNoDelay(true);
-                socket.connect(new InetSocketAddress("127.0.0.1", server.port()));
+                socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), server.port()));
                 var engine = clientContext.createSSLEngine("127.0.0.1", server.port());
                 engine.setUseClientMode(true);
                 engine.setSSLParameters(parameters(group, "http/1.1"));
@@ -239,7 +240,7 @@ class TlsPostQuantumTest {
         private void writeInPieces(OutputStream out, ByteBuffer bytes) throws IOException {
             while (bytes.hasRemaining()) {
                 int n = Math.min(piece, bytes.remaining());
-                out.write(bytes.array(), bytes.position(), n);
+                out.write(bytes.array(), bytes.arrayOffset() + bytes.position(), n);
                 out.flush();
                 bytes.position(bytes.position() + n);
                 // Spaces the pieces out, so that the server reads them one by one; nothing is awaited.
@@ -249,7 +250,7 @@ class TlsPostQuantumTest {
 
         /** Reads what the socket has into {@code buffer}; false at the end of the stream. */
         private static boolean readSome(InputStream in, ByteBuffer buffer) throws IOException {
-            int n = in.read(buffer.array(), buffer.position(), buffer.remaining());
+            int n = in.read(buffer.array(), buffer.arrayOffset() + buffer.position(), buffer.remaining());
             if (n < 0) return false;
             buffer.position(buffer.position() + n);
             return true;

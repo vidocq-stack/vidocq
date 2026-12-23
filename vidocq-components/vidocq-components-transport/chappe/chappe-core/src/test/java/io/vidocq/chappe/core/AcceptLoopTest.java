@@ -198,7 +198,7 @@ class AcceptLoopTest {
         var next = new ScriptedSocket(null);
         var listener = new ScriptedListener(refused, next);
         AcceptLoop.Dispatcher failingOnce = (accepted, ended) -> {
-            if (accepted == refused) {
+            if (accepted.equals(refused)) {
                 throw new IllegalStateException("cannot dispatch");
             }
             return dispatch(accepted, ended);
@@ -306,7 +306,7 @@ class AcceptLoopTest {
         var served = new ScriptedSocket(null);
         var listener = new ScriptedListener(new IOException("Too many open files"), brokenSetup, notDispatched, served);
         AcceptLoop.Dispatcher failingOnce = (accepted, ended) -> {
-            if (accepted == notDispatched) throw new IllegalStateException("cannot dispatch");
+            if (accepted.equals(notDispatched)) throw new IllegalStateException("cannot dispatch");
             return dispatch(accepted, ended);
         };
         var slots = new ConnectionSlots(2);
