@@ -106,7 +106,7 @@ final class PagesImplicitObjectResolver extends ELResolver {
     }
     @Override public Class<?> getCommonPropertyType(ELContext context, Object base) { return base == null ? String.class : null; }
 
-    private final class ScopeMap extends AbstractMap<String, Object> {
+    private final class ScopeMap extends AbstractMap<String, Object> { // NOSONAR java:S2160 - a Map: AbstractMap.equals and hashCode compare the entries, as the Map contract requires; the scope field is not part of the value
         private final int scope;
         ScopeMap(int scope) { this.scope = scope; }
         private boolean available() { return scope != PageContext.SESSION_SCOPE || page.getSession() != null; }
