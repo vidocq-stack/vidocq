@@ -757,7 +757,7 @@ public final class JdqlAst {
             }
             try {
                 long value = Long.parseLong(text);
-                if ((int) value == value) return (int) value;
+                if (value <= Integer.MAX_VALUE) return (int) value; // the digits carry no sign
                 return value;
             } catch (NumberFormatException _) {
                 throw new ParseException("Number out of range: " + text);

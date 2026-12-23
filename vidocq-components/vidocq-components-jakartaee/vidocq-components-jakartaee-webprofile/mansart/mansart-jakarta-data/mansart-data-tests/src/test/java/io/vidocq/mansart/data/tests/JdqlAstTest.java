@@ -125,6 +125,14 @@ class JdqlAstTest {
         assertThatThrownBy(() -> parse(jdql)).isInstanceOf(ParseException.class).hasMessageContaining(message);
     }
 
+    @Test
+    void aWholeNumberPastAnIntIsALong() {
+        var and = (JdqlAst.And) parse("WHERE stock = 2147483647 AND stock < 2147483648").where();
+
+        assertThat(and.children()).extracting(p -> ((JdqlAst.Cmp) p).arg().literal())
+                .containsExactly(Integer.MAX_VALUE, 2_147_483_648L);
+    }
+
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "WHERE name = ?0                       | Positional parameters count from 1: ?0",
