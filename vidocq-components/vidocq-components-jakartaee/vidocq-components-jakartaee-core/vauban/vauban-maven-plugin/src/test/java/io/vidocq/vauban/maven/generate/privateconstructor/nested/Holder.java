@@ -28,6 +28,7 @@ public final class Holder {
     }
 
     /** A nested bean with the implicit private constructor. */
+    @SuppressWarnings("UnusedNestedClass") // the fixture: only its class file is read, nothing names the class
     @Dependent
     private static class Hidden {
     }
