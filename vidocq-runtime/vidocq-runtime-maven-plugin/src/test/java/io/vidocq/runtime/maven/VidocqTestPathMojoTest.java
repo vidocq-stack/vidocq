@@ -213,6 +213,49 @@ class VidocqTestPathMojoTest {
         assertNull(project.getProperties().getProperty("maven.test.dependency.excludes"));
     }
 
+    private static String layout(Path build) throws Exception {
+        return Files.readString(build.resolve(VidocqTestPathMojo.LAYOUT_FILE));
+    }
+
+    /** An IDE that starts a test reads the layout Maven gives it, which Surefire's switch alone does not tell. */
+    @Test
+    void theGoalRecordsTheClassPathWhenItHandsTheModulePathToSurefire(@TempDir Path build) throws Exception {
+        mojo(onTheClassPath(null), build, true).execute();
+
+        assertEquals(VidocqTestPathMojo.CLASS_PATH_LAYOUT, layout(build));
+        assertEquals("class-path", VidocqTestPathMojo.CLASS_PATH_LAYOUT);
+    }
+
+    @Test
+    void theGoalRecordsTheModulePathWhenSurefireRunsThere(@TempDir Path build) throws Exception {
+        MavenProject project = onTheClassPath(null);
+        project.getProperties().setProperty("surefire.useModulePath", "true");
+
+        mojo(project, build, true).execute();
+
+        assertEquals(VidocqTestPathMojo.MODULE_PATH_LAYOUT, layout(build));
+        assertEquals("module-path", VidocqTestPathMojo.MODULE_PATH_LAYOUT);
+    }
+
+    @Test
+    void theGoalRecordsTheModulePathWithoutADescriptor(@TempDir Path build) throws Exception {
+        mojo(onTheClassPath(null), build, false).execute();
+
+        assertEquals(VidocqTestPathMojo.MODULE_PATH_LAYOUT, layout(build));
+    }
+
+    @Test
+    void theGoalRecordsTheModulePathWhenTheArgLineCannotCarryIt(@TempDir Path build) throws Exception {
+        Xpp3Dom configuration = new Xpp3Dom("configuration");
+        Xpp3Dom argLine = new Xpp3Dom("argLine");
+        argLine.setValue("-Xmx1g");
+        configuration.addChild(argLine);
+
+        mojo(onTheClassPath(configuration), build, true).execute();
+
+        assertEquals(VidocqTestPathMojo.MODULE_PATH_LAYOUT, layout(build));
+    }
+
     /** The dependency excludes the project configures are its own: the module path still goes in. */
     @Test
     void theExcludesOfTheProjectAreLeftAlone(@TempDir Path build) throws Exception {

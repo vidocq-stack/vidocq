@@ -56,6 +56,12 @@ import java.util.Set;
  * ({@code maven.test.dependency.excludes}): the libraries are named modules of the test JVM, and the application
  * module, off its module path, is only in the layer of the in-process {@code @VidocqTest} (BUG-20261219-60).</p>
  *
+ * <p>{@value #LAYOUT_FILE} in the build directory names that layout for an IDE plugin, which starts a test without
+ * Surefire: {@value #CLASS_PATH_LAYOUT} when the goal handed the module path to {@code argLine}, so the application
+ * module runs on the class path and its libraries on the module path; {@value #MODULE_PATH_LAYOUT} otherwise, when
+ * the layout is Surefire's own. The plugin reads the file rather than {@code useModulePath}, which the extension of
+ * this plugin may set in the model of the build only.</p>
+ *
  * <p>Bound to {@code process-test-classes} by {@code vidocq-runtime-parent}.</p>
  */
 @Mojo(name = "test-path",
@@ -69,6 +75,15 @@ public class VidocqTestPathMojo extends AbstractMojo {
 
     /** The file, in the build directory, that {@code vidocq-runtime-junit} reads when the property is missing. */
     public static final String FILE = "vidocq-test-runtime-path";
+
+    /** The file, in the build directory, that names the layout Maven gives the tests, for an IDE plugin. */
+    public static final String LAYOUT_FILE = "vidocq-test-layout";
+
+    /** The application module on the class path, its libraries on the module path of {@code argLine}. */
+    public static final String CLASS_PATH_LAYOUT = "class-path";
+
+    /** The layout Surefire chose itself: the module path for a module with a descriptor. */
+    public static final String MODULE_PATH_LAYOUT = "module-path";
 
     private static final Set<String> RUNTIME_SCOPES = Set.of(Artifact.SCOPE_COMPILE, Artifact.SCOPE_RUNTIME);
 
@@ -92,25 +107,35 @@ public class VidocqTestPathMojo extends AbstractMojo {
         String path = runtimePath(project.getArtifacts(), buildDirectory.toPath());
         project.getProperties().setProperty(PROPERTY, path);
         // A test an IDE starts gets no property from Surefire: vidocq-runtime-junit reads this file instead.
-        Path file = buildDirectory.toPath().resolve(FILE);
+        write(FILE, path);
+        boolean handedOver = outputDirectory != null
+                && Files.isRegularFile(outputDirectory.toPath().resolve("module-info.class"))
+                && handOverTheModulePath(path);
+        // An IDE plugin reads the layout Maven gives the tests here, rather than guess it from Surefire's switch.
+        write(LAYOUT_FILE, handedOver ? CLASS_PATH_LAYOUT : MODULE_PATH_LAYOUT);
+    }
+
+    private void write(String name, String content) throws MojoExecutionException {
+        Path file = buildDirectory.toPath().resolve(name);
         try {
             Files.createDirectories(file.getParent());
-            Files.writeString(file, path);
+            Files.writeString(file, content);
         } catch (IOException e) {
             throw new MojoExecutionException("Could not write " + file, e);
         }
-        if (outputDirectory != null && Files.isRegularFile(outputDirectory.toPath().resolve("module-info.class"))) {
-            handOverTheModulePath(path);
-        }
     }
 
-    /** The module path of the libraries in {@code argLine}, when Surefire runs the tests on the class path. */
-    private void handOverTheModulePath(String path) {
+    /**
+     * The module path of the libraries in {@code argLine}, when Surefire runs the tests on the class path.
+     *
+     * @return whether {@code argLine} got it
+     */
+    private boolean handOverTheModulePath(String path) {
         var surefire = project.getPlugin(TestModulePath.SUREFIRE);
         Properties user = session == null ? new Properties() : session.getUserProperties();
         Properties properties = project.getProperties();
         if (path.isEmpty() || !TestModulePath.onTheClassPath(surefire, user, properties)) {
-            return;
+            return false;
         }
         String blocked = TestModulePath.blocked(surefire, user);
         if (blocked != null) {
@@ -118,17 +143,18 @@ public class VidocqTestPathMojo extends AbstractMojo {
                     + " application's libraries, and an in-process @VidocqTest cannot build its layer. Write"
                     + " <argLine>" + TestModulePath.LATE_ARG_LINE + " ...</argLine>, or run Surefire on the module path"
                     + " (useModulePath true), where a provider of the application module is found twice.");
-            return;
+            return false;
         }
         properties.setProperty(TestModulePath.ARG_LINE,
                 TestModulePath.argLine(properties.getProperty(TestModulePath.ARG_LINE), path));
         if (TestModulePath.excludesConfigured(surefire) || user.getProperty(TestModulePath.EXCLUDES_PROPERTY) != null) {
             getLog().info("Vidocq test-path: Surefire's dependency excludes are the project's own; the libraries stay"
                     + " on the class path too, behind their module.");
-            return;
+            return true;
         }
         properties.setProperty(TestModulePath.EXCLUDES_PROPERTY, TestModulePath.excludes(
                 properties.getProperty(TestModulePath.EXCLUDES_PROPERTY), project.getArtifacts()));
+        return true;
     }
 
     /**
