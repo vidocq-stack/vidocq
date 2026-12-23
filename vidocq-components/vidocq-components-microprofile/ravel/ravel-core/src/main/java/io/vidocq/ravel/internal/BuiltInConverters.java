@@ -130,7 +130,7 @@ final class BuiltInConverters {
         public Boolean convert(String value) {
             if (value == null) throw new NullPointerException("value");
             String v = value.trim();
-            if (v.isEmpty()) return null;
+            if (v.isEmpty()) return null; // NOSONAR java:S2447 - an empty value converts to null: the Converter contract of MicroProfile Config
             return v.equalsIgnoreCase("true")
                     || v.equalsIgnoreCase("yes")
                     || v.equalsIgnoreCase("y")

@@ -139,7 +139,7 @@ public class ConfigPropertiesSyntheticCreator implements SyntheticBeanCreator<Ob
     private static Object newInstance(Class<?> beanClass) {
         try {
             var ctor = beanClass.getDeclaredConstructor();
-            ctor.setAccessible(true);
+            ctor.setAccessible(true); // NOSONAR java:S3011 - a @ConfigProperties bean is a plain class of the application, built by reflection
             return ctor.newInstance();
         } catch (Exception e) {
             throw new IllegalStateException(
@@ -157,8 +157,8 @@ public class ConfigPropertiesSyntheticCreator implements SyntheticBeanCreator<Ob
         if (value == null) return;
 
         try {
-            field.setAccessible(true);
-            field.set(instance, value);
+            field.setAccessible(true); // NOSONAR java:S3011 - the fields of a @ConfigProperties bean are set by reflection, whatever their visibility
+            field.set(instance, value); // NOSONAR java:S3011 - same access, the write of the field opened above
         } catch (IllegalAccessException e) {
             throw new IllegalStateException(
                     "Cannot set field " + field.getDeclaringClass().getName() + "." + field.getName(), e);

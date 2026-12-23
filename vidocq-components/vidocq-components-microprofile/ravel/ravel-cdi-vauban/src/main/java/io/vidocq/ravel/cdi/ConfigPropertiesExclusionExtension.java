@@ -206,7 +206,7 @@ public class ConfigPropertiesExclusionExtension implements Extension {
     private static Object tryInstantiate(Class<?> beanClass) {
         try {
             var ctor = beanClass.getDeclaredConstructor();
-            ctor.setAccessible(true);
+            ctor.setAccessible(true); // NOSONAR java:S3011 - a @ConfigProperties bean is a plain class of the application, probed by reflection
             return ctor.newInstance();
         } catch (Exception _) {
             return null;
@@ -216,7 +216,7 @@ public class ConfigPropertiesExclusionExtension implements Extension {
     private static boolean hasInitializer(Object probe, Field field) {
         if (probe == null) return false;
         try {
-            field.setAccessible(true);
+            field.setAccessible(true); // NOSONAR java:S3011 - the fields of a @ConfigProperties bean are read by reflection, whatever their visibility
             Object actual = field.get(probe);
             Object zero = zeroValue(field.getType());
             return !java.util.Objects.equals(actual, zero);
