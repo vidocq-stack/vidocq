@@ -3280,7 +3280,7 @@ when it has none.
 - **Symptom**: `fromJson` threw `DateTimeParseException` for a bad date, instant, duration or zone, and `IllegalArgumentException` for a bad UUID or an unknown enum constant.
 - **Minimal repro**: `RefusedDocumentExceptionTest`.
 - **Cause**: `ChampollionJsonb.readValue` wrapped a stack overflow only.
-- **Fix**: every other runtime exception of a read is wrapped in a `JsonbException`; a `JsonException` of the parser stays as it is.
+- **Fix**: the exceptions a parsing class throws on a text (date and time, illegal argument or state, arithmetic) are wrapped in a `JsonbException`; a `JsonException` of the parser and the exceptions of the application stay as they are.
 
 ## BUG-20261222-64 — Protobuf: a stream that ends inside an embedded message was read as a whole message
 
