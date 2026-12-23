@@ -28,6 +28,9 @@ import jakarta.el.ValueExpression;
 import io.vidocq.peano.core.internal.syntax.Ast;
 
 /** Lambda body adapter retaining lexical lambda arguments, including nullable values. */
+// java:S1948 - serializable only because jakarta.el.ValueExpression is: the only holder is a jakarta.el.LambdaExpression,
+// which is not Serializable, and this package-private class is never written to a stream.
+@SuppressWarnings("java:S1948")
 final class LambdaBody extends ValueExpression {
     private static final long serialVersionUID = 1L;
     private final Ast body;

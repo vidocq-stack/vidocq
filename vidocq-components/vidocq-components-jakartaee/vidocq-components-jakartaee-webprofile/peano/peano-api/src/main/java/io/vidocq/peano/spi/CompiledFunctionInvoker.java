@@ -30,5 +30,5 @@ import jakarta.el.ELContext;
 @FunctionalInterface
 public interface CompiledFunctionInvoker extends Serializable {
     /** Invokes using caller-owned context and already evaluated arguments. */
-    Object invoke(ELContext context, Object[] arguments) throws Throwable;
+    Object invoke(ELContext context, Object[] arguments) throws Throwable; // NOSONAR java:S112 - the invoked function may throw anything, as MethodHandle.invoke does; the caller unwraps it, frozen for 1.x
 }

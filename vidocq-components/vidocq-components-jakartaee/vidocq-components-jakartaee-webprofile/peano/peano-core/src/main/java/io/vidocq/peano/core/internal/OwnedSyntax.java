@@ -76,8 +76,9 @@ final class OwnedSyntax {
     /** A fresh String instance per owning expression: identity must not be shared (COMP-007). */
     private static Ast literal(Ast.Literal literal) {
         Token token=literal.token();
-        return token.value()==null || token.value().isEmpty() ? literal
-                : new Ast.Literal(new Token(token.kind(),token.text(),new String(token.value()),token.start(),token.end()));
+        if (token.value()==null || token.value().isEmpty()) return literal;
+        String owned=new String(token.value()); // NOSONAR java:S2129 - the copy is the point: each owning expression needs its own String instance (COMP-007)
+        return new Ast.Literal(new Token(token.kind(),token.text(),owned,token.start(),token.end()));
     }
 
     private static Ast unary(Ast.Unary unary) {

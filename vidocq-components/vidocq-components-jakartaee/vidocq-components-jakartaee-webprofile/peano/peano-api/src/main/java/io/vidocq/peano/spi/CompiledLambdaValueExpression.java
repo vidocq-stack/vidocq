@@ -48,6 +48,9 @@ public abstract class CompiledLambdaValueExpression extends CompiledFunctionValu
 
     protected abstract Object evaluateLambda(ELContext context,int ordinal);
 
+    // java:S1948 - serializable only because jakarta.el.ValueExpression is: the only holder is a jakarta.el.LambdaExpression,
+    // which is not Serializable, and this private class is never written to a stream.
+    @SuppressWarnings("java:S1948")
     private static final class Body extends ValueExpression {
         private static final long serialVersionUID=1L;
         private final CompiledLambdaValueExpression owner;

@@ -44,6 +44,10 @@ import io.vidocq.peano.core.internal.syntax.Ast;
 import io.vidocq.peano.core.internal.syntax.Template;
 
 /** Method expression with parse-time bindings and API-owned method invocation. */
+// java:S1948 - the parse tree and the function table are not Serializable, and this class never writes them:
+// writeReplace hands a serialization proxy (ExpressionSerialization) to the stream and readObject refuses
+// anything else (ExpressionSerializationTest).
+@SuppressWarnings("java:S1948")
 final class PeanoMethodExpression extends MethodExpression {
     private static final long serialVersionUID = 1L;
     private static final String CONTEXT = "context";

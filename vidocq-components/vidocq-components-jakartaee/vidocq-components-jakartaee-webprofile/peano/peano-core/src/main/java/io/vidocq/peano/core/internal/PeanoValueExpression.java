@@ -36,6 +36,10 @@ import io.vidocq.peano.core.internal.syntax.Ast;
 import io.vidocq.peano.core.internal.syntax.Template;
 
 /** Value expression with immutable parse-time bindings and context-owned resolution. */
+// java:S1948 - the parse tree, the function table and the wrapped object are not Serializable, and this class never
+// writes them: writeReplace hands a serialization proxy (ExpressionSerialization) to the stream and readObject refuses
+// anything else (ExpressionSerializationTest).
+@SuppressWarnings("java:S1948")
 final class PeanoValueExpression extends ValueExpression {
     private static final long serialVersionUID = 1L;
     private static final String CONTEXT = "context";
