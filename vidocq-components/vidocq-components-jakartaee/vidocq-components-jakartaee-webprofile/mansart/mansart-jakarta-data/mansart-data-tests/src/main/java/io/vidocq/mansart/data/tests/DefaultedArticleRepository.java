@@ -32,4 +32,9 @@ public interface DefaultedArticleRepository extends ArticleTitles, CrudRepositor
     default List<Article> featured() {
         return List.of();
     }
+
+    /** A method with a checked exception, which the generated {@code RepositoryInvoker} wraps. */
+    default String archived(String title) throws java.io.IOException {
+        throw new java.io.IOException("no archive for " + title);
+    }
 }

@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.web.mansart.data.dev;
 
+import io.vidocq.mansart.data.core.RepositoryInvoker;
 import io.vidocq.runtime.extensions.jakartaee.web.mansart.data.live.MansartDataCatalogue;
 import io.vidocq.runtime.spi.devconsole.PanelAction;
 import io.vidocq.runtime.spi.devconsole.PanelSample;
@@ -44,6 +45,11 @@ import java.util.function.Predicate;
  * <p>A call converts the arguments before anything else, then resolves the bean, then runs the method — for a write
  * in a transaction — and turns its result into JSON inside that transaction, so that a {@code Stream} is read before
  * it is rolled back. Every call is kept in a {@link CallHistory}.
+ *
+ * <p>A method the repository declares runs through the {@link RepositoryInvoker} the implementation Mansart's processor
+ * generated, a plain call compiled in the application's module: its package needs no {@code opens} (BUG-20261223-41).
+ * The methods inherited from Jakarta Data, and those of a repository implemented without the processor, run by
+ * reflection, which their package must allow.
  *
  * <p>After the repositories' tabs comes the <i>JDQL</i> tab of {@link JdqlActions}, then its {@link CsvActions}, whose
  * calls the same history keeps.
@@ -101,7 +107,8 @@ final class RepositoryActions {
      * @param repositories the repository interfaces {@code MansartDataLive} holds
      * @param catalogue    the catalogue, for the names and the entities
      * @param backend      the beans, the transactions of a write and the entity models the calls reach
-     * @param accessible   whether reflection may call a method, making it accessible; see {@link #accessible}
+     * @param accessible   whether reflection may call a method, making it accessible; see {@link #accessible}; not
+     *                     asked for a method the repository's generated {@link RepositoryInvoker} runs
      * @param maxActions   the most actions, {@value #MAX_ACTIONS}; the rest is counted as {@code more-methods}
      */
     static RepositoryActions build(List<Class<?>> repositories, MansartDataCatalogue catalogue, Backend backend,
@@ -235,8 +242,30 @@ final class RepositoryActions {
         }
     }
 
-    private void add(Class<?> repository, String name, String key, String group, Predicate<Method> accessible,
+    /**
+     * Whether the bean of {@code repository} runs the methods it declares itself: its implementation is the one
+     * Mansart's processor generated, a {@link RepositoryInvoker}.
+     */
+    private boolean generated(Class<?> repository) {
+        try {
+            return beans != null && beans.reference(repository) instanceof RepositoryInvoker;
+        } catch (RuntimeException | LinkageError _) {
+            return false;
+        }
+    }
+
+    /**
+     * Whether a method of {@code repository} can run: one it declares when its implementation is generated, else what
+     * {@code reflective} says.
+     */
+    private Predicate<Method> runnable(Class<?> repository, Predicate<Method> reflective) {
+        return generated(repository)
+                ? method -> method.getDeclaringClass() == repository || reflective.test(method) : reflective;
+    }
+
+    private void add(Class<?> repository, String name, String key, String group, Predicate<Method> reflective,
                      int maxActions) {
+        Predicate<Method> accessible = runnable(repository, reflective);
         List<RepositoryMethods.Candidate> candidates;
         try {
             candidates = RepositoryMethods.of(repository);
@@ -356,7 +385,12 @@ final class RepositoryActions {
         boolean isVoid = method.getReturnType() == void.class;
         TransactionRunner.Outcome<ResultJson.Result> outcome =
                 runnerFor(method, entry.repository(), transactions)
-                        .run(mode, () -> ResultJson.of(invoke(method, bean, arguments), isVoid, entities));
+                        .run(mode, () -> {
+                            RepositoryInvoker generated = generatedFor(entry, bean);
+                            return ResultJson.of(generated != null
+                                    ? generated.invoke(method.getName(), method.getParameterTypes(), arguments)
+                                    : invoke(method, bean, arguments), isVoid, entities);
+                        });
         String details = details(entry, parsed, mode);
         if (outcome.failure() != null) {
             LOG.log(System.Logger.Level.DEBUG, "Mansart Data: " + entry.id() + " failed: "
@@ -370,6 +404,15 @@ final class RepositoryActions {
                 + (outcome.state() == null ? "" : " · " + outcome.state());
         return new PanelAction.ActionResult(summary, value.body() == null ? null : PanelAction.ActionResult.JSON,
                 value.body(), false, details);
+    }
+
+    /**
+     * The generated {@link RepositoryInvoker} that runs {@code entry}: {@code bean} when it is one and the repository
+     * declares the method; {@code null} when the method runs by reflection.
+     */
+    private static RepositoryInvoker generatedFor(Entry entry, Object bean) {
+        return bean instanceof RepositoryInvoker generated
+                && entry.candidate().method().getDeclaringClass() == entry.repository() ? generated : null;
     }
 
     private static Object invoke(Method method, Object bean, Object[] arguments) throws Throwable {

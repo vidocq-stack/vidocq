@@ -112,7 +112,7 @@ class ExtensionReExportsTest {
             "VDSMLT reads its scripts as resources, which a named module encapsulates",
             "vidocq-runtime-examples/vidocq-runtime-mansart-h2-example/src/main/java/module-info.java:"
                     + " io.vidocq.runtime.examples.mansart",
-            "the dev console calls the repository methods by reflection (BUG-20261223-41)");
+            "the module-path dev launch reaches Cassini's and Vauban's reflective tiers (BUG-20261223-42)");
 
     private static final Pattern OPENS = Pattern.compile("^\\s*opens\\s+([\\w.]+)", Pattern.MULTILINE);
 

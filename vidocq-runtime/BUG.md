@@ -5,10 +5,49 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
-## BUG-20261223-41 — The dev console's Data panel cannot run a method a repository declares without an `opens`
+## BUG-20261223-42 — The module-path dev launch reaches Cassini's and Vauban's reflective tiers
 
 - **Date**: 2026-12-23
 - **Status**: OPEN
+- **Module**: seen through `vidocq-runtime-mansart-h2-example` (`DevConsoleSnapshotTest`, the `dev-console` surefire
+  execution); the reflective tiers are Cassini's `RouteRegistry`/`ResourceScanner` (`cassini-core`) and Vauban's
+  `InterceptorBeanWrapper$InterceptedFactory` (`vauban-core`)
+- **Symptom**: without `opens io.vidocq.runtime.examples.mansart;`, the dev launch of the example (the application on
+  the module path, `vidocq.launch.mode=dev`, the startup report says `layer  no application layer`) does not reach
+  the code generated at build:
+  - Cassini: the start fails in `onStart chappe-mount-config` with `InaccessibleObjectException: Unable to make public
+    long io.vidocq.runtime.examples.mansart.AuditResource.count() accessible: module io.vidocq.runtime.examples.mansart
+    does not "exports io.vidocq.runtime.examples.mansart" to module io.vidocq.cassini.core`, from
+    `ResourceScanner.accessible`. Before it, `RouteRegistry` logs `5 ServiceLoader-registered route provider(s)` (the
+    example's four `$$CassiniRoutes` and Grimm's `OpenApiResource$$CassiniRoutes`), uses the service for Grimm's
+    resource, yet misses `AuditResource` in `discoverClass`, then fails on `Class.forName` of
+    `AuditResource$$CassiniRoutes` (`IllegalAccessException`, not exported) and falls back to `ResourceScanner`.
+  - Vauban: with the package opened to `io.vidocq.cassini.core` only, the start succeeds, and every console call of a
+    `ProductRepository` method answers `no bean for ProductRepository`: `CreationException: IllegalAccessException:
+    class io.vidocq.vauban.core.container.InterceptorBeanWrapper (in module io.vidocq.vauban.core) cannot access class
+    io.vidocq.runtime.examples.mansart.ProductRepositoryImpl$$Intercepted ... does not export ... to module
+    io.vidocq.vauban.core`, from `InterceptorBeanWrapper$InterceptedFactory.create`: the interception subclass is
+    instantiated by reflection, not through the `_VaubanComponents` the module provides.
+  The `@VidocqTest` execution of the same example (2 tests) passes without the `opens`.
+- **Minimal reproduction**: drop `opens io.vidocq.runtime.examples.mansart;` from
+  `vidocq-runtime-examples/vidocq-runtime-mansart-h2-example/src/main/java/module-info.java`, then
+  `./mvnw -pl vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-mansart-h2-example verify`: the `dev-console`
+  execution errors in `DevConsoleSnapshotTest.bootInDevModeAndReadTheSnapshot` (Cassini); with
+  `opens io.vidocq.runtime.examples.mansart to io.vidocq.cassini.core;` instead,
+  `runsProductRepositoryMethodsFromTheConsole` and `exportsAndImportsCsvFromTheConsole` fail (Vauban).
+  Reproduced on `main` at `44d9503776`.
+- **Suspected cause (hypothesis)**: the service lookups by class miss in this launch: Cassini's provider map is keyed
+  by the `Class` each provider's `resourceClass()` returns, and the class it is asked for may be another `Class`
+  object of the same name (the test classes patched into the application module, or a second loader); Vauban likely
+  misses the generated provider the same way. Not yet known whether a real `vidocq:dev` or `vidocq:run` launch hits it.
+- **Investigations**:
+  - 2026-12-23: the example keeps the `opens`, with a comment naming this bug.
+
+## BUG-20261223-41 — The dev console's Data panel cannot run a method a repository declares without an `opens`
+
+- **Date**: 2026-12-23
+- **Status**: FIXED (`fix/devconsole-data-panel-no-opens`, commit `fix(devconsole): the Data panel runs repository
+  methods through generated code`): the Data panel part. The example still keeps its `opens` for BUG-20261223-42.
 - **Module**: `vidocq-runtime-mansart-data-extension-dev` (`RepositoryActions.accessible`, `Signature.of`)
 - **Symptom**: with `opens io.vidocq.runtime.examples.mansart;` removed from the Mansart H2 example (Vidocq/vidocq#1241,
   an application needs no `opens` for Vidocq), `DevConsoleSnapshotTest.runsProductRepositoryMethodsFromTheConsole` and
@@ -26,6 +65,14 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 - **Investigations**:
   - 2026-12-23: the same suite is green with the `opens` (12/12). The example keeps it, with a comment naming this
     bug, until the panel reaches the methods without reflection.
+  - 2026-12-23: fixed. The implementation `mansart-data-processor` generates for a repository now implements
+    `io.vidocq.mansart.data.core.RepositoryInvoker`: it runs each method the repository declares by name and erased
+    parameter types, by a plain call on `this` compiled in the application's module. The panel calls a declared method
+    through it when the bean is one, and by reflection otherwise (the methods inherited from Jakarta Data, which
+    exports them; a repository implemented without the processor). Tests: `RepositoryActionsTest`
+    (`aGeneratedRepositoryRunsItsDeclaredMethodsWithoutReflection`, `...StillRunsItsInheritedMethodsByReflection`),
+    `RepositoryInvokerTest` in `mansart-data-tests`. Removing the `opens` then showed that the dev launch fails
+    before the panel, in Cassini and Vauban: BUG-20261223-42.
 
 ## BUG-20261223-40 — Foy needs an `opens` to create a programmatic WebSocket endpoint
 

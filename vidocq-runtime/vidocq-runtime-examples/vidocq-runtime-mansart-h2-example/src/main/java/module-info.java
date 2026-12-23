@@ -43,7 +43,6 @@ module io.vidocq.runtime.examples.mansart {
     // VDSMLT reads the SQL scripts as resources; a named module encapsulates them, so open the package.
     opens db.migration;
 
-    // Not for the application at run time: the dev console's Data panel calls the methods the repositories declare
-    // (ProductRepository.count) by reflection, and DevConsoleSnapshotTest runs them (BUG-20261223-41).
+    // BUG-20261223-42: the module-path dev launch still reaches Cassini's and Vauban's reflective tiers
     opens io.vidocq.runtime.examples.mansart;
 }

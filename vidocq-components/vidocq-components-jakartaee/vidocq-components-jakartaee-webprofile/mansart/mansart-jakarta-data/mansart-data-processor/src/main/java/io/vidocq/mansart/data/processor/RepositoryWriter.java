@@ -20,13 +20,17 @@
 package io.vidocq.mansart.data.processor;
 
 import io.vidocq.mansart.data.core.QueryMethodParser;
+import io.vidocq.mansart.data.core.RepositoryInvoker;
 
 import javax.annotation.processing.Messager;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.ExecutableType;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
@@ -65,6 +69,8 @@ final class RepositoryWriter {
     private static final String RETURN_QUERY_ONE = "return runtime.queryOne(";
     private static final String MODEL_WHERE_ARGS = ".$MODEL, _w, _xs);";
     private static final String MODEL_ARG = ".$MODEL, ";
+    private static final String INVOKER = RepositoryInvoker.class.getName();
+    private static final String END_METHOD = "    }";
 
     private final SourceSink sink;
     private final Elements elements;
@@ -228,19 +234,20 @@ final class RepositoryWriter {
             if (classTransactional) {
                 emitTransactionalAnnotation(w, repo, "");
             }
-            w.println("public class " + implName + " implements " + repoRef + " {");
+            w.println("public class " + implName + " implements " + repoRef + ", " + INVOKER + " {");
             w.println();
             w.println("    private final RepositoryRuntime runtime;");
             w.println();
             w.println("    @Inject");
             w.println("    public " + implName + "(RepositoryRuntime runtime) {");
             w.println("        this.runtime = runtime;");
-            w.println("    }");
+            w.println(END_METHOD);
             w.println();
 
             for (ExecutableElement m : abstractMethods(repo)) {
                 writeMethod(w, m, repo, metamodel, entityFqn, attributeNames, pathResolver);
             }
+            writeInvoker(w, repo);
 
             w.println("}");
         }
@@ -248,6 +255,73 @@ final class RepositoryWriter {
             source.write(rendered.toString());
         }
         return fqn;
+    }
+
+    /**
+     * The {@link RepositoryInvoker} of the implementation: each method {@code repo} declares, found by its name and
+     * erased parameter types and run on {@code this} by a plain call (BUG-20261223-41). A tool such as the Vidocq dev
+     * console runs them so without reflection, in a package neither opened nor exported. A checked exception the
+     * method throws reaches the caller in an {@code UndeclaredThrowableException}.
+     */
+    private void writeInvoker(PrintWriter w, TypeElement repo) {
+        w.println("    @Override");
+        w.println("    @SuppressWarnings({\"unchecked\", \"rawtypes\", \"cast\"})");
+        w.println("    public Object invoke(String method, Class<?>[] parameterTypes, Object[] arguments) {");
+        for (ExecutableElement m : ElementFilter.methodsIn(repo.getEnclosedElements())) {
+            if (!m.getModifiers().contains(Modifier.STATIC) && !m.getModifiers().contains(Modifier.PRIVATE)) {
+                writeInvocation(w, m);
+            }
+        }
+        w.println("        throw new IllegalArgumentException(\"" + repo.getQualifiedName()
+                + " declares no method \" + method + java.util.Arrays.toString(parameterTypes));");
+        w.println(END_METHOD);
+        w.println();
+    }
+
+    /** The branch of {@link #writeInvoker} that runs {@code m}. */
+    private void writeInvocation(PrintWriter w, ExecutableElement m) {
+        List<? extends TypeMirror> declared = ((ExecutableType) m.asType()).getParameterTypes();
+        StringBuilder classes = new StringBuilder();
+        StringBuilder call = new StringBuilder("this.").append(m.getSimpleName()).append('(');
+        for (int i = 0; i < declared.size(); i++) {
+            String type = erasedName(declared.get(i));
+            classes.append(i == 0 ? "" : ", ").append(type).append(".class");
+            call.append(i == 0 ? "" : ", ").append('(').append(type).append(") arguments[").append(i).append(']');
+        }
+        call.append(')');
+        boolean checked = !m.getThrownTypes().isEmpty();
+        String indent = checked ? "                " : "            ";
+        w.println("        if (\"" + m.getSimpleName() + "\".equals(method)"
+                + " && java.util.Arrays.equals(parameterTypes, new Class<?>[] {" + classes + "})) {");
+        if (checked) {
+            w.println("            try {");
+        }
+        if (m.getReturnType().getKind() == TypeKind.VOID) {
+            w.println(indent + call + ";");
+            w.println(indent + "return null;");
+        } else {
+            w.println(indent + RETURN + call + ";");
+        }
+        if (checked) {
+            w.println("            } catch (RuntimeException | Error unchecked) {");
+            w.println("                throw unchecked;");
+            w.println("            } catch (Throwable thrown) {");
+            w.println("                throw new java.lang.reflect.UndeclaredThrowableException(thrown);");
+            w.println("            }");
+        }
+        w.println("        }");
+    }
+
+    /** The source name of the erasure of {@code type}: {@code java.lang.Object} for a type variable, {@code int[]}. */
+    private String erasedName(TypeMirror type) {
+        TypeMirror erased = types.erasure(type);
+        if (erased instanceof javax.lang.model.type.ArrayType array) {
+            return erasedName(array.getComponentType()) + "[]";
+        }
+        if (erased instanceof DeclaredType declaredType && declaredType.asElement() instanceof TypeElement element) {
+            return element.getQualifiedName().toString();
+        }
+        return erased.toString();
     }
 
     private void writeMethod(PrintWriter w, ExecutableElement m, TypeElement repo,
@@ -290,7 +364,7 @@ final class RepositoryWriter {
         } else {
             w.println("        " + body);
         }
-        w.println("    }");
+        w.println(END_METHOD);
         w.println();
     }
 

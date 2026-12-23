@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.web.mansart.data.dev;
 
+import io.vidocq.mansart.data.core.RepositoryInvoker;
 import io.vidocq.runtime.extensions.jakartaee.web.mansart.data.dev.RecordedSample.Table;
 import io.vidocq.runtime.extensions.jakartaee.web.mansart.data.dev.RecordedSample.Text;
 import io.vidocq.runtime.extensions.jakartaee.web.mansart.data.dev.RunFixtures.Gizmo;
@@ -94,6 +95,18 @@ class RepositoryActionsTest {
             }
             throw new BeanLookup.NoBean();
         }, transactions, RunFixtures::model), accessible, max);
+    }
+
+    /** The actions of a GizmoRepository bean that is also the {@link RepositoryInvoker} the processor generates. */
+    private static RepositoryActions buildGenerated(InvocationHandler generated, Predicate<Method> accessible) {
+        Object repository = Proxy.newProxyInstance(GizmoRepository.class.getClassLoader(),
+                new Class<?>[] {GizmoRepository.class, RepositoryInvoker.class}, generated);
+        return RepositoryActions.build(RunFixtures.REPOSITORIES, RunFixtures.catalogue(), new Backend(type -> {
+            if (type == GizmoRepository.class) {
+                return repository;
+            }
+            throw new BeanLookup.NoBean();
+        }, TransactionRunner.NONE, RunFixtures::model), accessible, RepositoryActions.MAX_ACTIONS);
     }
 
     private RepositoryActions build() {
@@ -199,6 +212,56 @@ class RepositoryActionsTest {
                         "parameter pageRequest: PageRequest is not supported"),
                 List.of("PartRepository", "findAll(PageRequest, Order)",
                         "parameter pageRequest: PageRequest is not supported")), table.rows());
+    }
+
+    /**
+     * A repository whose implementation Mansart's processor generated runs the methods it declares through its
+     * {@link RepositoryInvoker}, in a package not open to Vidocq (BUG-20261223-41); the inherited ones still need
+     * reflection.
+     */
+    @Test
+    void aGeneratedRepositoryRunsItsDeclaredMethodsWithoutReflection() {
+        List<Object[]> invoked = new ArrayList<>();
+        InvocationHandler generated = (proxy, method, args) -> {
+            if (method.getDeclaringClass() != RepositoryInvoker.class) {
+                throw new AssertionError("called by reflection: " + method);
+            }
+            invoked.add(args);
+            return List.of(bolt());
+        };
+        RepositoryActions actions = buildGenerated(generated, method -> false);
+
+        List<String> ids = actions.actions().stream().map(PanelAction::id).toList();
+        assertTrue(ids.contains("m.gizmo-repository.find-by-name"), ids.toString());
+        assertFalse(ids.contains("m.gizmo-repository.find-by-id"), ids.toString());
+        ActionResult result = run(actions, "m.gizmo-repository.find-by-name", "{\"name\":\"bolt\"}", null);
+
+        assertFalse(result.error(), result.summary());
+        assertEquals("1 row", result.summary().replaceAll(" in \\d+ ms", ""));
+        assertEquals(1, invoked.size());
+        assertEquals("findByName", invoked.getFirst()[0]);
+        assertArrayEquals(new Class<?>[] {String.class}, (Class<?>[]) invoked.getFirst()[1]);
+        assertArrayEquals(new Object[] {"bolt"}, (Object[]) invoked.getFirst()[2]);
+    }
+
+    /**
+     * The invoker adds a path and takes none away: on a generated repository, a method inherited from Jakarta Data,
+     * which the invoker does not hold, still runs by reflection when its package allows it; a repository without an
+     * invoker keeps running by reflection ({@link #aReadRunsWithoutATransactionAndAnswersJson}).
+     */
+    @Test
+    void aGeneratedRepositoryStillRunsItsInheritedMethodsByReflection() {
+        List<String> called = new ArrayList<>();
+        InvocationHandler generated = (proxy, method, args) -> {
+            called.add(method.getDeclaringClass().getSimpleName() + "." + method.getName());
+            return Optional.of(bolt());
+        };
+        RepositoryActions actions = buildGenerated(generated, method -> true);
+
+        ActionResult result = run(actions, "m.gizmo-repository.find-by-id", "{\"id\":1}", null);
+
+        assertFalse(result.error(), result.summary());
+        assertEquals(List.of("BasicRepository.findById"), called);
     }
 
     @Test
