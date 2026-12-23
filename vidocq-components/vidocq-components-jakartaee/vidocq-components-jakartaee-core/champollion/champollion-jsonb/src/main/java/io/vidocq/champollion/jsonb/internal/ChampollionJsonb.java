@@ -20,6 +20,7 @@
 package io.vidocq.champollion.jsonb.internal;
 
 import io.vidocq.champollion.jsonb.spi.JsonbBinding;
+import jakarta.json.JsonException;
 import jakarta.json.bind.Jsonb;
 import jakarta.json.bind.JsonbConfig;
 import jakarta.json.bind.JsonbException;
@@ -609,6 +610,11 @@ public final class ChampollionJsonb implements Jsonb {
         Object value;
         try {
             value = readValueUnguarded(p, runtimeType);
+        } catch (JsonbException | JsonException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            // What the class of a value throws on a text it cannot take (a date, a UUID, an enum constant).
+            throw new JsonbException("Cannot deserialize into " + runtimeType.getTypeName() + ": " + e.getMessage(), e);
         } catch (StackOverflowError e) {
             throw new JsonbException(TOO_DEEP, e);
         }
