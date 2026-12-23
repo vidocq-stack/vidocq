@@ -137,6 +137,11 @@ public abstract class JsonTokenizer {
         accumulateInteger(first);
         accumulateFraction();
         accumulateExponent();
+        // As for a literal that stands whole in the buffer: one more number character makes the run invalid.
+        int next = peekRead();
+        if (isNumberChar(next)) {
+            throw error("Invalid JSON number, followed by " + describe(next));
+        }
         valueScratchEnd();
         return JsonToken.NUMBER;
     }
