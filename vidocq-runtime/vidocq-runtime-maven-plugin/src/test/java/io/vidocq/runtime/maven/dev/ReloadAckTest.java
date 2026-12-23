@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.maven.dev;
 
+import io.vidocq.runtime.maven.TestThreads;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -49,9 +50,10 @@ class ReloadAckTest {
     void theGateOpensWhenTheBootAnswersThisStamp(@TempDir Path dir) throws Exception {
         Path reload = dir.resolve(".vidocq-dev-reload");
         Files.writeString(ReloadAck.readyFile(reload), "41\n");
+        Thread waiting = Thread.currentThread();
         Thread.ofPlatform().start(() -> {
             try {
-                Thread.sleep(300);
+                TestThreads.awaitState(waiting, Thread.State.TIMED_WAITING); // the gate read 41 and waits
                 Files.writeString(ReloadAck.readyFile(reload), "42\n");
             } catch (Exception _) {
                 // the test fails on its timeout

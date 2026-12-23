@@ -20,6 +20,7 @@
 package io.vidocq.runtime.maven.dev;
 
 import io.vidocq.runtime.devservices.host.ApplicationClasspath;
+import io.vidocq.runtime.maven.TestThreads;
 import org.apache.maven.project.MavenProject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -150,6 +151,7 @@ class VidocqTestMojoTest {
         AtomicBoolean killed = new AtomicBoolean();
         CountDownLatch running = new CountDownLatch(1);
         CountDownLatch killing = new CountDownLatch(1);
+        CountDownLatch killMayEnd = new CountDownLatch(1);
         CompletableFuture<Integer> exit = new CompletableFuture<>();
         ContinuousTesting testing = new ContinuousTesting(tests -> {
             running.countDown();
@@ -167,7 +169,7 @@ class VidocqTestMojoTest {
                 public void cancel() {
                     killing.countDown();
                     try {
-                        Thread.sleep(500); // a slow kill
+                        killMayEnd.await(5, TimeUnit.SECONDS); // a slow kill: it ends when the test says so
                     } catch (InterruptedException _) {
                         Thread.currentThread().interrupt();
                     }
@@ -190,7 +192,10 @@ class VidocqTestMojoTest {
 
         Thread hook = Thread.ofPlatform().start(() -> mojo.shutdown(testing, null));
         assertTrue(killing.await(5, TimeUnit.SECONDS), "the hook is killing the test process");
-        mojo.shutdown(testing, null);
+        Thread finallyBlock = Thread.ofPlatform().start(() -> mojo.shutdown(testing, null));
+        TestThreads.awaitState(finallyBlock, Thread.State.BLOCKED); // it waits for the hook, or it has returned
+        killMayEnd.countDown();
+        finallyBlock.join();
 
         assertTrue(killed.get(), "the finally returned before the hook finished killing the test process");
         hook.join();

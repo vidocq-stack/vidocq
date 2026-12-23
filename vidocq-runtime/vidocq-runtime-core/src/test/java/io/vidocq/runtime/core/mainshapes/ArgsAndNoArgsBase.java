@@ -29,6 +29,7 @@ package io.vidocq.runtime.core.mainshapes;
  * a declared main hides a usable inherited one — and {@code java} itself then falls back to
  * {@code main()}, which {@code ApplicationMainTest} asserts (vidocq#88).
  */
+@SuppressWarnings({"java:S1172", "java:S8446"}) // both main shapes, the arguments unused: the case under test
 public class ArgsAndNoArgsBase {
 
     static void main(String[] args) {

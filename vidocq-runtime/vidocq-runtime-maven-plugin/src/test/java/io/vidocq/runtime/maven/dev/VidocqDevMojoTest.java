@@ -27,6 +27,7 @@ import io.vidocq.runtime.devservices.host.StateFile;
 import io.vidocq.runtime.devservices.spi.DevService;
 import io.vidocq.runtime.devservices.spi.DevServiceContext;
 import io.vidocq.runtime.maven.ConsoleColors;
+import io.vidocq.runtime.maven.TestThreads;
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.logging.SystemStreamLog;
@@ -187,6 +188,7 @@ class VidocqDevMojoTest {
     void devServicesStopFullyCompletesBeforeEitherCallerReturns(@TempDir Path tmp) throws Exception {
         AtomicInteger stopCalls = new AtomicInteger();
         CountDownLatch stopStarted = new CountDownLatch(1);
+        CountDownLatch stopMayEnd = new CountDownLatch(1);
         AtomicBoolean stopCompleted = new AtomicBoolean(false);
         DevService slow = new DevService() {
             @Override
@@ -209,7 +211,8 @@ class VidocqDevMojoTest {
                 stopCalls.incrementAndGet();
                 stopStarted.countDown();
                 try {
-                    Thread.sleep(300); // simulates a slow container stop (Testcontainers/Ryuk)
+                    // a slow container stop (Testcontainers/Ryuk): it ends when the test says so
+                    stopMayEnd.await(5, TimeUnit.SECONDS);
                 } catch (InterruptedException _) {
                     Thread.currentThread().interrupt();
                 }
@@ -232,6 +235,8 @@ class VidocqDevMojoTest {
             }
         }, "second-closer");
         second.start();
+        TestThreads.awaitState(second, Thread.State.BLOCKED); // it waits for the first caller, or it has returned
+        stopMayEnd.countDown();
         second.join(TimeUnit.SECONDS.toMillis(5));
         first.join(TimeUnit.SECONDS.toMillis(5));
 

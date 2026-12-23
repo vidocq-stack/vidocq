@@ -40,6 +40,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * written down (vidocq#88).
  */
 @DisplayName("vidocq#88 — the application main, chosen as the launcher chooses it")
+// The nested classes are the main shapes the launcher meets: arguments a main ignores, several mains in a class,
+// a private main that nobody calls. Each is the case under test, not an oversight.
+@SuppressWarnings({"java:S1172", "java:S1144", "java:S8446"})
 class ApplicationMainTest {
 
     /** What a test main records, so the assertion sees which one ran and with which arguments. */

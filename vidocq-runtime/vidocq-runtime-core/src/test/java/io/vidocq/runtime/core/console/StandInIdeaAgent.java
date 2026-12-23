@@ -28,6 +28,7 @@ public final class StandInIdeaAgent {
 
     private StandInIdeaAgent() {}
 
+    @SuppressWarnings("java:S1172") // the signature of a Premain-Class, which the JVM calls with the agent argument
     public static void premain(String arguments) {
         // nothing: only the -javaagent argument matters
     }
