@@ -1,0 +1,2 @@
+# element | reason | date (yyyy-MM-dd)
+io.vidocq.chappe.api.RequestContext#current() | removed before RC1: renamed to avoid a name that differs only by case from the constant CURRENT; use currentRequest(), or CURRENT.get() for the context | 2026-12-23

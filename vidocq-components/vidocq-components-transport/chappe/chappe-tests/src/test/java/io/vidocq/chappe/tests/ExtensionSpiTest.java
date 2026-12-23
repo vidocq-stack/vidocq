@@ -29,6 +29,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.NoSuchElementException;
 
 import io.vidocq.chappe.api.*;
 import io.vidocq.chappe.files.StaticFileHandler;
@@ -183,12 +184,18 @@ class ExtensionSpiTest {
     @Test
     void requestContextAccessible() throws Exception {
         startServer(_ -> {
-            var ctx = RequestContext.current();
+            var ctx = RequestContext.CURRENT.get();
             assertNotNull(ctx);
-            return Response.ok("method=" + ctx.request().method());
+            assertSame(ctx.request(), RequestContext.currentRequest());
+            return Response.ok("method=" + RequestContext.currentRequest().method());
         });
 
         assertEquals("method=GET", get("/").body());
+    }
+
+    @Test
+    void currentRequestOutsideAHandlerHasNoBinding() {
+        assertThrows(NoSuchElementException.class, RequestContext::currentRequest);
     }
 
     // -- Request metadata --

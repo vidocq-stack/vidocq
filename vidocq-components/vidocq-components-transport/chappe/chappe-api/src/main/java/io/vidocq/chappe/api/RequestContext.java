@@ -27,11 +27,13 @@ package io.vidocq.chappe.api;
 public record RequestContext(Request request) {
     public static final ScopedValue<RequestContext> CURRENT = ScopedValue.newInstance();
 
-    public static RequestContext current() {
-        return CURRENT.get();
-    }
-
+    /**
+     * Returns the request being handled by the calling thread.
+     *
+     * @return the request bound to {@link #CURRENT}
+     * @throws java.util.NoSuchElementException if the caller is not inside a request handler
+     */
     public static Request currentRequest() {
-        return current().request();
+        return CURRENT.get().request();
     }
 }

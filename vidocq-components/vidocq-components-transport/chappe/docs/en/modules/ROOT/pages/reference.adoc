@@ -739,7 +739,6 @@ public final class RequestContext {
     public static final ScopedValue<RequestContext> CURRENT;
     public RequestContext(Request request);
     public Request request();
-    public static RequestContext current();
     public static Request currentRequest();
 }
 ----
