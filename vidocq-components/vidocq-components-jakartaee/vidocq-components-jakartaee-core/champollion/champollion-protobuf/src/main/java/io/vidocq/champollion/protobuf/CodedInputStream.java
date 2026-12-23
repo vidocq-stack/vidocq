@@ -787,7 +787,10 @@ public abstract sealed class CodedInputStream {
         @Override
         public boolean isAtEnd() throws IOException {
             if (totalBytesRead() >= currentLimit) return true;
-            return bufferPos == bufferSize && !refill();
+            if (bufferPos < bufferSize || refill()) return false;
+            // The stream ended: inside a pushed limit, what the length announced is missing.
+            if (currentLimit != Integer.MAX_VALUE) throw MalformedProtobufException.truncated();
+            return true;
         }
 
         /**
