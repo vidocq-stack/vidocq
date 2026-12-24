@@ -45,6 +45,8 @@ What else to know:
 * A name with dots (`@Named("a.b")`) is not split into a bean name and properties.
 * `${...}` writes the value as it is. Text a visitor typed must go through `c:out` or `fn:escapeXml` of the xref:{page-component-version}@bodoni::index.adoc[standard tags], or the page can be made to run a script.
 
+WARNING: The expressions of a page are compiled with it, by the build: what a request sends reaches them as a value and never becomes an expression. Code of yours that builds the text of an expression from a request, for `ELProcessor.eval` or `ExpressionFactory.createValueExpression`, gives the caller that power back. That is expression injection, a bug of the application: keep the text constant and pass the request's value as a bean or a variable (xref:{page-component-version}@peano::getting-started.adoc#expression-injection[Peano, Getting started]).
+
 How a bean behind a client proxy is read without reflection: xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#peano-auto-accessors[the Expression Language extension].
 
 [#startup-report]

@@ -59,6 +59,16 @@ ten percent
 
 Installing the CLI: xref:{page-component-version}@vidocq::getting-started.adoc#step-1-install-the-cli[Getting started with Vidocq]. In an existing application, or with Maven alone: xref:integration.adoc#vidocq[Integration].
 
+[#expression-injection]
+[WARNING]
+====
+*Never build the text of an expression from what a request sent.* `ELProcessor.eval`, `ELProcessor.getValue` and `ExpressionFactory.createValueExpression` run the text they get as code: an expression calls the methods of the beans and classes it can reach. `el.eval("order.note == '" + note + "'")`, with a `note` taken from a query parameter, lets the caller write the rest of the expression. That is expression injection, a bug of the application, and Peano cannot tell it from an expression of yours.
+
+Keep the text a constant of your code or your configuration, and hand the request's value in as a value: `el.defineBean("note", note)`, then `el.eval("order.note == note")`.
+
+The expressions of the pages that Ibarra compiles at build time are not concerned: their text is fixed by the build, and what a request sends only reaches them as a value.
+====
+
 [#standalone]
 == Standalone
 
