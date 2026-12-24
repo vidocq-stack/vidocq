@@ -1011,3 +1011,26 @@
   throws on a surrogate without a partner.
 - **Fix**: `W3CPropagators.baggage()` wraps that propagator and sends U+FFFD in the place of such a surrogate, as
   undecodable bytes read back. The composite uses it, and so does `baggage` in `otel.propagators`.
+
+## BUG-20261224-76 — a baggage key that holds a separator is written as it stands and reads back as other members
+- **Date**: 2026-12-24 — **Status**: FIXED (`test/humboldt-fuzz`, #271)
+- **Component**: humboldt-propagator-w3c (`W3CPropagators`)
+- **Affected**: 0.6.0-SNAPSHOT
+- **Symptom**: an entry whose key is `page=1,admin` with the value `true` is sent as `baggage: page=1,admin=true`,
+  which the next service reads as two entries, `page` and `admin`. Keys with `;` or a space are sent too.
+- **Minimal repro**: `W3CPropagatorsTest.a_baggage_key_that_is_not_a_token_is_not_injected`.
+- **Root cause**: the baggage propagator of the OpenTelemetry API accepts any printable ASCII in a key on injection;
+  the W3C Baggage specification makes a key a token.
+- **Fix**: `W3CPropagators.baggage()` does not send an entry whose key is not a token.
+
+## BUG-20261224-77 — each baggage member that cannot be read is a warning in the log, a stack trace with some
+- **Date**: 2026-12-24 — **Status**: FIXED (`test/humboldt-fuzz`, #271)
+- **Component**: humboldt-propagator-w3c (`W3CPropagators`)
+- **Affected**: 0.6.0-SNAPSHOT
+- **Symptom**: a request header such as `baggage: a=%zz,a=%zz,...` writes one `WARNING` per member, with a stack
+  trace: more than 1 300 of them for one header of 8 192 characters.
+- **Minimal repro**: `W3CPropagatorsTest.unreadable_baggage_members_are_not_logged`.
+- **Root cause**: the baggage parser of the OpenTelemetry API logs at `WARNING` each member whose value has a wrong
+  escape or whose metadata has a forbidden character.
+- **Fix**: `W3CPropagators.baggage()` blanks those members out, with spaces of the same length, before the parser
+  reads the header. What is read is the same, and the length limit falls at the same place.
