@@ -137,6 +137,22 @@
           <version>${vidocq.version}</version>
           <scope>test</scope>
         </dependency>
+        <!-- The MicroProfile Config implementation: the runtime brings none, an application declares it
+             (Vidocq/vidocq#925). Without it no deployment of the TCK starts. -->
+        <dependency>
+          <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+          <artifactId>vidocq-runtime-ravel-config-extension</artifactId>
+          <version>${vidocq.version}</version>
+          <scope>test</scope>
+        </dependency>
+        <!-- Serves /openapi as in an application: a Chappe mount of its own. The REST mount serves what
+             the deployment's Application lists (BUG-20261218-03), never Grimm's OpenApiResource. -->
+        <dependency>
+          <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+          <artifactId>vidocq-runtime-grimm-openapi-extension</artifactId>
+          <version>${vidocq.version}</version>
+          <scope>test</scope>
+        </dependency>
         <dependency>
           <groupId>jakarta.ws.rs</groupId>
           <artifactId>jakarta.ws.rs-api</artifactId>

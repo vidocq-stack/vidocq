@@ -89,7 +89,13 @@ Stack assembled by the runner:
 | Vauban (`io.vidocq.vauban.core`), embedded mode
 
 | Arquillian container
-| `GrimmDeployableContainer` — deploys the archive, instantiates the cache bean, exposes `/openapi`
+| `GrimmDeployableContainer` — deploys the archive and boots the Vidocq runtime on it
+
+| `/openapi`
+| `vidocq-runtime-grimm-openapi-extension`, as in an application: a Chappe mount of its own, not a resource of the Jakarta REST `Application`
+
+| Configuration
+| `vidocq-runtime-ravel-config-extension` (MicroProfile Config)
 
 | HTTP transport
 | Chappe (`io.vidocq.chappe.http`) on a random port (`grimm.tck.port=0`)
