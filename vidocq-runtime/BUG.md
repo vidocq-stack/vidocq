@@ -8,8 +8,9 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 ## BUG-20261224-81 — Two VDSMLT instances starting together: one can fail on H2's lock timeout instead of waiting
 
 - **Date**: 2026-12-24
-- **Status**: OPEN. Seen once, in the `producer` job of a pull request that does not touch the migration extension
-  (#1384, Ravel conversion messages). The test passes locally.
+- **Status**: FIXED: the creation of the history table and of its lock row is asked again when the database gives
+  up waiting for a lock, as the lock itself is. Seen once, in the `producer` job of a pull request that does not touch
+  the migration extension (#1384, Ravel conversion messages).
 - **Module**: `vidocq-runtime-vdsmlt-migration-extension` (`HistoryTable.create`, `MigrationRun.migrate`)
 - **Symptom**: `VdsmltConcurrencyTest.twoInstancesOnOneFileDatabaseApplyEveryScriptOnce` failed with "an instance
   failed instead of waiting". The cause was `IllegalStateException: vdsmlt: datasource default, table
@@ -17,16 +18,18 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   (`JdbcSQLTimeoutException`, SQL state `50200`), thrown by the `INSERT` of the lock row in
   `HistoryTable.create` (`HistoryTable.java:152`, called from `MigrationRun.java:82`). The other instance applied
   every script.
-- **Minimal repro**: that test (two instances, one H2 file database, `LOCK_TIMEOUT=50`) on a loaded machine. The
-  failure depends on how the two instances interleave, so there is no deterministic repro yet.
-- **Cause (hypothesis)**: only `MigrationRun.acquire` retries when the database gives up waiting for a lock
-  (`lockWaitFailed`). `HistoryTable.create` does not. Its `INSERT` of the lock row can meet the other instance's
+- **Minimal repro**: `VdsmltMigrateH2Test.aLockWaitTimeoutOnTheFirstWriteOfTheLockRowIsRetried`: the lock
+  connection is wrapped so that the first `INSERT` fails with SQL state `50200`, as H2 does at its lock timeout;
+  the migration stopped on it. In real runs, the concurrency test above on a loaded machine.
+- **Cause**: only `MigrationRun.acquire` retried when the database gave up waiting for a lock
+  (`lockWaitFailed`). `HistoryTable.create` did not. Its `INSERT` of the lock row can meet the other instance's
   open transaction on the history table, and H2 then gives up after `LOCK_TIMEOUT`. The `catch` rolls back and
   checks `hasLockRow` again. If the other instance has not committed its own lock row yet, the `catch` rethrows
   the timeout, and the migration ends.
-- **Fix (to do)**: handle a `lockWaitFailed` failure of `create` as `acquire` does: wait `retryEvery`, then try
-  again until `giveUpAfter`. Add a test that makes the lock-row insert time out once through a wrapped connection,
-  rather than through timing.
+- **Fix**: `MigrationRun.retryWhileLockWaitFails` (the former retry loop of `acquire`) runs both steps of the lock
+  connection, `HistoryTable.create` and `HistoryTable.lock`: on a `lockWaitFailed` failure (the same SQL states and
+  error codes for every database: H2, PostgreSQL, MySQL/MariaDB, SQL Server), it rolls back, waits `retryEvery`,
+  and tries again until `giveUpAfter`. `VdsmltConcurrencyTest` passed 30 runs out of 30 locally after the fix.
 
 ---
 

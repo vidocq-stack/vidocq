@@ -52,6 +52,8 @@ final class MigrationRun {
     private final Duration giveUpAfter;
     /** What the work connection is opened through; the tests break it to see a failure recorded all the same. */
     private UnaryOperator<Connection> workConnection = UnaryOperator.identity();
+    /** What the lock connection is opened through; the tests make it fail as a database that gives up waiting. */
+    private UnaryOperator<Connection> lockConnection = UnaryOperator.identity();
 
     /**
      * @param scripts     the scripts of the target's locations, in version order
@@ -75,12 +77,18 @@ final class MigrationRun {
         return this;
     }
 
+    /** For the tests: the lock connection, wrapped. */
+    MigrationRun withLockConnection(UnaryOperator<Connection> wrapper) {
+        this.lockConnection = wrapper;
+        return this;
+    }
+
     MigrationResult migrate() {
-        try (Connection lock = connect()) {
+        try (Connection lock = lockConnection.apply(connect())) {
             lock.setAutoCommit(false);
             try {
-                table.create(lock);
-                acquire(lock);
+                retryWhileLockWaitFails(lock, () -> table.create(lock));
+                retryWhileLockWaitFails(lock, () -> table.lock(lock));
                 try (Connection work = workConnection.apply(connect())) {
                     work.setAutoCommit(false);
                     return migrate(work);
@@ -122,14 +130,15 @@ final class MigrationRun {
     }
 
     /**
-     * Writes the lock row, asking again every {@link #retryEvery} when the database gives up waiting for another
-     * instance's transaction, as H2's lock timeout does; PostgreSQL waits as long as it takes.
+     * Runs a step of the lock connection (creating the history table and its lock row, then writing the lock row),
+     * asking again every {@link #retryEvery} when the database gives up waiting for another instance's transaction,
+     * as H2's lock timeout does; PostgreSQL waits as long as it takes.
      */
-    private void acquire(Connection lock) throws SQLException {
+    private void retryWhileLockWaitFails(Connection lock, LockStep step) throws SQLException {
         long deadline = System.nanoTime() + giveUpAfter.toNanos();
         while (true) {
             try {
-                table.lock(lock);
+                step.run();
                 return;
             } catch (SQLException e) {
                 try {
@@ -148,6 +157,12 @@ final class MigrationRun {
                 pause();
             }
         }
+    }
+
+    /** A statement or two on the lock connection, run again when the database gives up waiting for a lock. */
+    @FunctionalInterface
+    private interface LockStep {
+        void run() throws SQLException;
     }
 
     private void pause() {

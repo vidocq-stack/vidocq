@@ -388,6 +388,46 @@ class VdsmltMigrateH2Test {
                 });
     }
 
+    /**
+     * The database gives up waiting for another instance's transaction as the lock row is first written (H2's lock
+     * timeout, BUG-20261224-81): the run asks again, as it does for the lock itself, instead of stopping.
+     */
+    @Test
+    void aLockWaitTimeoutOnTheFirstWriteOfTheLockRowIsRetried() throws Exception {
+        scripts.put("V1__create.sql", "CREATE TABLE item (id INT PRIMARY KEY);");
+        MigrationTarget target = target(url);
+        List<Script> found = ScriptLocations.find(List.of("classpath:db/migration"), false, scripts.lister(),
+                scripts.loader());
+        int[] timeouts = {0};
+        MigrationRun run = new MigrationRun(target, new HistoryTable(null), found, scripts.loader(),
+                Duration.ofMillis(1), Duration.ofMinutes(5))
+                .withLockConnection(real -> timingOutOnFirstInsert(real, timeouts));
+
+        assertEquals(new MigrationResult(1, "1", false), run.migrate());
+
+        assertEquals(1, timeouts[0], "the insert of the lock row timed out once");
+        assertEquals(1, scalar(url, "SELECT COUNT(*) FROM " + TABLE + " WHERE installed_rank = 0"));
+        assertEquals(List.of("1 create SUCCESS"), history(url));
+    }
+
+    /** A connection whose first {@code INSERT} fails as H2 does when it gives up waiting for a lock. */
+    private static Connection timingOutOnFirstInsert(Connection real, int[] timeouts) {
+        return (Connection) java.lang.reflect.Proxy.newProxyInstance(Connection.class.getClassLoader(),
+                new Class<?>[]{Connection.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("prepareStatement") && timeouts[0] == 0
+                            && ((String) args[0]).startsWith("INSERT INTO")) {
+                        timeouts[0]++;
+                        throw new SQLException("Timeout trying to lock table \"" + TABLE.toUpperCase(Locale.ROOT)
+                                + "\"", "50200");
+                    }
+                    try {
+                        return method.invoke(real, args);
+                    } catch (java.lang.reflect.InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
+    }
+
     @Test
     void aScriptWithAByteOrderMarkRuns() throws Exception {
         scripts.put("V1__create.sql", "\uFEFFCREATE TABLE item (id INT PRIMARY KEY);");
