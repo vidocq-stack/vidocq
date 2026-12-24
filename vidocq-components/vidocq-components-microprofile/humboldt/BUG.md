@@ -998,3 +998,16 @@
   `getAll`, whose default returns that one value.
 - **Fix**: `getAll` gives every line (the baggage propagator reads it); `get` joins the lines of `tracestate` with
   commas (RFC 9110, 5.3), as the trace context propagator reads one value.
+
+## BUG-20261224-71 — a baggage value with an unpaired surrogate fails the outgoing request
+- **Date**: 2026-12-24 — **Status**: FIXED (`test/humboldt-fuzz`, #271)
+- **Component**: humboldt-propagator-w3c (`W3CPropagators`), humboldt-otel-interop (`OtelSpiAutoConfiguration`)
+- **Affected**: 0.6.0-SNAPSHOT
+- **Symptom**: with a baggage value that holds a lone UTF-16 surrogate (a string an application cut in the middle of
+  a pair), injecting the headers throws `IllegalArgumentException` ("Trailing high surrogate at end of input"), so
+  the outgoing call that carries them fails.
+- **Minimal repro**: `W3CPropagatorsTest.a_baggage_value_with_an_unpaired_surrogate_is_injected`.
+- **Root cause**: the baggage propagator of the OpenTelemetry API percent-encodes a value from its UTF-8 form and
+  throws on a surrogate without a partner.
+- **Fix**: `W3CPropagators.baggage()` wraps that propagator and sends U+FFFD in the place of such a surrogate, as
+  undecodable bytes read back. The composite uses it, and so does `baggage` in `otel.propagators`.
