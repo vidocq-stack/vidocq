@@ -369,7 +369,7 @@ A store of yours must not keep the passwords, only a hash of them. `Pbkdf2Passwo
 
 | `Pbkdf2PasswordHash.Iterations`
 | `2048`
-| How slow a guess is. `1024` at least. <<iterations-explained,Which value?>>
+| How slow a guess is. `1024` at least; raise it to `600000` or more in production. <<iterations-explained,Which value?>>
 
 | `Pbkdf2PasswordHash.SaltSizeBytes`
 | `32`
@@ -387,9 +387,9 @@ A wrong value throws an `IllegalArgumentException` that names the parameter: `Pb
 ====
 *Why it exists.* Who steals the hashes tries passwords until one matches. Each iteration makes each try, and each login, slower.
 
-*What you observe.* The default is the one of the specification, and it is low for today's machines.
+*What you observe.* The default, `2048`, is the one the specification gives, and Kerckhoffs keeps it. It is low for today's machines: the https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html[OWASP Password Storage Cheat Sheet] recommends at least `600000` iterations for `PBKDF2WithHmacSHA256`, the default algorithm.
 
-*When to change it.* Before the first user is created, in the constructor or a `@PostConstruct` of your store; a login must stay fast enough on your server:
+*When to change it.* In production, always. Before the first user is created, in the constructor or a `@PostConstruct` of your store; a login must stay fast enough on your server, so measure one there:
 
 [source,java]
 ----
