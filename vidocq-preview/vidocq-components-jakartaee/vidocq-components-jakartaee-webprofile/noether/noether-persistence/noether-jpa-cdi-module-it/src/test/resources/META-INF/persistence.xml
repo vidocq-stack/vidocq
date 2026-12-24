@@ -61,4 +61,14 @@
             <property name="jakarta.persistence.schema-generation.database.action" value="drop-and-create"/>
         </properties>
     </persistence-unit>
+    <!-- The unit and a data source bean (OrdersSource) of one name: Vidocq/vidocq#1293. -->
+    <persistence-unit name="orders" transaction-type="JTA">
+        <qualifier>io.vidocq.noether.jpa.cdi.moduleit.Orders</qualifier>
+        <jta-data-source>orders</jta-data-source>
+        <class>io.vidocq.noether.jpa.cdi.moduleit.Record</class>
+        <exclude-unlisted-classes>true</exclude-unlisted-classes>
+        <properties>
+            <property name="jakarta.persistence.schema-generation.database.action" value="drop-and-create"/>
+        </properties>
+    </persistence-unit>
 </persistence>

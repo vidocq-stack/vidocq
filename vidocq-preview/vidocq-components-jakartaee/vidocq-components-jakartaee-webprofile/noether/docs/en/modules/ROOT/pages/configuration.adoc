@@ -164,7 +164,7 @@ A named pool needs one more thing, in the `pom.xml`: the processor that generate
 
 *What you observe without it.* The start stops: _Persistence unit archive names the data source 'old', and the application has no Mansart pool of that name_. The same message comes for a name written wrong, and for a pool whose `url` the build did not see in `vidocq.properties`: `@VidocqDataSources("old")` on a class of the application declares it then.
 
-*What it does not cover.* A transaction over both databases commits one, then the other: when the second commit fails, the first one stays. Do not give the pool and the unit the same name, `archive` and `archive`: the name is the one of a bean for each, and CDI refuses the second.
+*What it does not cover.* A transaction over both databases commits one, then the other: when the second commit fails, the first one stays. The pool and the unit may share a name, `archive` and `archive`: the bean name is the pool's, and the factory of the unit has none (see xref:vidocq-extension.adoc[the Vidocq extension page]).
 ====
 
 [#transaction-type-explained%collapsible]

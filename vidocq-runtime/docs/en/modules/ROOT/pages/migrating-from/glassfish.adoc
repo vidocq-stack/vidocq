@@ -168,11 +168,6 @@ explained where it belongs, and listed here so that you look for it in your code
 | `@Inject Instance<DataSource>`.
 | <<resource-injection>>, Vidocq/vidocq#1292
 
-| A persistence unit and a pool of the same name stop the start with `Duplicate bean name`. GlassFish applications often
-  call both `orders`.
-| Give them different names.
-| <<persistence>>, Vidocq/vidocq#1293
-
 | The context root is not the name of the WAR: the application answers on `/` until a key says otherwise.
 | `vidocq.servlet.context-path` and `vidocq.rest.context-path`.
 | <<context-root>>
@@ -864,10 +859,9 @@ GlassFish adds to it:
 vidocq.persistence.legacy.datasource=orders
 ----
 
-* *The pool and the unit must have different names* (Vidocq/vidocq#1293). GlassFish applications often call the unit
-  `orders` and the resource `jdbc/orders`. Vidocq makes a bean of the unit's factory named after the unit and a bean of
-  the pool named after the pool: with the unit `orders` on the pool `orders`, the start fails with _Duplicate bean name
-  'orders' on non-alternative beans_ (checked in a sample application). The sample calls the unit `shop`.
+* *The pool and the unit may have the same name* (Vidocq/vidocq#1293). GlassFish applications often call the unit
+  `orders` and the resource `jdbc/orders`. The bean name `orders` is the pool's: the factory of the unit has none, and
+  is injected by its qualifiers and type. A warning names the unit at the start.
 
 === What EclipseLink did by default
 
@@ -1156,10 +1150,6 @@ What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap
 | `@Inject Instance<DataSource>` (<<resource-injection>>).
 | Vidocq/vidocq#1292
 
-| A pool and a persistence unit of the same name
-| Two different names (<<persistence>>).
-| Vidocq/vidocq#1293
-
 | `@ConfigProperty` on a parameter of a producer method
 | On a field (<<custom-resources>>).
 | BUG-20261223-03
@@ -1210,7 +1200,6 @@ Go through your project with these questions. Each "yes" is a task; the section 
 * [ ] Lookups of `jdbc/...` names outside `java:comp/env` (<<resources>>).
 * [ ] `custom-resource`, `mail-resource`, `jms-resource`, managed executors (<<custom-resources>>, <<messaging>>,
   <<executors>>).
-* [ ] A unit and a pool of the same name (<<persistence>>).
 
 *Code*
 

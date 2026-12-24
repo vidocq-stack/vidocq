@@ -425,9 +425,12 @@ scope (`<scope>`, §8.2.1.6). Jakarta EE 11 Platform §13.12 then makes the unit
 * **Resource-local units.** A resource-local unit gets the factory beans but no `EntityManager` bean, because a
   container-managed entity manager is a JTA one (Jakarta Persistence 3.2, §7.6). Create its entity managers from the
   injected factory.
-* **Bean names.** The `EntityManagerFactory` bean is named after its unit, so no other bean may have that name.
-  For example, a data source bean `@Named("accounting")` and a unit `accounting` fail the deployment with a
-  duplicate bean name. Give the data source another name, then name it in `<jta-data-source>`.
+* **Bean names.** The `EntityManagerFactory` bean is named after its unit (Jakarta EE 11 Platform §13.12.2), and a
+  bean name is held once. When another bean has that name, a data source `@Named("accounting")` for example, that
+  bean keeps it and the factory of the unit `accounting` has none: it is still injected by its qualifiers and its
+  type, and `@PersistenceUnit` is not affected. The extension logs a warning that names the unit. A name that
+  appears only after the extension has run, such as a bean another extension adds, still fails the deployment with a
+  duplicate bean name: rename the unit or that bean.
 * **Errors.** A `<qualifier>` or `<scope>` that the deployment cannot load, or that is not a qualifier or a scope,
   fails the deployment with a `DefinitionException` that names the unit.
 * **When the extension runs.** The beans come from the `persistence.xml` files and the unit sources the extension

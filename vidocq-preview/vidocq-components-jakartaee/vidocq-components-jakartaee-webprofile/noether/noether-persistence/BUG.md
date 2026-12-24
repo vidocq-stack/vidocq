@@ -2560,3 +2560,27 @@ Reproducible implementation defects. Status: OPEN → INVESTIGATING → FIXED �
     (`-Pdist`) and starting it. The tests of the example pass, since `@VidocqTest` runs the application from jars.
     With the fix installed in a private repository, the same image starts, catalogues a book over its REST API and
     reads it back.
+
+## BUG-20261223-25 — A pool and a persistence unit of one name stop the start with "Duplicate bean name"
+
+- **Date**: 2026-12-23
+- **Status**: FIXED on `fix/pool-and-unit-same-name` (Vidocq/vidocq#1293)
+- **Module**: `noether-jpa-cdi` (`NoetherPersistenceExtension`), with the `DataSource` beans of Mansart's pools
+- **Symptom**: an application that names the pool and the unit alike, `vidocq.pool.orders.url` and the unit `orders`
+  (as Quarkus and server applications often do), stops at the start with `Duplicate bean name 'orders' on
+  non-alternative beans: [..._orders$DataSource, jakarta.persistence.EntityManagerFactory]`.
+- **Minimal reproduction**: `NoetherPersistenceUnitsModulePathTest#a_unit_with_the_name_of_a_pool_starts_and_the_pool_keeps_the_bean_name`
+  in `vidocq-runtime-it-noether-persistence` (the unit `notes` and the pool `notes`), and
+  `InjectedUnitModuleTest#aUnitWhoseNameAnotherBeanHasStartsWithoutTheNameOfItsFactory` in `noether-jpa-cdi-module-it`
+  (a `@Named("orders") DataSource` producer and the unit `orders`). Both failed with the message above before the fix.
+- **Confirmed cause**: Jakarta EE 11 Platform §13.12.2 gives the `EntityManagerFactory` bean of a unit the name of the
+  unit, and the generated holder of a named pool is `@Named("<pool>")`; CDI holds a bean name once, and Vauban's
+  `DeploymentValidator` refuses the second.
+- **Fix**: the extension notes the names the deployment's beans carry (`@Registration`) and gives the factory bean of a
+  unit the unit's name only when no other bean has it, with a warning that names the unit otherwise. The pool keeps
+  its name, which is also the `@Named` qualifier every lookup uses (`@Inject @Named`, `<jta-data-source>`,
+  `@Repository(dataStore)`, the naming extension), so no name an application uses changes; the unit's factory is
+  still injected by its qualifiers and type, and `@PersistenceUnit` is not affected.
+- **Left as it is**: a name that another extension adds as a synthetic bean after `@Registration` is not seen, and
+  still fails the deployment with Vauban's message; the EL name `#{orders}` and `BeanManager.getBeans("orders")` reach
+  the pool only when the two share a name.

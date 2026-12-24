@@ -48,6 +48,7 @@ class InjectedUnitModuleTest {
 
     private static final Annotation LEDGER = new LedgerLiteral();
     private static final Annotation ARCHIVE = new ArchiveLiteral();
+    private static final Annotation ORDERS = new AnnotationLiteral<Orders>() { };
 
     private static VaubanContainer container(Class<?>... beans) {
         var builder = VaubanContainer.builder()
@@ -177,6 +178,27 @@ class InjectedUnitModuleTest {
 
             assertThat(rows(DataSources.DEFAULT_URL, 33)).isEqualTo(1);
             assertThat(instance(container, EntityManager.class, ARCHIVE).find(Record.class, 33)).isNotNull();
+        }
+    }
+
+    /**
+     * Vidocq/vidocq#1293: a pool and a unit often carry one name. CDI allows a bean name once, so the data source bean
+     * keeps the name, which the {@code @Named} qualifier its users inject by is, and the factory of the unit goes
+     * without; it is still injected by its qualifier and type.
+     */
+    @Test
+    void aUnitWhoseNameAnotherBeanHasStartsWithoutTheNameOfItsFactory() {
+        try (var container = container(OrdersSource.class)) {
+            var manager = container.getBeanManager();
+
+            assertThat(manager.getBeans("orders")).singleElement()
+                .satisfies(named -> assertThat(named.getTypes()).contains(javax.sql.DataSource.class));
+            assertThat(bean(container, javax.sql.DataSource.class, jakarta.enterprise.inject.literal.NamedLiteral.of("orders")))
+                .isNotNull();
+            Bean<?> factory = bean(container, EntityManagerFactory.class, ORDERS);
+            assertThat(factory.getName()).isNull();
+            assertThat(instance(container, EntityManagerFactory.class, ORDERS).getName()).isEqualTo("orders");
+            assertThat(instance(container, EntityManager.class, ORDERS)).isNotNull();
         }
     }
 }

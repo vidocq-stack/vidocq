@@ -124,6 +124,19 @@ class NoetherPersistenceUnitsModulePathTest {
     }
 
     @Test
+    void a_unit_with_the_name_of_a_pool_starts_and_the_pool_keeps_the_bean_name() {
+        BeanManager beans = CDI.current().getBeanManager();
+
+        Set<Bean<?>> named = beans.getBeans("notes");
+        assertEquals(1, named.size(), "one bean holds the name");
+        assertTrue(named.iterator().next().getTypes().contains(DataSource.class), "the pool");
+        assertEquals("notes", CDI.current().select(EntityManagerFactory.class, new AnnotationLiteral<Notebook>() { })
+                .get().getName(), "the unit is still injected, by its qualifier");
+        assertEquals(1, beans.getBeans(DataSource.class, NamedLiteral.of("notes")).size(),
+                "@Named(\"notes\") still reaches the pool");
+    }
+
+    @Test
     void the_entity_manager_of_a_unit_takes_the_scope_its_descriptor_names() {
         assertEquals(ApplicationScoped.class, entityManager(new CataloguedLiteral()).getScope(),
                 "<scope>jakarta.enterprise.context.ApplicationScoped</scope>");

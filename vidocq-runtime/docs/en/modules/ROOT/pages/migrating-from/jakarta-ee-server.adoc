@@ -460,10 +460,9 @@ implements the standard API only, and maps `AUTO` identifiers its own way.
   comes with `transactions-mansart`, which `vidocq extension add persistence-noether` adds.
 * A `<provider>` element naming Hibernate or EclipseLink hands the unit to that provider, if the application ships
   it; remove it to run on Noether.
-* A pool and a persistence unit must not share a name. Vidocq makes a bean named after the unit from its factory, and
-  a bean named after the pool from the pool, so a unit `orders` on a pool `orders` stops the start with
-  `Duplicate bean name 'orders' on non-alternative beans` (Vidocq/vidocq#1293). Servers invite it: the unit is often
-  `orders` and the resource `jdbc/orders`. Name the unit otherwise, `shop` for example.
+* A pool and a persistence unit may share a name, as a server application often has the unit `orders` on the resource
+  `jdbc/orders`. The bean name `orders` is the pool's: the factory of the unit has none, and is injected by its
+  qualifiers and type (Vidocq/vidocq#1293).
 * `<jta-data-source>` names a Mansart pool, not a JNDI name. Change it, or set the pool by key:
 
 [source,xml]

@@ -93,7 +93,7 @@ class NoetherPersistenceReportModulePathTest {
 
     @Test
     void the_summary_counts_the_injected_units_and_their_entities() {
-        assertTrue(report().contains("7 persistence units, 7 entities"), report());
+        assertTrue(report().contains("8 persistence units, 8 entities"), report());
     }
 
     @Test

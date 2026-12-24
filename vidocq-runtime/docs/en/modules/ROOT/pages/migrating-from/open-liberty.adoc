@@ -57,11 +57,6 @@ explained where it belongs, and listed here so that you look for it in your code
 | Name a pool in it, or point the unit at one with a key.
 | <<persistence>>
 
-| A pool and a persistence unit of the same name stop the start with `Duplicate bean name`
-  (Vidocq/vidocq#1293).
-| Name the pool differently from the unit.
-| <<persistence>>
-
 | `/health`, `/metrics` and the other MicroProfile endpoints follow the `@ApplicationPath`. On Liberty they sit at the
   root of the server: with `@ApplicationPath("/api")` they are `/api/health` and `/api/metrics` here, and `/health` is
   a `404`. `/openapi` stays at the root.
@@ -861,10 +856,6 @@ xref:{page-component-version}@noether::reference.adoc#server-deployment[Noether'
 | `@Inject DataSource` for the default pool
 | `@Inject Instance<DataSource>`.
 | Vidocq/vidocq#1292
-
-| A pool and a persistence unit of the same name; the message for `jdbc/x` in `persistence.xml`
-| Name them differently.
-| Vidocq/vidocq#1293
 
 | `persistence.xml` under `@VidocqTest`; the entity scan of a unit declared by keys under `@VidocqTest`
 | `@VidocqIntegrationTest`; `vidocq.persistence.<unit>.classes`.

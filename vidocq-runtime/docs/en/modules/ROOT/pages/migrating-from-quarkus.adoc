@@ -106,10 +106,8 @@ belong and listed here so you can look for them in your code first.
 | Check what your clients read (<<json>>).
 | <<json>>
 
-| *`@Inject DataSource` for the default pool* fails the build with `Unsatisfied dependency` (Vidocq/vidocq#1292). A
-  data source and a persistence unit that carry the same name stop the start with `Duplicate bean name`
-  (Vidocq/vidocq#1293).
-| `@Inject Instance<DataSource>` for the default pool; two different names.
+| *`@Inject DataSource` for the default pool* fails the build with `Unsatisfied dependency` (Vidocq/vidocq#1292).
+| `@Inject Instance<DataSource>` for the default pool.
 | <<datasources>>
 
 | *A record with an explicit constructor that calls a method* does not compile in a module with a REST resource, in a
@@ -1275,10 +1273,10 @@ Instance<DataSource> pool;                 // the default pool: pool.get()
 DataSource orders;                         // vidocq.pool.orders.url
 ----
 
-Quarkus applications often give a data source and a persistence unit the same name (`orders`). In Vidocq the start
-stops with `Duplicate bean name` when a pool and a persistence unit carry the same name (Vidocq/vidocq#1293). Rename
-one of them: the pool (`vidocq.pool.<name>.*`) or the unit (`vidocq.persistence.<unit>.*`). *(not run here: the
-injection forms are those of the Jakarta EE server migration page)*
+Quarkus applications often give a data source and a persistence unit the same name (`orders`). Keep them: a pool and
+a persistence unit may carry the same name. The pool keeps the CDI bean name, and the factory of the unit has none and
+is injected by its qualifiers and type (Vidocq/vidocq#1293). *(not run here: the injection forms are those of the
+Jakarta EE server migration page)*
 
 === Hibernate ORM to Noether
 

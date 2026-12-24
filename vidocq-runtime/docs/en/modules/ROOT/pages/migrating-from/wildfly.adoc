@@ -96,11 +96,6 @@ defect.
 | `@Inject Instance<DataSource>`, or give the pool a name and inject it with `@Named`.
 | <<datasources>>
 
-| A named pool and a persistence unit with the *same name* stop the start: `Duplicate bean name 'orders' on
-  non-alternative beans` (Vidocq/vidocq#1293). WildFly applications often name the data source and the unit alike.
-| Give the pool another name than the unit (`ordersdb` for the unit `orders`).
-| <<datasources>>
-
 | A class with no scope annotation is not a bean, even with `bean-discovery-mode="all"` in `beans.xml`: another bean
   that injects it fails the build with `Unsatisfied dependency` (Vidocq/vidocq#1291).
 | Give the class a scope.
@@ -1933,10 +1928,6 @@ What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap
 | `@Inject DataSource` for the default pool does not build
 | Vidocq/vidocq#1292, no milestone
 | `Instance<DataSource>` (<<datasources>>).
-
-| A pool and a persistence unit with the same name
-| Vidocq/vidocq#1293, no milestone
-| Give them different names (<<datasources>>).
 
 | The JSP precompiler and automatic modules
 | BUG-20261223-04

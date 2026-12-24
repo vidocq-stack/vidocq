@@ -35,6 +35,8 @@ public final class NoetherPersistenceExtension implements BuildCompatibleExtensi
     private record Declared(String kind, String qualifier, String declaredBy) {}
     private final Map<String, Declared> references = new TreeMap<>();
     private final Map<String, Context> sharedContexts = new LinkedHashMap<>();
+    /** The bean names the deployment's own beans take, seen at {@code @Registration}: a pool {@code orders}, say. */
+    private final Set<String> beanNames = new HashSet<>();
 
     /**
      * The binding qualifier lives in this jar, which a container need not index (Quarkus indexes the application, not
@@ -67,6 +69,16 @@ public final class NoetherPersistenceExtension implements BuildCompatibleExtensi
             if (!method.info().hasAnnotation(Inject.class)) method.addAnnotation(Inject.class);
             method.parameters().getFirst().addAnnotation(AnnotationBuilder.of(PersistenceBinding.class).value(binding(context, unit)).build());
         }
+    }
+
+    /**
+     * The names the deployment's beans carry. A bean name is held once, and a pool is as often named {@code orders} as
+     * the unit that runs on it (Vidocq/vidocq#1293): {@link #injectableBeans} leaves the factory of such a unit unnamed.
+     */
+    @Registration(types = Object.class)
+    public void recordBeanNames(BeanInfo bean) {
+        String name = bean.name();
+        if (name != null) beanNames.add(name);
     }
 
     /**
@@ -260,14 +272,24 @@ public final class NoetherPersistenceExtension implements BuildCompatibleExtensi
     /**
      * Jakarta EE 11 Platform §13.12: every unit of {@code persistence.xml} is injectable with {@code @Inject}, under the
      * qualifiers its {@code <qualifier>} elements name, or {@code @Default}. The {@code EntityManagerFactory} bean is
-     * application scoped and named after the unit; five dependent beans give its parts. The {@code EntityManager} bean
+     * application scoped and named after the unit, unless another bean has that name (a pool of the same name, say: it
+     * keeps it, and the factory is injected by its qualifiers and type); five dependent beans give its parts. The {@code EntityManager} bean
      * takes the scope of {@code <scope>}, or {@code @TransactionScoped}; a resource-local unit has none, a
      * container-managed entity manager being a JTA one (Jakarta Persistence 3.2, §7.6).
      */
-    private static void injectableBeans(SyntheticComponents components, UnitInjection unit, String key, ClassLoader loader) {
+    private void injectableBeans(SyntheticComponents components, UnitInjection unit, String key, ClassLoader loader) {
         List<Class<? extends Annotation>> qualifiers = UnitAnnotations.qualifiers(unit, loader);
-        qualified(components.addBean(EntityManagerFactory.class).type(EntityManagerFactory.class), qualifiers)
-            .scope(ApplicationScoped.class).name(unit.name()).withParam(UNIT, key).createWith(UnitBeans.Factory.class);
+        SyntheticBeanBuilder<EntityManagerFactory> factory =
+            qualified(components.addBean(EntityManagerFactory.class).type(EntityManagerFactory.class), qualifiers)
+                .scope(ApplicationScoped.class).withParam(UNIT, key);
+        if (beanNames.contains(unit.name())) {
+            LOGGER.log(System.Logger.Level.WARNING, "Persistence unit ''{0}'' has the name of another bean, a data source"
+                + " for instance, and a bean name is held once: that bean keeps the name, and the EntityManagerFactory"
+                + " bean of the unit has none. It is injected by its qualifiers and its type, as before.", unit.name());
+        } else {
+            factory.name(unit.name());
+        }
+        factory.createWith(UnitBeans.Factory.class);
         part(components, CriteriaBuilder.class, UnitBeans.Criteria.class, qualifiers, key);
         part(components, PersistenceUnitUtil.class, UnitBeans.Util.class, qualifiers, key);
         part(components, Cache.class, UnitBeans.SecondLevelCache.class, qualifiers, key);

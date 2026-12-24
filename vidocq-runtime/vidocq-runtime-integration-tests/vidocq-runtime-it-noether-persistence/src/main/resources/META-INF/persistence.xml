@@ -14,9 +14,7 @@
         </properties>
     </persistence-unit>
     <!--
-        The named pool `notes` (vidocq.pool.notes.url). The pool and the unit do not share a name: the unit's
-        EntityManagerFactory bean is named after the unit (Jakarta EE 11 Platform §13.12.2) and the pool's DataSource
-        bean after the pool, and CDI refuses two beans of one name. @Inject @Archived reaches this unit.
+        The named pool `notes` (vidocq.pool.notes.url). @Inject @Archived reaches this unit.
     -->
     <persistence-unit name="archive" transaction-type="JTA">
         <qualifier>io.vidocq.runtime.it.noether.Archived</qualifier>
@@ -26,6 +24,16 @@
         <properties>
             <property name="jakarta.persistence.schema-generation.database.action" value="drop-and-create"/>
         </properties>
+    </persistence-unit>
+    <!--
+        A unit and a pool of one name (Vidocq/vidocq#1293): the bean name `notes` is the pool's, and this unit's
+        EntityManagerFactory bean has none. No schema action, so that it does not touch the tables of `archive`.
+    -->
+    <persistence-unit name="notes" transaction-type="JTA">
+        <qualifier>io.vidocq.runtime.it.noether.Notebook</qualifier>
+        <jta-data-source>notes</jta-data-source>
+        <class>io.vidocq.runtime.it.noether.Note</class>
+        <exclude-unlisted-classes>true</exclude-unlisted-classes>
     </persistence-unit>
     <!--
         The default pool, like `ledger`. @Inject @Catalogued reaches this unit, and its EntityManager bean is
