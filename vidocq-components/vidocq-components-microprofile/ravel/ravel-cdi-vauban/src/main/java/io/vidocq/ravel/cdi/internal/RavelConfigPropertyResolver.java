@@ -183,14 +183,14 @@ public final class RavelConfigPropertyResolver {
      * The value of {@code key} converted to {@code type}, empty when the property is missing: a list or a set is
      * converted element by element (§5.4), any other type by its converter.
      */
-    static Optional<?> optionalValue(Config config, String key, Type type) {
+    static Optional<Object> optionalValue(Config config, String key, Type type) {
         if (isList(type)) {
-            return config.getOptionalValues(key, wrappedType(type)).map(ArrayList::new);
+            return config.getOptionalValues(key, wrappedType(type)).map(values -> (Object) new ArrayList<>(values));
         }
         if (isSet(type)) {
-            return config.getOptionalValues(key, wrappedType(type)).map(LinkedHashSet::new);
+            return config.getOptionalValues(key, wrappedType(type)).map(values -> (Object) new LinkedHashSet<>(values));
         }
-        return config.getOptionalValue(key, rawClass(type));
+        return config.getOptionalValue(key, rawClass(type)).map(Object.class::cast);
     }
 
     /**
@@ -198,15 +198,15 @@ public final class RavelConfigPropertyResolver {
      * missing property takes {@code defaultValue} when the member declares one. An empty default is no default, and a
      * present value that converts to nothing does not bring it back ({@code ConfigProperty#defaultValue}).
      */
-    static Optional<?> optionalValue(Config config, String key, Type type, String defaultValue) {
+    static Optional<Object> optionalValue(Config config, String key, Type type, String defaultValue) {
         if (ConfigProperty.UNCONFIGURED_VALUE.equals(defaultValue) || defaultValue.isEmpty()
                 || rawValuePresent(config, key)) {
             return optionalValue(config, key, type);
         }
         if (isList(type) || isSet(type)) {
-            return convertCollection(config, wrappedType(type), isSet(type), defaultValue);
+            return convertCollection(config, wrappedType(type), isSet(type), defaultValue).map(Object.class::cast);
         }
-        return config.getConverter(rawClass(type)).map(c -> c.convert(defaultValue));
+        return config.getConverter(rawClass(type)).map(c -> (Object) c.convert(defaultValue));
     }
 
     /**

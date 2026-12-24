@@ -91,11 +91,14 @@ public final class RavelProcessor extends AbstractProcessor {
     private static final String DOT_CLASS = ".class)";
     private static final String MISSING_CALL = "missing(config, ";
     /** Generated where an optional member has a default value: whether the property is absent or empty. */
-    private static final String MISSING_METHOD =
-            "\n    private static boolean missing(org.eclipse.microprofile.config.Config config, String key) {\n"
-                    + "        String value = config.getConfigValue(key).getValue();\n"
-                    + "        return value == null || value.isEmpty();\n    }\n";
-    private static final String OPTIONAL_OF_LOOKUP = "java.util.Optional.of(config.getOptionalValue(";
+    private static final String MISSING_METHOD = """
+
+                private static boolean missing(org.eclipse.microprofile.config.Config config, String key) {
+                    String value = config.getConfigValue(key).getValue();
+                    return value == null || value.isEmpty();
+                }
+            """;
+    private static final String GET_OPTIONAL = "config.getOptionalValue(";
 
     /** Types Ravel converts with its built-in converters: no implicit converter is generated for them. */
     private static final Set<String> BUILT_IN = Set.of(
@@ -309,7 +312,7 @@ public final class RavelProcessor extends AbstractProcessor {
     private String optionalLookup(TypeMirror type, String key, String defaultValue) {
         TypeMirror argument = typeArgument(type);
         String found = argument == null
-                ? "config.getOptionalValue(" + key + ", String" + DOT_CLASS
+                ? GET_OPTIONAL + key + ", String" + DOT_CLASS
                 : valueLookup(argument, key);
         if (!appliesToOptional(defaultValue)) {
             return found;
@@ -325,7 +328,7 @@ public final class RavelProcessor extends AbstractProcessor {
             case "java.util.OptionalLong" -> "Long";
             default -> "Double";
         };
-        String found = "config.getOptionalValue(" + key + ", " + boxed + DOT_CLASS;
+        String found = GET_OPTIONAL + key + ", " + boxed + DOT_CLASS;
         if (appliesToOptional(defaultValue)) {
             found = "(" + MISSING_CALL + key + ") ? " + defaultLookup(boxed, defaultValue) + " : " + found + ")";
         }
@@ -367,7 +370,7 @@ public final class RavelProcessor extends AbstractProcessor {
             return "config.getOptionalValues(" + key + ", " + erasure(element) + DOT_CLASS + ".map("
                     + collectionClass(erasure) + "::new)";
         }
-        return "config.getOptionalValue(" + key + ", " + erasure + DOT_CLASS;
+        return GET_OPTIONAL + key + ", " + erasure + DOT_CLASS;
     }
 
     private static TypeMirror typeArgument(TypeMirror type) {
