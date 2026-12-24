@@ -245,3 +245,19 @@ If no converter matches, `IllegalArgumentException` is thrown.
 * xref:config-sources.adoc[Config Sources] — how to implement custom sources
 * xref:type-converters.adoc[Type Converters] — how to implement custom converters
 
+== Fuzz testing
+
+The configuration sources are fuzzed with https://github.com/CodeIntelligenceTesting/jazzer[Jazzer] (`com.code-intelligence:jazzer-junit`, Apache-2.0), a coverage-guided fuzzer. It is a test dependency of the `ravel-fuzz` module alone, which is never published: Ravel's runtime dependencies do not change. The module has no `module-info.java`, as Jazzer cannot be on the module path.
+
+The targets cover properties files, `${...}` expressions, arrays and the built-in converters. Whatever a source holds, a lookup answers a value or nothing, or throws an `IllegalArgumentException`; expressions built from known parts must expand to what those parts say, and a value written from a type must read back as that value. CDI injection is not fuzzed.
+
+[source,bash]
+----
+# every build replays the committed seeds
+./mvnw -pl vidocq-components/vidocq-components-microprofile/ravel/ravel-fuzz -am verify
+# fuzz every target of every *-fuzz module, one hour in all, findings and corpus kept in the given directory
+JAZZER_FUZZ=1 etc/fuzz/run.sh 3600 /path/to/findings
+----
+
+The nightly job `fuzz-nightly.yml` runs the second command. A finding is fixed like any bug: a failing test and the fix in one pull request, an entry in `BUG.md`.
+

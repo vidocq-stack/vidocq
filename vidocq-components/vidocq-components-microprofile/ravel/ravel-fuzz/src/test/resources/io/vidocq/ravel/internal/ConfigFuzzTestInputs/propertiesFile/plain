@@ -1,0 +1,4 @@
+a=1
+b=${a}
+%dev.a=2
+mp.config.profile=dev

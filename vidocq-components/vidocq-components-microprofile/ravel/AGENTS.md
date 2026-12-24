@@ -1,5 +1,10 @@
 # AGENTS.md
 
+## Fuzz testing
+
+`ravel-fuzz` holds the Jazzer targets of the configuration sources (internals page, "Fuzz testing"). A change to how
+a value is read, expanded or converted keeps them green.
+
 ## Repository mission
 - Ravel implements **MicroProfile Config 3.1** in Java 25 with **zero third-party implementation libraries**: only the MP Config spec in `ravel-core`, Jakarta APIs only on the CDI side (`README.md`, `pom.xml`, `CLAUDE.md`).
 - Strict Java Modules architecture: `ravel-api` re-exports the spec, `ravel-core` stays standalone SE, `ravel-cdi-vauban` is an optional adapter, `ravel-tck` is in-reactor behind the `tck` Maven profile.
