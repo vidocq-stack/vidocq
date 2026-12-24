@@ -164,16 +164,17 @@ The value starts with `/` and does not end with one. Anything else stops the sta
 ====
 *Why it exists.* To free the sessions of the users who left.
 
-*What you observe.* The value is a number of seconds, rounded up to whole minutes: `90` gives two minutes. Zero or less: a session never expires. A value like `30m` stops the start: `vidocq.servlet.session-timeout must be a number of seconds, got '30m'`.
+*What you observe.* With none of the three settings below, a session that no request uses for *30 minutes* expires: the key defaults to `1800`, and Foy without Vidocq to the same 30 minutes (`sessionTimeoutSeconds(int)`, <<standalone-application>>). The value is a number of seconds, rounded up to whole minutes: `90` gives two minutes. Zero or less: a session never expires. A value like `30m` stops the start: `vidocq.servlet.session-timeout must be a number of seconds, got '30m'`.
 
 *Why it can change nothing.* `<session-timeout>` in `web.xml` wins over the key, and it counts in minutes. `ServletContext.setSessionTimeout(...)`, called by a listener or an initializer, wins over both.
 
-*When to change it.*
+*When to change it.* A session is a login for as long as it lives: whoever gets hold of its cookie, on a shared computer or from a stolen cookie, acts as the user until it expires. Shorten it for an application that handles accounts or money; lengthen it only for a reason, and never to zero or less in production.
 
 [source,properties]
 ----
-# two hours
-vidocq.servlet.session-timeout=7200
+# fifteen minutes
+vidocq.servlet.session-timeout=900
+# or, in web.xml: <session-config><session-timeout>15</session-timeout></session-config>
 ----
 
 *What it does not cover.* The sessions are in the memory of the application: a restart loses them, whatever the timeout, and two instances behind a load balancer do not share them.
