@@ -1,0 +1,8 @@
+data: a
+
+event: e
+id: 1
+retry: 10
+data: b
+data: c
+

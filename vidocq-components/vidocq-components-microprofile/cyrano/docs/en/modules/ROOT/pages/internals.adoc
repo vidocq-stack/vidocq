@@ -291,3 +291,26 @@ After reception, `CyranoInvocationHandler`:
 * **No platform pool** — `Executors.newVirtualThreadPerTaskExecutor()` is sufficient and more efficient for I/O.
 * **APT-first, runtime generation strictly as fallback** (workspace codegen rule, audit CG-01) — `cyrano-processor` emits Java sources at compile time; `CyranoProxyGenerator` covers only interfaces compiled without the processor.
 * **`cyrano-mp-rest-client-api` repackage module** — the upstream spec ships without `module-info` and without `Automatic-Module-Name`, which prevents jlink. The repackage makes it explicitly `io.vidocq.cyrano.mp.rest.client.api`.
+
+== Fuzz testing
+
+What a client reads from a remote server is fuzzed with https://github.com/CodeIntelligenceTesting/jazzer[Jazzer] (`com.code-intelligence:jazzer-junit`, Apache-2.0), a coverage-guided fuzzer. It is a test dependency of the `cyrano-fuzz` module alone, which is never published: Cyrano's runtime dependencies do not change. The module has no `module-info.java`, as Jazzer cannot be on the module path.
+
+The targets cover the event stream and the response:
+
+* an event stream reads as the WHATWG rules say, however it is cut into chunks or buffers, and a server that repeats the same text for ever cannot make the client keep more than the maximum of one event;
+* whatever the status and the headers, a call gives the response or fails with a `WebApplicationException`;
+* the charset of a body is that of its `charset` parameter;
+* a member of another type than the private field it names leaves the field alone.
+
+Not fuzzed: JSON-B binding and JSON-P reading (Champollion), the parsing of a media type (the Jakarta REST implementation), HTTP itself and redirects (the JDK `HttpClient`), and registered readers, filters and mappers.
+
+[source,bash]
+----
+# every build replays the committed seeds
+./mvnw -pl vidocq-components/vidocq-components-microprofile/cyrano/cyrano-fuzz -am verify
+# fuzz every target of every *-fuzz module, one hour in all, findings and corpus kept in the given directory
+JAZZER_FUZZ=1 etc/fuzz/run.sh 3600 /path/to/findings
+----
+
+The nightly job `fuzz-nightly.yml` runs the second command. A finding is fixed like any bug: a failing test and the fix in one pull request, an entry in `BUG.md`.

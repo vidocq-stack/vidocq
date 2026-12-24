@@ -1,5 +1,10 @@
 # AGENTS.md
 
+## Fuzz testing
+
+`cyrano-fuzz` holds the Jazzer targets of what a client reads from a remote server (internals page, "Fuzz testing").
+A change to how an event stream, a status, a header or a body is read keeps them green.
+
 ## Repository Mission
 
 - Cyrano implements **MicroProfile Rest Client 4.0** in Java 25 with **zero third-party
