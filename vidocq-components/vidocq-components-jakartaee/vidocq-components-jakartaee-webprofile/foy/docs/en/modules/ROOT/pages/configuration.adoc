@@ -279,6 +279,8 @@ The constraints themselves are in `web.xml` or in `@ServletSecurity` (xref:usage
 | Whether `j_security_check` refuses, with `403`, a login posted from another site: `Sec-Fetch-Site: cross-site`, or an `Origin` that is neither `null` nor the server's own. Leave it `true`: with `false`, a page of any site can log a visitor's browser into an account it chose. xref:reference.adoc#login-origin-check[What it checks]. It sets the context parameter `io.vidocq.foy.security.form-login-origin-check`. Any other value than `true` or `false` stops the start.
 |===
 
+NOTE: A `vidocq.servlet.users.<user>.password` is a password in plain text in the configuration: in `vidocq.properties`, an environment variable or a system property, wherever the key is read from, and for whoever can read it. Foy keeps only a salted digest of it once started, but the configuration still holds it. These users are for development and tests. In production, the users come from a real identity store: a CDI bean that implements `io.vidocq.foy.spi.security.IdentityStore` (<<users-explained>>), or, with xref:{page-component-version}@kerckhoffs::index.adoc[Kerckhoffs], a Jakarta Security `IdentityStore` of the application that keeps only the hashes of xref:{page-component-version}@kerckhoffs::configuration.adoc#password-hash[`Pbkdf2PasswordHash`]. Kerckhoffs does not implement `@DatabaseIdentityStoreDefinition` nor `@LdapIdentityStoreDefinition` yet: a store of a database or a directory is a bean you write.
+
 [#users-explained%collapsible]
 .vidocq.servlet.users: is it for development only?
 ====
