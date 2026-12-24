@@ -230,7 +230,7 @@ To reject tokens that are too old regardless of their `exp`:
 mp.jwt.verify.token.age=300
 ----
 
-The age check only applies when the `iat` claim is present — a token without `iat` is not rejected by this rule. Independently of `token.age`, a token whose `iat` is later than its `exp` is always rejected.
+With `token.age` set, a token without an `iat` claim is rejected, as the specification requires: its age cannot be checked. Independently of `token.age`, a token whose `iat` is later than its `exp` is always rejected.
 
 == Clock-skew tolerance
 

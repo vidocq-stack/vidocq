@@ -83,6 +83,25 @@ none (RFC 7515 §4.1.11, RFC 7516 §4.1.13).
 
 A header with a `crit` member is refused.
 
+## BUG-20261224-69 — `mp.jwt.verify.token.age` accepts a token without `iat`
+
+- **Opening date**: 2026-12-24
+- **Status**: FIXED on fix/cervantes-iat
+- **Found by**: the review of BUG-20261222-75
+
+### Symptom
+
+With a maximum age configured, a token without `iat` was accepted: its age was never checked. MicroProfile JWT requires
+the claim to be present when `mp.jwt.verify.token.age` is set.
+
+### Minimal repro
+
+`JwtClaimsValidatorTest.tokenAge_refusesATokenWithoutIat`.
+
+### Fix
+
+With a maximum age, a token without `iat` is refused. Without one, nothing changes.
+
 ## BUG-20261222-75 — `mp.jwt.verify.token.age` accepts a token issued in the future
 
 - **Opening date**: 2026-12-24

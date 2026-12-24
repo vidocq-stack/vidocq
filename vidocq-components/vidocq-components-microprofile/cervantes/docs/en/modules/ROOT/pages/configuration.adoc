@@ -138,7 +138,7 @@ An address is not called at start, so the application starts while the provider 
 
 | `mp.jwt.verify.token.age`
 | no limit
-| How old a token may be, in seconds since its `iat` claim, whatever its `exp` says. A token without `iat` is not concerned.
+| How old a token may be, in seconds since its `iat` claim, whatever its `exp` says. A token without `iat` is rejected.
 |===
 
 Always checked, without a setting: the signature, `exp`, which is required, `nbf` when it is there, and one of the claims `upn`, `preferred_username` or `sub`, which gives the caller's name.

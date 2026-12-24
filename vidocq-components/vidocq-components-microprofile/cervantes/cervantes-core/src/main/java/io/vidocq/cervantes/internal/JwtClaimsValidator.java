@@ -41,7 +41,8 @@ import java.util.Set;
  * <li>{@code nbf}: rejected if {@code nbf - skew > now}.</li>
  * <li>{@code iss}: if an issuer is configured, it must match exactly.</li>
  * <li>{@code aud}: if audiences are configured, the intersection with {@code aud} must be non-empty.</li>
- * <li>Token age: if {@code mp.jwt.verify.token.age} is configured, {@code now - iat > tokenAge} is rejected.</li>
+ * <li>Token age: if {@code mp.jwt.verify.token.age} is configured, a token without {@code iat}, or with
+ *       {@code now - iat > tokenAge}, is rejected.</li>
  * <li>Identity: at least one claim among {@code upn}, {@code preferred_username}, {@code sub} must be present.</li>
  * </ul>
  */
@@ -72,7 +73,10 @@ final class JwtClaimsValidator {
 
         //MP JWT spec §9.2.1: mp.jwt.verify.token.age — reject if now - iat > tokenAge (in seconds)
         Optional<Long> tokenAge = config.tokenAge();
-        if (iat != null && tokenAge.isPresent()) {
+        if (tokenAge.isPresent()) {
+            if (iat == null) {
+                throw new JwtValidationException("missing 'iat' claim, required by mp.jwt.verify.token.age");
+            }
             if (iat.compareTo(BigDecimal.valueOf(now).add(BigDecimal.valueOf(skew))) > 0) {
                 throw new JwtValidationException("token 'iat' claim is in the future");
             }

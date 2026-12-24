@@ -130,10 +130,11 @@ class JwtClaimsValidatorTest {
     }
 
     @Test
-    void tokenAge_isIgnoredWithoutIat() {
+    void tokenAge_refusesATokenWithoutIat() {
         JsonObject claims = claims().build();
         JwtConfig config = config(Optional.empty(), Set.of(), false, Optional.of(60L));
-        assertDoesNotThrow(() -> validator.validate(claims, config, CLOCK));
+        assertTrue(rejection(claims, config).contains("'iat'"));
+        assertDoesNotThrow(() -> validator.validate(claims, lenient(), CLOCK));
     }
 
     @Test
