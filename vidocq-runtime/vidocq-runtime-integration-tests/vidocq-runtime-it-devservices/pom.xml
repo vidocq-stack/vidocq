@@ -82,7 +82,7 @@
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
-            <version>42.7.10</version>
+            <version>42.7.12</version>
             <scope>test</scope>
         </dependency>
         <!-- Parses the dev console's /api/snapshot JSON, as DevConsoleSnapshotTest does. -->

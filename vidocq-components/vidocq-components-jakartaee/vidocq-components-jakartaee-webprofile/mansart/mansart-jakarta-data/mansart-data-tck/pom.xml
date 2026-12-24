@@ -34,7 +34,7 @@
         <shrinkwrap.version>1.2.6</shrinkwrap.version>
         <testng.version>7.10.2</testng.version>
         <h2.version>2.3.232</h2.version>
-        <postgresql.version>42.7.10</postgresql.version>
+        <postgresql.version>42.7.12</postgresql.version>
         <testcontainers.version>2.0.5</testcontainers.version>
 
         <!-- Removed in M6.3 — kept for documentation / older references:

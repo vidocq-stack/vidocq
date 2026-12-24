@@ -69,7 +69,7 @@
         <jakarta.interceptor.version>2.2.0</jakarta.interceptor.version>
         <jakarta.annotation.version>3.0.0</jakarta.annotation.version>
 
-        <assertj.version>3.27.0</assertj.version>
+        <assertj.version>3.27.7</assertj.version>
         <h2.version>2.3.232</h2.version>
     </properties>
 
