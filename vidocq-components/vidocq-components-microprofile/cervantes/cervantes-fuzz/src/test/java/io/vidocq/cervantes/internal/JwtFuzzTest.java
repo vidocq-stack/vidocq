@@ -81,7 +81,7 @@ class JwtFuzzTest {
     private static final String AUDIENCE = "app";
     private static final Base64.Encoder B64URL = Base64.getUrlEncoder().withoutPadding();
     private static final byte[] CLAIMS = ("{\"iss\":\"" + ISSUER + "\",\"aud\":\"" + AUDIENCE + "\",\"sub\":\"ada\",\"exp\":"
-            + (NOW + 600) + "}").getBytes(UTF_8);
+            + (NOW + 600) + ",\"iat\":" + NOW + "}").getBytes(UTF_8);
     private static final byte[] RS256 = "{\"alg\":\"RS256\"}".getBytes(UTF_8);
 
     private static final byte[] JWE_HEADER =
@@ -142,9 +142,8 @@ class JwtFuzzTest {
             assertTrue(notBefore.compareTo(BigDecimal.valueOf(NOW + SKEW + 1)) < 0, "accepted before its time");
         }
         BigDecimal issuedAt = number(claims, "iat");
-        if (issuedAt != null) {
-            assertTrue(issuedAt.compareTo(BigDecimal.valueOf(NOW - AGE - 1)) > 0, "accepted past its age");
-        }
+        assertNotNull(issuedAt, "accepted with no age to check");
+        assertTrue(issuedAt.compareTo(BigDecimal.valueOf(NOW - AGE - 1)) > 0, "accepted past its age");
         readEveryClaim(token);
         claims.forEach((name, value) -> sameValue(name, value, token.getClaim(name)));
     }
