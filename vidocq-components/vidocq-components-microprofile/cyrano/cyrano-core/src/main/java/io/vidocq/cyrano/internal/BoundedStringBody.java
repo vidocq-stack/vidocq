@@ -26,7 +26,6 @@ import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Flow;
 
@@ -60,14 +59,7 @@ final class BoundedStringBody implements HttpResponse.BodyHandler<String> {
 
     /** The charset parameter of the {@code Content-Type}, UTF-8 when there is none or the JVM does not know it. */
     static Charset charsetOf(HttpHeaders headers) {
-        String type = headers.firstValue("Content-Type").orElse("");
-        int at = type.toLowerCase(Locale.ROOT).indexOf(CHARSET);
-        if (at < 0) {
-            return StandardCharsets.UTF_8;
-        }
-        int start = at + CHARSET.length();
-        int end = type.indexOf(';', start);
-        String name = (end < 0 ? type.substring(start) : type.substring(start, end)).strip();
+        String name = parameter(headers.firstValue("Content-Type").orElse(""), CHARSET);
         if (name.length() >= 2 && name.charAt(0) == '"' && name.charAt(name.length() - 1) == '"') {
             name = name.substring(1, name.length() - 1);
         }
@@ -76,6 +68,41 @@ final class BoundedStringBody implements HttpResponse.BodyHandler<String> {
         } catch (IllegalArgumentException _) {
             return StandardCharsets.UTF_8;
         }
+    }
+
+    /**
+     * The value, quotes included, of the first parameter of a media type that starts with {@code prefix}, empty without
+     * one. A {@code ;} inside a quoted value separates nothing (RFC 9110, 5.6.6).
+     */
+    private static String parameter(String mediaType, String prefix) {
+        int separator = mediaType.indexOf(';');
+        while (separator >= 0) {
+            int start = separator + 1;
+            separator = nextSeparator(mediaType, start);
+            String parameter = mediaType.substring(start, separator < 0 ? mediaType.length() : separator).strip();
+            if (parameter.regionMatches(true, 0, prefix, 0, prefix.length())) {
+                return parameter.substring(prefix.length());
+            }
+        }
+        return "";
+    }
+
+    private static int nextSeparator(String mediaType, int from) {
+        boolean quoted = false;
+        boolean escaped = false;
+        for (int i = from; i < mediaType.length(); i++) {
+            char c = mediaType.charAt(i);
+            if (escaped) {
+                escaped = false;
+            } else if (quoted && c == '\\') {
+                escaped = true;
+            } else if (c == '"') {
+                quoted = !quoted;
+            } else if (c == ';' && !quoted) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /**
