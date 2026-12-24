@@ -171,7 +171,7 @@ The ordinal stops at `Integer.MAX_VALUE`; the profiled view is listed first ther
 ## BUG-20261223-05 — A `List<String>` member of a `@ConfigProperties` class fails at first use: "No Converter found for java.util.List"
 
 - **Date**: 2026-12-23
-- **Status**: OPEN
+- **Status**: FIXED on `fix/ravel-injection`
 - **Module**: `ravel-processor` (`RavelProcessor`, the generated `$$RavelConfigProperties`)
 - **Symptom**: the start succeeds and the first use of the `@ConfigProperties` bean throws
   `java.lang.IllegalArgumentException: No Converter found for java.util.List` (`RavelConfig.findConverter:361`, from
@@ -202,6 +202,10 @@ The ordinal stops at `Integer.MAX_VALUE`; the profiled view is listed first ther
   MicroProfile Config 3.1 text was not re-read, and the TCK not run).
 - **Investigations**:
   - 2026-12-23: re-run on current `main`: red with `List<String>`, as described.
+  - 2026-12-24: the reflective path failed the same way. Both now split and convert each element
+    (`RavelProcessorTest.aListOrSetMemberConvertsItsElements`,
+    `ConfigPropertiesSyntheticCreatorTest.list_and_set_members_convert_their_elements_spec_section5_4`). A property
+    that is missing, or made of separators only, leaves the member's Java initializer.
 
 ## BUG-20261222-57 — An IDE build of one source dropped the factories and converters of the others
 

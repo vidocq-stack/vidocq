@@ -196,6 +196,32 @@ class ConfigPropertiesSyntheticCreatorTest {
         assertEquals(Optional.empty(), defaulted().names);
     }
 
+    /** MP Config 3.1 §5.4: a list or a set member converts each element, like an injected one. */
+    @Test
+    void list_and_set_members_convert_their_elements_spec_section5_4() {
+        registerConfig(Map.of("names", "a,b", "numbers", "1,2,1"));
+
+        Plain bean = plain();
+
+        assertEquals(List.of("a", "b"), bean.names);
+        assertEquals(Set.of(1, 2), bean.numbers);
+        assertEquals(List.of("x", "y"), bean.defaulted);
+    }
+
+    @Test
+    void a_missing_list_member_keeps_its_java_initializer_spec_section6_4() {
+        registerConfig(Map.of("names", ","));
+
+        Plain bean = plain();
+
+        assertEquals(List.of("initial"), bean.names);
+        assertNull(bean.numbers);
+    }
+
+    private Plain plain() {
+        return (Plain) creator.create(lookupOf(new TestInjectionPoint(Plain.class, null, Set.of())), null);
+    }
+
     private Defaulted defaulted() {
         return (Defaulted) creator.create(
                 lookupOf(new TestInjectionPoint(Defaulted.class, null, Set.of())), null);
@@ -358,6 +384,14 @@ class ConfigPropertiesSyntheticCreatorTest {
         OptionalDouble ratio;
         @ConfigProperty(defaultValue = "")
         Optional<String> blank;
+    }
+
+    @ConfigProperties
+    static class Plain {
+        List<String> names = List.of("initial");
+        Set<Integer> numbers;
+        @ConfigProperty(defaultValue = "x,y")
+        List<String> defaulted;
     }
 
     @SuppressWarnings("unused")

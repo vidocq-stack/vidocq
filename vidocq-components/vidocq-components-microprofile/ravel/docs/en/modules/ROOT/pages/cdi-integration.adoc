@@ -107,6 +107,9 @@ Optional<List<String>> hosts;
 Provider<Set<Integer>> ports;
 ----
 
+The `List<T>` and `Set<T>` members of a `@ConfigProperties` class are converted the same way; a member without
+value keeps its Java initializer.
+
 A value made of separators only, such as `app.hosts=,`, has no element: the property is missing. An `Optional` is
 empty, and a required list, set or array fails with a `DeploymentException` when it is read. `defaultValue` does not
 apply to such a value: it stands in for a property that is absent or empty only.

@@ -31,10 +31,12 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
+import java.util.Set;
 
 /**
  * Creator for {@code @ConfigProperties} synthetic beans (MP Config 3.1 §6.4).
@@ -194,6 +196,9 @@ public class ConfigPropertiesSyntheticCreator implements SyntheticBeanCreator<Ob
             return RavelConfigPropertyResolver.optionalValue(config, name, Double.class, defaultValue)
                     .map(v -> (Object) OptionalDouble.of((Double) v))
                     .orElse(OptionalDouble.empty());
+        }
+        if (rawType == List.class || rawType == Set.class) {
+            return RavelConfigPropertyResolver.optionalValue(config, name, genericType, defaultValue).orElse(null);
         }
         Optional<?> v = config.getOptionalValue(name, rawType);
         if (v.isPresent()) return v.get();

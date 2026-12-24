@@ -276,13 +276,7 @@ public final class RavelProcessor extends AbstractProcessor {
             case OPTIONAL -> lookup = optionalLookup(type, key, defaultValue);
             case "java.util.OptionalInt", "java.util.OptionalLong", "java.util.OptionalDouble" ->
                     lookup = primitiveOptionalLookup(erasure, key, defaultValue);
-            default -> {
-                lookup = "config.getOptionalValue(" + key + ", " + erasure + DOT_CLASS;
-                if (defaultValue != null) {
-                    lookup = lookup + ".or(() -> config.getConverter(" + erasure + ".class).map(c -> c.convert(\""
-                            + escape(defaultValue) + "\")))";
-                }
-            }
+            default -> lookup = memberLookup(type, key, defaultValue);
         }
         String assign = viaHandle
                 ? fieldName.toUpperCase(Locale.ROOT) + "_HANDLE.set(instance, (" + castType(type) + ") value)"
@@ -294,6 +288,21 @@ public final class RavelProcessor extends AbstractProcessor {
                     : "            if (found.isPresent()) {\n                Object value = found.get();\n                "
                         + assign + ";\n            }\n")
                 + "        }\n";
+    }
+
+    /** The expression reading a member that is not optional, an {@code Optional} of what is found. */
+    private String memberLookup(TypeMirror type, String key, String defaultValue) {
+        String found = valueLookup(type, key);
+        if (defaultValue == null) {
+            return found;
+        }
+        String erasure = erasure(type);
+        if (LIST.equals(erasure) || SET.equals(erasure)) {
+            // A value converting to nothing does not bring the default back (ConfigProperty#defaultValue).
+            return MISSING_CALL + key + ")\n                    ? " + defaultLookup(type, defaultValue)
+                    + "\n                    : " + found;
+        }
+        return found + ".or(() -> " + defaultLookup(type, defaultValue) + ")";
     }
 
     /** The expression reading an {@code Optional} member; a raw {@code Optional} reads a {@code String}. */

@@ -129,6 +129,23 @@ class RavelProcessorTest {
             }
             """;
 
+    private static final String PLAIN = """
+            package com.example.app;
+
+            import java.util.List;
+            import java.util.Set;
+            import org.eclipse.microprofile.config.inject.ConfigProperties;
+            import org.eclipse.microprofile.config.inject.ConfigProperty;
+
+            @ConfigProperties
+            public class Plain {
+                public List<String> names = List.of("initial");
+                public Set<Integer> numbers;
+                @ConfigProperty(defaultValue = "x,y")
+                public List<String> defaulted;
+            }
+            """;
+
     private static final String TYPES = """
             package com.example.app;
 
@@ -275,6 +292,30 @@ class RavelProcessorTest {
             assertEquals(java.util.OptionalInt.of(4), type.getField("count").get(bean));
             assertEquals(java.util.OptionalLong.of(5L), type.getField("size").get(bean));
             assertEquals(java.util.OptionalDouble.of(0.5d), type.getField("ratio").get(bean));
+        }
+    }
+
+    /** MicroProfile Config 3.1 §5.4: a list or a set member converts each element, like an injected one. */
+    @Test
+    void aListOrSetMemberConvertsItsElements(@TempDir Path dir) throws Exception {
+        try (var loader = compile(dir, PLAIN)) {
+            Object plain = factoryOf(loader, "com.example.app.Plain").create("",
+                    config(Map.of("names", "a,b", "numbers", "1,2,1")));
+
+            Class<?> type = plain.getClass();
+            assertEquals(List.of("a", "b"), type.getField("names").get(plain));
+            assertEquals(Set.of(1, 2), type.getField("numbers").get(plain));
+            assertEquals(List.of("x", "y"), type.getField("defaulted").get(plain));
+        }
+    }
+
+    @Test
+    void aMissingListMemberKeepsItsInitialValue(@TempDir Path dir) throws Exception {
+        try (var loader = compile(dir, PLAIN)) {
+            Object plain = factoryOf(loader, "com.example.app.Plain").create("", config(Map.of("names", ",")));
+
+            assertEquals(List.of("initial"), plain.getClass().getField("names").get(plain));
+            assertNull(plain.getClass().getField("numbers").get(plain));
         }
     }
 
