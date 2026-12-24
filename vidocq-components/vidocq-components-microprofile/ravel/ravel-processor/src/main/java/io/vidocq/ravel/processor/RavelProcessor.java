@@ -467,8 +467,9 @@ public final class RavelProcessor extends AbstractProcessor {
             return "value -> " + expression;
         }
         return "value -> {\n                try {\n                    return " + expression + ";\n                } catch ("
-                + String.join(" | ", checked) + " e) {\n                    throw new IllegalArgumentException(\"Cannot convert '\" + value + \"' to "
-                + target + "\", e);\n                }\n            }";
+                + String.join(" | ", checked) + " e) {\n                    // Neither the value nor the cause, which may quote it\n"
+                + "                    throw new IllegalArgumentException(\"Cannot convert the value to "
+                + target + ": \" + e.getClass().getName());\n                }\n            }";
     }
 
     private ExecutableElement staticFactory(TypeElement type, String name, String parameter) {

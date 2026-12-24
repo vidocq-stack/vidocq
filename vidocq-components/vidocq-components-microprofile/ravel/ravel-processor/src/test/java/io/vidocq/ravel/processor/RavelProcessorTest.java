@@ -158,7 +158,8 @@ class RavelProcessorTest {
             public final class Money {
                 public final String amount;
                 private Money(String amount) { this.amount = amount; }
-                public static Money of(String amount) {
+                public static Money of(String amount) throws Exception {
+                    if (amount.equals("s3cret")) throw new Exception("refused " + amount);
                     if (amount.equals("bad")) throw new IllegalStateException("bad amount");
                     return new Money(amount);
                 }
@@ -341,6 +342,9 @@ class RavelProcessorTest {
             assertEquals("3", money.getField("amount").get(amount));
             assertNull(convert(converters, money, ""), "an empty value converts to null");
             assertThrows(IllegalArgumentException.class, () -> convert(converters, money, "bad"));
+            var refused = assertThrows(IllegalArgumentException.class, () -> convert(converters, money, "s3cret"));
+            assertEquals("Cannot convert the value to com.example.app.Money: java.lang.Exception", refused.getMessage());
+            assertNull(refused.getCause(), "the cause of a factory may quote the value");
             Class<?> level = loader.loadClass("com.example.app.Level");
             assertThrows(IllegalArgumentException.class, () -> convert(converters, level, "MEDIUM"));
             assertNull(firstConverter(converters, String.class), "a built-in type is left to Ravel");
