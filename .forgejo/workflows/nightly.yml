@@ -134,6 +134,11 @@ jobs:
           maven-args: -B -ntp -Pquality,errorprone -Dgib.disable=true -Dvidocq.build-info.dirty=^none -Dvidocq.aggregator.deploy.skip=false -DskipTests -Dmaven.source.skip=true -Dmaven.javadoc.skip=true -Dvidocq.jlink.skip=true package
           analysis-args: -B -ntp -Pquality,errorprone -Dgib.disable=true -Dvidocq.build-info.dirty=^none -Dsonar.scanner.skipJreProvisioning=true
           blocking: 'true'
+          # #269: OSV-Scanner over what ships and over the build tooling of the whole reactor (every scope, every Maven
+          # plugin); a red nightly on a known vulnerability in what ships, or on a HIGH or CRITICAL one with a fix in
+          # the build tooling. Exceptions: osv-scanner.toml, osv-scanner-tooling.toml (root). Takes effect with the
+          # Vidocq/ci commit that has the input (ci_sha above).
+          dependency-gate: 'true'
           targeted-tests: false
           # INFO until the cleanup of #832: Error Prone's findings show in SonarQube without failing the gate.
           errorprone-severity: INFO
@@ -162,9 +167,9 @@ jobs:
           gpg-passphrase: ${{ secrets.GPG_PASSPHRASE }}
 
       # Trivy over the jlink and Docker images of the runtime examples (#269), from the SNAPSHOTs the deploy above
-      # installed: the examples with a dist profile, as build-images.sh lists them. Report mode, like the scans of the
-      # SonarQube analysis: the table goes to the job summary, a HIGH or CRITICAL finding and a scan that could not run
-      # to the warnings, and neither turns the nightly red, which a release requires (release-gate.py).
+      # installed: the examples with a dist profile, as build-images.sh lists them. The table goes to the job summary.
+      # A HIGH or CRITICAL vulnerability with a fix, and not in .trivyignore, turns the nightly red, which stops a
+      # release (release-gate.py). An image that could not be built or scanned is a warning only.
       - name: Build the images of the runtime examples
         if: ${{ !cancelled() && steps.deploy.outcome == 'success' }}
         continue-on-error: true
@@ -174,7 +179,6 @@ jobs:
 
       - name: Scan the images of the runtime examples (Trivy)
         if: ${{ !cancelled() && steps.deploy.outcome == 'success' }}
-        continue-on-error: true
         env:
           EXAMPLES: vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-cassini-rest-example,vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-cyrano-rest-client-example,vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-cervantes-jwt-example,vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-knock-health-example,vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-petstore-example,vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-noether-persistence-example
         run: python3 -I -B .forgejo/scripts/scan-images.py ${EXAMPLES//,/ }

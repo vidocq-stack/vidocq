@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Trivy over the jlink and Docker images of the runtime examples (Vidocq/vidocq#269).
 
-    scan-images.py [--trivy <trivy binary>] [--work <dir>] <example folder>...
+    scan-images.py [--trivy <trivy binary>] [--work <dir>] [--ignorefile <file>] <example folder>...
 
 The nightly builds the examples with their dist profile: vidocq:jlink links the runtime image into target/dist, and
 vidocq:docker writes target/Dockerfile, which copies that image onto a base image (distroless by default). The
@@ -19,10 +19,12 @@ Trivy is the release Vidocq/ci pins in sonar-analysis/security-scans.sh, downloa
 its SHA-256 unless --trivy names a binary. Its vulnerability databases come from its own registries (mirror.gcr.io,
 ghcr.io), never from Maven Central.
 
-Report mode, like the scans of the SonarQube job: the report (Markdown) goes to stdout and, in CI, to the job summary,
-a HIGH or CRITICAL vulnerability and a scan that could not run become warnings, and the exit code is 0. The nightly's
-result is what a release requires (release-gate.py): a finding must not stop a release before the blocking mode is
-decided (#269).
+Trivy leaves out the vulnerabilities without a fixed version (--ignore-unfixed: nothing to upgrade to) and the
+exceptions of the ignore file (--ignorefile, .trivyignore of the working directory by default: one vulnerability per
+line, each under a comment that gives its reason, with an exp: date). The report (Markdown) goes to stdout and, in CI,
+to the job summary. A HIGH or CRITICAL vulnerability left is an error, and the exit code 1: the nightly turns red, and
+a release requires a green nightly (release-gate.py, #269). A scan that could not run is a warning only: the
+download of Trivy or of an image failed, which says nothing about the image.
 """
 import hashlib
 import json
@@ -123,25 +125,32 @@ def findings(answer):
     return Findings(counts, serious)
 
 
-def trivy_command(binary, mode, target, output, cache):
+def trivy_command(binary, mode, target, output, cache, ignorefile=None):
+    """--ignore-unfixed: a vulnerability without a fixed version is left out, since nothing can be upgraded to clear
+    it; the exceptions of the ignore file (.trivyignore) are left out too."""
     command = [str(binary)] + mode + [
-        "--scanners", "vuln", "--format", "json", "--output", str(output), "--cache-dir", str(cache),
-        "--exit-code", "0", "--quiet", "--timeout", "15m", str(target)]
-    return command
+        "--scanners", "vuln", "--ignore-unfixed", "--format", "json", "--output", str(output),
+        "--cache-dir", str(cache), "--exit-code", "0", "--quiet", "--timeout", "15m"]
+    if ignorefile is not None:
+        command += ["--ignorefile", str(ignorefile)]
+    return command + [str(target)]
 
 
-def run_trivy(binary, mode, target, work):
+def run_trivy(binary, mode, target, work, ignorefile=None):
     """findings of one Trivy run, or the exit code of a run that failed."""
     output = pathlib.Path(tempfile.mkstemp(suffix=".json", dir=work)[1])
-    completed = subprocess.run(trivy_command(binary, mode, target, output, work / "cache"), check=False)
+    completed = subprocess.run(trivy_command(binary, mode, target, output, work / "cache", ignorefile), check=False)
     if completed.returncode != 0 or output.stat().st_size == 0:
         return completed.returncode or 1
     return findings(output.read_text(encoding="utf-8"))
 
 
-def scan(examples, binary, work, docker):
+def scan(examples, binary, work, docker, ignorefile=None):
     """Scans the images of the examples; returns the report."""
     rows, serious, not_scanned, bases = [], [], [], {}
+
+    def trivy(mode, target):
+        return run_trivy(binary, mode, target, work, ignorefile)
 
     def record(example, what, result, failure):
         if isinstance(result, int):
@@ -157,9 +166,9 @@ def scan(examples, binary, work, docker):
         if dist.is_dir():
             sboms = sorted(dist.glob("*-cyclonedx.json"))
             if sboms:
-                record(name, "jlink image (its SBOM)", run_trivy(binary, ["sbom"], sboms[0], work), "the jlink image")
+                record(name, "jlink image (its SBOM)", trivy(["sbom"], sboms[0]), "the jlink image")
             else:
-                record(name, "jlink image (rootfs)", run_trivy(binary, ["rootfs"], dist, work), "the jlink image")
+                record(name, "jlink image (rootfs)", trivy(["rootfs"], dist), "the jlink image")
         else:
             not_scanned.append("%s: no jlink image in target/dist" % name)
         dockerfile = target / "Dockerfile"
@@ -170,8 +179,7 @@ def scan(examples, binary, work, docker):
         if docker.available:
             tag = "vidocq-image-scan/%s:nightly" % name
             if docker.build(tag, target):
-                record(name, "Docker image " + tag,
-                       run_trivy(binary, ["image", "--image-src", "docker"], tag, work), "the Docker image")
+                record(name, "Docker image " + tag, trivy(["image", "--image-src", "docker"], tag), "the Docker image")
                 docker.remove(tag)
                 continue
             note = ", docker build failed"
@@ -180,7 +188,7 @@ def scan(examples, binary, work, docker):
             not_scanned.append("%s: no FROM in target/Dockerfile" % name)
             continue
         if base not in bases:
-            bases[base] = run_trivy(binary, ["image", "--image-src", "remote"], base, work)
+            bases[base] = trivy(["image", "--image-src", "remote"], base)
         where = "registry" + (note or ", no Docker daemon")
         record(name, "base image %s (%s)" % (base, where), bases[base], "the base image " + base)
 
@@ -190,8 +198,9 @@ def scan(examples, binary, work, docker):
 
 def markdown(rows, serious, not_scanned):
     lines = ["## Image scan (Trivy %s)" % TRIVY_VERSION, "",
-             "Known vulnerabilities in the jlink and Docker images of the runtime examples. Report mode: nothing "
-             "fails on a finding (Vidocq/vidocq#269).", ""]
+             "Known vulnerabilities with a fixed version in the jlink and Docker images of the runtime examples. A HIGH "
+             "or CRITICAL one fails the scan; an exception is written, with its reason, in `.trivyignore` "
+             "(Vidocq/vidocq#269).", ""]
     if rows:
         lines += ["| Example | Image | Critical | High | Medium | Low |", "|---|---|---|---|---|---|"]
         for example, what, found in rows:
@@ -215,10 +224,11 @@ def markdown(rows, serious, not_scanned):
 
 
 def annotations(report):
-    """The warnings of the workflow log: report mode."""
+    """The lines of the workflow log: an error for the HIGH and CRITICAL findings, a warning for what was not
+    scanned."""
     warnings = []
     if report.serious:
-        warnings.append("::warning::Image scan: %d HIGH or CRITICAL vulnerabilities, see the job summary"
+        warnings.append("::error::Image scan: %d HIGH or CRITICAL vulnerabilities with a fix, see the job summary"
                         % report.serious)
     warnings += ["::warning::Image scan: " + reason for reason in report.not_scanned]
     return warnings
@@ -273,21 +283,20 @@ def docker_here():
 
 def main(argv):
     arguments = list(argv[1:])
-    trivy, work = None, None
-    while arguments and arguments[0] in ("--trivy", "--work"):
+    options = {}
+    while arguments and arguments[0] in ("--trivy", "--work", "--ignorefile") and len(arguments) > 1:
         option, value = arguments.pop(0), arguments.pop(0)
-        if option == "--trivy":
-            trivy = pathlib.Path(value)
-        else:
-            work = pathlib.Path(value)
+        options[option] = pathlib.Path(value)
     if not arguments:
         print(__doc__, file=sys.stderr)
         return 2
-    work = work or pathlib.Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()) / "vidocq-image-scan"
+    temp = pathlib.Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir())
+    work = options.get("--work") or temp / "vidocq-image-scan"
     work.mkdir(parents=True, exist_ok=True)
+    ignorefile = options.get("--ignorefile") or pathlib.Path(".trivyignore")
     try:
-        binary = trivy or trivy_binary(work)
-        report = scan(arguments, binary, work, docker_here())
+        binary = options.get("--trivy") or trivy_binary(work)
+        report = scan(arguments, binary, work, docker_here(), ignorefile if ignorefile.is_file() else None)
     except ScanError as error:
         report = Report("## Image scan\n\nThe scan could not run: %s\n" % error, 0, [str(error)])
     print(report.markdown)
@@ -297,7 +306,7 @@ def main(argv):
             fh.write(report.markdown + "\n")
     for warning in annotations(report):
         print(warning)
-    return 0
+    return 1 if report.serious else 0
 
 
 if __name__ == "__main__":

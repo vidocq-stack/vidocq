@@ -1,0 +1,17 @@
+# The exceptions of the image scan (.forgejo/scripts/scan-images.py, Vidocq/vidocq#269): the nightly fails on a HIGH
+# or CRITICAL vulnerability with a fixed version in the jlink and Docker images of the runtime examples, except those
+# below. One vulnerability per line, under the comment that gives its reason; exp: is the date after which the scan
+# fails on it again. No blanket ignore.
+#
+# Measured on main (f1fe0096d, 2026-12-24): the jlink images' SBOMs have no known vulnerability; the base image has 2
+# HIGH ones with a fix, below (and 1 HIGH without a fix, which --ignore-unfixed leaves out).
+
+# libc6 2.36-9+deb12u14 in gcr.io/distroless/base-debian12:nonroot, the default base image of vidocq:docker: fixed in
+# Debian by 2.36-9+deb12u15, not yet in a distroless image. Nothing to upgrade on our side: the tag follows distroless's
+# rebuilds, which clear it.
+CVE-2026-136270 exp:2027-01-31
+
+# libssl3 3.0.20-1~deb12u2 in gcr.io/distroless/base-debian12:nonroot, the default base image of vidocq:docker: fixed in
+# Debian by 3.0.22-1~deb12u2, not yet in a distroless image. Nothing to upgrade on our side: the tag follows
+# distroless's rebuilds, which clear it.
+CVE-2026-84782 exp:2027-01-31

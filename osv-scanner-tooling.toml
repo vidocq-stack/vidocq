@@ -1,0 +1,126 @@
+# The exceptions of the dependency gate for the build tooling (Vidocq/vidocq#269), in OSV-Scanner's format.
+#
+# The gate (sonar-analysis of Vidocq/ci, osv-gate.py) fails a pull request and the nightly:
+#   - on any known vulnerability in what ships (the CycloneDX SBOM of the published modules, compile and runtime
+#     scopes); its exceptions would go to osv-scanner.toml, next to this file, which does not exist: there is none;
+#   - on a HIGH or CRITICAL vulnerability with a fixed version in the build tooling: test and provided dependencies,
+#     the dependencies of the modules that do not publish (benchmarks, integration tests, examples), the Maven plugins
+#     and their own dependencies. Its exceptions are here, and hide nothing in what ships.
+#
+# One entry per vulnerability, with where it comes from and why it is not upgraded, and a date after which the gate
+# fails again on it: then upgrade, or write down why not and push the date. No blanket ignore.
+#
+# Measured on main (f1fe0096d, 2026-12-24) with #1377: 757 packages in the build tooling, 73 known vulnerabilities, 38
+# of them HIGH or CRITICAL with a fix, all of the 20 below.
+
+# --- Maven plugins: their own dependencies, which run on the build machine over our own sources, never in an
+# --- application. A fix needs a release of the plugin that upgrades them, or an override in each plugin's
+# --- <dependencies>, which the plugin was not tested with.
+
+[[IgnoredVulns]]
+id = "GHSA-6fmv-xxpf-w3cw"
+ignoreUntil = 2027-03-31
+reason = "plexus-utils 3.5.1 to 4.0.2 (CVE-2025-67030, path traversal when extracting an archive): inside most Apache Maven plugins (compiler, resources, jar, clean, install, deploy, shade, assembly, source, dependency, plugin), build-helper, flatten, jandex, spotless and central-publishing, and the Maven API our own Maven plugins compile against (provided: the Maven that runs them brings its own). Build machine only, over our own sources."
+
+[[IgnoredVulns]]
+id = "GHSA-78wr-2p64-hpwj"
+ignoreUntil = 2027-03-31
+reason = "commons-io 2.11.0 and 2.13.0 (CVE-2024-47554, XmlStreamReader denial of service): inside maven-compiler-plugin, maven-resources-plugin, maven-source-plugin, build-helper-maven-plugin and maven-war-plugin, and in the tests of vidocq-runtime-it-noether-mansart-data through Testcontainers (commons-compress). Build machine and test containers only."
+
+[[IgnoredVulns]]
+id = "GHSA-wh3p-fphp-9h2m"
+ignoreUntil = 2027-03-31
+reason = "plexus-archiver 4.7.1 (CVE-2023-37460, arbitrary file write when extracting an archive): inside maven-war-plugin 3.4.0, which packs our own WARs for the Open Liberty integration tests. Build machine only, no outside archive extracted."
+
+[[IgnoredVulns]]
+id = "GHSA-2f88-5hg8-9x2x"
+ignoreUntil = 2027-03-31
+reason = "maven-core 3.0 (CVE-2021-26291, repositories over plain HTTP): a dependency maven-war-plugin and liberty-maven-plugin declare to compile against; at build time the Maven that runs them (3.10.0, .mvn/wrapper) is the one in use."
+
+[[IgnoredVulns]]
+id = "GHSA-vx9q-rhv9-3jvg"
+ignoreUntil = 2027-03-31
+reason = "aircompressor 0.27 (CVE-2025-67721): inside maven-dependency-plugin and maven-plugin-plugin, through plexus-archiver, to unpack archives at build time. Build machine only."
+
+[[IgnoredVulns]]
+id = "GHSA-wxr5-93ph-8wr9"
+ignoreUntil = 2027-03-31
+reason = "commons-beanutils 1.9.4 (CVE-2025-48734): inside maven-dependency-plugin 3.8.1 and maven-site-plugin 3.22.0, which read only our own poms. Build machine only."
+
+[[IgnoredVulns]]
+id = "GHSA-65r4-943x-97jj"
+ignoreUntil = 2027-03-31
+reason = "jsoup 1.18.1 to 1.22.1 (CVE-2026-75140): inside maven-plugin-plugin (our Maven plugins' help mojos) and maven-site-plugin, which parse our own Javadoc and site pages. Build machine only."
+
+[[IgnoredVulns]]
+id = "GHSA-355h-qmc2-wpwf"
+ignoreUntil = 2027-03-31
+reason = "jetty-http 9.4.58 (CVE-2026-2332): inside maven-site-plugin 3.22.0, for site:run, a local preview server the CI never starts."
+
+[[IgnoredVulns]]
+id = "GHSA-2fvj-hgj9-j2gr"
+ignoreUntil = 2027-03-31
+reason = "jetty-security 9.4.58 (CVE-2026-10050): inside maven-site-plugin 3.22.0, for site:run, a local preview server the CI never starts."
+
+[[IgnoredVulns]]
+id = "GHSA-hf6x-8p5f-cgmf"
+ignoreUntil = 2027-03-31
+reason = "httpcore5 5.2.4 (CVE-2026-54399): inside central-publishing-maven-plugin 0.12.0, which talks only to Maven Central's publishing API at release time."
+
+[[IgnoredVulns]]
+id = "GHSA-v3jc-474w-2wm6"
+ignoreUntil = 2027-03-31
+reason = "httpcore5-h2 5.2.4 (CVE-2026-54428): inside central-publishing-maven-plugin 0.12.0, which talks only to Maven Central's publishing API at release time."
+
+# --- Jackson: inside central-publishing-maven-plugin 0.12.0 (2.16.1, reads Maven Central's answers at release time)
+# --- and liberty-maven-plugin 3.12.3 (2.21.4, the Open Liberty integration tests), and in grimm-bench through
+# --- SmallRye OpenAPI 4.0.8 (2.18.2, the baseline of a JMH benchmark that does not publish, fed our own documents).
+
+[[IgnoredVulns]]
+id = "GHSA-7hhh-6rmp-j9qf"
+ignoreUntil = 2027-03-31
+reason = "jackson-core (CVE-2026-89425): inside central-publishing-maven-plugin and liberty-maven-plugin, and in grimm-bench through SmallRye OpenAPI (a benchmark baseline that does not publish). Build machine only, never with outside input."
+
+[[IgnoredVulns]]
+id = "GHSA-r7wm-3cxj-wff9"
+ignoreUntil = 2027-03-31
+reason = "jackson-core (CVE-2026-68494): inside central-publishing-maven-plugin, and in grimm-bench through SmallRye OpenAPI (a benchmark baseline that does not publish). Build machine only, never with outside input."
+
+[[IgnoredVulns]]
+id = "GHSA-p6pp-m3f8-5c89"
+ignoreUntil = 2027-03-31
+reason = "jackson-core (CVE-2026-89407): inside liberty-maven-plugin, and in grimm-bench through SmallRye OpenAPI (a benchmark baseline that does not publish). Build machine only, never with outside input."
+
+[[IgnoredVulns]]
+id = "GHSA-cxp5-3px4-pw24"
+ignoreUntil = 2027-03-31
+reason = "jackson-databind (CVE-2026-91777): inside central-publishing-maven-plugin, and in grimm-bench through SmallRye OpenAPI (a benchmark baseline that does not publish). Build machine only, never with outside input."
+
+[[IgnoredVulns]]
+id = "GHSA-j3rv-43j4-c7qm"
+ignoreUntil = 2027-03-31
+reason = "jackson-databind (CVE-2026-54512): inside central-publishing-maven-plugin, and in grimm-bench through SmallRye OpenAPI (a benchmark baseline that does not publish). Build machine only, never with outside input."
+
+[[IgnoredVulns]]
+id = "GHSA-q4xh-88c3-wmh7"
+ignoreUntil = 2027-03-31
+reason = "jackson-databind (CVE-2026-68497): inside central-publishing-maven-plugin, and in grimm-bench through SmallRye OpenAPI (a benchmark baseline that does not publish). Build machine only, never with outside input."
+
+[[IgnoredVulns]]
+id = "GHSA-rmj7-2vxq-3g9f"
+ignoreUntil = 2027-03-31
+reason = "jackson-databind (CVE-2026-54513): inside central-publishing-maven-plugin, and in grimm-bench through SmallRye OpenAPI (a benchmark baseline that does not publish). Build machine only, never with outside input."
+
+[[IgnoredVulns]]
+id = "GHSA-wv8q-qhhj-9h54"
+ignoreUntil = 2027-03-31
+reason = "jackson-databind (CVE-2026-91776): inside central-publishing-maven-plugin, and in grimm-bench through SmallRye OpenAPI (a benchmark baseline that does not publish). Build machine only, never with outside input."
+
+# --- Guava: the Maven API our Maven plugins compile against (provided: the running Maven brings its own), inside
+# --- maven-plugin-plugin, central-publishing-maven-plugin and quarkus-maven-plugin, and in the Quarkus integration
+# --- tests (knock-it-quarkus, noether-it-quarkus) through the Quarkus test bootstrap.
+
+[[IgnoredVulns]]
+id = "GHSA-xxph-c9ww-hj94"
+ignoreUntil = 2027-03-31
+reason = "guava 32.1.0 to 33.6.0 (CVE-2026-102554): the Maven API our Maven plugins compile against (provided), inside maven-plugin-plugin, central-publishing-maven-plugin and quarkus-maven-plugin, and in the Quarkus integration tests through the Quarkus test bootstrap. Build machine and tests only."

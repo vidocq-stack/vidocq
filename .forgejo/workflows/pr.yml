@@ -273,6 +273,10 @@ jobs:
           # server at each analysis; that download hung for ten minutes on 2026-11-23 and the job was cut (#765).
           analysis-args: -B -ntp -Pquality,errorprone -Dgib.disable=true -Dvidocq.build-info.dirty=^none -P!dist -Dsonar.scanner.skipJreProvisioning=true -pl ${{ steps.sonar-scope.outputs.pl }}
           blocking: 'true'
+          # #269: OSV-Scanner over what the analysed modules ship and over their build tooling (every scope, every Maven
+          # plugin); the job fails on a known vulnerability in what ships, or on a HIGH or CRITICAL one with a fix in
+          # the build tooling. Exceptions: osv-scanner.toml, osv-scanner-tooling.toml (root).
+          dependency-gate: 'true'
           targeted-tests: false
           # INFO until the cleanup of #832, as in the nightly analysis: Error Prone's findings on new code show in
           # SonarQube and in the pull request's issues without failing the gate.

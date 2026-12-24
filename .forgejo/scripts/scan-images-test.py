@@ -209,9 +209,50 @@ class Scan(unittest.TestCase):
         self.assertIn("| b | base image gcr.io/distroless/base-debian12:nonroot", report.markdown)
 
 
+    def test_trivy_leaves_out_the_vulnerabilities_without_a_fix(self):
+        example = self.example("todo")
+        self.answers({str(example / "target" / "dist" / "todo-0.5.0-cyclonedx.json"): trivy_answer(),
+                      "gcr.io/distroless/base-debian12:nonroot": trivy_answer()})
+        scan.scan([example], self.trivy, self.work, scan.Docker(available=False))
+        self.assertTrue(all("--ignore-unfixed" in call for call in self.calls()))
+        self.assertTrue(all("--ignorefile" not in call for call in self.calls()))
+
+    def test_the_exceptions_of_the_ignore_file_apply_to_every_scan(self):
+        example = self.example("todo")
+        ignores = self.root / ".trivyignore"
+        ignores.write_text("# reason\nCVE-1\n")
+        self.answers({str(example / "target" / "dist" / "todo-0.5.0-cyclonedx.json"): trivy_answer(),
+                      "gcr.io/distroless/base-debian12:nonroot": trivy_answer()})
+        scan.scan([example], self.trivy, self.work, scan.Docker(available=False), ignores)
+        self.assertEqual([str(ignores)] * 2, [call[call.index("--ignorefile") + 1] for call in self.calls()])
+
+    def test_main_fails_on_a_high_or_critical_vulnerability_with_a_fix(self):
+        example = self.example("todo")
+        self.answers({str(example / "target" / "dist" / "todo-0.5.0-cyclonedx.json"): trivy_answer(),
+                      "gcr.io/distroless/base-debian12:nonroot":
+                          trivy_answer(("base", [vulnerability("CVE-7", "libssl3", "HIGH", "3.0.22")]))})
+        self.assertEqual(1, self.main(example))
+
+    def test_main_passes_on_lesser_vulnerabilities_and_on_what_could_not_be_scanned(self):
+        example, bare = self.example("todo"), self.example("bare", dockerfile=None, dist=False)
+        self.answers({str(example / "target" / "dist" / "todo-0.5.0-cyclonedx.json"): trivy_answer(),
+                      "gcr.io/distroless/base-debian12:nonroot":
+                          trivy_answer(("base", [vulnerability("CVE-8", "libssl3", "MEDIUM", "3.0.22")]))})
+        self.assertEqual(0, self.main(example, bare))
+
+    def main(self, *examples):
+        without_docker = scan.docker_here
+        scan.docker_here = lambda: scan.Docker(available=False)
+        try:
+            return scan.main(["scan-images.py", "--trivy", str(self.trivy), "--work", str(self.work)]
+                             + [str(example) for example in examples])
+        finally:
+            scan.docker_here = without_docker
+
+
 class Annotations(unittest.TestCase):
-    def test_report_mode_warns_of_serious_findings_and_of_what_was_not_scanned(self):
-        self.assertEqual(["::warning::Image scan: 3 HIGH or CRITICAL vulnerabilities, see the job summary",
+    def test_a_serious_finding_is_an_error_and_what_was_not_scanned_a_warning(self):
+        self.assertEqual(["::error::Image scan: 3 HIGH or CRITICAL vulnerabilities with a fix, see the job summary",
                           "::warning::Image scan: x"],
                          scan.annotations(scan.Report("", serious=3, not_scanned=["x"])))
 
