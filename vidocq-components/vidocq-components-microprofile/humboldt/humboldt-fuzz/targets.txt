@@ -1,0 +1,7 @@
+W3CPropagatorsFuzzTest#traceparent
+W3CPropagatorsFuzzTest#tracestate
+W3CPropagatorsFuzzTest#baggage
+W3CPropagatorsFuzzTest#outgoingBaggage
+HeaderLinesFuzzTest#headerLines
+CollectorTextFuzzTest#loggedText
+CollectorTextFuzzTest#responseBody

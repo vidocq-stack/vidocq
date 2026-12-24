@@ -131,6 +131,7 @@
         <module>humboldt-otel-interop</module>
         <module>humboldt-it-other-containers</module>
         <module>humboldt-architecture-tests</module>
+        <module>humboldt-fuzz</module>
     </modules>
 
     <dependencyManagement>

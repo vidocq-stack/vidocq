@@ -55,6 +55,11 @@ prose, identifiers, or documentation.
 
 - The architecture rules (module dependencies, layers, no reflection outside the documented fallbacks, no platform thread, no `ThreadLocal` except the documented one of `HumboldtContextStorage`) are ArchUnit tests in `humboldt-architecture-tests`, built on the shared `vidocq-archrules` library of `vidocq-parent` (test scope; Vidocq/vidocq#289). A new reflective path is documented in `internals.adoc` and added to the rule's fallback list with its reason, never silently.
 
+## Fuzz testing
+
+`humboldt-fuzz` holds the Jazzer targets of what Humboldt reads from the network (internals page, "Fuzz testing"). A
+change to how a propagation header or a collector's answer is read or written back keeps them green.
+
 ## Build compatible extensions work at build only
 
 A CDI build compatible extension works at build, and only there. `vidocq:generate` runs the extensions of an

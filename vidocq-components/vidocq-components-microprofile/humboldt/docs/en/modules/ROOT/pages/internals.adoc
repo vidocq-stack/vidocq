@@ -169,4 +169,20 @@ carries no Chappe jar; the Vidocq Telemetry extension requires the module, which
 
 There are no self-metrics yet: a full queue (dropped span or log record) and a lost export are reported through `System.Logger` WARNINGs, not through dedicated `humboldt.*` instruments. [.tag-new]#NEW# Each attempt of an export is logged at `DEBUG`; a lost batch is a WARNING the first time, then at most once a minute per signal with the number of failures in between (`FailureLog`), and an INFO says when the collector answers again. `ExportContext` marks the code that exports in the OpenTelemetry context of its thread, and the logs SDK drops a record emitted under that mark; the loggers of what exports on other threads (the exporters of the OpenTelemetry SDK, the JDK HTTP client and TLS) are known by name. So the log records of an export are never exported, and a collector that is down no longer makes the log grow (BUG-20261205-65). Self-observability counters are a candidate for a later milestone.
 
+== Fuzz testing
+
+What Humboldt reads from the network is fuzzed with https://github.com/CodeIntelligenceTesting/jazzer[Jazzer] (`com.code-intelligence:jazzer-junit`, Apache-2.0), a coverage-guided fuzzer. It is a test dependency of the `humboldt-fuzz` module alone, which is never published: Humboldt's runtime dependencies do not change. The module has no `module-info.java`, as Jazzer cannot be on the module path.
+
+The targets cover the incoming `traceparent`, `tracestate` and `baggage` headers, one or several lines each, and what a collector answers. Whatever a header holds, extraction throws nothing, keeps within the limits of the W3C specifications, and what it reads is written back as a valid header that reads the same; baggage an application built is sent as a valid header too. A collector's body is kept within its bounds, and its text goes into one log line of bounded length. The answers of a gRPC collector are decoded by Chappe and are not fuzzed here, and neither are the propagators of other formats (B3, Jaeger).
+
+[source,bash]
+----
+# every build replays the committed seeds
+./mvnw -pl vidocq-components/vidocq-components-microprofile/humboldt/humboldt-fuzz -am verify
+# fuzz every target of every *-fuzz module, one hour in all, findings and corpus kept in the given directory
+JAZZER_FUZZ=1 etc/fuzz/run.sh 3600 /path/to/findings
+----
+
+The nightly job `fuzz-nightly.yml` runs the second command. A finding is fixed like any bug: a failing test and the fix in one pull request, an entry in `BUG.md`.
+
 Next: xref:tck.adoc[TCK].
