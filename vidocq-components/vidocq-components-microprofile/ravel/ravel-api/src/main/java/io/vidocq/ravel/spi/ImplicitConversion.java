@@ -30,6 +30,10 @@ import java.util.function.Function;
  * {@link IllegalArgumentException} or a {@link NullPointerException} of the factory passes through, any other
  * failure becomes an {@link IllegalArgumentException}.
  *
+ * <p>The value may be a secret typed in the wrong key, so no message this class writes quotes it: it names the
+ * target type, and the class of the failure it wraps, which it does not keep as a cause, since the message of a
+ * parsing failure usually quotes its input. The configuration, which knows the key, names it.</p>
+ *
  * @param <T> the target type
  */
 public final class ImplicitConversion<T> implements Converter<T> {
@@ -55,8 +59,9 @@ public final class ImplicitConversion<T> implements Converter<T> {
         return new ImplicitConversion<>("enum " + type.getName(), value -> {
             try {
                 return Enum.valueOf(type, value);
-            } catch (IllegalArgumentException e) {
-                throw new IllegalArgumentException("Cannot convert '" + value + "' to enum " + type.getName(), e);
+            } catch (IllegalArgumentException _) {
+                // Enum.valueOf's message quotes the value
+                throw new IllegalArgumentException("Cannot convert the value to enum " + type.getName());
             }
         });
     }
@@ -74,7 +79,8 @@ public final class ImplicitConversion<T> implements Converter<T> {
         } catch (IllegalArgumentException | NullPointerException e) {
             throw e;
         } catch (RuntimeException e) {
-            throw new IllegalArgumentException("Cannot convert '" + value + "' to " + typeName, e);
+            throw new IllegalArgumentException(
+                    "Cannot convert the value to " + typeName + ": " + e.getClass().getName());
         }
     }
 }

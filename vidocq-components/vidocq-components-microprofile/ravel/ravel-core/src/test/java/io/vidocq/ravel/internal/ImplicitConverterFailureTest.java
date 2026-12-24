@@ -24,7 +24,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -69,8 +68,9 @@ class ImplicitConverterFailureTest {
         // Kept: the very exception the factory threw (its message, no cause, thrown from of(String)).
         assertThrownByTheFactory(IAE, assertThrows(IllegalArgumentException.class, () -> converter.convert(IAE)));
         assertThrownByTheFactory(NPE, assertThrows(NullPointerException.class, () -> converter.convert(NPE)));
-        IllegalArgumentException wrapped = assertThrows(IllegalArgumentException.class, () -> converter.convert(OTHER));
-        assertInstanceOf(IllegalStateException.class, wrapped.getCause());
+        // Wrapped: named, not kept, as its message may quote the value (an IllegalStateException(value) here).
+        assertWrappedWithoutTheValue(ThrowingFactory.class, IllegalStateException.class,
+                assertThrows(IllegalArgumentException.class, () -> converter.convert(OTHER)));
     }
 
     @Test
@@ -87,16 +87,16 @@ class ImplicitConverterFailureTest {
 
         assertThrows(IllegalArgumentException.class, () -> converter.convert(IAE));
         assertThrows(NullPointerException.class, () -> converter.convert(NPE));
-        IllegalArgumentException wrapped = assertThrows(IllegalArgumentException.class, () -> converter.convert(OTHER));
-        assertInstanceOf(IllegalStateException.class, wrapped.getCause());
+        assertWrappedWithoutTheValue(ThrowingConstructor.class, IllegalStateException.class,
+                assertThrows(IllegalArgumentException.class, () -> converter.convert(OTHER)));
     }
 
     @Test
     void abstract_class_constructor_cannot_instantiate() {
         Converter<AbstractWithConstructor> converter = ImplicitConverter.create(AbstractWithConstructor.class);
 
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> converter.convert("z"));
-        assertInstanceOf(InstantiationException.class, e.getCause());
+        assertWrappedWithoutTheValue(AbstractWithConstructor.class, InstantiationException.class,
+                assertThrows(IllegalArgumentException.class, () -> converter.convert("z")));
     }
 
     @Test
@@ -134,6 +134,13 @@ class ImplicitConverterFailureTest {
         public static String valueOf(String value) {
             return "valueOf:" + value;
         }
+    }
+
+    private static void assertWrappedWithoutTheValue(Class<?> type, Class<? extends Throwable> failure,
+            IllegalArgumentException wrapped) {
+        assertEquals("Cannot convert the value to " + type.getName() + ": " + failure.getName(),
+                wrapped.getMessage());
+        assertNull(wrapped.getCause());
     }
 
     private static void assertThrownByTheFactory(String message, RuntimeException thrown) {

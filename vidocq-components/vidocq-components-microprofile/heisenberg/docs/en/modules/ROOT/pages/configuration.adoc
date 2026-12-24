@@ -118,7 +118,7 @@ public class Orders {
 
 [source,text]
 ----
-java.lang.IllegalArgumentException: Cannot convert 'many' to int
+java.lang.IllegalArgumentException: Cannot convert the value of 'com.acme.stock.StockClient/stock/Retry/maxRetries' to java.lang.Integer
 org.eclipse.microprofile.faulttolerance.exceptions.FaultToleranceDefinitionException:
   @Retry delay must be >= 0, got -5: com.acme.stock.StockClient#stock
 ----

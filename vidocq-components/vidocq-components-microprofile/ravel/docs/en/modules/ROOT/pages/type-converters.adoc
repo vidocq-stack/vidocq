@@ -153,7 +153,8 @@ public class ColorConverter implements Converter<Color> {
             return Color.BLUE;
         }
 
-        throw new IllegalArgumentException("Unknown color: " + value);
+        // name what is accepted, never the value: it may be a secret typed in the wrong key
+        throw new IllegalArgumentException("Not a color: write #RRGGBB, red, green or blue");
     }
 }
 ----
@@ -188,6 +189,19 @@ Registered converters compete by priority — the highest priority wins, and on 
 
 When **no** registered converter exists for the requested type, Ravel derives one: arrays are converted component-wise, and other types go through the implicit-converter fallback. If nothing applies, `IllegalArgumentException` is thrown.
 
+[#conversion-failures]
+== When a value does not convert
+
+A value that does not convert may be a secret typed in the wrong key, a password in a port, a token in a duration. So no message of a failed conversion quotes it: `getValue` and `getOptionalValue` throw an `IllegalArgumentException` that names the key and the type, and the converter's own exception is its cause.
+
+[source,text]
+----
+java.lang.IllegalArgumentException: Cannot convert the value of 'db.pool.size' to java.lang.Integer
+Caused by: java.lang.IllegalArgumentException: Cannot convert the value to int
+----
+
+The built-in converters name the type only, and keep no cause: the JDK's parsing exceptions quote their input. The implicit converters (`of`, `valueOf`, `parse`, a `(String)` constructor, an enum) do the same when they wrap a failure, and name its class instead, such as `Cannot convert the value to java.time.Year: java.time.format.DateTimeParseException`. An `IllegalArgumentException` or a `NullPointerException` that the type's factory throws passes through as it is, and so does whatever your own converter throws: write those messages as the examples above do, naming what is accepted, never the value.
+
 == Example: JSON converter
 
 [source,java]
@@ -207,7 +221,9 @@ public class JsonConverter<T> implements Converter<T> {
         try {
             return mapper.readValue(value, targetType);
         } catch (Exception e) {
-            throw new IllegalArgumentException("Invalid JSON for " + targetType.getName(), e);
+            // the parser's message quotes the input: name its class, do not chain it
+            throw new IllegalArgumentException("Invalid JSON for " + targetType.getName() + ": "
+                    + e.getClass().getName());
         }
     }
 }

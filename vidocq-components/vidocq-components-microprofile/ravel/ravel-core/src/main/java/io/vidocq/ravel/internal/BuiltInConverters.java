@@ -48,6 +48,9 @@ import java.util.OptionalLong;
  *
  * <p>All converters throw {@link IllegalArgumentException} if the string cannot be
  * converted — the spec mandates this exception (see §5).</p>
+ *
+ * <p>The value may be a secret typed in the wrong key, so that exception names the target type only, never the
+ * value, and keeps no cause: the JDK's parsing failures quote their input. {@link RavelConfig} adds the key.</p>
  */
 final class BuiltInConverters {
 
@@ -56,6 +59,11 @@ final class BuiltInConverters {
 
     private BuiltInConverters() {
         // utility class
+    }
+
+    /** The failure of a conversion to {@code type}: never the value, which may be a secret. */
+    private static IllegalArgumentException cannotConvert(String type) {
+        return new IllegalArgumentException("Cannot convert the value to " + type);
     }
 
     /**
@@ -153,7 +161,7 @@ final class BuiltInConverters {
                 return null;
             }
             try { return Integer.valueOf(value.trim()); }
-            catch (NumberFormatException e) { throw new IllegalArgumentException("Cannot convert '" + value + "' to int", e); }
+            catch (NumberFormatException _) { throw cannotConvert("int"); }
         }
     }
 
@@ -167,7 +175,7 @@ final class BuiltInConverters {
                 return null;
             }
             try { return Long.valueOf(value.trim()); }
-            catch (NumberFormatException e) { throw new IllegalArgumentException("Cannot convert '" + value + "' to long", e); }
+            catch (NumberFormatException _) { throw cannotConvert("long"); }
         }
     }
 
@@ -181,7 +189,7 @@ final class BuiltInConverters {
                 return null;
             }
             try { return Float.valueOf(value.trim()); }
-            catch (NumberFormatException e) { throw new IllegalArgumentException("Cannot convert '" + value + "' to float", e); }
+            catch (NumberFormatException _) { throw cannotConvert("float"); }
         }
     }
 
@@ -195,7 +203,7 @@ final class BuiltInConverters {
                 return null;
             }
             try { return Double.valueOf(value.trim()); }
-            catch (NumberFormatException e) { throw new IllegalArgumentException("Cannot convert '" + value + "' to double", e); }
+            catch (NumberFormatException _) { throw cannotConvert("double"); }
         }
     }
 
@@ -209,7 +217,7 @@ final class BuiltInConverters {
                 return null;
             }
             try { return Short.valueOf(value.trim()); }
-            catch (NumberFormatException e) { throw new IllegalArgumentException("Cannot convert '" + value + "' to short", e); }
+            catch (NumberFormatException _) { throw cannotConvert("short"); }
         }
     }
 
@@ -223,7 +231,7 @@ final class BuiltInConverters {
                 return null;
             }
             try { return Byte.valueOf(value.trim()); }
-            catch (NumberFormatException e) { throw new IllegalArgumentException("Cannot convert '" + value + "' to byte", e); }
+            catch (NumberFormatException _) { throw cannotConvert("byte"); }
         }
     }
 
@@ -237,7 +245,7 @@ final class BuiltInConverters {
                 return null;
             }
             if (value.length() != 1) {
-                throw new IllegalArgumentException("Cannot convert '" + value + "' to char (length != 1)");
+                throw new IllegalArgumentException("Cannot convert the value to char: it is not one character");
             }
             return value.charAt(0);
         }
@@ -260,8 +268,8 @@ final class BuiltInConverters {
                 ClassLoader cl = Thread.currentThread().getContextClassLoader();
                 if (cl == null) cl = ClassConverter.class.getClassLoader();
                 return Class.forName(value.trim(), true, cl);
-            } catch (ClassNotFoundException e) {
-                throw new IllegalArgumentException("Cannot load class '" + value + "'", e);
+            } catch (ClassNotFoundException _) {
+                throw new IllegalArgumentException("Cannot convert the value to a class: no class has that name");
             }
         }
     }
@@ -280,7 +288,7 @@ final class BuiltInConverters {
                 return OptionalInt.empty();
             }
             try { return OptionalInt.of(Integer.parseInt(value.trim())); }
-            catch (NumberFormatException e) { throw new IllegalArgumentException("Cannot convert '" + value + "' to OptionalInt", e); }
+            catch (NumberFormatException _) { throw cannotConvert("OptionalInt"); }
         }
     }
 
@@ -294,7 +302,7 @@ final class BuiltInConverters {
                 return OptionalLong.empty();
             }
             try { return OptionalLong.of(Long.parseLong(value.trim())); }
-            catch (NumberFormatException e) { throw new IllegalArgumentException("Cannot convert '" + value + "' to OptionalLong", e); }
+            catch (NumberFormatException _) { throw cannotConvert("OptionalLong"); }
         }
     }
 
@@ -308,7 +316,7 @@ final class BuiltInConverters {
                 return OptionalDouble.empty();
             }
             try { return OptionalDouble.of(Double.parseDouble(value.trim())); }
-            catch (NumberFormatException e) { throw new IllegalArgumentException("Cannot convert '" + value + "' to OptionalDouble", e); }
+            catch (NumberFormatException _) { throw cannotConvert("OptionalDouble"); }
         }
     }
 
@@ -326,7 +334,7 @@ final class BuiltInConverters {
                 return null;
             }
             try { return new URI(value); }
-            catch (java.net.URISyntaxException e) { throw new IllegalArgumentException("Cannot convert '" + value + "' to URI", e); }
+            catch (java.net.URISyntaxException _) { throw cannotConvert("URI"); }
         }
     }
 
@@ -340,8 +348,8 @@ final class BuiltInConverters {
                 return null;
             }
             try { return URI.create(value).toURL(); }
-            catch (java.net.MalformedURLException | IllegalArgumentException e) {
-                throw new IllegalArgumentException("Cannot convert '" + value + "' to URL", e);
+            catch (java.net.MalformedURLException | IllegalArgumentException _) {
+                throw cannotConvert("URL");
             }
         }
     }
@@ -356,7 +364,7 @@ final class BuiltInConverters {
                 return null;
             }
             try { return InetAddress.getByName(value.trim()); }
-            catch (UnknownHostException e) { throw new IllegalArgumentException("Cannot resolve '" + value + "' to InetAddress", e); }
+            catch (UnknownHostException _) { throw cannotConvert("InetAddress"); }
         }
     }
 
@@ -374,7 +382,7 @@ final class BuiltInConverters {
                 return null;
             }
             try { return Duration.parse(value); }
-            catch (java.time.format.DateTimeParseException e) { throw new IllegalArgumentException("Cannot convert '" + value + "' to Duration", e); }
+            catch (java.time.format.DateTimeParseException _) { throw cannotConvert("Duration"); }
         }
     }
 
@@ -388,7 +396,7 @@ final class BuiltInConverters {
                 return null;
             }
             try { return Period.parse(value); }
-            catch (java.time.format.DateTimeParseException e) { throw new IllegalArgumentException("Cannot convert '" + value + "' to Period", e); }
+            catch (java.time.format.DateTimeParseException _) { throw cannotConvert("Period"); }
         }
     }
 
@@ -402,7 +410,7 @@ final class BuiltInConverters {
                 return null;
             }
             try { return LocalDate.parse(value); }
-            catch (java.time.format.DateTimeParseException e) { throw new IllegalArgumentException("Cannot convert '" + value + "' to LocalDate", e); }
+            catch (java.time.format.DateTimeParseException _) { throw cannotConvert("LocalDate"); }
         }
     }
 
@@ -416,7 +424,7 @@ final class BuiltInConverters {
                 return null;
             }
             try { return LocalTime.parse(value); }
-            catch (java.time.format.DateTimeParseException e) { throw new IllegalArgumentException("Cannot convert '" + value + "' to LocalTime", e); }
+            catch (java.time.format.DateTimeParseException _) { throw cannotConvert("LocalTime"); }
         }
     }
 
@@ -430,7 +438,7 @@ final class BuiltInConverters {
                 return null;
             }
             try { return LocalDateTime.parse(value); }
-            catch (java.time.format.DateTimeParseException e) { throw new IllegalArgumentException("Cannot convert '" + value + "' to LocalDateTime", e); }
+            catch (java.time.format.DateTimeParseException _) { throw cannotConvert("LocalDateTime"); }
         }
     }
 
@@ -444,7 +452,7 @@ final class BuiltInConverters {
                 return null;
             }
             try { return OffsetTime.parse(value); }
-            catch (java.time.format.DateTimeParseException e) { throw new IllegalArgumentException("Cannot convert '" + value + "' to OffsetTime", e); }
+            catch (java.time.format.DateTimeParseException _) { throw cannotConvert("OffsetTime"); }
         }
     }
 
@@ -458,7 +466,7 @@ final class BuiltInConverters {
                 return null;
             }
             try { return OffsetDateTime.parse(value); }
-            catch (java.time.format.DateTimeParseException e) { throw new IllegalArgumentException("Cannot convert '" + value + "' to OffsetDateTime", e); }
+            catch (java.time.format.DateTimeParseException _) { throw cannotConvert("OffsetDateTime"); }
         }
     }
 
@@ -472,7 +480,7 @@ final class BuiltInConverters {
                 return null;
             }
             try { return ZonedDateTime.parse(value); }
-            catch (java.time.format.DateTimeParseException e) { throw new IllegalArgumentException("Cannot convert '" + value + "' to ZonedDateTime", e); }
+            catch (java.time.format.DateTimeParseException _) { throw cannotConvert("ZonedDateTime"); }
         }
     }
 
@@ -486,7 +494,7 @@ final class BuiltInConverters {
                 return null;
             }
             try { return Instant.parse(value); }
-            catch (java.time.format.DateTimeParseException e) { throw new IllegalArgumentException("Cannot convert '" + value + "' to Instant", e); }
+            catch (java.time.format.DateTimeParseException _) { throw cannotConvert("Instant"); }
         }
     }
 }

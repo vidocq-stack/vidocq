@@ -282,7 +282,7 @@ A bean that injects `@ConfigProperty(name = "orders.max") int max`, without a de
 ----
 DeploymentException: Invalid MicroProfile Config deployment (2 problems):
  - Missing required config property 'orders.currency' for type java.lang.String [at com.acme.Limits#currency]
- - Invalid @ConfigProperty for key 'orders.max': Cannot convert 'many' to int [at com.acme.Limits#max]
+ - Invalid @ConfigProperty for key 'orders.max': Cannot convert the value of 'orders.max' to int [at com.acme.Limits#max]
 ----
 
 Give a `defaultValue`, or inject an `Optional`, when the key may be absent. The whole rule: xref:cdi-integration.adoc#validation-at-deployment-time[Validation at deployment time]. The types you can inject, and how to add yours: xref:type-converters.adoc[Type Converters].

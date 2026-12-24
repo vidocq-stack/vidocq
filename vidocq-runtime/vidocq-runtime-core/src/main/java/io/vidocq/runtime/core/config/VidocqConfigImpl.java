@@ -80,6 +80,8 @@ public final class VidocqConfigImpl implements VidocqConfig {
     private static final String PROFILED_SOURCE = "ProfiledConfigSource[";
     /** The key an expression names: <code>${key}</code>, <code>${key:default}</code>. */
     private static final Pattern EXPRESSION_KEY = Pattern.compile("\\$\\{([^${}:]+)");
+    /** How deep {@link #invalid} looks for the failure of a converter in a chain of causes. */
+    private static final int MAX_CAUSE_DEPTH = 8;
 
     private final Config config;
     /** The {@code vidocq.*} keys asked for so far; {@code null} once {@link #endRecordOfLookups()} took them. */
@@ -335,16 +337,23 @@ public final class VidocqConfigImpl implements VidocqConfig {
 
     /**
      * A converter knows the value alone, and says "For input string" of it (BUG-20261205-14): the failure names the
-     * key, the type, the kind of the converter's failure and what a value of the type looks like. Neither the value
-     * nor the converter's exception, whose message quotes it, go with it: the value may be a password or a private
-     * key (BUG-20261216-09).
+     * key, the type, the kind of the converter's failure when it is more than an {@link IllegalArgumentException},
+     * and what a value of the type looks like. Neither the value nor the converter's exception, whose message may
+     * quote it, go with it: the value may be a password or a private key (BUG-20261216-09). Ravel's own converters
+     * throw a plain {@link IllegalArgumentException} that keeps no cause (BUG-20261224-55).
      */
     private static IllegalArgumentException invalid(String key, String expected, Class<?> type,
                                                     RuntimeException cause) {
-        // MicroProfile Config wraps the failure of a converter: the kind is the one of what it wraps
-        Throwable kind = cause.getCause() != null ? cause.getCause() : cause;
-        return new IllegalArgumentException(key + " is not a valid " + expected + " ("
-                + kind.getClass().getSimpleName() + "): expected " + expected(type));
+        // MicroProfile Config wraps the failure of a converter: the kind is the one of what it wraps, the deepest
+        // getCause() is null for a cause that is itself; the bound stops a longer loop
+        Throwable kind = cause;
+        for (int depth = 0; depth < MAX_CAUSE_DEPTH && kind.getCause() != null; depth++) {
+            kind = kind.getCause();
+        }
+        String named = kind.getClass() == IllegalArgumentException.class
+                ? "" : " (" + kind.getClass().getSimpleName() + ")";
+        return new IllegalArgumentException(key + " is not a valid " + expected + named + ": expected "
+                + expected(type));
     }
 
     /** What a value of {@code type} looks like: a fixed text per type, which never quotes the value. */

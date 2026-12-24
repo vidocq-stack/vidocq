@@ -139,8 +139,8 @@ class VidocqConfigImplTest {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> cfg.getValue("vidocq.http.port", Integer.class, 8080));
 
-        assertEquals("vidocq.http.port is not a valid Integer (NumberFormatException): expected an integer within"
-                + " the range of Integer", e.getMessage());
+        assertEquals("vidocq.http.port is not a valid Integer: expected an integer within the range of Integer",
+                e.getMessage());
         assertNull(e.getCause());
     }
 
@@ -151,8 +151,8 @@ class VidocqConfigImplTest {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> cfg.getValues("ports", Integer.class));
 
-        assertEquals("ports is not a valid list of Integer (NumberFormatException): expected an integer within the"
-                + " range of Integer", e.getMessage());
+        assertEquals("ports is not a valid list of Integer: expected an integer within the range of Integer",
+                e.getMessage());
         assertNull(e.getCause());
     }
 
@@ -163,8 +163,8 @@ class VidocqConfigImplTest {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> cfg.getValue("timeout", Duration.class));
 
-        assertEquals("timeout is not a valid Duration (DateTimeParseException): expected an ISO-8601 duration such"
-                + " as PT30S", e.getMessage());
+        assertEquals("timeout is not a valid Duration: expected an ISO-8601 duration such as PT30S",
+                e.getMessage());
         assertNull(e.getCause());
     }
 
@@ -292,9 +292,8 @@ class VidocqConfigImplTest {
 
         keys.forEach((type, key) -> {
             IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> cfg.getValue(key, type));
-            assertTrue(e.getMessage().startsWith(key + " is not a valid " + type.getSimpleName() + " ("),
-                    e.getMessage());
-            assertTrue(e.getMessage().contains("): expected "), e.getMessage());
+            assertTrue(e.getMessage().startsWith(key + " is not a valid " + type.getSimpleName()), e.getMessage());
+            assertTrue(e.getMessage().contains(": expected "), e.getMessage());
             assertFalse(e.getMessage().contains("s3cr3t"), e.getMessage());
             assertNull(e.getCause());
         });
@@ -306,8 +305,7 @@ class VidocqConfigImplTest {
         VidocqConfig cfg = new VidocqConfigImpl(List.of(s));
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> cfg.getValue("k", Runnable.class));
-        assertEquals("k is not a valid Runnable (IllegalArgumentException): expected a value of type Runnable",
-                e.getMessage());
+        assertEquals("k is not a valid Runnable: expected a value of type Runnable", e.getMessage());
     }
 
     @Test

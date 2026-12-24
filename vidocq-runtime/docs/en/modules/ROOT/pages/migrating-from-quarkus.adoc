@@ -86,7 +86,7 @@ belong and listed here so you can look for them in your code first.
 | <<security>>
 
 | *A `Duration` written `5s`, `2m` or `150ms`* does not convert: the application does not start
-  (`Cannot convert '5s' to Duration`). Only the ISO-8601 form (`PT5S`) does.
+  (`Cannot convert the value of 'greeting.timeout' to java.time.Duration`). Only the ISO-8601 form (`PT5S`) does.
 | A `Converter<Duration>` of your own (in the sample), or ISO-8601 values.
 | <<config>>
 
@@ -1053,8 +1053,8 @@ configuration reference).
 * *YAML is not read.* `quarkus-config-yaml` has no counterpart (Vidocq/vidocq#1283, to decide): convert `application.yaml`
   to properties.
 * *`Duration` accepts ISO-8601 only.* SmallRye accepts the short forms (`5s`, `2m`); Ravel's standard converter does
-  not: a `greeting.timeout=5s` stops the start with `Invalid @ConfigProperty for key 'greeting.timeout': Cannot convert '5s'
-  to Duration`. A converter of your own, registered like the sample's in
+  not: a `greeting.timeout=5s` stops the start with `Invalid @ConfigProperty for key 'greeting.timeout': Cannot convert
+  the value of 'greeting.timeout' to java.time.Duration`. A converter of your own, registered like the sample's in
   `META-INF/services/org.eclipse.microprofile.config.spi.Converter`, takes them (`ShortDurations` in the sample):
 
 [source,java]

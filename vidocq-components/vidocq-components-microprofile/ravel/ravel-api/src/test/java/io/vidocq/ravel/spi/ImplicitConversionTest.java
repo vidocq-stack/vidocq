@@ -54,10 +54,13 @@ class ImplicitConversionTest {
     }
 
     @Test
-    void anyOtherFailureBecomesAnIllegalArgument() {
-        var failing = ImplicitConversion.of(String.class, v -> { throw new IllegalStateException("boom"); });
-        var thrown = assertThrows(IllegalArgumentException.class, () -> failing.convert("x"));
-        assertEquals(IllegalStateException.class, thrown.getCause().getClass());
+    void anyOtherFailureBecomesAnIllegalArgumentThatNamesTheTypeAndNotTheValue() {
+        // the failure of a factory often quotes the text it could not read: it is named, not kept
+        var failing = ImplicitConversion.of(String.class, v -> { throw new IllegalStateException("bad " + v); });
+        var thrown = assertThrows(IllegalArgumentException.class, () -> failing.convert("s3cr3t"));
+        assertEquals("Cannot convert the value to java.lang.String: java.lang.IllegalStateException",
+                thrown.getMessage());
+        assertNull(thrown.getCause());
     }
 
     @Test
@@ -66,5 +69,13 @@ class ImplicitConversionTest {
         assertEquals(Level.HIGH, converter.convert("HIGH"));
         assertNull(converter.convert(""));
         assertThrows(IllegalArgumentException.class, () -> converter.convert("MEDIUM"));
+    }
+
+    @Test
+    void anUnknownEnumConstantNamesTheTypeAndNotTheValue() {
+        var converter = ImplicitConversion.ofEnum(Level.class);
+        var thrown = assertThrows(IllegalArgumentException.class, () -> converter.convert("s3cr3t"));
+        assertEquals("Cannot convert the value to enum " + Level.class.getName(), thrown.getMessage());
+        assertNull(thrown.getCause(), "Enum.valueOf's message quotes the value");
     }
 }

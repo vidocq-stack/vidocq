@@ -176,7 +176,7 @@ public class Secrets {
 ----
 jakarta.enterprise.inject.spi.DeploymentException: Invalid MicroProfile Config deployment (2 problems):
  - Missing required config property 'app.secret.key' for type java.lang.String [at com.acme.Secrets#secretKey]
- - Invalid @ConfigProperty for key 'app.secret.rounds': Cannot convert 'many' to int [at com.acme.Secrets#rounds]
+ - Invalid @ConfigProperty for key 'app.secret.rounds': Cannot convert the value of 'app.secret.rounds' to int [at com.acme.Secrets#rounds]
 ----
 
 Use `defaultValue` or `Optional<T>` to make injection optional. `Provider<T>`, `Supplier<T>`, `ConfigValue`,

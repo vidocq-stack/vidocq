@@ -55,6 +55,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -123,8 +124,10 @@ class BuildTimeStartCheckTest {
 
         String messages = messagesOf(failure);
         assertTrue(messages.contains("3 problems"), messages);
-        assertTrue(messages.contains("Invalid @ConfigProperty for key '" + PREFIX + "odd': Cannot convert '" + odd
-                + "'"), messages);
+        // the default reaches the converter: its failure names the type, never the value (BUG-20261224-55)
+        assertTrue(messages.contains("Invalid @ConfigProperty for key '" + PREFIX + "odd': Cannot convert the value "
+                + "to int"), messages);
+        assertFalse(messages.contains("#e\\f"), messages);
         assertTrue(messages.contains("Empty defaultValue is invalid for required config property '" + PREFIX
                 + "empty' [at " + OWNER + "#empty]"), messages);
         assertTrue(messages.contains("Missing required config property '" + PREFIX + "none'"), messages);

@@ -295,7 +295,7 @@ public class ColorConverter implements Converter<Color> {
             return Color.decode(value);
         }
         // ... other parsing logic
-        throw new IllegalArgumentException("Invalid color: " + value);
+        throw new IllegalArgumentException("Not a color"); // never the value: it may be a secret
     }
 }
 ----
@@ -387,7 +387,7 @@ What they do, with examples: xref:configuration.adoc#mp-keys[The keys Ravel obey
 == Exceptions
 
 * `NoSuchElementException` — property not found in `getValue()` (required)
-* `IllegalArgumentException` — type conversion failed, or expression cycle detected
+* `IllegalArgumentException` — type conversion failed (the message names the key and the type, never the value: xref:type-converters.adoc#conversion-failures[When a value does not convert]), or expression cycle detected
 * `DeploymentException` — CDI injection failed (missing required key)
 
 == Architecture rules

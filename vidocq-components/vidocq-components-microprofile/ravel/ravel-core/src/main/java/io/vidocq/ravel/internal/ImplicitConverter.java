@@ -42,6 +42,12 @@ import java.lang.reflect.Modifier;
  *
  * <p>Everything is <b>strictly public</b>; no {@code setAccessible(true)} —
  * consistent with the project's architecture constraints.</p>
+ *
+ * <p>The value may be a secret typed in the wrong key, so no message of these converters quotes it: an
+ * {@link IllegalArgumentException} or a {@link NullPointerException} of the factory passes through as it is, and
+ * any other failure becomes an {@link IllegalArgumentException} that names the target type and the class of the
+ * failure, which it does not keep as a cause, since the message of a parsing failure usually quotes its input.
+ * {@link RavelConfig} adds the key.</p>
  */
 final class ImplicitConverter {
 
@@ -105,6 +111,15 @@ final class ImplicitConverter {
         return new EnumConverter(type);
     }
 
+    /**
+     * The failure of a conversion to {@code type}: the type and the class of {@code cause}, never the value, nor
+     * {@code cause} itself, whose message may quote it.
+     */
+    private static IllegalArgumentException failure(Class<?> type, Throwable cause) {
+        return new IllegalArgumentException("Cannot convert the value to " + type.getName() + ": "
+                + cause.getClass().getName());
+    }
+
     // ---- backing converters ----
 
     private static final class MethodConverter<T> implements Converter<T> {
@@ -125,14 +140,12 @@ final class ImplicitConverter {
             try {
                 return (T) method.invoke(null, value);
             } catch (IllegalAccessException e) {
-                throw new IllegalArgumentException(
-                        "Cannot invoke " + method + " on '" + value + "'", e);
+                throw failure(type, e);
             } catch (InvocationTargetException e) {
                 Throwable cause = e.getCause();
                 if (cause instanceof IllegalArgumentException iae) throw iae;
                 if (cause instanceof NullPointerException npe) throw npe;
-                throw new IllegalArgumentException(
-                        "Cannot convert '" + value + "' to " + type.getName(), cause);
+                throw failure(type, cause);
             }
         }
     }
@@ -155,8 +168,7 @@ final class ImplicitConverter {
                 Throwable cause = e instanceof InvocationTargetException ite ? ite.getCause() : e;
                 if (cause instanceof IllegalArgumentException iae) throw iae;
                 if (cause instanceof NullPointerException npe) throw npe;
-                throw new IllegalArgumentException(
-                        "Cannot convert '" + value + "' to " + ctor.getDeclaringClass().getName(), cause);
+                throw failure(ctor.getDeclaringClass(), cause);
             }
         }
     }
@@ -175,9 +187,9 @@ final class ImplicitConverter {
             if (value.isEmpty()) return null;
             try {
                 return Enum.valueOf(type, value);
-            } catch (IllegalArgumentException e) {
-                throw new IllegalArgumentException(
-                        "Cannot convert '" + value + "' to enum " + type.getName(), e);
+            } catch (IllegalArgumentException _) {
+                // Enum.valueOf's message quotes the value
+                throw new IllegalArgumentException("Cannot convert the value to enum " + type.getName());
             }
         }
     }

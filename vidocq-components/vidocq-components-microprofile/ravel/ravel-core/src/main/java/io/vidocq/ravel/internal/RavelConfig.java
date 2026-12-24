@@ -120,8 +120,7 @@ public final class RavelConfig implements Config, java.io.Serializable {
         if (raw == null || raw.isEmpty()) {
             throw new NoSuchElementException("Property '" + propertyName + "' not found");
         }
-        Converter<T> converter = findConverter(propertyType);
-        T value = converter.convert(raw);
+        T value = convert(propertyName, propertyType, raw);
         if (value == null) {
             // §5.3: a Converter returning null means conversion failed; treat as missing.
             throw new NoSuchElementException(
@@ -167,8 +166,7 @@ public final class RavelConfig implements Config, java.io.Serializable {
             // §2.1.4 — empty string is considered as null.
             return Optional.empty();
         }
-        Converter<T> converter = findConverter(propertyType);
-        return Optional.ofNullable(converter.convert(raw));
+        return Optional.ofNullable(convert(propertyName, propertyType, raw));
     }
 
     @Override
@@ -215,6 +213,21 @@ public final class RavelConfig implements Config, java.io.Serializable {
     }
 
     // ---------- internals ----------
+
+    /**
+     * {@code raw} converted to {@code type}. A failure names the key and the type, never the value, which may be a
+     * secret typed in the wrong key: the converter's {@link IllegalArgumentException} becomes the cause, and the
+     * built-in and implicit converters write none that quotes the value. Any other exception passes through.
+     */
+    private <T> T convert(String propertyName, Class<T> type, String raw) {
+        Converter<T> converter = findConverter(type);
+        try {
+            return converter.convert(raw);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(
+                    "Cannot convert the value of '" + propertyName + "' to " + type.getTypeName(), e);
+        }
+    }
 
     private String lookupRaw(String propertyName) {
         RawLookup raw = lookupRawWithSource(propertyName);
