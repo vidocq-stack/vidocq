@@ -51,6 +51,8 @@ public final class FormAuthenticationMechanism implements HttpAuthenticationMech
     /** The session attribute that holds the page a login must go back to. */
     static final String REQUESTED = "io.vidocq.kerckhoffs.form.requested";
     private static final String ACTION = "/j_security_check";
+    /** The mechanism as the security audit log names it, its {@code getAuthType()}. */
+    private static final String AUTH_TYPE = "FORM";
 
     /** The caller a login remembered; what the session holds, so it is serializable. */
     private record Remembered(String caller, Set<String> groups) implements Serializable {
@@ -129,16 +131,32 @@ public final class FormAuthenticationMechanism implements HttpAuthenticationMech
     private AuthenticationStatus login(HttpServletRequest request, HttpMessageContext context) {
         String user = request.getParameter("j_username");
         String password = request.getParameter("j_password");
-        if (user == null || user.isEmpty() || password == null) return failed(request, context);
+        if (user == null || user.isEmpty() || password == null) {
+            SecurityAudit.loginFailed(request, AUTH_TYPE, user, SecurityAudit.MISSING_CREDENTIALS);
+            return failed(request, context);
+        }
         var credential = new UsernamePasswordCredential(user, new Password(password.toCharArray()));
         try {
             CredentialValidationResult result = handler.get().validate(credential);
-            if (result.getStatus() != CredentialValidationResult.Status.VALID) return failed(request, context);
+            if (!audited(request, result, user)) return failed(request, context);
             String back = remember(request, result);
             return context.redirect(back == null ? request.getContextPath() + "/" : back);
         } finally {
             credential.clear();
         }
+    }
+
+    /**
+     * Writes the login {@code result} answered for {@code user} (the name the client gave) on the security audit log,
+     * and whether it is valid.
+     */
+    private static boolean audited(HttpServletRequest request, CredentialValidationResult result, String user) {
+        if (result.getStatus() != CredentialValidationResult.Status.VALID) {
+            SecurityAudit.loginFailed(request, AUTH_TYPE, user, SecurityAudit.INVALID_CREDENTIALS);
+            return false;
+        }
+        SecurityAudit.loginSucceeded(request, AUTH_TYPE, result.getCallerPrincipal().getName());
+        return true;
     }
 
     /** The login of a custom form: the credential the application handed to {@code SecurityContext.authenticate}. */
@@ -147,7 +165,8 @@ public final class FormAuthenticationMechanism implements HttpAuthenticationMech
         try {
             CredentialValidationResult result = handler.get().validate(credential);
             // Fail closed: a credential no store validated is no login either.
-            if (result.getStatus() != CredentialValidationResult.Status.VALID) return AuthenticationStatus.SEND_FAILURE;
+            String user = credential instanceof UsernamePasswordCredential named ? named.getCaller() : null;
+            if (!audited(request, result, user)) return AuthenticationStatus.SEND_FAILURE;
             String back = remember(request, result);
             return back == null ? context.notifyContainerAboutLogin(result) : context.redirect(back);
         } finally {

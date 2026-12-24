@@ -114,6 +114,7 @@ final class Fakes {
                     case "getRequestDispatcher" -> dispatcher((String) args[0], forwarded, exchange);
                     case "getMethod" -> exchange.method;
                     case "getRequestURI" -> exchange.uri;
+                    case "getRemoteAddr" -> "192.0.2.1";
                     case "getQueryString" -> exchange.query;
                     case "getParameter" -> exchange.parameters.get((String) args[0]);
                     case "getCookies" -> exchange.cookies.isEmpty() ? null

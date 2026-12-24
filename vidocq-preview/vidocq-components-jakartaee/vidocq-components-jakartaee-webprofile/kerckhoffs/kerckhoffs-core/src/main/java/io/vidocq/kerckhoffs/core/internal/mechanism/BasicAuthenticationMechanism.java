@@ -43,6 +43,8 @@ import java.util.function.Supplier;
 public final class BasicAuthenticationMechanism implements HttpAuthenticationMechanism {
 
     private static final String SCHEME = "basic";
+    /** The mechanism as the security audit log names it, its {@code getAuthType()}. */
+    private static final String AUTH_TYPE = "BASIC";
 
     private final String challenge;
     private final Supplier<IdentityStoreHandler> handler;
@@ -63,8 +65,10 @@ public final class BasicAuthenticationMechanism implements HttpAuthenticationMec
         try {
             CredentialValidationResult result = handler.get().validate(credential);
             if (result.getStatus() != CredentialValidationResult.Status.VALID) {
+                SecurityAudit.loginFailed(request, AUTH_TYPE, parsed.user(), SecurityAudit.INVALID_CREDENTIALS);
                 return challenge(response, context);
             }
+            SecurityAudit.loginSucceeded(request, AUTH_TYPE, result.getCallerPrincipal().getName());
             return context.notifyContainerAboutLogin(result);
         } finally {
             credential.clear();

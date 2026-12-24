@@ -45,6 +45,11 @@ application. Each one in service logs one `WARNING` at start on the logger
 `io.vidocq.kerckhoffs.identitystore`, naming the class that declares it. It is meant for
 development and tests; use another identity store in production.
 
+[#security-audit-log]
+=== Security audit log [.tag-new]#NEW#
+
+The built-in BASIC and FORM mechanisms (custom FORM included) write each login they check on the `System.Logger` `io.vidocq.security.audit`: `INFO` for a success, `WARNING` for a failure (`invalid-credentials`, or `missing-credentials` for a form without a user name or password), with the user name and never the password. They answer in place of the container's mechanism, so the container never sees the credential; under Foy, the logouts and the requests a constraint refuses are Foy's lines. A mechanism of the application writes its own logins. Events, fields and routing to a file: xref:{page-component-version}@vidocq::security-audit-log.adoc[Security audit log].
+
 [#settings]
 === Settings
 
