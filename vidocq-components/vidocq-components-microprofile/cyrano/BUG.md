@@ -974,3 +974,12 @@ listed when it does not read it; not listed for a package-private interface) and
 - **Repro**: `CyranoInvocationHandlerResponseTest.a_location_header_that_is_no_uri_does_not_fail_the_call` and `a_response_filter_reads_no_location_from_a_header_that_is_no_uri` (cyrano-core).
 - **Cause**: the response the exception mappers receive is built for every answer, and `CyranoLightResponse.of` parsed the header there with `URI.create`; `CyranoClientResponseContext.getLocation` did the same.
 - **Status**: FIXED — `getLocation()` answers `null` for such a value, which stays readable with `getHeaderString("Location")`.
+
+
+## BUG-20261224-80 — `getStatusInfo()` answered `null` for a status Jakarta REST does not name
+
+- **Date**: 2026-12-24
+- **Symptom**: a server that answers a status outside `Response.Status` (`299`, `520` of a CDN) gave a `Response` and a `ClientResponseContext` whose `getStatusInfo()` was `null`: a filter or an exception mapper that read its family threw a `NullPointerException`, and so did `new WebApplicationException(response)`.
+- **Repro**: `CyranoInvocationHandlerResponseTest.a_status_jakarta_rest_does_not_name_has_a_status_info` (cyrano-core).
+- **Cause**: both used `Response.Status.fromStatusCode`, which answers `null` for a code it does not name.
+- **Status**: FIXED — such a code has a `StatusType` of its own: its number, its family, and `Unknown` as reason phrase.

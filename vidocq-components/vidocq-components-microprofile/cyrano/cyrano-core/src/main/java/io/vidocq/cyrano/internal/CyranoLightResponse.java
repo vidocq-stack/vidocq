@@ -108,6 +108,18 @@ public final class CyranoLightResponse extends Response {
         }
     }
 
+    /** The status info of a code, for one Jakarta REST does not name too: a server may answer any. */
+    static StatusType statusInfoOf(int code) {
+        Status named = Status.fromStatusCode(code);
+        return named != null ? named : new UnnamedStatus(code);
+    }
+
+    private record UnnamedStatus(int code) implements StatusType {
+        @Override public int getStatusCode() { return code; }
+        @Override public Status.Family getFamily() { return Status.Family.familyOf(code); }
+        @Override public String getReasonPhrase() { return "Unknown"; }
+    }
+
     static CyranoLightResponse of(HttpResponse<String> resp) {
         URI loc = locationOf(resp.headers().firstValue("Location").orElse(null));
         MultivaluedMap<String, Object> h = new MultivaluedHashMap<>();
@@ -149,7 +161,7 @@ public final class CyranoLightResponse extends Response {
     }
 
     @Override public int getStatus() { return status; }
-    @Override public StatusType getStatusInfo() { return Status.fromStatusCode(status); }
+    @Override public StatusType getStatusInfo() { return statusInfoOf(status); }
     @Override public Object getEntity() { return body; }
 
     @Override

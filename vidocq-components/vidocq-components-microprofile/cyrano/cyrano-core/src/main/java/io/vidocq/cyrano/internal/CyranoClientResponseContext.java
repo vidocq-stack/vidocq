@@ -88,7 +88,7 @@ final class CyranoClientResponseContext implements ClientResponseContext {
 
     private CyranoClientResponseContext(int status, MultivaluedMap<String, String> headers, InputStream stream) {
         this.status = status;
-        this.statusInfo = Response.Status.fromStatusCode(status);
+        this.statusInfo = CyranoLightResponse.statusInfoOf(status);
         this.headers = headers;
         this.entityStream = stream;
     }
@@ -96,7 +96,7 @@ final class CyranoClientResponseContext implements ClientResponseContext {
     @Override public int getStatus() { return status; }
     @Override public void setStatus(int code) {
         this.status = code;
-        this.statusInfo = Response.Status.fromStatusCode(code);
+        this.statusInfo = CyranoLightResponse.statusInfoOf(code);
     }
     @Override public Response.StatusType getStatusInfo() { return statusInfo; }
     @Override public void setStatusInfo(Response.StatusType statusInfo) {
