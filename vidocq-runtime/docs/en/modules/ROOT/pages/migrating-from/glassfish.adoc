@@ -164,8 +164,9 @@ explained where it belongs, and listed here so that you look for it in your code
 | Give each class the scope it had.
 | <<weld>>, Vidocq/vidocq#1291
 
-| A plain `@Inject DataSource` for the default pool fails the build with `[Vauban] Unsatisfied dependency`.
-| `@Inject Instance<DataSource>`.
+| A plain `@Inject DataSource` for the default pool fails the build with `[Vauban] Unsatisfied dependency` when
+  `vidocq-runtime-mansart-pool-datasources-codegen` is not on the processor path.
+| That bundle on the processor path, or `@Inject Instance<DataSource>`.
 | <<resource-injection>>, Vidocq/vidocq#1292
 
 | The context root is not the name of the WAR: the application answers on `/` until a key says otherwise.
@@ -587,9 +588,9 @@ DataSource orders;
 DataSource orders;
 ----
 
-The default pool is injected as `Instance<DataSource>`: a plain `@Inject DataSource` still fails the build with
-`[Vauban] Unsatisfied dependency` (Vidocq/vidocq#1292; checked: the sample did not compile with it, and did with
-`Instance<DataSource>`).
+The default pool is a plain `@Inject DataSource` when `vidocq-runtime-mansart-pool-datasources-codegen` is on the
+processor path, as it is for the named pool above. Without that bundle the build fails with
+`[Vauban] Unsatisfied dependency` and `Instance<DataSource>` works (Vidocq/vidocq#1292).
 
 [#executors]
 === Managed executors
@@ -1147,7 +1148,7 @@ What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap
 | Listed in the naming extension as not covered yet, no ticket yet
 
 | `@Inject DataSource` for the default pool
-| `@Inject Instance<DataSource>` (<<resource-injection>>).
+| The same, with `vidocq-runtime-mansart-pool-datasources-codegen` on the processor path; else `@Inject Instance<DataSource>` (<<resource-injection>>).
 | Vidocq/vidocq#1292
 
 | `@ConfigProperty` on a parameter of a producer method

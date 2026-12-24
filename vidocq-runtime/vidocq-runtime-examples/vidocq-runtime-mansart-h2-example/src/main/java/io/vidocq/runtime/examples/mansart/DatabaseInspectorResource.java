@@ -20,7 +20,6 @@
 package io.vidocq.runtime.examples.mansart;
 
 import jakarta.enterprise.context.ApplicationScoped;
-import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
 import jakarta.ws.rs.GET;
@@ -48,11 +47,12 @@ import java.util.Map;
 @Produces(MediaType.APPLICATION_JSON)
 public class DatabaseInspectorResource {
 
+    // The pool of vidocq.pool.url, injected as it is: the datasources codegen on the processor path lets the build
+    // see the bean the pool extension adds at start (Vidocq/vidocq#1292).
     @Inject
-    Instance<DataSource> dataSourceInstance;
+    DataSource dataSource;
 
-    // Direct injection of the named DataSource — its @Named("audit") holder is generated into this
-    // module, so unlike the @Default it needs no Instance<> indirection.
+    // The named DataSource: its @Named("audit") holder is generated into this module.
     @Inject
     @Named("audit")
     DataSource auditDataSource;
@@ -60,7 +60,7 @@ public class DatabaseInspectorResource {
     @GET
     @Path("/products")
     public List<Map<String, Object>> rawProducts() {
-        DataSource ds = dataSourceInstance.get();
+        DataSource ds = dataSource;
         List<Map<String, Object>> rows = new ArrayList<>();
         try (Connection c = ds.getConnection();
              Statement s = c.createStatement();

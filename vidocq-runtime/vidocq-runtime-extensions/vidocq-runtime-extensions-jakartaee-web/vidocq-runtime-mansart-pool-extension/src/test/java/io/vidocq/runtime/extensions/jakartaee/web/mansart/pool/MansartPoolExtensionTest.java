@@ -236,6 +236,60 @@ class MansartPoolExtensionTest {
                 + "vidocq.pool.maxSize?"), warnings);
     }
 
+    /**
+     * Vidocq/vidocq#1292: with named pools and no {@code vidocq.pool.url}, a plain {@code @Inject DataSource} has no
+     * bean, and the container says only "Unsatisfied dependency". The log, just before, says what to write.
+     */
+    @Test
+    void namedPoolsWithoutADefaultOneSayWhatToWriteForAPlainInjection() {
+        var infos = new ArrayList<String>();
+        var handler = new Handler() {
+            @Override public void publish(LogRecord line) {
+                if (Level.INFO.equals(line.getLevel())) infos.add(line.getMessage());
+            }
+            @Override public void flush() { /* nothing is buffered */ }
+            @Override public void close() { /* nothing is open */ }
+        };
+        Logger logger = Logger.getLogger(MansartPoolExtension.class.getName());
+        logger.addHandler(handler);
+        try {
+            ext.configure(MapConfig.of(Map.of(
+                    "vidocq.pool.orders.url", "jdbc:h2:mem:vid-nodefault-orders-" + UUID.randomUUID(),
+                    "vidocq.pool.audit.url", "jdbc:h2:mem:vid-nodefault-audit-" + UUID.randomUUID())));
+        } finally {
+            logger.removeHandler(handler);
+        }
+
+        assertEquals(1, infos.stream().filter(m -> m.contains("no @Default pool")).count(), infos.toString());
+        String note = infos.stream().filter(m -> m.contains("no @Default pool")).findFirst().orElseThrow();
+        assertTrue(note.contains("[audit, orders]"), note);
+        assertTrue(note.contains("@Inject @Named(\"audit\") DataSource"), note);
+        assertTrue(note.contains("vidocq.pool.url"), note);
+    }
+
+    @Test
+    void aDefaultPoolWithNamedOnesHasNoSuchNote() {
+        var infos = new ArrayList<String>();
+        var handler = new Handler() {
+            @Override public void publish(LogRecord line) {
+                infos.add(line.getMessage());
+            }
+            @Override public void flush() { /* nothing is buffered */ }
+            @Override public void close() { /* nothing is open */ }
+        };
+        Logger logger = Logger.getLogger(MansartPoolExtension.class.getName());
+        logger.addHandler(handler);
+        try {
+            ext.configure(MapConfig.of(Map.of(
+                    "vidocq.pool.url", "jdbc:h2:mem:vid-withdefault-" + UUID.randomUUID(),
+                    "vidocq.pool.audit.url", "jdbc:h2:mem:vid-withdefault-audit-" + UUID.randomUUID())));
+        } finally {
+            logger.removeHandler(handler);
+        }
+
+        assertTrue(infos.stream().noneMatch(m -> m.contains("no @Default pool")), infos.toString());
+    }
+
     @Test
     void invalidConfigSurfaced() {
         // maxSize < 1 → Builder.build() throws IllegalArgumentException

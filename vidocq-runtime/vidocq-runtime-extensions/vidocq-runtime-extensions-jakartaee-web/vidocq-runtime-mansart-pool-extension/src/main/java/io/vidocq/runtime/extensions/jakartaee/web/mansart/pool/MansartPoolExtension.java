@@ -234,7 +234,21 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
         if (!namedConfigs.isEmpty()) {
             LOG.log(System.Logger.Level.INFO,
                     "Mansart named pools configured: " + namedConfigs.keySet());
+            if (poolConfig == null) {
+                LOG.log(System.Logger.Level.INFO, noDefaultPoolNote(new TreeSet<>(namedConfigs.keySet())));
+            }
         }
+    }
+
+    /**
+     * What to write when the application has named pools and no {@code vidocq.pool.url}: a plain
+     * {@code @Inject DataSource} has no bean then, and the container says only {@code Unsatisfied dependency}
+     * (Vidocq/vidocq#1292). The note comes first in the log; the pools are in name order.
+     */
+    static String noDefaultPoolNote(Set<String> names) {
+        return "Mansart: no @Default pool (vidocq.pool.url is not set) and the named pools " + names
+                + ": an unqualified @Inject DataSource has no bean. Inject a named pool with @Inject @Named(\""
+                + names.iterator().next() + "\") DataSource, or set vidocq.pool.url to give the application a default one.";
     }
 
     @Override

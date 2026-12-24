@@ -19,7 +19,8 @@
         only when an application actually uses named datasources (multi-datasource) with the Mansart
         pool extension. Deliberately NOT named "*-extension-codegen": unlike the cassini / mansart-data
         codegens it is not a mandatory companion of the extension, so the checkpom must not force every
-        pool consumer to declare it. Requires only java.compiler — emits plain Java sources.
+        pool consumer to declare it. Requires only java.compiler — emits plain Java sources. Its
+        META-INF/vauban-beans.list also makes a plain @Inject DataSource of the default pool compile (Vidocq/vidocq#1292).
     </description>
 
     <dependencies>
@@ -30,6 +31,19 @@
             <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
             <artifactId>vidocq-runtime-mansart-pool-extension</artifactId>
             <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- DefaultPoolBeanStandIn is annotated @Singleton: the annotation is needed to compile it, never at run time. -->
+        <dependency>
+            <groupId>jakarta.enterprise</groupId>
+            <artifactId>jakarta.enterprise.cdi-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- Tests only: DefaultDataSourceInjectionTest compiles an application with Vauban's processor. -->
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-processor</artifactId>
+            <version>${vauban.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>

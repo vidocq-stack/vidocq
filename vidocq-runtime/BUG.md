@@ -5,6 +5,37 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261223-24 — A plain `@Inject DataSource` does not build, `Instance<DataSource>` does
+
+- **Date**: 2026-12-24
+- **Status**: FIXED (Vidocq/vidocq#1292): `vidocq-runtime-mansart-pool-datasources-codegen` lists a stand-in of the
+  default pool's bean in its `META-INF/vauban-beans.list`, and the pool extension logs what to write when an
+  application has named pools and no `vidocq.pool.url`. An application that does not put that jar on its processor
+  path still gets `Unsatisfied dependency`: see Open below.
+- **Module**: vidocq-runtime-mansart-pool-datasources-codegen, vidocq-runtime-mansart-pool-extension
+- **Symptom**: `@Inject DataSource` for the pool of `vidocq.pool.url` stops the build with
+  `[Vauban] Unsatisfied dependency: field ... of type ClassType[name=javax.sql.DataSource]`; `Instance<DataSource>`
+  works, and so does `@Inject @Named("audit") DataSource` for a named pool. Applications migrated from a server or
+  from Quarkus inject the default data source this way.
+- **Minimal reproduction**: `DefaultDataSourceInjectionTest` of the datasources codegen, which runs `javac` with
+  Vauban's processor on a class that injects a plain `DataSource`; the example `vidocq-runtime-mansart-h2-example`
+  did not compile with `@Inject DataSource` in `DatabaseInspectorResource`.
+- **Cause**: the pool extension adds the bean of the default pool with `addHostBean` when the application starts
+  (`MansartPoolHolder`), so that it can stay idle when no pool is configured and the extensions the build froze stay
+  frozen. The application's processor reads beans of its own sources and of the bean archives on its processor path;
+  the extension is neither, so it found no bean of type `DataSource` and refused the build. A `java.*` type cannot be
+  left for the container to resolve, as an application's own interface is.
+- **Fix**: a class of the codegen jar, `DefaultPoolBeanStandIn`, `@Singleton` with `DataSource` as a direct interface,
+  is listed in the jar's `vauban-beans.list`. The processor reads it as a class file and resolves the injection with
+  it; nothing loads it, and at run time `MansartPoolHolder` serves the injection. It is looked at only when no other
+  bean has the type. `DefaultPoolBeanStandInTest` keeps it in step with `MansartPoolHolder`.
+- **Open**: the jar is the one an application adds for named pools, so an application with the default pool only needs
+  it too (documented). Making the build see the bean with nothing to add needs a new codegen bundle for the pool
+  extension, which `vidocq checkpom` would ask every application to declare, or a change under `vauban/`: a way for an
+  extension to tell the processor of the beans it adds at start.
+
+---
+
 ## BUG-20261223-20 — `FailuresTest.aHostileMessageIsMaskedInLinearTime` fails now and then on a loaded runner
 
 - **Date**: 2026-12-23

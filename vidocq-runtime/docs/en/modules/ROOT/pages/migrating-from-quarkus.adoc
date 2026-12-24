@@ -106,8 +106,9 @@ belong and listed here so you can look for them in your code first.
 | Check what your clients read (<<json>>).
 | <<json>>
 
-| *`@Inject DataSource` for the default pool* fails the build with `Unsatisfied dependency` (Vidocq/vidocq#1292).
-| `@Inject Instance<DataSource>` for the default pool.
+| *`@Inject DataSource` for the default pool* fails the build with `Unsatisfied dependency` when
+  `vidocq-runtime-mansart-pool-datasources-codegen` is not on the processor path (Vidocq/vidocq#1292).
+| That bundle on the processor path (or `@Inject Instance<DataSource>`).
 | <<datasources>>
 
 | *A record with an explicit constructor that calls a method* does not compile in a module with a REST resource, in a
@@ -282,7 +283,7 @@ code changes shape. *None yet* means Vidocq has no equivalent today; the section
 | <<config-keys>>
 
 | `@Inject DataSource`
-| `@Inject Instance<DataSource>` for the default pool, `@Named("orders") DataSource` for a named one
+| `@Inject DataSource` for the default pool, with the datasources codegen on the processor path; `@Named("orders") DataSource` for a named one
 | Change
 | <<datasources>>
 
@@ -1257,16 +1258,18 @@ The other keys of the runtime: xref:configuration.adoc[Configuration]. `vidocq d
 === Data sources
 
 Quarkus injects its default data source with `@Inject DataSource` (or `AgroalDataSource`). In Vidocq the pool
-extension adds the bean of the default pool when the application starts, after the build has checked the injections,
-so a plain `@Inject DataSource` fails the build with `Unsatisfied dependency` (Vidocq/vidocq#1292). Inject it through
-`Instance` and call `get()`; a named pool, set by `vidocq.pool.<name>.*` keys (<<config-keys>>), is injected as it is
-on a server:
+extension adds the bean of the default pool when the application starts, after the build has checked the injections.
+The build sees it through `vidocq-runtime-mansart-pool-datasources-codegen`, on the compiler's processor path: with it,
+a plain `@Inject DataSource` is the pool of `vidocq.pool.url`; without it the build fails with
+`Unsatisfied dependency` (Vidocq/vidocq#1292), and `Instance<DataSource>` still works. A named pool, set by
+`vidocq.pool.<name>.*` keys (<<config-keys>>), is injected as it is on a server
+(xref:{page-component-version}@mansart::configuration.adoc#default-pool-explained[Mansart, the default pool]):
 
 [source,java]
 ----
 // After (Vidocq)
 @Inject
-Instance<DataSource> pool;                 // the default pool: pool.get()
+DataSource pool;                           // the default pool, vidocq.pool.url
 
 @Inject
 @Named("orders")
@@ -2049,7 +2052,8 @@ A bug is tracked by its id in the `BUG.md` of its component.
 | Vidocq/vidocq#1291
 
 | `@Inject DataSource` of the default pool
-| `@Inject Instance<DataSource>`; a named pool is injected as `@Inject @Named("orders") DataSource` (<<data>>).
+| Add `vidocq-runtime-mansart-pool-datasources-codegen` to the processor path, or inject `Instance<DataSource>`; a named
+  pool is injected as `@Inject @Named("orders") DataSource` (<<data>>).
 | Vidocq/vidocq#1292
 
 | A data source and a persistence unit with the same name

@@ -24,6 +24,9 @@
  */
 module io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.codegen {
     requires java.compiler;
+    // Only DefaultPoolBeanStandIn, which the processor of Vauban reads as a class file and nothing loads.
+    requires static java.sql;
+    requires static jakarta.inject;
 
     exports io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.codegen;
 

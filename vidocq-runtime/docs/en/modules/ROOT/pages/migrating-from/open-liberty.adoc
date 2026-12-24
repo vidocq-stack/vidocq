@@ -48,9 +48,9 @@ explained where it belongs, and listed here so that you look for it in your code
   the sources for `@Resource` before the first start.
 | <<resources>>
 
-| `@Inject DataSource` for the default pool stops the build (`Unsatisfied dependency`), where it worked on Liberty
-  (Vidocq/vidocq#1292).
-| `@Inject Instance<DataSource> pool;` and `pool.get()`.
+| `@Inject DataSource` for the default pool stops the build (`Unsatisfied dependency`), where it worked on Liberty,
+  when `vidocq-runtime-mansart-pool-datasources-codegen` is not on the processor path (Vidocq/vidocq#1292).
+| That bundle on the processor path, or `@Inject Instance<DataSource> pool;` and `pool.get()`.
 | <<data-source>>
 
 | `<jta-data-source>jdbc/orders</jta-data-source>` in `persistence.xml` stops the start: no pool of that name.
@@ -356,9 +356,10 @@ DataSource ledger;
 Instance<DataSource> pool;      // the default pool: pool.get()
 ----
 
-`@Inject DataSource` for the default pool does not build: `[Vauban] Unsatisfied dependency: field ... of type
-javax.sql.DataSource`. `Instance<DataSource>` works. Vidocq/vidocq#1292 tracks it: either the bean becomes injectable
-directly, or the message says what to write.
+`@Inject DataSource` for the default pool builds when `vidocq-runtime-mansart-pool-datasources-codegen` is on the
+compiler's processor path (Vidocq/vidocq#1292). Without it the build fails with `[Vauban] Unsatisfied dependency: field
+... of type javax.sql.DataSource`, and `Instance<DataSource>` works. Why, and what a missing name or default pool says:
+xref:{page-component-version}@mansart::configuration.adoc#default-pool-explained[Mansart, the default pool].
 
 IMPORTANT: Add the `naming` extension (`vidocq extension add naming`) when the code looks names up. Without it, no name
 answers.
@@ -854,7 +855,7 @@ xref:{page-component-version}@noether::reference.adoc#server-deployment[Noether'
 | Vidocq/vidocq#1291
 
 | `@Inject DataSource` for the default pool
-| `@Inject Instance<DataSource>`.
+| The same, with `vidocq-runtime-mansart-pool-datasources-codegen` on the processor path; else `@Inject Instance<DataSource>`.
 | Vidocq/vidocq#1292
 
 | `persistence.xml` under `@VidocqTest`; the entity scan of a unit declared by keys under `@VidocqTest`

@@ -1,0 +1,2 @@
+# Beans of this jar, for the processor of Vauban (Vidocq/vidocq#1292): the default pool, which the pool extension adds at start.
+io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.codegen.DefaultPoolBeanStandIn

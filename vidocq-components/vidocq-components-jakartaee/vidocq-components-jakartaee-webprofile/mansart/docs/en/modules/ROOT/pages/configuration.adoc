@@ -163,6 +163,34 @@ vidocq.pool.audit.maxSize=4
 
 A repository picks its data source with `@Repository(dataStore = "audit")`, and plain JDBC code with `@Inject @Named("audit") DataSource`. Each name is a pool of its own, with its own size and timeouts; nothing is inherited from the main one.
 
+[#default-pool-explained%collapsible]
+.The main pool: what does a plain `@Inject DataSource` give?
+====
+*What it gives.* The pool of `vidocq.pool.url`, and only it. A named pool never answers a plain injection, so the main pool and the named ones do not make each other ambiguous:
+
+[source,java]
+----
+@Inject DataSource main;                       // vidocq.pool.url
+@Inject @Named("audit") DataSource audit;      // vidocq.pool.audit.url
+@Inject Instance<DataSource> alsoMain;         // the same pool, looked up when asked
+----
+
+*Why the build is involved.* The extension adds the bean of the main pool when the application starts, after the build has checked the injections of the application: the compiler finds no bean of type `DataSource` in sight. `vidocq-runtime-mansart-pool-datasources-codegen`, the jar of <<named-explained,the named holders>>, also lists a stand-in of that bean for the compiler, so the check passes. The stand-in is read as a class file and never run: at run time the real bean serves the injection. The jar belongs on the compiler's `annotationProcessorPaths` only, never on the class path of the application. With a `DataSource` bean of your own, a `@Produces` method for example, the stand-in is not looked at.
+
+*What you observe when the jar is missing.* A plain injection does not compile: `[Vauban] Unsatisfied dependency: ... of type ClassType[name=javax.sql.DataSource]`. `Instance<DataSource>` is not checked by the build and works without the jar. Add the jar, as in <<named-explained>>.
+
+*What you observe with named pools and no `vidocq.pool.url`.* There is no main pool, so a plain `@Inject DataSource` compiles and the container refuses the start with `Unsatisfied dependency`. The log before it says what to write:
+
+[source,text]
+----
+Mansart: no @Default pool (vidocq.pool.url is not set) and the named pools [audit, orders]: an unqualified @Inject DataSource has no bean. Inject a named pool with @Inject @Named("audit") DataSource, or set vidocq.pool.url to give the application a default one.
+----
+
+Inject the pool by its name, or set `vidocq.pool.url`.
+
+*`@Resource`.* `@Resource(lookup = "...") DataSource` is a different case: Vidocq does not inject `@Resource` fields (Vidocq/vidocq#1291). Inject the pool as above, or look its name up with the naming extension.
+====
+
 [#named-explained%collapsible]
 .A name: what must the build know?
 ====
