@@ -252,7 +252,7 @@ An unrecognised `mp.jwt.verify.publickey.algorithm`, an unrecognised `mp.jwt.dec
 | `401 Unauthorized`.
 
 | Token present, invalid signature / expired `exp` / unexpected `iss` / unexpected `aud` / unauthorised `alg` / malformed, an encrypted one included
-| `401 Unauthorized`, `WWW-Authenticate: Bearer realm="MP-JWT", error="invalid_token"`; the reason in the log at `DEBUG` [.tag-new]#NEW#.
+| `401 Unauthorized`, `WWW-Authenticate: Bearer realm="MP-JWT", error="invalid_token"`; the reason in the log at `DEBUG` [.tag-new]#NEW#, and a reason code on the <<security-audit-log>> at `WARNING` [.tag-new]#NEW#.
 
 | Valid token but missing required role
 | `403 Forbidden`, `WWW-Authenticate: Bearer realm="MP-JWT", error="insufficient_scope"` [.tag-new]#NEW#.
@@ -263,6 +263,19 @@ An unrecognised `mp.jwt.verify.publickey.algorithm`, an unrecognised `mp.jwt.dec
 | `@DenyAll` endpoint
 | `403 Forbidden` even with a valid token.
 |===
+
+[#security-audit-log]
+== Security audit log [.tag-new]#NEW#
+
+The authentication filter writes each bearer token it accepts or refuses as one line of the `System.Logger` `io.vidocq.security.audit`, which every Vidocq brick shares: `INFO` for an accepted token, with the caller's name, `WARNING` for a refused one, with a reason code (`malformed`, `algorithm`, `signature`, `encryption`, `key`, `expired`, `not-yet-valid`, `issuer`, `audience`, `claims`, `invalid`).
+
+[source,text]
+----
+event=token outcome=success mechanism=MP-JWT user=alice remote=- uri=/api/orders reason=-
+event=token outcome=failure mechanism=MP-JWT user=- remote=- uri=/api/orders reason=expired
+----
+
+The line never holds the token, a claim of a refused token, nor the validator's message. A JAX-RS filter sees no client address: `remote` is `-`. A request without a token writes nothing, and neither does a `403` of `@RolesAllowed`. Every request with a token is one line: an application that wants only the refusals writes `io.vidocq.security.audit.level=WARNING` in its logging configuration, and `OFF` turns it off. The detailed reason stays at `DEBUG` on `io.vidocq.cervantes.jaxrs.JwtAuthenticationFilter`. Events, fields and routing to a file: xref:{page-component-version}@vidocq::security-audit-log.adoc[Security audit log].
 
 == Compatibility
 

@@ -85,6 +85,7 @@ final class CassiniTestDoubles {
         private final MultivaluedMap<String, String> headers = new MultivaluedHashMap<>();
         private SecurityContext securityContext;
         private Response abortedWith;
+        private URI requestUri;
 
         FakeRequestContext authorization(String value) {
             if (value != null) headers.putSingle("Authorization", value);
@@ -92,6 +93,9 @@ final class CassiniTestDoubles {
         }
 
         FakeRequestContext securityContext(SecurityContext sc) { this.securityContext = sc; return this; }
+
+        /** The request URI {@link #getUriInfo()} answers; without one, it answers {@code null}. */
+        FakeRequestContext uri(String uri) { this.requestUri = URI.create(uri); return this; }
 
         boolean isAborted() { return abortedWith != null; }
         int abortedStatus() { return abortedWith == null ? -1 : abortedWith.getStatus(); }
@@ -111,7 +115,14 @@ final class CassiniTestDoubles {
         @Override public Collection<String> getPropertyNames() { throw new UnsupportedOperationException(); }
         @Override public void setProperty(String name, Object object) { throw new UnsupportedOperationException(); }
         @Override public void removeProperty(String name) { throw new UnsupportedOperationException(); }
-        @Override public UriInfo getUriInfo() { throw new UnsupportedOperationException(); }
+        @Override public UriInfo getUriInfo() {
+            if (requestUri == null) return null;
+            return (UriInfo) java.lang.reflect.Proxy.newProxyInstance(UriInfo.class.getClassLoader(),
+                    new Class<?>[] {UriInfo.class}, (proxy, method, args) -> {
+                        if ("getRequestUri".equals(method.getName())) return requestUri;
+                        throw new UnsupportedOperationException(method.getName());
+                    });
+        }
         @Override public void setRequestUri(URI requestUri) { throw new UnsupportedOperationException(); }
         @Override public void setRequestUri(URI baseUri, URI requestUri) { throw new UnsupportedOperationException(); }
         @Override public Request getRequest() { throw new UnsupportedOperationException(); }

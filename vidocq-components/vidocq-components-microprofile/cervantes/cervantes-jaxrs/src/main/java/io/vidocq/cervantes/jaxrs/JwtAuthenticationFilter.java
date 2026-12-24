@@ -60,6 +60,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * one thing only the operator can mend, tokens ignored for want of a verification key, is a {@code WARNING},
  * once.</p>
  *
+ * <p>Each token accepted or refused is also one line of the security audit log ({@link SecurityAudit}, logger
+ * {@code io.vidocq.security.audit}): INFO with the caller's name, WARNING with a reason code and nothing of the token.
+ * That logger is the application's to route, to filter or to turn off.</p>
+ *
  * <p>Also sets the token on the {@link JsonWebTokenContext} (request scope) to make the
  * principal injectable via CDI ({@code @Inject JsonWebToken}).</p>
  */
@@ -110,8 +114,10 @@ public class JwtAuthenticationFilter implements ContainerRequestFilter {
             SecurityContext previous = requestContext.getSecurityContext();
             boolean secure = previous != null && previous.isSecure();
             requestContext.setSecurityContext(new JwtSecurityContext(jwt, secure));
+            SecurityAudit.tokenAccepted(requestContext, jwt.getName());
         } catch (JwtValidationException e) {
             LOG.log(System.Logger.Level.DEBUG, () -> "Bearer token refused: " + reason(e, rawToken));
+            SecurityAudit.tokenRefused(requestContext, e.getMessage());
             requestContext.abortWith(BearerChallenge.invalidToken());
         }
     }
