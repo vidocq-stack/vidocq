@@ -227,6 +227,8 @@ A `CONFIDENTIAL` or `INTEGRAL` constraint of the web application redirects a pla
 | `true` is the consent the lists built into the browsers ask for. It needs `include-sub-domains=true` and at least `P365D`.
 |===
 
+IMPORTANT: HSTS is off until you turn it on: without `vidocq.https.hsts.max-age`, no response carries `Strict-Transport-Security`, and the first plain HTTP request of a browser can still be intercepted. *Before production*, once HTTPS works for the host, set `vidocq.https.hsts.max-age`, raising it step by step to `P365D` (<<hsts-explained>>). Behind a proxy that ends HTTPS, the proxy sends the header instead.
+
 [#hsts-explained%collapsible]
 .vidocq.https.hsts.max-age: what am I committing to?
 ====
