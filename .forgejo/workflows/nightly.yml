@@ -35,7 +35,7 @@ jobs:
           set -euo pipefail
           enc_pass=$(python3 -c "import os,urllib.parse;print(urllib.parse.quote(os.environ['MIRROR_PASS'], safe=''))")
           host="${MIRROR_URL#https://}"; host="${host#http://}"; host="${host%/}"
-          ci_sha=7b935fb217089ed7c0d8d5c962f1f1a500870de7
+          ci_sha=9d8c4bedc6021a8adc5c322c5b8d881504fcc4b8
           git clone --quiet --branch main \
             "https://${MIRROR_USER}:${enc_pass}@${host}/Vidocq/ci.git" \
             .ci-action
@@ -76,7 +76,7 @@ jobs:
           set -euo pipefail
           enc_pass=$(python3 -c "import os,urllib.parse;print(urllib.parse.quote(os.environ['MIRROR_PASS'], safe=''))")
           host="${MIRROR_URL#https://}"; host="${host#http://}"; host="${host%/}"
-          ci_sha=7b935fb217089ed7c0d8d5c962f1f1a500870de7
+          ci_sha=9d8c4bedc6021a8adc5c322c5b8d881504fcc4b8
           git clone --quiet --branch main \
             "https://${MIRROR_USER}:${enc_pass}@${host}/Vidocq/ci.git" \
             .ci-action
