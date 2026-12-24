@@ -37,7 +37,7 @@ import java.util.List;
  *
  * <p>Field semantics implemented: {@code data:} (multiple lines joined with
  * {@code \n}), {@code event:}, {@code id:} (persists across events, ignored
- * when it contains NUL), {@code retry:} (digits only), and comment lines
+ * when it contains NUL), {@code retry:} (digits only, ignored beyond a {@code long}), and comment lines
  * starting with {@code :} (dispatched even without data — MP Rest Client TCK
  * relies on comment-only events). A single leading space after the colon is
  * stripped; a line without a colon is a field name with an empty value;
@@ -227,8 +227,12 @@ public final class SseEventParser {
     private void acceptRetry(String value) {
         //WHATWG: value must consist of ASCII digits only, otherwise ignored.
         if (!value.isEmpty() && value.chars().allMatch(ch -> ch >= '0' && ch <= '9')) {
-            retryMillis = Long.parseLong(value);
-            sawField = true;
+            try {
+                retryMillis = Long.parseLong(value);
+                sawField = true;
+            } catch (NumberFormatException _) {
+                //More milliseconds than a long holds: ignored too, the stream goes on.
+            }
         }
     }
 
