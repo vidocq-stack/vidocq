@@ -84,7 +84,7 @@ Cervantes supports the families covered by MP JWT 2.2 and by the JDK, with no ex
 
 | RSA (signature)
 | `RS256`, `RS384`, `RS512`
-| `Signature.getInstance("SHA256withRSA"/…)`. X.509 key ≥ 2048 bits recommended.
+| `Signature.getInstance("SHA256withRSA"/…)`. A key of 2048 bits or more is recommended. [.tag-new]#NEW# A shorter key is accepted, as MP JWT 2.2 requires 1024-bit keys to work, and logged once as a `WARNING` with its size (xref:configuration.adoc#key-of-the-issuer[configuration]).
 
 | ECDSA
 | `ES256`, `ES384`, `ES512`

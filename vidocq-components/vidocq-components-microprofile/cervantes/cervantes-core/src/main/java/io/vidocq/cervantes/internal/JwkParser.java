@@ -110,7 +110,8 @@ final class JwkParser {
     private static PublicKey rsaKey(JsonObject jwk) throws GeneralSecurityException {
         BigInteger n = uint(jwk, "n");
         BigInteger e = uint(jwk, "e");
-        return KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(n, e));
+        return WeakRsaKeys.check(KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(n, e)),
+                "a JWK Set");
     }
 
     private static PublicKey ecKey(JsonObject jwk) throws GeneralSecurityException {

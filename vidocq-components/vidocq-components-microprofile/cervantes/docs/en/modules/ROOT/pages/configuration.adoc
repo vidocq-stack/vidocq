@@ -78,6 +78,8 @@ mp.jwt.verify.audiences=orders-api
 
 WARNING: *Without a key, MicroProfile JWT is off.* The application starts, no token is read, not even a false one, and every caller is anonymous: a `@RolesAllowed` method answers `401` to everybody, and a method without an annotation answers everybody. [.tag-new]#NEW# The first token that arrives is said once per start, as a warning: `A bearer token was received and ignored, and so is every other one: no verification key is configured, so callers stay anonymous.` On 0.5.0 nothing said so.
 
+TIP: *Use an RSA key of 2048 bits or more.* [.tag-new]#NEW# A shorter key, read from a PEM or from a JWK Set, is still accepted: MicroProfile JWT 2.2 requires 1024-bit RSA keys to work. Each such key is said once, as a warning of the logger `io.vidocq.cervantes.internal.WeakRsaKeys`: `An RSA verification key of 1024 bits was read from a JWK Set. It is accepted, as MicroProfile JWT requires, but a key of 2048 bits or more is recommended.` The message gives the size, never the key. On 0.5.0 nothing said so. An EC key is on P-256, P-384 or P-521.
+
 [#location-explained%collapsible]
 .mp.jwt.verify.publickey.location: what can I write here, and when is it read?
 ====

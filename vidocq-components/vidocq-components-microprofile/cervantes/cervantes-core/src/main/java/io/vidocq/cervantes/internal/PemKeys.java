@@ -36,6 +36,8 @@ import java.util.Base64;
  */
 public final class PemKeys {
 
+    private static final String PEM_SOURCE = "a PEM public key";
+
     private PemKeys() {}
 
     /** Strips the PEM armour and decodes the base64 body. */
@@ -58,7 +60,7 @@ public final class PemKeys {
             case EC -> "EC";
         };
         try {
-            return KeyFactory.getInstance(algorithm).generatePublic(spec);
+            return WeakRsaKeys.check(KeyFactory.getInstance(algorithm).generatePublic(spec), PEM_SOURCE);
         } catch (GeneralSecurityException e) {
             throw new JwtValidationException("invalid PEM public key: not a valid " + algorithm + " key", e);
         }
@@ -73,7 +75,7 @@ public final class PemKeys {
         X509EncodedKeySpec spec = new X509EncodedKeySpec(derOf(pem, "public"));
         GeneralSecurityException rsaFailure;
         try {
-            return KeyFactory.getInstance("RSA").generatePublic(spec);
+            return WeakRsaKeys.check(KeyFactory.getInstance("RSA").generatePublic(spec), PEM_SOURCE);
         } catch (GeneralSecurityException e) {
             rsaFailure = e;
         }

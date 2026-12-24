@@ -5,6 +5,34 @@ Entry format: `short id · date · symptom · minimal repro · cause hypothesis 
 
 ---
 
+## BUG-20261224-53 — A weak RSA verification key is accepted silently
+
+- **Opening date**: 2026-12-24
+- **Status**: FIXED (fix/cervantes-jwt-alg-keysize)
+
+### Symptom
+
+An RSA verification key shorter than 2048 bits, read from a PEM (`mp.jwt.verify.publickey` or a `.location` file) or
+from a JWK Set, was accepted without a word.
+
+### Minimal repro
+
+`WeakRsaKeyWarningTest`: a 1024-bit key read as a PEM, then as a JWK Set, produced no log record.
+
+### Cause
+
+`PemKeys` and `JwkParser` built the key from the JCA and never looked at its size.
+
+### Fix
+
+Warned, still accepted: MicroProfile JWT 2.x requires RS256 with 1024-bit keys ("RSA keys used for creating and
+verifying RS256 signatures must be of 1024 or 2048 bits in length"), and the TCK's `RsaKeySignatureTest` signs with
+one. `WeakRsaKeys` logs one `WARNING` per key (by modulus, so a JWKS refresh does not repeat it), logger
+`io.vidocq.cervantes.internal.WeakRsaKeys`, with the size and the 2048-bit recommendation, never the key material.
+EC keys were already limited to P-256, P-384 and P-521 (`JwkParser`; the JDK's EC provider for a PEM).
+
+---
+
 ## BUG-20261224-52 — `mp.jwt.verify.publickey.algorithm` is compared by key family only
 
 - **Opening date**: 2026-12-24
