@@ -3,7 +3,9 @@
 
     python3 -I .forgejo/scripts/scan-images-test.py
 """
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -232,6 +234,7 @@ class Scan(unittest.TestCase):
                       "gcr.io/distroless/base-debian12:nonroot":
                           trivy_answer(("base", [vulnerability("CVE-7", "libssl3", "HIGH", "3.0.22")]))})
         self.assertEqual(1, self.main(example))
+        self.assertIn("::error::Image scan: 1 HIGH or CRITICAL vulnerabilities with a fix", self.out)
 
     def test_main_passes_on_lesser_vulnerabilities_and_on_what_could_not_be_scanned(self):
         example, bare = self.example("todo"), self.example("bare", dockerfile=None, dist=False)
@@ -241,11 +244,16 @@ class Scan(unittest.TestCase):
         self.assertEqual(0, self.main(example, bare))
 
     def main(self, *examples):
+        """scan.main's exit code; what it printed in self.out. Captured: printed in the job log, its annotations
+        would show as errors of the pull request's run."""
         without_docker = scan.docker_here
         scan.docker_here = lambda: scan.Docker(available=False)
         try:
-            return scan.main(["scan-images.py", "--trivy", str(self.trivy), "--work", str(self.work)]
-                             + [str(example) for example in examples])
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                code = scan.main(["scan-images.py", "--trivy", str(self.trivy), "--work", str(self.work)]
+                                 + [str(example) for example in examples])
+            self.out = out.getvalue()
+            return code
         finally:
             scan.docker_here = without_docker
 

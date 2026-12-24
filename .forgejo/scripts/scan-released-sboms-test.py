@@ -3,7 +3,9 @@
 
     python3 -I .forgejo/scripts/scan-released-sboms-test.py
 """
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -308,7 +310,10 @@ class ExtrasTest(unittest.TestCase):
 class MainTest(unittest.TestCase):
 
     def test_an_option_without_its_value_is_an_error(self):
-        self.assertEqual(2, scan.main(["scan-released-sboms.py", "--work"]))
+        # Captured: printed in the job log, the annotation would show as an error of the pull request's run.
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(2, scan.main(["scan-released-sboms.py", "--work"]))
+        self.assertIn("::error title=Released SBOM scan::--work needs a value", out.getvalue())
 
     def test_the_report_goes_to_the_step_summary(self):
         with tempfile.TemporaryDirectory() as tmp:
