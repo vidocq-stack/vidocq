@@ -1035,6 +1035,8 @@ In a `dev` launch, an action request was refused for its `Origin` or its `X-Vido
 
 The last one, from the console's own origin, is a tab that outlived its boot: reload it.
 
+Each refused action request, not only the first per origin, is also one line of the xref:security-audit-log.adoc[security audit log] [.tag-new]#NEW#, `event=devconsole.action outcome=denied`, with the client address and a reason code (`foreign-origin`, `missing-credential`, `wrong-credential`, `actions-off`): one line per guess of the secret. Neither the token nor the secret is written.
+
 [#vidocq-devc-007]
 === VIDOCQ-DEVC-007 — two live panels for one section
 

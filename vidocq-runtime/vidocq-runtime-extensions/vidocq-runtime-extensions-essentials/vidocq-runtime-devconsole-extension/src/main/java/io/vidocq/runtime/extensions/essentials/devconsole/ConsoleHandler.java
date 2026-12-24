@@ -158,6 +158,7 @@ final class ConsoleHandler implements Handler {
         String origin = request.header(ORIGIN).orElse(null);
         if (!sameOrigin(origin, host)) {
             actions.refused("not the console's own origin", origin);
+            SecurityAudit.actionRefused(request, actions.access().label(), SecurityAudit.FOREIGN_ORIGIN);
             return ConsoleActions.text(StatusCode.FORBIDDEN, FOREIGN_ORIGIN);
         }
         Response refused = credentialRefused(request, origin, actions);
@@ -176,25 +177,39 @@ final class ConsoleHandler implements Handler {
      * The refusal of an action request whose credential is not the one the boot's {@linkplain ConsoleActions.Access
      * access} asks for, or {@code null} when it is: the token of the boot on the loopback; on a console open to the
      * network, {@value DevConsoleSettings#SECRET_KEY}, and no action at all when it is not set. Logged as
-     * {@value ConsoleActions#CROSS_SITE}, never with what the request carried.
+     * {@value ConsoleActions#CROSS_SITE}, never with what the request carried, and on the security audit log
+     * ({@link SecurityAudit}), each one.
      */
     private static Response credentialRefused(Request request, String origin, ConsoleActions actions) {
         return switch (actions.access()) {
-            case TOKEN -> actions.tokenMatches(request.header(ConsoleActions.TOKEN_HEADER).orElse(null)) ? null
-                    : refusal(actions, origin, "no valid " + ConsoleActions.TOKEN_HEADER,
-                            "No valid " + ConsoleActions.TOKEN_HEADER + ": reload the page.");
-            case SECRET -> actions.secretMatches(request.header(ConsoleActions.SECRET_HEADER).orElse(null)) ? null
-                    : refusal(actions, origin, "no valid " + ConsoleActions.SECRET_HEADER,
-                            "No valid " + ConsoleActions.SECRET_HEADER + ": the dev console is open to the network,"
-                                    + " type the value of " + DevConsoleSettings.SECRET_KEY + ".");
-            case OFF -> refusal(actions, origin, "actions off on the network",
-                    "The dev console is open to the network: its actions are off until "
-                            + DevConsoleSettings.SECRET_KEY + " is set.");
+            case TOKEN -> {
+                String token = request.header(ConsoleActions.TOKEN_HEADER).orElse(null);
+                yield actions.tokenMatches(token) ? null
+                        : refusal(request, actions, origin, "no valid " + ConsoleActions.TOKEN_HEADER, token,
+                                "No valid " + ConsoleActions.TOKEN_HEADER + ": reload the page.");
+            }
+            case SECRET -> {
+                String secret = request.header(ConsoleActions.SECRET_HEADER).orElse(null);
+                yield actions.secretMatches(secret) ? null
+                        : refusal(request, actions, origin, "no valid " + ConsoleActions.SECRET_HEADER, secret,
+                                "No valid " + ConsoleActions.SECRET_HEADER + ": the dev console is open to the network,"
+                                        + " type the value of " + DevConsoleSettings.SECRET_KEY + ".");
+            }
+            case OFF -> {
+                actions.refused("actions off on the network", origin);
+                SecurityAudit.actionRefused(request, actions.access().label(), SecurityAudit.ACTIONS_OFF);
+                yield ConsoleActions.text(StatusCode.FORBIDDEN, "The dev console is open to the network: its actions"
+                        + " are off until " + DevConsoleSettings.SECRET_KEY + " is set.");
+            }
         };
     }
 
-    private static Response refusal(ConsoleActions actions, String origin, String reason, String message) {
+    /** The refusal of a request whose credential, {@code presented} ({@code null}: none), is not the boot's. */
+    private static Response refusal(Request request, ConsoleActions actions, String origin, String reason,
+                                    String presented, String message) {
         actions.refused(reason, origin);
+        SecurityAudit.actionRefused(request, actions.access().label(),
+                presented == null ? SecurityAudit.MISSING_CREDENTIAL : SecurityAudit.WRONG_CREDENTIAL);
         return ConsoleActions.text(StatusCode.FORBIDDEN, message);
     }
 
