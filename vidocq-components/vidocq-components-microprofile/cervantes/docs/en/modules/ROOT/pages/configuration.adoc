@@ -68,8 +68,8 @@ mp.jwt.verify.audiences=orders-api
 | The key itself, instead of its location. It wins when both are set. PEM, the same without its first and last lines, or a JWKS.
 
 | `mp.jwt.verify.publickey.algorithm`
-| RSA and EC both accepted
-| `RS256`, `RS384`, `RS512`, `ES256`, `ES384` or `ES512`. It sets the family: with `RS256`, a token signed with `RS512` is accepted and one signed with `ES256` is not.
+| `RS256` and `ES256` accepted
+| `RS256`, `RS384`, `RS512`, `ES256`, `ES384` or `ES512`. [.tag-new]#NEW# It is the only algorithm accepted: with `RS256`, a token signed with `RS512` or `ES256` is refused. Unset, a token signed with `RS256` or `ES256` is accepted and no other: an identity provider that signs with `RS384`, `RS512`, `ES384` or `ES512` needs this key set to its algorithm. On 0.5.0 the key set a family only, and unset the six algorithms were accepted.
 
 | `io.vidocq.cervantes.jwks.allowHttp`
 | `false`

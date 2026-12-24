@@ -80,12 +80,7 @@ public final class DefaultJwtValidator implements JwtValidator {
         SignatureAlgorithm alg = SignatureAlgorithm.fromJoseName(algName)
                 .orElseThrow(() -> new JwtValidationException("unsupported or missing 'alg' header: " + algName));
 
-        Optional<SignatureAlgorithm> required = config.requiredAlgorithm();
-        if (required.isPresent() && required.get().family() != alg.family()) {
-            throw new JwtValidationException("token algorithm " + alg.name()
-                    + " does not match the configured mp.jwt.verify.publickey.algorithm="
-                    + required.get().name());
-        }
+        checkAllowed(alg, config.requiredAlgorithm());
 
         String kid = headerString(jwt, "kid");
         PublicKey key = keyResolver.resolve(kid, alg)
@@ -122,6 +117,25 @@ public final class DefaultJwtValidator implements JwtValidator {
             throw new JwtValidationException("token must be encrypted (JWE) but received a signed-only token (JWS)");
         }
         return token; // the parser validates the exact shape
+    }
+
+    /**
+     * The algorithm allow-list. A configured {@code mp.jwt.verify.publickey.algorithm} is the only algorithm accepted:
+     * the same key family is not enough, an {@code RS512} token is refused when {@code RS256} is configured. Unset, the
+     * list is what MP JWT 2.2 requires, {@code RS256} and {@code ES256}; the other algorithms must be configured.
+     */
+    private static void checkAllowed(SignatureAlgorithm alg, Optional<SignatureAlgorithm> required)
+            throws JwtValidationException {
+        if (required.isPresent()) {
+            if (required.get() != alg) {
+                throw new JwtValidationException("token algorithm " + alg.name()
+                        + " does not match the configured mp.jwt.verify.publickey.algorithm=" + required.get().name());
+            }
+        } else if (alg != SignatureAlgorithm.RS256 && alg != SignatureAlgorithm.ES256) {
+            throw new JwtValidationException("token algorithm " + alg.name()
+                    + " is accepted only when mp.jwt.verify.publickey.algorithm=" + alg.name()
+                    + " is configured (unset, only RS256 and ES256 are accepted)");
+        }
     }
 
     private static String headerString(ParsedJwt jwt, String name) {

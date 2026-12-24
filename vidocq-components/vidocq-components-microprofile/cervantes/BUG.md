@@ -5,6 +5,37 @@ Entry format: `short id · date · symptom · minimal repro · cause hypothesis 
 
 ---
 
+## BUG-20261224-52 — `mp.jwt.verify.publickey.algorithm` is compared by key family only
+
+- **Opening date**: 2026-12-24
+- **Status**: FIXED (fix/cervantes-jwt-alg-keysize)
+
+### Symptom
+
+With `mp.jwt.verify.publickey.algorithm=RS256`, a token signed with `RS384` or `RS512` by the configured key was
+accepted; with `ES256`, so was one signed with `ES384` or `ES512` on a matching key. Unset, the six algorithms were
+accepted, where MicroProfile JWT 2.2 names two: "If `mp.jwt.verify.publickey.algorithm` is not set then both `RS256`
+and `ES256` must be accepted", and recommends the property as an allow-list of one algorithm.
+
+### Minimal repro
+
+`DefaultJwtValidatorTest.rejectsSameFamilyAlgorithmDifferentFromConfiguredOne`,
+`acceptsOnlyRs256AndEs256WhenNoAlgorithmConfigured`, `acceptsTheConfiguredAlgorithmBeyondTheDefaultOnes`.
+
+### Cause
+
+`DefaultJwtValidator` compared `SignatureAlgorithm.family()` of the header's `alg` with the configured one, and checked
+nothing when the property was unset.
+
+### Fix
+
+The header's `alg` must equal the configured algorithm. Unset, only `RS256` and `ES256` are accepted; `RS384`,
+`RS512`, `ES384` and `ES512` need the property set to them. The error names the token's algorithm and the property.
+`mp.jwt.decrypt.key.algorithm` was already compared exactly (`JweDecryptor`), and unset accepts `RSA-OAEP` and
+`RSA-OAEP-256`, as the specification says: no change there.
+
+---
+
 ## BUG-20261222-74 — A `crit` header is ignored
 
 - **Opening date**: 2026-12-24

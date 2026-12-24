@@ -49,8 +49,8 @@ import java.util.stream.Collectors;
  * <li>{@code mp.jwt.verify.audiences}: the accepted audiences, comma separated</li>
  * <li>{@code mp.jwt.verify.publickey}: inline public key (PEM or base64 X.509)</li>
  * <li>{@code mp.jwt.verify.publickey.location}: location of a PEM file, a JWKS file or a JWKS URL</li>
- * <li>{@code mp.jwt.verify.publickey.algorithm}: {@code RS256}, {@code ES256}, and so on; when unset,
- * every RS256/384/512 and ES256/384/512 algorithm is accepted</li>
+ * <li>{@code mp.jwt.verify.publickey.algorithm}: {@code RS256}, {@code ES256}, and so on, the only algorithm
+ * accepted; when unset, RS256 and ES256 are accepted</li>
  * </ul>
  *
  * <p>The producer and its product are {@code @Dependent}, following the Ravel
@@ -155,7 +155,7 @@ public class JwtAuthConfigProducer {
     }
 
     /**
-     * Reads {@code mp.jwt.verify.publickey.algorithm}. Unset means every RS256/384/512 and ES256/384/512 algorithm is accepted;
+     * Reads {@code mp.jwt.verify.publickey.algorithm}. Unset means RS256 and ES256 are accepted;
      * a value that is set but is not an exact JOSE name (RFC 7518, case-sensitive: {@code RS256},
      * not {@code rs256}) fails at startup instead of silently widening what is accepted.
      */

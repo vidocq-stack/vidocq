@@ -90,8 +90,9 @@ public class JwtValidationBenchmark {
         rs256Token = sign(SignatureAlgorithm.RS256, kp.getPrivate());
         rs512Token = sign(SignatureAlgorithm.RS512, kp.getPrivate());
 
-        validatorRs256 = newValidator(kp.getPublic());
-        validatorRs512 = newValidator(kp.getPublic());
+        validatorRs256 = newValidator(kp.getPublic(), SignatureAlgorithm.RS256);
+        // RS512 is accepted only when it is the configured mp.jwt.verify.publickey.algorithm.
+        validatorRs512 = newValidator(kp.getPublic(), SignatureAlgorithm.RS512);
 
         // Fail fast if the fixtures are wrong — a broken benchmark must not report numbers.
         if (validatorRs256.validate(rs256Token) == null || validatorRs512.validate(rs512Token) == null) {
@@ -99,9 +100,10 @@ public class JwtValidationBenchmark {
         }
     }
 
-    private static DefaultJwtValidator newValidator(PublicKey pub) {
+    private static DefaultJwtValidator newValidator(PublicKey pub, SignatureAlgorithm required) {
         KeyResolver resolver = (kid, alg) -> Optional.of(pub);
-        return new DefaultJwtValidator(resolver, JwtConfig.of(ISS, Set.of(AUD)));
+        return new DefaultJwtValidator(resolver, new JwtConfig(Optional.of(ISS), Set.of(AUD),
+                JwtConfig.DEFAULT_CLOCK_SKEW, true, Optional.empty(), false, Optional.of(required)));
     }
 
     private static String sign(SignatureAlgorithm alg, PrivateKey key) throws Exception {

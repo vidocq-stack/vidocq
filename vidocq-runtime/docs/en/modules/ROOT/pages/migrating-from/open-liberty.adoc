@@ -560,8 +560,8 @@ configuration of the token:
 | Fixed at 60 seconds: `mp.jwt.verify.clock.skew` is not read.
 
 | `allowedSignatureAlgorithms` (`RS256`)
-| `mp.jwt.verify.publickey.algorithm` sets a family, RSA or EC, not a list
-  (xref:{page-component-version}@cervantes::configuration.adoc[Cervantes, Configuration]).
+| `mp.jwt.verify.publickey.algorithm` names the one algorithm accepted, not a list; unset, `RS256` and `ES256` are
+  accepted (xref:{page-component-version}@cervantes::configuration.adoc[Cervantes, Configuration]).
 |===
 
 IMPORTANT: Without `mp.jwt.verify.publickey.location` (or `mp.jwt.verify.publickey`) MicroProfile JWT is *off*: the

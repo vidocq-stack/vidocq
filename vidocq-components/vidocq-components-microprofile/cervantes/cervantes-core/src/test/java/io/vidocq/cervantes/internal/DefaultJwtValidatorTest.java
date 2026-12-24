@@ -226,14 +226,55 @@ class DefaultJwtValidatorTest {
         assertTrue(ex.getMessage().contains("ES256"));
     }
 
-    @Test
-    void acceptsSameFamilyAlgorithmDifferentFromConfiguredOne() throws Exception {
+    private static DefaultJwtValidator validatorRequiring(SignatureAlgorithm required, KeyPair pair) {
         JwtConfig config = new JwtConfig(Optional.of(ISS), Set.of(AUD), Duration.ofSeconds(60),
-                true, Optional.empty(), false, Optional.of(SignatureAlgorithm.RS256));
-        KeyResolver rsaOnly = (kid, alg) -> Optional.of(rsa.getPublic());
-        DefaultJwtValidator validator = new DefaultJwtValidator(rsaOnly, config, CLOCK, null);
+                true, Optional.empty(), false, Optional.ofNullable(required));
+        return new DefaultJwtValidator((kid, alg) -> Optional.of(pair.getPublic()), config, CLOCK, null);
+    }
 
-        assertNotNull(validator.validate(signedWith(rsa, SignatureAlgorithm.RS512)));
+    /** A configured algorithm is the only one accepted: a key of the right family signs with another hash too. */
+    @Test
+    void rejectsSameFamilyAlgorithmDifferentFromConfiguredOne() {
+        DefaultJwtValidator validator = validatorRequiring(SignatureAlgorithm.RS256, rsa);
+
+        for (SignatureAlgorithm other : new SignatureAlgorithm[] {SignatureAlgorithm.RS384, SignatureAlgorithm.RS512}) {
+            JwtValidationException ex = assertThrows(JwtValidationException.class,
+                    () -> validator.validate(signedWith(rsa, other)), other.name());
+            assertTrue(ex.getMessage().contains(other.name()) && ex.getMessage().contains("RS256"), ex.getMessage());
+        }
+        JwtValidationException ex = assertThrows(JwtValidationException.class,
+                () -> validatorRequiring(SignatureAlgorithm.ES256, ec)
+                        .validate(signedWith(ec, SignatureAlgorithm.ES384)));
+        assertTrue(ex.getMessage().contains("ES384") && ex.getMessage().contains("ES256"), ex.getMessage());
+    }
+
+    @Test
+    void acceptsTheConfiguredAlgorithmBeyondTheDefaultOnes() throws Exception {
+        assertNotNull(validatorRequiring(SignatureAlgorithm.RS512, rsa)
+                .validate(signedWith(rsa, SignatureAlgorithm.RS512)));
+        KeyPair p521 = TestJwts.ecKeyPair("secp521r1");
+        assertNotNull(validatorRequiring(SignatureAlgorithm.ES512, p521)
+                .validate(signedWith(p521, SignatureAlgorithm.ES512)));
+        assertThrows(JwtValidationException.class, () -> validatorRequiring(SignatureAlgorithm.RS512, rsa)
+                .validate(signedWith(rsa, SignatureAlgorithm.RS256)));
+    }
+
+    /** MP JWT 2.2: with {@code mp.jwt.verify.publickey.algorithm} unset, RS256 and ES256 are accepted, no other. */
+    @Test
+    void acceptsOnlyRs256AndEs256WhenNoAlgorithmConfigured() throws Exception {
+        KeyPair p384 = TestJwts.ecKeyPair("secp384r1");
+        KeyPair p521 = TestJwts.ecKeyPair("secp521r1");
+        assertNotNull(validatorRequiring(null, rsa).validate(signedWith(rsa, SignatureAlgorithm.RS256)));
+        assertNotNull(validatorRequiring(null, ec).validate(signedWith(ec, SignatureAlgorithm.ES256)));
+
+        record Case(SignatureAlgorithm alg, KeyPair pair) { }
+        for (Case c : new Case[] {new Case(SignatureAlgorithm.RS384, rsa), new Case(SignatureAlgorithm.RS512, rsa),
+                new Case(SignatureAlgorithm.ES384, p384), new Case(SignatureAlgorithm.ES512, p521)}) {
+            JwtValidationException ex = assertThrows(JwtValidationException.class,
+                    () -> validatorRequiring(null, c.pair()).validate(signedWith(c.pair(), c.alg())), c.alg().name());
+            assertTrue(ex.getMessage().contains(c.alg().name())
+                    && ex.getMessage().contains("mp.jwt.verify.publickey.algorithm"), ex.getMessage());
+        }
     }
 
     /** No extension is understood here, so a header that makes one critical is refused (RFC 7515, 4.1.11). */
