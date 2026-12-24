@@ -20,6 +20,7 @@
 package io.vidocq.humboldt.propagator.w3c;
 
 import io.opentelemetry.api.baggage.Baggage;
+import io.opentelemetry.api.baggage.BaggageEntryMetadata;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanContext;
 import io.opentelemetry.api.trace.TraceFlags;
@@ -105,6 +106,28 @@ class W3CPropagatorsTest {
         Baggage restored = Baggage.fromContext(target);
         assertEquals("u-42", restored.getEntryValue("user.id"));
         assertEquals("vidocq", restored.getEntryValue("tenant"));
+    }
+
+    /**
+     * A baggage value an application cut in the middle of a surrogate pair has no UTF-8 form. It is sent with U+FFFD
+     * in that place, as such bytes read back, and does not fail the outgoing request (BUG-20261224-71).
+     */
+    @Test
+    void a_baggage_value_with_an_unpaired_surrogate_is_injected() {
+        Baggage b = Baggage.builder()
+                .put("cut", "a\uD83D", BaggageEntryMetadata.create("p=1"))
+                .put("low", "\uDE00b")
+                .put("pair", "\uD83D\uDE00")
+                .build();
+        Map<String, String> headers = new HashMap<>();
+
+        propagator.inject(Context.root().with(b), headers, SETTER);
+
+        Baggage restored = Baggage.fromContext(propagator.extract(Context.root(), headers, GETTER));
+        assertEquals("a\uFFFD", restored.getEntryValue("cut"));
+        assertEquals("p=1", restored.asMap().get("cut").getMetadata().getValue());
+        assertEquals("\uFFFDb", restored.getEntryValue("low"));
+        assertEquals("\uD83D\uDE00", restored.getEntryValue("pair"));
     }
 
     @Test
