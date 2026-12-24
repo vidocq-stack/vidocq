@@ -1,3 +1,41 @@
+## BUG-20261224-61 — A converter that inherits `Converter<T>` through a generic type is ignored
+
+- **Opening date**: 2026-12-24
+- **Status**: FIXED on test/ravel-fuzz
+- **Found by**: review of the fuzz targets
+
+### Symptom
+
+With `class B extends Base<Double>` and `Base<T> implements Converter<T>`, `withConverters(new B())` (and a discovered
+converter of that shape) was dropped without a word, and the built-in converter answered.
+
+### Minimal repro
+
+`RavelConfigBuilderTest.withConverters_findsTheTypeThroughGenericSupertypes`.
+
+### Fix
+
+The type is resolved through the generic superclasses and interfaces.
+
+## BUG-20261224-62 — At the highest ordinal a plain key outranks its profiled one
+
+- **Opening date**: 2026-12-24
+- **Status**: FIXED on test/ravel-fuzz
+- **Found by**: review of the fuzz targets
+
+### Symptom
+
+With `config_ordinal=2147483647`, the profiled view of the source took `ordinal + 1`, which overflowed, and `a` was
+read instead of `%dev.a`.
+
+### Minimal repro
+
+`ConfigProfilesAndExpressionsTest.aProfiledKeyWinsAtTheHighestOrdinal`.
+
+### Fix
+
+The ordinal stops at `Integer.MAX_VALUE`; the profiled view is listed first there.
+
 ## BUG-20261223-03 — `@ConfigProperty` on the parameter of a producer method fails at the first call: "metadata is required on injection point"
 
 - **Date**: 2026-12-23

@@ -212,6 +212,13 @@ class ConfigProfilesAndExpressionsTest {
         assertEquals("http://${host}:8080", value.getRawValue());
         assertEquals("http://localhost:8080", value.getValue());
     }
+
+    /** A profiled key outranks its plain one even at the highest ordinal (BUG-20261224-62). */
+    @Test
+    void aProfiledKeyWinsAtTheHighestOrdinal() {
+        var source = MapConfigSource.of("top", Integer.MAX_VALUE,
+                Map.of("mp.config.profile", "dev", "a", "1", "%dev.a", "2"));
+
+        assertEquals("2", new RavelConfigBuilder().withSources(source).build().getValue("a", String.class));
+    }
 }
-
-

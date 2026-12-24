@@ -27,6 +27,7 @@ import org.eclipse.microprofile.config.spi.Converter;
 
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
+import java.lang.reflect.TypeVariable;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -216,21 +217,43 @@ public final class RavelConfigBuilder implements ConfigBuilder {
     }
 
     private static Class<?> inferConverterTargetType(Class<?> converterClass) {
-        // Walk the interface chain to find Converter<T> and extract T.
-        for (Type genericInterface : converterClass.getGenericInterfaces()) {
-            if (genericInterface instanceof ParameterizedType pt
-                    && pt.getRawType() == Converter.class
-                    && pt.getActualTypeArguments().length == 1
-                    && pt.getActualTypeArguments()[0] instanceof Class<?> targetClass) {
-                return targetClass;
+        return converterArgument(converterClass, Map.of());
+    }
+
+    /**
+     * The {@code T} of the {@code Converter<T>} that {@code type} extends or implements, following the type variables
+     * of its generic supertypes ({@code class B extends Base<Double>}); {@code null} when no class is given for it.
+     */
+    private static Class<?> converterArgument(Class<?> type, Map<TypeVariable<?>, Type> bindings) {
+        var supertypes = new ArrayList<Type>(List.of(type.getGenericInterfaces()));
+        if (type.getGenericSuperclass() != null) {
+            supertypes.add(type.getGenericSuperclass());
+        }
+        for (Type supertype : supertypes) {
+            Class<?> raw = type;
+            var bound = new HashMap<TypeVariable<?>, Type>();
+            if (supertype instanceof ParameterizedType pt && pt.getRawType() instanceof Class<?> parameterized) {
+                raw = parameterized;
+                Type[] arguments = pt.getActualTypeArguments();
+                for (int i = 0; i < arguments.length; i++) {
+                    bound.put(parameterized.getTypeParameters()[i],
+                            bindings.getOrDefault(arguments[i], arguments[i]));
+                }
+            } else if (supertype instanceof Class<?> plain) {
+                raw = plain;
+            }
+            Class<?> found = raw == Converter.class
+                    ? classOrNull(bound.get(Converter.class.getTypeParameters()[0]))
+                    : converterArgument(raw, bound);
+            if (found != null) {
+                return found;
             }
         }
-        // Walk superclasses too: a converter may inherit Converter<T> from a base class.
-        Class<?> superClass = converterClass.getSuperclass();
-        if (superClass != null && superClass != Object.class) {
-            return inferConverterTargetType(superClass);
-        }
         return null;
+    }
+
+    private static Class<?> classOrNull(Type type) {
+        return type instanceof Class<?> c ? c : null;
     }
 
     private static String lookupRaw(List<ConfigSource> sourceList, String key) {

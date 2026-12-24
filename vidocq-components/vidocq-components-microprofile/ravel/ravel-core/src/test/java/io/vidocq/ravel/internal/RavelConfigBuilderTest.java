@@ -198,4 +198,40 @@ class RavelConfigBuilderTest {
             return Boolean.parseBoolean(value);
         }
     }
+
+    /** The type a converter makes is found through generic bases and interfaces (BUG-20261224-61). */
+    @Test
+    void withConverters_findsTheTypeThroughGenericSupertypes() {
+        var source = MapConfigSource.of("custom", 500, Map.of("x", "1"));
+
+        assertEquals(2.0, new RavelConfigBuilder().withSources(source).withConverters(new FromBase()).build()
+                .getValue("x", Double.class));
+        assertEquals(3L, new RavelConfigBuilder().withSources(source).withConverters(new FromInterface()).build()
+                .getValue("x", Long.class));
+    }
+
+    abstract static class Base<T> implements Converter<T> {
+        private static final long serialVersionUID = 1L;
+    }
+
+    static final class FromBase extends Base<Double> {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public Double convert(String value) {
+            return 2.0;
+        }
+    }
+
+    interface Named<N, T> extends Converter<T> {
+    }
+
+    static final class FromInterface implements Named<String, Long> {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public Long convert(String value) {
+            return 3L;
+        }
+    }
 }

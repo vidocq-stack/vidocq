@@ -73,7 +73,9 @@ final class ProfiledConfigSource implements ConfigSource {
 
     @Override
     public int getOrdinal() {
-        return delegate.getOrdinal() + 1;
+        int ordinal = delegate.getOrdinal();
+        // At the highest ordinal, the order of the sources alone keeps the profiled key first.
+        return ordinal == Integer.MAX_VALUE ? ordinal : ordinal + 1;
     }
 }
 
