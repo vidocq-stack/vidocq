@@ -136,7 +136,7 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
     private static final String P_AEV_CLOSE = "p, __aev));";
     /** The current value as a boolean, refused with a {@code JsonbException} unless one (BUG-20261210-110). */
     private static final String BOOLEAN_AT = "io.vidocq.champollion.jsonb.spi.JsonbLeaf.booleanAt(";
-    private static final String NUMBER_AT_EV = NUMBER_AT + "p, __ev)";
+    private static final String NUMBER_AT_EV = NUMBER_AT + P_EV;
     private static final String NUMBER_AT_AEV = NUMBER_AT + "p, __aev)";
     /** The current value as text, refused with a {@code JsonbException} unless a string or a number (BUG-20261210-110). */
     private static final String STRING_AT = "io.vidocq.champollion.jsonb.spi.JsonbLeaf.stringAt(";
