@@ -621,7 +621,7 @@ class SessionCoreTest {
     }
 
     @Test
-    void lazyExpiryFiresSessionDestroyed() throws Exception {
+    void lazyExpiryFiresSessionDestroyed() {
         var probe = new Probe();
         var store = new InMemorySessionStore();
         var m = shortLived(probe, store);
@@ -635,7 +635,7 @@ class SessionCoreTest {
     }
 
     @Test
-    void aSessionInUseIsNotExpired() throws Exception {
+    void aSessionInUseIsNotExpired() {
         var probe = new Probe();
         var m = shortLived(probe, new InMemorySessionStore());
         var s = m.createNew();
