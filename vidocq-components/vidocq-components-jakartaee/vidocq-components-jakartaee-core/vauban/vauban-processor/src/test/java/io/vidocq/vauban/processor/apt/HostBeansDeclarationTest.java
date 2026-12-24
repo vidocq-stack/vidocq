@@ -177,16 +177,14 @@ class HostBeansDeclarationTest {
         assertTrue(result.success(), "the host bean only stands in for a bean nobody else has: " + result.messages());
     }
 
-    @Test
-    @DisplayName("a jar on the class path has no module declaration to read: Instance<T> is the way there")
-    void aClassPathApplicationSeesNoDeclaration() throws Exception {
-        Path host = compileModule("host", extension(DECLARED));
-        var classPathApp = Map.of("io/repro/app/Report.java", """
+    private static Map<String, String> classPathApp(String injected) {
+        return Map.of("io/repro/app/Report.java", """
                 package io.repro.app;
 
                 import jakarta.enterprise.context.ApplicationScoped;
                 import jakarta.enterprise.inject.Instance;
                 import jakarta.inject.Inject;
+                import jakarta.inject.Named;
                 import javax.sql.DataSource;
 
                 @ApplicationScoped
@@ -194,17 +192,99 @@ class HostBeansDeclarationTest {
                     @Inject
                     %s injected;
                 }
+                """.formatted(injected));
+    }
+
+    @Test
+    @DisplayName("a plain @Inject compiles when the extension's jar is on the class path")
+    void aClassPathApplicationInjectsPlainly() throws Exception {
+        Path host = compileModule("host", extension(DECLARED));
+
+        var result = compileOnClassPath("app", classPathApp("DataSource"), host);
+
+        assertTrue(result.success(), "the jar carries the declaration of the bean: " + result.messages());
+    }
+
+    @Test
+    @DisplayName("on the class path too, a type nobody declares and a qualified point are errors")
+    void aClassPathApplicationStillFailsWhatIsNotDeclared() throws Exception {
+        Path host = compileModule("host", extension(DECLARED));
+        Path none = compileModule("none", extension(""));
+
+        var driver = compileOnClassPath("driver", classPathApp("java.sql.Driver"), host);
+        var qualified = compileOnClassPath("qualified", classPathApp("@Named(\"audit\") DataSource"), host);
+        var undeclared = compileOnClassPath("undeclared", classPathApp("DataSource"), none);
+
+        assertFalse(driver.success(), driver.messages().toString());
+        assertFalse(qualified.success(), qualified.messages().toString());
+        assertFalse(undeclared.success(), undeclared.messages().toString());
+    }
+
+    @Test
+    @DisplayName("an extension with no module declaration writes the annotation on a class")
+    void aClassCarriesTheDeclarationWhenThereIsNoModule() throws Exception {
+        var extension = Map.of("io/repro/host/PoolExtension.java", """
+                package io.repro.host;
+
+                @io.vidocq.vauban.api.HostBeans(javax.sql.DataSource.class)
+                public class PoolExtension {
+                }
                 """);
-        var plain = new java.util.HashMap<String, String>();
-        classPathApp.forEach((name, text) -> plain.put(name, text.formatted("DataSource")));
-        var lookup = new java.util.HashMap<String, String>();
-        classPathApp.forEach((name, text) -> lookup.put(name, text.formatted("Instance<DataSource>")));
+        var host = compileOnClassPath("host", extension);
+        assertTrue(host.success(), "the extension compiles: " + host.messages());
 
-        var injected = compileOnClassPath("plain", plain, host);
-        var looked = compileOnClassPath("lookup", lookup, host);
+        var result = compileOnClassPath("app", classPathApp("DataSource"), host.classes());
 
-        assertFalse(injected.success(), "a class path carries no module declaration: " + injected.messages());
-        assertTrue(looked.success(), "Instance<DataSource> is not checked by the build: " + looked.messages());
+        assertTrue(result.success(), "the marker is written for a class too: " + result.messages());
+    }
+
+    @Test
+    @DisplayName("the declaration is a class of a package the type names, which no two modules share")
+    void theDeclarationIsAMarkerOfItsOwnPackage() throws Exception {
+        Path host = compileModule("host", extension("@io.vidocq.vauban.api.HostBeans({javax.sql.DataSource.class,"
+                + " java.time.Clock.class})"));
+
+        assertTrue(Files.isRegularFile(host.resolve("io/vidocq/vauban/hostbeans/javax/sql/DataSource.class")),
+                "a marker for DataSource, in a package of its own");
+        assertTrue(Files.isRegularFile(host.resolve("io/vidocq/vauban/hostbeans/java/time/Clock.class")),
+                "a marker for Clock: a package of the Java platform has the marker prefix in front of it");
+    }
+
+    @Test
+    @DisplayName("a member type is declared on the module path only, and the build says so")
+    void aMemberTypeHasNoMarker() throws Exception {
+        var host = compile("host", extension("@io.vidocq.vauban.api.HostBeans(java.util.Map.Entry.class)"));
+
+        assertTrue(host.success(), host.messages().toString());
+        assertTrue(host.messages().stream().anyMatch(m -> m.startsWith("WARNING") && m.contains("java.util.Map$Entry")
+                && m.contains("no marker")), host.messages().toString());
+        assertFalse(Files.exists(host.classes().resolve("io/vidocq/vauban/hostbeans")), "no marker written");
+    }
+
+    @Test
+    @DisplayName("a type listed twice writes its marker once")
+    void aTypeListedTwiceHasOneMarker() throws Exception {
+        var sources = new java.util.HashMap<>(extension(DECLARED));
+        sources.put("io/repro/host/PoolExtension.java", """
+                package io.repro.host;
+
+                @io.vidocq.vauban.api.HostBeans(javax.sql.DataSource.class)
+                public class PoolExtension {
+                }
+                """);
+
+        var host = compile("host", sources);
+
+        assertTrue(host.success(), "one marker for the module and the class: " + host.messages());
+        assertTrue(Files.isRegularFile(host.classes().resolve("io/vidocq/vauban/hostbeans/javax/sql/DataSource.class")));
+    }
+
+    @Test
+    @DisplayName("a module that declares nothing carries no marker")
+    void aModuleWithoutADeclarationCarriesNoMarker() throws Exception {
+        Path none = compileModule("none", extension(""));
+
+        assertFalse(Files.exists(none.resolve("io/vidocq/vauban/hostbeans")), "nothing generated");
     }
 
     // ---- Helpers -------------------------------------------------------------------------------

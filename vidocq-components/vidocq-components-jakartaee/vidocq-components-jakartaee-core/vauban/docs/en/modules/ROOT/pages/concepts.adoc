@@ -246,11 +246,16 @@ module com.acme.pool {
 }
 ----
 
-*What the processor reads.* The module declaration of every module of the module graph of the compilation, so the module an application `requires`, directly or through another module, jars included. It reads the annotation through the compiler's `Elements`: nothing is loaded or run. The module being compiled is skipped, as are the modules the application does not read.
+*What the processor reads.* The application changes nothing, on the module path or on the class path.
 
-*What a declared type is.* The type of one bean, `@Default` and `@Any`, in no normal scope. The processor counts it only when no other bean has that type with `@Default`: an application that declares its own `DataSource` is checked against it, as before, and a `@Named("audit") DataSource` is not satisfied by it. A generic type is not matched.
+* On the module path, the module declaration of every module of the module graph of the compilation, so the module an application `requires`, directly or through another module, jars included. It reads the annotation through the compiler's `Elements`: nothing is loaded or run. The module being compiled is skipped, as are the modules the application does not read.
+* On the class path, a jar has no module declaration to read, and the compiler gives a processor one resource of the class path only. The compilation of the module that carries `@HostBeans`, when it runs `vauban-processor`, writes a marker for each listed top-level type: an empty interface named after the type under `io.vidocq.vauban.hostbeans`, so `javax.sql.DataSource` is declared by `io.vidocq.vauban.hostbeans.javax.sql.DataSource`. The processor looks that name up for each type an injection point needs and no bean provides; a class is found by its name in every entry of the class path, jars included. A marker is never loaded. Its package is named after the type, so it is no split package: two modules share one only when both add a bean of the same type. It works with the Eclipse compiler too.
 
-*What it does not do.* The container checks the injection points again when it starts: if the module adds no bean of that type then, the start fails with `Unsatisfied dependency`, as for any bean that is missing. An application on the class path has no module declaration to read, and injects with `Instance<T>`. A bean added by a build compatible extension is not a host bean: the extension runs at build, and its beans are seen.
+The annotation may also be written on a class, for a module that has no module declaration.
+
+*What a declared type is.* The type of one bean, `@Default` and `@Any`, in no normal scope. The processor counts it only when no other bean has that type with `@Default`: an application that declares its own `DataSource` is checked against it, as before, and a `@Named("audit") DataSource` is not satisfied by it. A generic type is not matched, and a member type is read on the module path only.
+
+*What it does not do.* The container checks the injection points again when it starts: if the module adds no bean of that type then, the start fails with `Unsatisfied dependency`, as for any bean that is missing. A bean added by a build compatible extension is not a host bean: the extension runs at build, and its beans are seen.
 
 == Differences from CDI Full
 

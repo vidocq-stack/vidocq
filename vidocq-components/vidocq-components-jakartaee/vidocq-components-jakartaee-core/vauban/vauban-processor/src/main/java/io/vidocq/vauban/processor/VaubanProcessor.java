@@ -213,6 +213,12 @@ public class VaubanProcessor extends AbstractProcessor {
     private static final String COMPONENT_PROVIDER = "io.vidocq.vauban.api.VaubanComponentProvider";
     /** The annotation a module declares the types of the beans it adds at start with. */
     private static final String HOST_BEANS = "io.vidocq.vauban.api.HostBeans";
+    /**
+     * The package prefix of the marker a module compiled with this processor writes for each type {@code @HostBeans}
+     * lists: {@code javax.sql.DataSource} is declared by the interface {@code io.vidocq.vauban.hostbeans.javax.sql.DataSource}.
+     * A class path has no module declaration to read, but a class is found by its name in any of its entries.
+     */
+    static final String HOST_BEAN_MARKER_PREFIX = "io.vidocq.vauban.hostbeans.";
     /** The interfaces whose client proxies a module asks for, for the synthetic beans of its extension. */
     // Named, never loaded: the processor path may hold an older vauban-api without it (OlderApiOnProcessorPathTest).
     private static final String CLIENT_PROXIES = "io.vidocq.vauban.api.ClientProxies";
@@ -355,6 +361,7 @@ public class VaubanProcessor extends AbstractProcessor {
             }
         }
         collectDeclaredInterfaceProxies(annotations, roundEnv);
+        writeHostBeanMarkers(annotations, roundEnv);
         if (round == 1) {
             indexTypesNotRecompiled(scanner);
         }
@@ -989,7 +996,10 @@ public class VaubanProcessor extends AbstractProcessor {
                 index, List.of(), nonbindingMembers(discoveryResult));
         var candidates = new ArrayList<BeanDescriptor>(beans);
         candidates.addAll(archiveBeans);
-        candidates.addAll(hostBeansNobodyElseHas(candidates));
+        var required = new LinkedHashSet<DotName>();
+        beans.forEach(bean -> collectRequiredClassNames(bean.injectionPoints(), required));
+        observerPoints.values().forEach(points -> collectRequiredClassNames(points, required));
+        candidates.addAll(hostBeansNobodyElseHas(candidates, required));
         var resolver = new BeanResolver(candidates, List.of(), assignability,
                 new io.vidocq.vauban.core.bean.resolution.QualifierMatcher(annotationTypes));
         var validator = new DeploymentValidator(beans, resolver, index).otherObserverInjectionPoints(observerPoints)
@@ -2125,14 +2135,26 @@ public class VaubanProcessor extends AbstractProcessor {
     }
 
     /**
-     * The beans the modules of the compilation's module graph declare with {@code @HostBeans}, those of a type no
-     * candidate has with {@code @Default}: a bean the embedding runtime adds when the application starts, which this
-     * compilation cannot see, takes part in resolution as a {@code @Default} bean of a non-normal scope, and as a
-     * fallback only. A bean of the application with that type, or of an archive, is checked as it was.
+     * The beans a module adds when the application starts, which this compilation cannot see, that an injection point
+     * of the compilation needs and no candidate has with {@code @Default}: they take part in resolution as a
+     * {@code @Default} bean of a non-normal scope, and as a fallback only. A bean of the application with that type,
+     * or of an archive, is checked as it was. A module declares such a bean with {@code @HostBeans}, which the
+     * processor reads on the module declarations of the module graph, and which the module's own compilation also
+     * writes as a marker class, found by its name wherever the module's jar is, on the class path too.
      */
-    private List<BeanDescriptor> hostBeansNobodyElseHas(List<BeanDescriptor> candidates) {
+    private List<BeanDescriptor> hostBeansNobodyElseHas(List<BeanDescriptor> candidates, Set<DotName> required) {
         var host = new ArrayList<BeanDescriptor>();
-        for (var type : declaredHostBeanTypes()) {
+        var declared = declaredHostBeanTypes();
+        var types = new java.util.TreeSet<String>(declared);
+        var elements = processingEnv.getElementUtils();
+        for (var name : required) {
+            var type = name.value();
+            if (type.indexOf('$') < 0 && !declared.contains(type)
+                    && elements.getTypeElement(HOST_BEAN_MARKER_PREFIX + type) != null) {
+                types.add(type);
+            }
+        }
+        for (var type : types) {
             if (candidates.stream().noneMatch(
                     bean -> bean.qualifiers().contains(QualifierInstance.DEFAULT) && hasBeanType(bean, type))) {
                 var name = DotName.of(type);
@@ -2145,6 +2167,52 @@ public class VaubanProcessor extends AbstractProcessor {
             }
         }
         return host;
+    }
+
+    /**
+     * Writes, for each type a {@code @HostBeans} of this round's elements lists, the marker interface a compilation
+     * on the class path finds by name. The types are those the annotation lists, a top-level type only: a marker is
+     * named after the type, and a member type has no name of its own on the class path.
+     */
+    private void writeHostBeanMarkers(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
+        for (var annotation : annotations) {
+            if (HOST_BEANS.contentEquals(annotation.getQualifiedName())) {
+                roundEnv.getElementsAnnotatedWith(annotation).forEach(this::writeHostBeanMarkers);
+            }
+        }
+    }
+
+    /** Writes the markers of the types the {@code @HostBeans} of {@code element} lists. */
+    private void writeHostBeanMarkers(Element element) {
+        var elements = processingEnv.getElementUtils();
+        var types = new java.util.TreeSet<String>();
+        for (var mirror : element.getAnnotationMirrors()) {
+            if (HOST_BEANS.contentEquals(((TypeElement) mirror.getAnnotationType().asElement()).getQualifiedName())) {
+                collectHostBeanTypes(mirror, elements, types);
+            }
+        }
+        for (var type : types) {
+            if (type.indexOf('$') >= 0) {
+                processingEnv.getMessager().printMessage(Diagnostic.Kind.WARNING,
+                        "[Vauban] @HostBeans lists the member type " + type + ": it has no marker, so an"
+                                + " application on the class path does not see it. List a top-level type.", element);
+            } else {
+                writeHostBeanMarker(type);
+            }
+        }
+    }
+
+    /** Writes the marker interface of {@code type}, in the package that carries its name. */
+    private void writeHostBeanMarker(String type) {
+        var marker = HOST_BEAN_MARKER_PREFIX + type;
+        if (output.wrote(marker)) {
+            return;
+        }
+        int dot = marker.lastIndexOf('.');
+        output.writeSourceFile(marker, "package " + marker.substring(0, dot) + ";\n\n"
+                + "/** Declares that a module adds a bean of type {@code " + type + "} when the application starts: "
+                + "found by name, it tells the annotation processor so. Generated, never loaded. */\n"
+                + "public interface " + marker.substring(dot + 1) + " {\n}\n");
     }
 
     /**

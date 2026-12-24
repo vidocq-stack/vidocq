@@ -456,10 +456,11 @@ modules it depends on:
   `-codegen` bundle puts that jar on the processor path, where the processor
   reads the list and the class files of the beans it names, again without loading or running anything of theirs.
   The same holds for a jar on the class path that is also on the processor path.
-* a bean a module of the module graph adds when the application starts, whose type it lists in `@HostBeans` on its
-  module declaration (xref:concepts.adoc#host-beans[Beans a runtime adds at start]). The processor reads the
-  declaration through `Elements`; the bean takes part as a `@Default` one, and only when no other bean has that type
-  with `@Default`.
+* a bean a module adds when the application starts, whose type it lists in `@HostBeans`
+  (xref:concepts.adoc#host-beans[Beans a runtime adds at start]). On the module path the processor reads the
+  annotation on the module declarations of the module graph through `Elements`; on the class path it looks up the
+  marker interface the module's own compilation wrote for the type. The bean takes part as a `@Default` one, and only
+  when no other bean has that type with `@Default`.
 
 Those beans of other modules only take part in resolution: their own module validates their injection points,
 generates their artefacts and lists them in its `vauban-beans.list`. An ambiguity among them is the container's to
