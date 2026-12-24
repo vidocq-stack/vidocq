@@ -670,11 +670,11 @@ To report the state of a dependency, add a check like this one.
 @Liveness
 @ApplicationScoped
 public class DatabaseHealth implements HealthCheck {
-    @Inject Instance<DataSource> pool;
+    @Inject DataSource pool;
 
     @Override
     public HealthCheckResponse call() {
-        try (Connection c = pool.get().getConnection()) {
+        try (Connection c = pool.getConnection()) {
             return HealthCheckResponse.named("database").status(c.isValid(1)).build();
         } catch (SQLException e) {
             return HealthCheckResponse.down("database");
@@ -683,7 +683,7 @@ public class DatabaseHealth implements HealthCheck {
 }
 ----
 
-The default pool, the one of `vidocq.pool.url`, is a bean the pool extension adds when the application starts, after the build has checked the injections. This sample reaches it through `Instance<DataSource>`, which the build does not check. A plain `@Inject DataSource` works too [.tag-new]#NEW#, with `vidocq-runtime-mansart-pool-datasources-codegen` on the compiler's processor path: without it the build fails with `[Vauban] Unsatisfied dependency` (Vidocq/vidocq#1292, xref:{page-component-version}@mansart::configuration.adoc#default-pool-explained[the default pool]). A named pool is injected directly, `@Inject @Named("audit") DataSource`: its bean is generated at build (xref:{page-component-version}@mansart::configuration.adoc#several-data-sources[Several databases]).
+The default pool, the one of `vidocq.pool.url`, is injected as it is, with the pool extension alone [.tag-new]#NEW#: the extension adds its bean when the application starts and declares it for the build (Vidocq/vidocq#1292, xref:{page-component-version}@mansart::configuration.adoc#default-pool-explained[the main pool]). A named pool is injected directly too, `@Inject @Named("audit") DataSource`: its bean is generated at build (xref:{page-component-version}@mansart::configuration.adoc#several-data-sources[Several databases]).
 
 Endpoints exposed by `vidocq-runtime-knock-health-extension`: `/health`, `/health/live`, `/health/ready`, `/health/started` (see xref:tck.adoc[TCK]).
 

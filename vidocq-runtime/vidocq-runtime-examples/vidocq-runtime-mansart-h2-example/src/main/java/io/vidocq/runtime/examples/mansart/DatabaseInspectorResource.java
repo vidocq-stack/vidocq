@@ -47,8 +47,8 @@ import java.util.Map;
 @Produces(MediaType.APPLICATION_JSON)
 public class DatabaseInspectorResource {
 
-    // The pool of vidocq.pool.url, injected as it is: the datasources codegen on the processor path lets the build
-    // see the bean the pool extension adds at start (Vidocq/vidocq#1292).
+    // The pool of vidocq.pool.url, injected as it is: the pool extension adds its bean when the application starts and
+    // declares it for the build (Vidocq/vidocq#1292).
     @Inject
     DataSource dataSource;
 

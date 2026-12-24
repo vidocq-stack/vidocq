@@ -345,12 +345,10 @@ vidocq.pool.orders.url=jdbc:postgresql://db:5432/orders
 vidocq.pool.orders.username=orders
 ----
 
-*The default pool is injected as it is, with one bundle on the processor path.* The pool extension adds its bean when
-the application starts, after the build has checked the injections. With `vidocq-runtime-mansart-pool-datasources-codegen`
-on the compiler's processor path, `@Inject DataSource` is the pool of `vidocq.pool.url`. Without it a plain
-`@Inject DataSource` fails the build with `[Vauban] Unsatisfied dependency` (Vidocq/vidocq#1292): add the bundle, write
-`@Inject Instance<DataSource> pool;` and call `pool.get()`, or look `java:comp/DefaultDataSource` up with the `naming`
-extension. A named pool is injected as on the server, `@Inject @Named("orders") DataSource`.
+*The default pool is injected as it is.* The pool extension adds its bean when the application starts and declares it
+for the build, so `@Inject DataSource` is the pool of `vidocq.pool.url`, with the extension alone, on the module path
+and on the class path (Vidocq/vidocq#1292); `java:comp/DefaultDataSource` is looked up with the `naming` extension. A
+named pool is injected as on the server, `@Inject @Named("orders") DataSource`.
 
 [cols="2,3",options="header"]
 |===

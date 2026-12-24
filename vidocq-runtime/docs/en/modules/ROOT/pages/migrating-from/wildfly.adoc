@@ -91,11 +91,6 @@ defect.
 | Replace each one: `@Inject @Named("<pool>") DataSource`, `@Inject UserTransaction`, `@ConfigProperty`.
 | <<jndi>>
 
-| A plain `@Inject DataSource` for the default pool fails the build with `[Vauban] Unsatisfied dependency` when
-  `vidocq-runtime-mansart-pool-datasources-codegen` is not on the processor path (Vidocq/vidocq#1292).
-| That bundle on the processor path, or `@Inject Instance<DataSource>`, or give the pool a name and inject it with `@Named`.
-| <<datasources>>
-
 | A class with no scope annotation is not a bean, even with `bean-discovery-mode="all"` in `beans.xml`: another bean
   that injects it fails the build with `Unsatisfied dependency` (Vidocq/vidocq#1291).
 | Give the class a scope.
@@ -848,12 +843,9 @@ beans: [com.acme.orders._orders$DataSource, jakarta.persistence.EntityManagerFac
 again on `main`; Noether's page documents it, xref:{page-component-version}@noether::vidocq-extension.adoc#noether-persistence-inject[Noether, Injection with @Inject]).
 WildFly applications often name the data source and the unit alike, and the message does not say which key to rename.
 
-*The default pool is injected as it is, with one bundle on the processor path.* The pool extension adds the bean of
-the default pool when the application starts, after the build has checked the injections. With
-`vidocq-runtime-mansart-pool-datasources-codegen` on the processor path, `@Inject DataSource` is the pool of
-`vidocq.pool.url`. Without it, a plain `@Inject DataSource` fails the build with `[Vauban] Unsatisfied dependency:
-field ... of type ClassType[name=javax.sql.DataSource]` (Vidocq/vidocq#1292): add the bundle, write
-`@Inject Instance<DataSource> pool;` and call `pool.get()`, or name the pool and inject `@Inject @Named("ordersdb") DataSource`.
+*The default pool is injected as it is.* The pool extension adds the bean of the default pool when the application
+starts and declares it for the build, so `@Inject DataSource` is the pool of `vidocq.pool.url`, with the extension
+alone, on the module path and on the class path (Vidocq/vidocq#1292). A named pool is `@Inject @Named("ordersdb") DataSource`.
 
 *A named pool needs `vidocq-runtime-mansart-pool-datasources-codegen`* on the compiler's processor path, as the sample's
 pom shows
@@ -911,8 +903,7 @@ Vidocq/vidocq#1291 asks for a warning). Grep for `@Resource` first. What each us
 | On WildFly | On Vidocq
 
 | `@Resource(lookup = "java:jboss/datasources/OrdersDS") DataSource`
-| `@Inject @Named("ordersdb") DataSource` (a named pool). The default pool: `@Inject DataSource`, with the datasources
-  codegen on the processor path (Vidocq/vidocq#1292).
+| `@Inject @Named("ordersdb") DataSource` (a named pool). The default pool: `@Inject DataSource`.
 
 | `@Resource UserTransaction`, `@Resource(lookup = "java:comp/UserTransaction")`
 | `@Inject UserTransaction`, with `transactions-mansart` (a test of the sample: `begin`, `rollback`, `begin`, `commit` around
@@ -1926,10 +1917,6 @@ What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap
 | `@Resource` injection, `env-entry`, `resource-ref`, `@DataSourceDefinition`: *silently not done*
 | Vidocq/vidocq#1291, no milestone
 | `@Inject` (<<jndi>>).
-
-| `@Inject DataSource` for the default pool does not build without `vidocq-runtime-mansart-pool-datasources-codegen` on the processor path
-| Vidocq/vidocq#1292
-| That bundle, or `Instance<DataSource>` (<<datasources>>).
 
 | The JSP precompiler and automatic modules
 | BUG-20261223-04

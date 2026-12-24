@@ -22,7 +22,6 @@ package io.vidocq.runtime.examples.petstore;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.Initialized;
 import jakarta.enterprise.event.Observes;
-import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 
 import javax.sql.DataSource;
@@ -42,18 +41,16 @@ import java.sql.Statement;
 @ApplicationScoped
 public class SchemaInitializer {
 
-    // Indirect via Instance<> so the Vauban APT does not statically reject the @Inject: the
-    // DataSource bean is contributed by mansart-pool-extension at runtime and not visible to the
-    // compile-time index of this module.
+    // The pool of vidocq.pool.url: mansart-pool-extension adds its bean when the application starts, and declares it
+    // for the build, so a plain injection compiles (Vidocq/vidocq#1292).
     @Inject
-    Instance<DataSource> dataSourceInstance;
+    DataSource dataSource;
 
     void onStart(@Observes @Initialized(ApplicationScoped.class) Object event) {
         initSchema();
     }
 
     void initSchema() {
-        DataSource dataSource = dataSourceInstance.get();
         try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
             s.execute("DROP TABLE IF EXISTS pet_tags");
             s.execute("DROP TABLE IF EXISTS pets");

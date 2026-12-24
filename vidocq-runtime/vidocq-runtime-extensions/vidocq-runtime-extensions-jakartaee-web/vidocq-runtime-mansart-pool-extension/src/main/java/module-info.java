@@ -22,6 +22,10 @@
  * application's {@code @Default} JDBC {@link javax.sql.DataSource}, configured from
  * {@code vidocq.pool.*} properties.
  */
+// The bean of the default pool, MansartPoolHolder, is added when the application starts (addHostBean): the build of an
+// application cannot see it, so the module declares its type. Vauban's processor, which compiles this module, writes
+// the marker an application on the class path finds, and an application on the module path reads this annotation.
+@io.vidocq.vauban.api.HostBeans(javax.sql.DataSource.class)
 module io.vidocq.runtime.extensions.jakartaee.web.mansart.pool {
     requires transitive io.vidocq.runtime.spi;
     requires io.vidocq.vauban.core;

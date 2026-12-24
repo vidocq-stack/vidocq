@@ -31,31 +31,32 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 ## BUG-20261223-24 — A plain `@Inject DataSource` does not build, `Instance<DataSource>` does
 
 - **Date**: 2026-12-24
-- **Status**: FIXED (Vidocq/vidocq#1292): `vidocq-runtime-mansart-pool-datasources-codegen` lists a stand-in of the
-  default pool's bean in its `META-INF/vauban-beans.list`, and the pool extension logs what to write when an
-  application has named pools and no `vidocq.pool.url`. An application that does not put that jar on its processor
-  path still gets `Unsatisfied dependency`: see Open below.
-- **Module**: vidocq-runtime-mansart-pool-datasources-codegen, vidocq-runtime-mansart-pool-extension
+- **Status**: FIXED on `fix/mansart-default-pool-host-bean` (Vidocq/vidocq#1292): the pool extension declares the bean of
+  the default pool with `@HostBeans`, and a plain `@Inject DataSource` builds with the extension alone, on the module path
+  and on the class path. An earlier fix (Vidocq/vidocq#1371) made it build with `vidocq-runtime-mansart-pool-datasources-codegen`
+  on the processor path, through a stand-in class; it is gone.
+- **Module**: vidocq-runtime-mansart-pool-extension (the declaration), `vauban-api` and `vauban-processor` (`@HostBeans`)
 - **Symptom**: `@Inject DataSource` for the pool of `vidocq.pool.url` stops the build with
   `[Vauban] Unsatisfied dependency: field ... of type ClassType[name=javax.sql.DataSource]`; `Instance<DataSource>`
   works, and so does `@Inject @Named("audit") DataSource` for a named pool. Applications migrated from a server or
   from Quarkus inject the default data source this way.
-- **Minimal reproduction**: `DefaultDataSourceInjectionTest` of the datasources codegen, which runs `javac` with
-  Vauban's processor on a class that injects a plain `DataSource`; the example `vidocq-runtime-mansart-h2-example`
-  did not compile with `@Inject DataSource` in `DatabaseInspectorResource`.
+- **Minimal reproduction**: `DefaultDataSourceInjectionTest` of the pool extension runs `javac` with Vauban's processor
+  on a class that injects a plain `DataSource`, with the extension on the module path and on the class path; the
+  example `vidocq-runtime-mansart-h2-example` did not compile with `@Inject DataSource`.
 - **Cause**: the pool extension adds the bean of the default pool with `addHostBean` when the application starts
   (`MansartPoolHolder`), so that it can stay idle when no pool is configured and the extensions the build froze stay
-  frozen. The application's processor reads beans of its own sources and of the bean archives on its processor path;
-  the extension is neither, so it found no bean of type `DataSource` and refused the build. A `java.*` type cannot be
-  left for the container to resolve, as an application's own interface is.
-- **Fix**: a class of the codegen jar, `DefaultPoolBeanStandIn`, `@Singleton` with `DataSource` as a direct interface,
-  is listed in the jar's `vauban-beans.list`. The processor reads it as a class file and resolves the injection with
-  it; nothing loads it, and at run time `MansartPoolHolder` serves the injection. It is looked at only when no other
-  bean has the type. `DefaultPoolBeanStandInTest` keeps it in step with `MansartPoolHolder`.
-- **Open**: the jar is the one an application adds for named pools, so an application with the default pool only needs
-  it too (documented). Making the build see the bean with nothing to add needs a new codegen bundle for the pool
-  extension, which `vidocq checkpom` would ask every application to declare, or a change under `vauban/`: a way for an
-  extension to tell the processor of the beans it adds at start.
+  frozen. The application's processor reads the beans of its own sources, of the bean archives it reads and of its
+  processor path; the extension is none of them, so it found no bean of type `DataSource`, and refused the build: a type
+  of the Java platform cannot be left for the container to resolve, as an application's own interface is.
+- **Fix**: Vauban gained `@io.vidocq.vauban.api.HostBeans` (Vidocq/vidocq#1372, #1374). The pool extension carries
+  `@HostBeans(DataSource.class)` on its module declaration. On the module path the processor reads it from the modules of
+  the compilation's module graph; on the class path it finds the marker interface
+  `io.vidocq.vauban.hostbeans.javax.sql.DataSource` that the extension's own compilation, which runs Vauban's processor,
+  wrote, by its name. The declared type is a `@Default` bean the processor counts only when no other bean has that type
+  with `@Default`: an application's own `DataSource` bean is checked as before, and `@Inject @Named("ghost") DataSource`
+  still fails the build. The pool extension logs which `@Named` injection to write when an application has named pools
+  and no `vidocq.pool.url`: the build cannot know the URL, which comes from the environment at start, so a plain
+  injection compiles there and the container then refuses the start with `Unsatisfied dependency`.
 
 ---
 

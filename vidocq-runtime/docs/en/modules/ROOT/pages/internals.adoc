@@ -63,7 +63,7 @@ The bundles and the bricks they serve:
 | `vidocq-runtime-foy-servlet-extension-codegen` | `foy-processor`, the extension of `foy-cdi-vauban` | xref:foy::internals.adoc#generated-code[Foy]
 | `vidocq-runtime-mansart-data-extension-codegen` | `mansart-data-processor`, the extension of `mansart-data-cdi` | xref:mansart::internals.adoc#generated-code[Mansart]
 | `vidocq-runtime-mansart-transactions-extension-codegen` | the extension of `mansart-transactions-cdi` | xref:mansart::internals.adoc#generated-code[Mansart]
-| `vidocq-runtime-mansart-pool-datasources-codegen` | `VidocqDataSourcesProcessor`, and the stand-in of the default pool's bean that Vauban's processor reads, so that a plain `@Inject DataSource` builds | xref:mansart::configuration.adoc#default-pool-explained[Mansart]
+| `vidocq-runtime-mansart-pool-datasources-codegen` | `VidocqDataSourcesProcessor` | —
 | `vidocq-runtime-noether-persistence-extension-codegen` | `noether-jpa-processor`, the extension of `noether-jpa-cdi` | —
 | `vidocq-runtime-kerckhoffs-security-extension-codegen` | the extensions of `kerckhoffs-cdi` and `kerckhoffs-foy` | —
 | `vidocq-runtime-peano-el-extension-codegen` | `peano-processor` | xref:peano::internals.adoc#generated-code[Peano]

@@ -10,7 +10,7 @@ In Mansart Data:
 
 The other changes are in the Vidocq extensions of Mansart.
 
-* xref:configuration.adoc#default-pool-explained[A plain `@Inject DataSource`]: the pool of `vidocq.pool.url` is injected as it is when `vidocq-runtime-mansart-pool-datasources-codegen` is on the processor path. The build failed with `Unsatisfied dependency` and only `Instance<DataSource>` worked (Vidocq/vidocq#1292). With named pools and no `vidocq.pool.url`, the log says which `@Named` injection to write.
+* xref:configuration.adoc#default-pool-explained[A plain `@Inject DataSource`]: the pool of `vidocq.pool.url` is injected as it is, with the pool extension alone, on the module path and on the class path. The build failed with `Unsatisfied dependency` and only `Instance<DataSource>` worked (Vidocq/vidocq#1292). With named pools and no `vidocq.pool.url`, the log says which `@Named` injection to write.
 * xref:configuration.adoc#check-on-start-explained[`vidocq.data.checkOnStart`]: the check at start opens a connection of the data sources the repositories use. An application with named data sources only starts without turning it off (BUG-20261204-52).
 * xref:configuration.adoc#named-explained[Named data sources]: a pool declared with `@VidocqDataSources("audit")` opens when its URL is in `VIDOCQ_POOL_AUDIT_URL` only; build the application again (BUG-20261204-53).
 * xref:configuration.adoc#other-layers[A mistyped `vidocq.pool` key] is named at start, in a WARNING with the key that was meant (BUG-20261204-54).

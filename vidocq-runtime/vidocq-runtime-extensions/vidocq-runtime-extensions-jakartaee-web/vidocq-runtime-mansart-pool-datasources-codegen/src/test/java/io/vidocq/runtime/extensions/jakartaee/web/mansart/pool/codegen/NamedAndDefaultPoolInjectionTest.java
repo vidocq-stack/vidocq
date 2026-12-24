@@ -33,44 +33,23 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * A plain {@code @Inject DataSource} compiles with Vauban's processor and this bundle on the processor path
- * (Vidocq/vidocq#1292).
+ * The main pool and a named one, injected side by side, build with Vauban's processor and this bundle on the processor
+ * path (Vidocq/vidocq#1292).
  *
- * <p>The default pool is a bean the pool extension adds when the application starts, after the build has checked the
- * injections, so the processor found no bean for the point and failed the build with
- * {@code [Vauban] Unsatisfied dependency}, while {@code Instance<DataSource>}, which the build does not check,
- * worked. This bundle now lists a stand-in of that bean for the processor, in {@code META-INF/vauban-beans.list}.
+ * <p>This bundle generates the {@code @Named} holder of {@code audit}; the pool extension, a dependency of the
+ * application, declares the bean of the main pool, so a plain {@code @Inject DataSource} builds too, and the generated
+ * holder is no candidate for it (it carries the {@code ManagedDataSource} qualifier). What a plain injection alone does
+ * is {@code DefaultDataSourceInjectionTest}, in the pool extension.
  */
-class DefaultDataSourceInjectionTest {
+class NamedAndDefaultPoolInjectionTest {
 
     private static final String VAUBAN_PROCESSOR = "io.vidocq.vauban.processor.VaubanProcessor";
 
     @TempDir
     Path tempDir;
-
-    @Test
-    void aPlainInjectionOfTheDefaultPoolCompiles() throws Exception {
-        Path source = write("app/Orders.java", """
-                package app;
-                import jakarta.enterprise.context.ApplicationScoped;
-                import jakarta.inject.Inject;
-                import javax.sql.DataSource;
-                @ApplicationScoped
-                public class Orders {
-                    @Inject DataSource pool;
-                }
-                """);
-
-        List<String> errors = new ArrayList<>();
-        boolean ok = compile(List.of(source.toFile()), errors);
-
-        assertTrue(ok, "a plain @Inject DataSource must compile: " + errors);
-        assertFalse(errors.stream().anyMatch(m -> m.contains("Unsatisfied dependency")), errors.toString());
-    }
 
     @Test
     void aPlainInjectionAndANamedOneCompileTogether() throws Exception {
@@ -92,49 +71,7 @@ class DefaultDataSourceInjectionTest {
         List<String> errors = new ArrayList<>();
         boolean ok = compile(List.of(source.toFile()), errors);
 
-        assertTrue(ok, "the default pool and a named one must not make each other ambiguous: " + errors);
-    }
-
-    @Test
-    void aNamedInjectionOfAMissingPoolStillFails() throws Exception {
-        Path source = write("app/Orders.java", """
-                package app;
-                import jakarta.enterprise.context.ApplicationScoped;
-                import jakarta.inject.Inject;
-                import jakarta.inject.Named;
-                import javax.sql.DataSource;
-                @ApplicationScoped
-                public class Orders {
-                    @Inject @Named("ghost") DataSource ghost;
-                }
-                """);
-
-        List<String> errors = new ArrayList<>();
-        boolean ok = compile(List.of(source.toFile()), errors);
-
-        assertFalse(ok, "a pool no @Named bean serves is still a build error");
-        assertTrue(errors.stream().anyMatch(m -> m.contains("Unsatisfied dependency")), errors.toString());
-    }
-
-    @Test
-    void anApplicationProducerOfItsOwnDataSourceStillCompiles() throws Exception {
-        Path source = write("app/Orders.java", """
-                package app;
-                import jakarta.enterprise.context.ApplicationScoped;
-                import jakarta.enterprise.inject.Produces;
-                import jakarta.inject.Inject;
-                import javax.sql.DataSource;
-                @ApplicationScoped
-                public class Orders {
-                    @Inject DataSource pool;
-                    @Produces @jakarta.inject.Singleton DataSource own() { return null; }
-                }
-                """);
-
-        List<String> errors = new ArrayList<>();
-        boolean ok = compile(List.of(source.toFile()), errors);
-
-        assertTrue(ok, "the stand-in is looked at only when nothing else is a DataSource bean: " + errors);
+        assertTrue(ok, "the main pool and a named one must not make each other ambiguous: " + errors);
     }
 
     private Path write(String relative, String text) throws Exception {

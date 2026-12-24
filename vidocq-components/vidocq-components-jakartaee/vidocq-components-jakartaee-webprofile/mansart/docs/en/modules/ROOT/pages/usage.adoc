@@ -218,7 +218,7 @@ And inject the raw datasource anywhere with the generated `@Named` holder:
 DataSource auditDataSource;
 ----
 
-The main pool is a plain `@Inject DataSource`, which also needs that jar on the processor path (xref:configuration.adoc#default-pool-explained[what it gives, and what you observe without it]). Named datasources need the `vidocq-runtime-mansart-pool-datasources-codegen` jar on the compiler's `annotationProcessorPaths` (it generates the `@Named` holder beans): xref:configuration.adoc#named-explained[the lines to copy, and the errors without it]. The end-to-end walkthrough — including this wiring — is the xref:tutorials::rest-and-database.adoc[REST + database tutorial]; the runnable reference is `vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-mansart-h2-example` in the monorepo.
+The main pool is a plain `@Inject DataSource`, with the pool extension alone (xref:configuration.adoc#default-pool-explained[what it gives, and what you observe when it fails]). Named datasources need the `vidocq-runtime-mansart-pool-datasources-codegen` jar on the compiler's `annotationProcessorPaths` (it generates the `@Named` holder beans): xref:configuration.adoc#named-explained[the lines to copy, and the errors without it]. The end-to-end walkthrough — including this wiring — is the xref:tutorials::rest-and-database.adoc[REST + database tutorial]; the runnable reference is `vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-mansart-h2-example` in the monorepo.
 
 NOTE: Repositories routed via `dataStore` are built by the repository factory without interceptor enhancement; transactional semantics are handled, but custom CDI interceptors on such repositories are not applied today (tracked in the repo's `BUG.md`).
 
