@@ -19,6 +19,7 @@
  */
 package io.vidocq.chappe.http;
 
+import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -113,7 +114,7 @@ class SslHandlerFuzzTest {
 
     @Test
     void whatIsSentThroughTlsReachesTheRead() throws Exception {
-        assertArrayEquals("hello".getBytes(), exchange("\u0001hello".getBytes()));
+        assertArrayEquals("hello".getBytes(US_ASCII), exchange("\u0001hello".getBytes(US_ASCII)));
     }
 
     @Test
