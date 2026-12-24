@@ -4,7 +4,11 @@
 [.lead]
 New in the `{project-version}` development line — everything listed here landed **after the {release-version} release** and is not part of it. Every entry links to the section that documents it, and those sections carry the [.tag-new]#NEW# badge. Each brick of the suite keeps its own page of this kind; xref:home::whats-new.adoc[the ecosystem index] gathers them. When the next release train ships, this page is frozen with it and restarts empty on the dev line.
 
-These changes are in the Vidocq extensions of Mansart; the bricks themselves did not change.
+In Mansart Data:
+
+* xref:usage.adoc#caller-sorts[A `Sort`, `Sort[]` or `Order` argument] of a derived query or of a `@Query` method orders the result in the repository the annotation processor generates too, and a sort whose property is no attribute of the entity is refused with a `MansartDataException`. The generated class ignored these arguments; the repository generated at run time already applied them (BUG-20261224-56).
+
+The other changes are in the Vidocq extensions of Mansart.
 
 * xref:configuration.adoc#default-pool-explained[A plain `@Inject DataSource`]: the pool of `vidocq.pool.url` is injected as it is when `vidocq-runtime-mansart-pool-datasources-codegen` is on the processor path. The build failed with `Unsatisfied dependency` and only `Instance<DataSource>` worked (Vidocq/vidocq#1292). With named pools and no `vidocq.pool.url`, the log says which `@Named` injection to write.
 * xref:configuration.adoc#check-on-start-explained[`vidocq.data.checkOnStart`]: the check at start opens a connection of the data sources the repositories use. An application with named data sources only starts without turning it off (BUG-20261204-52).

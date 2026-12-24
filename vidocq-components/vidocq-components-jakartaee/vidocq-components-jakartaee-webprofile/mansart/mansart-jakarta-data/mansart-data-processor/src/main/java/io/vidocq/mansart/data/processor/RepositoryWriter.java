@@ -708,7 +708,7 @@ final class RepositoryWriter {
         }
 
         String where = renderWhere(d, metamodel);
-        String orderBy = renderOrderBy(d, metamodel);
+        String orderBy = JdqlParser.withDynamicSorts(renderOrderBy(d, metamodel), metamodel, paramTypes);
         String args = "new java.lang.Object[]{" + renderArgsForPredicates(d.predicates()) + "}";
 
         if (trailingPageRequest && d.op() == QueryMethodParser.Operation.FIND) {
@@ -771,7 +771,7 @@ final class RepositoryWriter {
           .append(pkg).append('.').append(combine).append("(_parts.toArray(new ").append(pkg).append("[0])); ");
         sb.append("Object[] _xs = _args.toArray(); ");
 
-        String orderBy = renderOrderBy(d, metamodel);
+        String orderBy = JdqlParser.withDynamicSorts(renderOrderBy(d, metamodel), metamodel, paramTypes);
         if (trailingPageRequest && d.op() == QueryMethodParser.Operation.FIND) {
             String rt = isCursoredPageReturn(returnType) ? "queryCursored" : "queryPage";
             sb.append("return runtime.").append(rt).append('(').append(metamodel).append(".$MODEL, _w, ")

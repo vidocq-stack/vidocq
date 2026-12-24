@@ -9,6 +9,27 @@ short id, date, symptom, minimal repro, cause hypothesis, status. Update on each
 
 ---
 
+## BUG-20261224-56 — A generated repository ignored the `Sort` and `Order` arguments of its queries
+
+- **Date**: 2026-12-24
+- **Status**: FIXED on `test/mansart-sql-injection`
+- **Severity**: medium (results come back in the wrong order, and a sort on no attribute is not reported)
+- **Symptom**: in the class the annotation processor generates, a query derived from the method name
+  (`findByNameLike(String, Order<Moniker>)`) or a `@Query` method (`@Query("WHERE name LIKE ?1") List<Moniker>
+  sorted(String, Sort<Moniker>)`) dropped its `Sort`, `Sort[]` and `Order` arguments: the rows came back unordered,
+  and `Sort.asc("name; DROP TABLE monikers")` was neither applied nor refused. The run-time proxy applied them and
+  refused a property that is no attribute of the entity. The name never reached the SQL on either path.
+  `BasicRepository.findAll(PageRequest, Order)` was not affected.
+- **Minimal reproduction**: `RequestValuesNeverChangeTheSqlTest.aSortOnNoAttributeIsRefused` and
+  `aSortOnAnAttributeOrders` (mansart-data-tests), annotation processor cases.
+- **Cause**: `RepositoryWriter.derivedQueryBody` and the processor's `JdqlParser` built the `ORDER BY` from the method
+  name or the statement only, and the arguments array from the query parameters only.
+- **Fix**: the generated body passes the static order and the method's `Sort`, `Sort[]` and `Order` arguments to
+  `RepositoryRuntime.orderBy`, which appends each sort after the static order, as Jakarta Data 1.0 orders them, and refuses a
+  property that is no attribute of the entity with a `MansartDataException`, as the run-time proxy does.
+
+---
+
 ## BUG-20261222-67 — JDQL: a position or a number that cannot be used was accepted or left as `NumberFormatException`
 
 - **Date**: 2026-12-23

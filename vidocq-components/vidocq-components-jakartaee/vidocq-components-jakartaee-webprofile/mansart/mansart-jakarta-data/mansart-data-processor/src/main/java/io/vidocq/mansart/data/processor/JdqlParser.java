@@ -155,7 +155,7 @@ final class JdqlParser {
         sb.append(WHERE_VAR);
         emitPredicate(sb, stmt.where, metamodel);
         sb.append("; io.vidocq.mansart.data.dialect.OrderBy _ob = ");
-        emitOrderBy(sb, stmt.orderBy, metamodel);
+        emitOrderBy(sb, stmt.orderBy, metamodel, method);
         sb.append("; ");
 
         List<ArgRef> argsInOrder = new ArrayList<>();
@@ -217,7 +217,7 @@ final class JdqlParser {
         sb.append(WHERE_VAR);
         emitPredicate(sb, stmt.where, metamodel);
         sb.append("; io.vidocq.mansart.data.dialect.OrderBy _ob = ");
-        emitOrderBy(sb, stmt.orderBy, metamodel);
+        emitOrderBy(sb, stmt.orderBy, metamodel, method);
         sb.append("; ");
 
         sb.append("java.util.List<io.vidocq.mansart.data.dialect.Attribute<?, ?>> _attrs = java.util.List.of(");
@@ -380,7 +380,7 @@ final class JdqlParser {
         sb.append("; ");
 
         sb.append("io.vidocq.mansart.data.dialect.OrderBy _ob = ");
-        emitOrderBy(sb, stmt.orderBy, metamodel);
+        emitOrderBy(sb, stmt.orderBy, metamodel, method);
         sb.append("; ");
 
         List<ArgRef> argsInOrder = new ArrayList<>();
@@ -496,7 +496,7 @@ final class JdqlParser {
         sb.append("Object[] _xs = _args.toArray(); ");
 
         sb.append("io.vidocq.mansart.data.dialect.OrderBy _ob = ");
-        emitOrderBy(sb, stmt.orderBy, metamodel);
+        emitOrderBy(sb, stmt.orderBy, metamodel, method);
         sb.append("; ");
 
         if (stmt.kind == Stmt.Kind.COUNT) {
@@ -923,7 +923,41 @@ final class JdqlParser {
         sb.append(')');
     }
 
-    private static void emitOrderBy(StringBuilder sb, List<Order> orders, String metamodel) {
+    /**
+     * The order of the statement, followed by the {@code Sort}, {@code Sort[]} and {@code Order} arguments of
+     * {@code method} (BUG-20261224-56).
+     */
+    private static void emitOrderBy(StringBuilder sb, List<Order> orders, String metamodel, ExecutableElement method) {
+        var staticOrder = new StringBuilder();
+        emitStaticOrderBy(staticOrder, orders, metamodel);
+        var parameterTypes = new ArrayList<TypeMirror>();
+        for (var p : method.getParameters()) parameterTypes.add(p.asType());
+        sb.append(withDynamicSorts(staticOrder.toString(), metamodel, parameterTypes));
+    }
+
+    /**
+     * Wraps the static order {@code orderBy} of a generated query so that the {@code Sort}, {@code Sort[]} and
+     * {@code Order} parameters among {@code parameterTypes} are applied after it, and checked against the entity's
+     * attributes, by {@code RepositoryRuntime.orderBy}; {@code orderBy} as is when there is none.
+     */
+    static String withDynamicSorts(String orderBy, String metamodel, List<? extends TypeMirror> parameterTypes) {
+        var sorts = new ArrayList<String>();
+        for (int i = 0; i < parameterTypes.size(); i++) {
+            if (isSortOrOrder(parameterTypes.get(i))) sorts.add("arg" + i);
+        }
+        if (sorts.isEmpty()) return orderBy;
+        return "runtime.orderBy(" + metamodel + ".$MODEL, " + orderBy + ", new java.lang.Object[]{"
+                + String.join(", ", sorts) + "})";
+    }
+
+    private static boolean isSortOrOrder(TypeMirror type) {
+        TypeMirror t = type instanceof javax.lang.model.type.ArrayType array ? array.getComponentType() : type;
+        if (!(t instanceof javax.lang.model.type.DeclaredType declared)) return false;
+        String name = ((TypeElement) declared.asElement()).getQualifiedName().toString();
+        return name.equals("jakarta.data.Sort") || name.equals("jakarta.data.Order");
+    }
+
+    private static void emitStaticOrderBy(StringBuilder sb, List<Order> orders, String metamodel) {
         if (orders.isEmpty()) { sb.append("io.vidocq.mansart.data.dialect.OrderBy.NONE"); return; }
         sb.append("new io.vidocq.mansart.data.dialect.OrderBy(java.util.List.of(");
         for (int i = 0; i < orders.size(); i++) {

@@ -74,6 +74,11 @@ long rename(String oldName, String newName);
 
 A statement is one query (`FROM …` or `SELECT … FROM …`), one `UPDATE` or one `DELETE`.`FROM` can be left out: `@Query("WHERE name LIKE :pattern")` targets the repository's entity. `@Param("name")` names a parameter for `:name` whatever the Java parameter is called, so the repository needs no `-parameters`.When Mansart parses the statement at run time — a repository generated at run time, a statement passed to xref:reference.adoc#tooling-api[`JdqlExecutor.run`] — a statement that puts an `UPDATE` or a `DELETE` after a `SELECT` clause, such as `SELECT this DELETE FROM Product`, is refused with a `MansartDataException`; it used to run as the `DELETE`.
 
+[#caller-sorts]
+==== Values and sorts from the caller [.tag-new]#NEW#
+
+Every value a repository method receives, from a derived query, a `@Find` method or a `@Query` parameter, and every string literal of a JDQL statement that Mansart parses at run time, is bound as a parameter of the `PreparedStatement`: quotes, `--`, `;`, backslashes and NUL characters stay part of the value and never change the SQL. A `Sort`, `Sort[]` or `Order` parameter orders the result after the order of the method name or of the statement. Its property is looked up among the attributes of the entity, and a name that is none, such as `Sort.asc("name; DROP TABLE authors")`, is refused with a `MansartDataException` that names it, before any SQL runs. So a sort column may come from a request; a JDQL statement may not: build it from constants, never from request text.
+
 === Pagination — offset and keyset
 
 [source,java]

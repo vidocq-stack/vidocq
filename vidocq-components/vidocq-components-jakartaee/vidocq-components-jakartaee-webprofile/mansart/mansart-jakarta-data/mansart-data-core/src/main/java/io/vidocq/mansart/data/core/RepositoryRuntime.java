@@ -538,12 +538,41 @@ public final class RepositoryRuntime {
         if (order == null) return OrderBy.NONE;
         List<OrderBy.Order> orders = new ArrayList<>();
         for (Sort<? super E> sort : order.sorts()) {
-            Attribute<E, ?> attr = model.attribute(sort.property())
-                    .orElseThrow(() -> new MansartDataException(
-                            "Unknown attribute '" + sort.property() + "' on " + model.entityClass().getSimpleName()));
-            orders.add(sort.isAscending() ? OrderBy.Order.asc(attr) : OrderBy.Order.desc(attr));
+            orders.add(sortOrder(model, sort));
         }
         return orders.isEmpty() ? OrderBy.NONE : new OrderBy(orders);
+    }
+
+    /**
+     * The order of a generated query method: {@code base}, the order its name or its statement gives, then each
+     * {@code Sort}, {@code Sort[]} or {@code Order} argument of the call, in the order of the parameters. A sort whose
+     * property is no attribute of the entity is refused, so the name a caller passes never reaches the SQL.
+     *
+     * @param model the entity the query reads
+     * @param base  the static order, {@link OrderBy#NONE} if there is none
+     * @param sorts the {@code Sort}, {@code Sort[]} and {@code Order} arguments; a {@code null} one adds nothing
+     * @return the order to run the query with
+     * @throws MansartDataException if a sort names no attribute of the entity
+     */
+    public <E> OrderBy orderBy(EntityModel<E> model, OrderBy base, Object[] sorts) {
+        List<OrderBy.Order> orders = new ArrayList<>(base.orders());
+        for (Object argument : sorts) {
+            if (argument instanceof Sort<?> sort) {
+                orders.add(sortOrder(model, sort));
+            } else if (argument instanceof Sort<?>[] array) {
+                for (Sort<?> sort : array) orders.add(sortOrder(model, sort));
+            } else if (argument instanceof Order<?> order) {
+                for (Sort<?> sort : order.sorts()) orders.add(sortOrder(model, sort));
+            }
+        }
+        return orders.isEmpty() ? OrderBy.NONE : new OrderBy(orders);
+    }
+
+    private static <E> OrderBy.Order sortOrder(EntityModel<E> model, Sort<?> sort) {
+        Attribute<E, ?> attr = model.attribute(sort.property())
+                .orElseThrow(() -> new MansartDataException(
+                        "Unknown attribute '" + sort.property() + "' on " + model.entityClass().getSimpleName()));
+        return sort.isAscending() ? OrderBy.Order.asc(attr) : OrderBy.Order.desc(attr);
     }
 
     public <E> long deleteWhere(EntityModel<E> model, Where where, Object... args) {
