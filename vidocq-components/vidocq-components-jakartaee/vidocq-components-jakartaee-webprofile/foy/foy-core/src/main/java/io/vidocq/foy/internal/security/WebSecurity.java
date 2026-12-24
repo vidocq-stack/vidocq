@@ -30,6 +30,7 @@ import io.vidocq.foy.spi.security.Identity;
 import io.vidocq.foy.spi.security.IdentityStore;
 import io.vidocq.foy.spi.security.RequestAuthentication;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
@@ -46,6 +47,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class WebSecurity {
 
     private static final System.Logger LOG = System.getLogger(WebSecurity.class.getName());
+
+    /** Reason codes of the security audit log ({@link SecurityAudit}) for a request this class refuses. */
+    private static final String EXCLUDED = "excluded";
+    private static final String ROLE = "role";
+    private static final String UNAUTHENTICATED = "unauthenticated";
+    private static final String POLICY = "policy";
+    private static final String INSECURE_TRANSPORT = "insecure-transport";
+    private static final String CROSS_SITE = "cross-site";
 
     private final ConstraintTable constraints;
     private final Authenticator authenticator;
@@ -207,6 +216,8 @@ public final class WebSecurity {
             return false;
         }
         refusedLogins.log(LOG, "login-origin", () -> refusedLoginMessage(req, fetchSite, origin));
+        // The form is not read: its user name stays unknown.
+        SecurityAudit.loginFailed(req, HttpServletRequest.FORM_AUTH, null, CROSS_SITE);
         return true;
     }
 
@@ -271,7 +282,7 @@ public final class WebSecurity {
         }
         switch (decision.access()) {
             case UNCHECKED -> { return true; }
-            case EXCLUDED -> { res.sendError(HttpServletResponse.SC_FORBIDDEN); return false; }
+            case EXCLUDED -> { return deny(req, res, EXCLUDED); }
             case ROLES -> {
                 // Authenticated access: the identity and its roles are checked below.
             }
@@ -284,10 +295,16 @@ public final class WebSecurity {
             return false;
         }
         if (!decision.permits(req.identity())) {
-            res.sendError(HttpServletResponse.SC_FORBIDDEN);
-            return false;
+            return deny(req, res, ROLE);
         }
         return true;
+    }
+
+    /** Answers 403 and writes the denial, and why, on the security audit log; always {@code false}. */
+    private static boolean deny(HttpServletRequestImpl req, HttpServletResponse res, String reason) throws IOException {
+        SecurityAudit.accessDenied(req, reason);
+        res.sendError(HttpServletResponse.SC_FORBIDDEN);
+        return false;
     }
 
     /**
@@ -299,8 +316,7 @@ public final class WebSecurity {
                                      Decision decision, String canonicalPath) throws IOException, ServletException {
         AccessControl control = settings.accessControl();
         if (control == null && decision.access() == Decision.Access.EXCLUDED) {
-            res.sendError(HttpServletResponse.SC_FORBIDDEN);
-            return false;
+            return deny(req, res, EXCLUDED);
         }
         boolean mandatory = decision.access() == Decision.Access.ROLES;
         switch (hook.validateRequest(req, res, mandatory)) {
@@ -318,8 +334,7 @@ public final class WebSecurity {
             return permitted(control, req, res, canonicalPath);
         }
         if (mandatory && (req.identity() == null || !decision.permits(req.identity()))) {
-            res.sendError(HttpServletResponse.SC_FORBIDDEN);
-            return false;
+            return deny(req, res, req.identity() == null ? UNAUTHENTICATED : ROLE);
         }
         return true;
     }
@@ -347,8 +362,7 @@ public final class WebSecurity {
         if (control.permits(canonicalPath, req.getMethod(), req.identity(), ConstraintTable.constraintsOf(constraints))) {
             return true;
         }
-        res.sendError(HttpServletResponse.SC_FORBIDDEN);
-        return false;
+        return deny(req, res, POLICY);
     }
 
     /**
@@ -367,7 +381,7 @@ public final class WebSecurity {
         // The path must start with '/', or "https://host:port" + "@evil/x" would make the host userinfo.
         if (port < 0 || !isPlainHost(host) || uri == null || !uri.startsWith("/")
                 || !isPrintable(uri) || (query != null && !isPrintable(query))) {
-            res.sendError(HttpServletResponse.SC_FORBIDDEN);
+            deny(req, res, INSECURE_TRANSPORT);
             return;
         }
         res.sendRedirect("https://" + host + (port == 443 ? "" : ":" + port) + uri
@@ -439,12 +453,15 @@ public final class WebSecurity {
      */
     public void loggedOut(HttpServletRequestImpl req) {
         RequestAuthentication hook = settings.requestAuthentication();
+        String who = req.getRemoteUser();
+        String mechanism = req.getAuthType();
         var failures = new ListenerFailures();
         if (hook != null) failures.call(() -> hook.cleanSubject(req));
         req.bindIdentity(null, null);
         if (req.getSession(false) instanceof HttpSessionImpl s) {
             failures.call(s::forgetLogin);
         }
+        if (who != null) SecurityAudit.loggedOut(req, mechanism, who);
         failures.rethrow();
     }
 

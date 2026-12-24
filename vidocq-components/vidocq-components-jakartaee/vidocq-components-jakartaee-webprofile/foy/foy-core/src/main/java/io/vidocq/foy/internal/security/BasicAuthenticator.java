@@ -73,9 +73,20 @@ public final class BasicAuthenticator implements Authenticator {
 
     @Override public String authType() { return jakarta.servlet.http.HttpServletRequest.BASIC_AUTH; }
 
+    /**
+     * {@link #tryAuthenticate} on the request's header, written on the security audit log: a header of another scheme,
+     * or none, is no BASIC attempt and writes nothing; a {@code Basic} one that cannot be read is a failure.
+     */
     @Override
     public Optional<Identity> authenticate(io.vidocq.foy.internal.bridge.HttpServletRequestImpl req) {
-        return tryAuthenticate(req.getHeader("Authorization"));
+        String header = req.getHeader("Authorization");
+        if (header == null || !header.regionMatches(true, 0, "Basic", 0, 5)) return Optional.empty();
+        UserPassword credentials = parse(header);
+        if (credentials == null) {
+            SecurityAudit.loginFailed(req, authType(), null, SecurityAudit.MALFORMED_CREDENTIALS);
+            return Optional.empty();
+        }
+        return CredentialCheck.validate(store, credentials.user(), credentials.password(), req, authType());
     }
 
     @Override

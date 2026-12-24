@@ -1476,7 +1476,7 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
             throw new ServletException("the configured authentication mechanism does not support username/password login");
         }
         Identity found = CredentialCheck.validate(security.settings().identityStore(), username,
-                password == null ? null : password.toCharArray()).orElse(null);
+                password == null ? null : password.toCharArray(), this, mechanism.authType()).orElse(null);
         if (found == null) throw new ServletException("login failed");
         security.loggedIn(this, found, mechanism.authType());
     }

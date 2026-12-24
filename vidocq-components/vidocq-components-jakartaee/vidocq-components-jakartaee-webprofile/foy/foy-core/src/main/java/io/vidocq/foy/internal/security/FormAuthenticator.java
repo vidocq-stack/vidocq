@@ -114,7 +114,7 @@ public final class FormAuthenticator implements Authenticator {
         String user = req.getParameter("j_username");
         String password = req.getParameter("j_password");
         Optional<Identity> identity = CredentialCheck.validate(store, user,
-                password == null ? null : password.toCharArray());
+                password == null ? null : password.toCharArray(), req, authType());
         if (identity.isEmpty()) {
             if (errorPage == null) res.sendError(HttpServletResponse.SC_FORBIDDEN);
             else forward(req, res, errorPage);

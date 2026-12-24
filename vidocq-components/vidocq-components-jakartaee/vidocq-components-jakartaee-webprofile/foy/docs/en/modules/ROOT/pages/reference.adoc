@@ -463,6 +463,9 @@ The roles are application role names, used as they are by the constraints and by
 | Denials
 | `401` and `403` go through the `<error-page>` handling, like `sendError`.
 
+| [[security-audit-log]]Security audit log [.tag-new]#NEW#
+| Each login and failed login of FORM, BASIC, CLIENT-CERT and `login()`, each `logout()` of a caller, and each request a constraint, the access control policy or a transport guarantee refuses with `403` is one line on the `System.Logger` `io.vidocq.security.audit`: `INFO` for a success, `WARNING` for a failure or a denial, `event=… outcome=… mechanism=… user=… remote=… uri=… reason=…`. The user name is written, a password never; values the client wrote are quoted and escaped. A BASIC or CLIENT-CERT request is one login; a FORM caller restored from its session is none; a challenge is none. The logger is the application's to route or turn off (`io.vidocq.security.audit.level=OFF`); events, fields and reason codes: xref:{page-component-version}@vidocq::security-audit-log.adoc[Security audit log].
+
 | Unconfigured context
 | A context built outside the deployer refuses every request (`403`): security fails closed. Its first refused request logs one `WARNING` saying so.
 

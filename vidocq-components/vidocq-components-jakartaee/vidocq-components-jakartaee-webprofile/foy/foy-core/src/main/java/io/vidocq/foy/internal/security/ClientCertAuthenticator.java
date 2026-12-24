@@ -48,7 +48,7 @@ public final class ClientCertAuthenticator implements Authenticator {
     @Override public Optional<Identity> authenticate(HttpServletRequestImpl req) {
         if (!req.isSecure()) return Optional.empty();
         X509Certificate[] chain = req.peerCertificates();
-        return chain.length == 0 ? Optional.empty() : CredentialCheck.validate(store, chain);
+        return chain.length == 0 ? Optional.empty() : CredentialCheck.validate(store, chain, req, authType());
     }
 
     @Override public void challenge(HttpServletRequestImpl req, HttpServletResponse res) throws IOException {
