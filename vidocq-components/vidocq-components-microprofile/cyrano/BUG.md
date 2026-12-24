@@ -983,3 +983,30 @@ listed when it does not read it; not listed for a package-private interface) and
 - **Repro**: `CyranoInvocationHandlerResponseTest.a_status_jakarta_rest_does_not_name_has_a_status_info` (cyrano-core).
 - **Cause**: both used `Response.Status.fromStatusCode`, which answers `null` for a code it does not name.
 - **Status**: FIXED — such a code has a `StatusType` of its own: its number, its family, and `Unknown` as reason phrase.
+
+
+## BUG-20261224-72 — A `retry:` field beyond a `long` ended the event stream
+
+- **Date**: 2026-12-24
+- **Symptom**: an event stream holding `retry: 99999999999999999999` failed the `Publisher` with a `NumberFormatException`; the events of the same chunk and everything after it were lost.
+- **Repro**: `SseEventParserTest.retry_beyond_a_long_is_ignored_and_does_not_end_the_stream` (cyrano-core).
+- **Cause**: `SseEventParser` checked that the value is made of digits, then read it with `Long.parseLong` without bounding its length.
+- **Status**: FIXED — such a value is ignored, like any other `retry:` value that cannot be used, and the stream goes on.
+
+
+## BUG-20261224-73 — A parameter other than `charset` chose the charset of a response body
+
+- **Date**: 2026-12-24
+- **Symptom**: `Content-Type: text/plain; x-charset=UTF-16BE`, or a quoted value holding `charset=` (`title="a ; charset=UTF-16BE"`), decoded the body with that charset, so that a `String` or a bound object came out garbled.
+- **Repro**: `BoundedStringBodyTest` (cyrano-core).
+- **Cause**: `BoundedStringBody.charsetOf` took the first occurrence of the text `charset=` anywhere in the header value.
+- **Status**: FIXED — the parameters are read one by one, a `;` inside a quoted value separating nothing, and only the parameter named `charset` counts.
+
+
+## BUG-20261224-74 — A member of another type failed the call, or filled a private field with another number
+
+- **Date**: 2026-12-24
+- **Symptom**: with a private `int` or `long` field that has no setter, which JSON-B leaves alone and Cyrano fills from the body, `{"years":"41"}` failed the call with a `NumberFormatException`, and a number outside the range of the field was truncated into it.
+- **Repro**: `CyranoInvocationHandlerResponseTest.a_member_of_another_type_leaves_a_private_field_alone` (cyrano-core).
+- **Cause**: the fallback parsed the JSON text of any non-number member with `Integer.parseInt` or `Long.parseLong`, and narrowed a number with `intValue` or `longValue`.
+- **Status**: FIXED — a member that is not a number within the range of the field leaves the field as it is.
