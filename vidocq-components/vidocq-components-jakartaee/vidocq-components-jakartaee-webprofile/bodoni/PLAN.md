@@ -318,8 +318,8 @@ As built in B5 (decisions and rulings in "Decisions recorded in B5"; implementat
 - **Adapter properties** (`arquillian.xml`): `applicationLibraries` =
   `io.vidocq.bodoni.core,io.vidocq.bodoni.peano,jakarta.servlet.jsp.jstl,com.h2database` (one
   application class loader, so the TCK's `Class.forName("org.h2.Driver")` and `DriverManager`
-  see H2); `jdkModules` = `java.sql,java.naming,jdk.localedata` (not reached by the host boot
-  layer; `jdk.localedata` is a service provider no `requires` reaches);
+  see H2); `jdkModules` = `java.sql,java.naming,java.net.http,jdk.localedata` (not reached by the
+  host boot layer; `jdk.localedata` is a service provider no `requires` reaches);
   `applicationOpens` = `com.sun.ts.tests.jstl.common.resources` (the TCK common jar's bundles,
   loaded by name by `fmt:`; present in every WAR).
 - **Database**: `TckDatabaseListener` (a JUnit Platform `LauncherSessionListener`, registered

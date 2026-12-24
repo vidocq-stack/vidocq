@@ -10,10 +10,11 @@
                  and DriverManager see H2. -->
             <property name="applicationLibraries">io.vidocq.bodoni.core,io.vidocq.bodoni.peano,jakarta.servlet.jsp.jstl,com.h2database</property>
             <!-- JDK modules the host boot layer does not reach on its own: java.sql and
-                 java.naming are required by Bodoni and the JSTL API, and jdk.localedata
-                 is a locale-data service provider that no requires clause reaches (the
-                 fmt: classes format and parse in many locales). -->
-            <property name="jdkModules">java.sql,java.naming,jdk.localedata</property>
+                 java.naming are required by Bodoni and the JSTL API, java.net.http by
+                 Bodoni's c:import, and jdk.localedata is a locale-data service provider
+                 that no requires clause reaches (the fmt: classes format and parse in
+                 many locales). -->
+            <property name="jdkModules">java.sql,java.naming,java.net.http,jdk.localedata</property>
             <!-- Every TCK WAR carries the jstltck-common jar (getCommonJarArchive), whose
                  resource bundles in this package fmt: loads by name: opened so that
                  ResourceBundle reaches them across modules. -->
