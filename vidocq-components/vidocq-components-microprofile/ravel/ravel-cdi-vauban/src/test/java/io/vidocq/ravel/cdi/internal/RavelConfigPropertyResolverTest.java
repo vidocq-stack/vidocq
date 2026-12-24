@@ -23,6 +23,7 @@ import jakarta.enterprise.inject.spi.Annotated;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.DeploymentException;
 import jakarta.enterprise.inject.spi.InjectionPoint;
+import jakarta.inject.Provider;
 import org.eclipse.microprofile.config.Config;
 import org.eclipse.microprofile.config.ConfigValue;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -48,6 +49,7 @@ import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -221,6 +223,63 @@ class RavelConfigPropertyResolverTest {
         assertThrows(DeploymentException.class, () -> RavelConfigPropertyResolver.resolve(ip));
     }
 
+    /**
+     * A value made of separators only converts to nothing, so the property is missing, as for a {@code String[]}
+     * (§5.4); and {@code ConfigProperty#defaultValue} does not stand in for a value that converts to nothing.
+     */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({"stringList", "stringArray", "stringSetWithDefault", "stringArrayWithDefault"})
+    void a_required_multi_valued_property_without_elements_is_a_deployment_problem_spec_section5_4(String field) {
+        registerConfig(Map.of(KEY, ","));
+        InjectionPoint ip = injectionPointFor(field);
+
+        DeploymentException e = assertThrows(DeploymentException.class, () -> RavelConfigPropertyResolver.resolve(ip));
+        assertTrue(e.getMessage().contains("converter returned null"), e.getMessage());
+    }
+
+    // -- §5.4 List<T> / Set<T> inside Optional, Provider and Supplier ----------------------------
+
+    @Test
+    void Optional_of_a_List_splits_and_converts_a_present_value_spec_section5_4() {
+        registerConfig(Map.of(KEY, "1,2,3"));
+
+        assertEquals(Optional.of(List.of(1, 2, 3)), resolve("optionalIntegerList"));
+    }
+
+    @Test
+    void Optional_of_a_Set_takes_the_default_value_when_missing_spec_section5_4() {
+        registerConfig(Map.of());
+
+        assertEquals(Optional.of(Set.of("x", "y")), resolve("optionalStringSetWithDefault"));
+    }
+
+    @Test
+    void Optional_of_a_List_is_empty_when_missing_or_without_elements_spec_section5_4() {
+        registerConfig(Map.of());
+        assertEquals(Optional.empty(), resolve("optionalIntegerList"));
+
+        registerConfig(Map.of(KEY, ","));
+        assertEquals(Optional.empty(), resolve("optionalStringSetWithDefault"));
+    }
+
+    @Test
+    void Provider_of_a_List_splits_and_converts_at_each_get_spec_section5_4() {
+        registerConfig(Map.of(KEY, "1,2"));
+
+        Provider<?> provider = (Provider<?>) resolve("integerListProvider");
+
+        assertEquals(List.of(1, 2), provider.get());
+    }
+
+    @Test
+    void Supplier_of_a_Set_takes_the_default_value_when_missing_spec_section5_4() {
+        registerConfig(Map.of());
+
+        Supplier<?> supplier = (Supplier<?>) resolve("stringSetSupplierWithDefault");
+
+        assertEquals(Set.of("x", "y"), supplier.get());
+    }
+
     // -- Required scalars ----------------------------------------------------------------------
 
     /**
@@ -376,6 +435,24 @@ class RavelConfigPropertyResolverTest {
 
         @ConfigProperty(name = KEY, defaultValue = "x,y,x")
         Set<String> stringSetWithDefault;
+
+        @ConfigProperty(name = KEY)
+        Optional<List<Integer>> optionalIntegerList;
+
+        @ConfigProperty(name = KEY, defaultValue = "x,y,x")
+        Optional<Set<String>> optionalStringSetWithDefault;
+
+        @ConfigProperty(name = KEY)
+        Provider<List<Integer>> integerListProvider;
+
+        @ConfigProperty(name = KEY, defaultValue = "x,y,x")
+        Supplier<Set<String>> stringSetSupplierWithDefault;
+
+        @ConfigProperty(name = KEY)
+        String[] stringArray;
+
+        @ConfigProperty(name = KEY, defaultValue = "x")
+        String[] stringArrayWithDefault;
 
         @ConfigProperty(name = KEY)
         NullConverted nullConverted;

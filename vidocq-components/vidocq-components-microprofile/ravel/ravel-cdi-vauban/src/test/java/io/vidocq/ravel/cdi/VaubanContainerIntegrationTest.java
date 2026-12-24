@@ -24,6 +24,7 @@ import jakarta.enterprise.inject.se.SeContainer;
 import jakarta.enterprise.inject.se.SeContainerInitializer;
 import jakarta.enterprise.inject.spi.DeploymentException;
 import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 import org.eclipse.microprofile.config.Config;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.eclipse.microprofile.config.spi.ConfigProviderResolver;
@@ -32,9 +33,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -110,6 +113,39 @@ class VaubanContainerIntegrationTest {
         }
     }
 
+
+    /** MP Config 3.1 §5.4: a list or a set inside {@code Optional}, {@code Provider} or {@code Supplier}. */
+    @Test
+    void resolves_multi_valued_wrappers_through_bce_pipeline_spec_section5_4() {
+        registerConfig(Map.of("app.hosts", "a,b"));
+
+        SeContainerInitializer initializer = SeContainerInitializer.newInstance()
+                .addBeanClasses(MultiValuedTestBean.class, ConfigCdiExtension.class);
+
+        try (SeContainer container = initializer.initialize()) {
+            MultiValuedTestBean bean = container.select(MultiValuedTestBean.class).get();
+            assertEquals(Optional.of(List.of("a", "b")), bean.optional);
+            assertEquals(List.of("a", "b"), bean.provider.get());
+            assertEquals(Set.of("a", "b"), bean.supplier.get());
+        }
+    }
+
+    /**
+     * MP Config 3.1 §6.1: a {@code Provider<T>} injection point needs no other injection point of {@code T}: the
+     * container's own {@code Provider} looks {@code T} up.
+     */
+    @Test
+    void resolves_a_provider_that_is_the_only_injection_point_of_its_type_spec_section6_1() {
+        registerConfig(Map.of("app.port", "8181"));
+
+        SeContainerInitializer initializer = SeContainerInitializer.newInstance()
+                .addBeanClasses(ProviderOnlyTestBean.class, ConfigCdiExtension.class);
+
+        try (SeContainer container = initializer.initialize()) {
+            ProviderOnlyTestBean bean = container.select(ProviderOnlyTestBean.class).get();
+            assertEquals(8181, bean.port.get());
+        }
+    }
 
     /**
      * The assembled Vidocq runtime registers BOTH {@link RavelConfigProducer}
@@ -320,6 +356,28 @@ class VaubanContainerIntegrationTest {
     @Dependent
     public static class MissingProps {
         public String nationality;
+    }
+
+    @Dependent
+    public static class ProviderOnlyTestBean {
+        @Inject
+        @ConfigProperty(name = "app.port")
+        public Provider<Integer> port;
+    }
+
+    @Dependent
+    public static class MultiValuedTestBean {
+        @Inject
+        @ConfigProperty(name = "app.hosts")
+        public Optional<List<String>> optional;
+
+        @Inject
+        @ConfigProperty(name = "app.hosts")
+        public Provider<List<String>> provider;
+
+        @Inject
+        @ConfigProperty(name = "app.hosts")
+        public Supplier<Set<String>> supplier;
     }
 
     @Dependent

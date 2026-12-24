@@ -86,7 +86,15 @@ public final class RavelProcessor extends AbstractProcessor {
             + "\") commented to avoid require in module: the annotation lives in java.compiler\n";
     private static final String STRING = "java.lang.String";
     private static final String OPTIONAL = "java.util.Optional";
+    private static final String LIST = "java.util.List";
+    private static final String SET = "java.util.Set";
     private static final String DOT_CLASS = ".class)";
+    private static final String MISSING_CALL = "missing(config, ";
+    /** Generated where an optional member has a default value: whether the property is absent or empty. */
+    private static final String MISSING_METHOD =
+            "\n    private static boolean missing(org.eclipse.microprofile.config.Config config, String key) {\n"
+                    + "        String value = config.getConfigValue(key).getValue();\n"
+                    + "        return value == null || value.isEmpty();\n    }\n";
     private static final String OPTIONAL_OF_LOOKUP = "java.util.Optional.of(config.getOptionalValue(";
 
     /** Types Ravel converts with its built-in converters: no implicit converter is generated for them. */
@@ -96,7 +104,7 @@ public final class RavelProcessor extends AbstractProcessor {
             "java.lang.Object");
 
     private static final Set<String> WRAPPERS = Set.of(
-            OPTIONAL, "java.util.List", "java.util.Set", "java.util.function.Supplier",
+            OPTIONAL, LIST, SET, "java.util.function.Supplier",
             "jakarta.inject.Provider");
 
     private final Set<String> factories = new LinkedHashSet<>();
@@ -194,6 +202,7 @@ public final class RavelProcessor extends AbstractProcessor {
                 + "        return instance;\n    }\n\n"
                 + "    private static String name(String prefix, String property) {\n"
                 + "        return prefix.isEmpty() ? property : prefix + \".\" + property;\n    }\n"
+                + (fields.indexOf(MISSING_CALL) < 0 ? "" : MISSING_METHOD)
                 + (handles.isEmpty() ? "" : handleMethod(source))
                 + "}\n";
         write(pkg.isEmpty() ? simple : pkg + "." + simple, code, type);
@@ -264,13 +273,9 @@ public final class RavelProcessor extends AbstractProcessor {
         String key = "name(prefix, \"" + escape(property) + "\")";
         String lookup;
         switch (erasure) {
-            case OPTIONAL -> lookup = "config.getOptionalValue(" + key + ", " + optionalArgument(type) + DOT_CLASS;
-            case "java.util.OptionalInt" -> lookup = OPTIONAL_OF_LOOKUP + key
-                    + ", Integer.class).map(java.util.OptionalInt::of).orElse(java.util.OptionalInt.empty()))";
-            case "java.util.OptionalLong" -> lookup = OPTIONAL_OF_LOOKUP + key
-                    + ", Long.class).map(java.util.OptionalLong::of).orElse(java.util.OptionalLong.empty()))";
-            case "java.util.OptionalDouble" -> lookup = OPTIONAL_OF_LOOKUP + key
-                    + ", Double.class).map(java.util.OptionalDouble::of).orElse(java.util.OptionalDouble.empty()))";
+            case OPTIONAL -> lookup = optionalLookup(type, key, defaultValue);
+            case "java.util.OptionalInt", "java.util.OptionalLong", "java.util.OptionalDouble" ->
+                    lookup = primitiveOptionalLookup(erasure, key, defaultValue);
             default -> {
                 lookup = "config.getOptionalValue(" + key + ", " + erasure + DOT_CLASS;
                 if (defaultValue != null) {
@@ -291,14 +296,75 @@ public final class RavelProcessor extends AbstractProcessor {
                 + "        }\n";
     }
 
-    private String optionalArgument(TypeMirror type) {
-        if (type instanceof DeclaredType declared && declared.getTypeArguments().size() == 1) {
-            TypeMirror argument = declared.getTypeArguments().getFirst();
-            if (argument.getKind() == TypeKind.DECLARED && ((DeclaredType) argument).getTypeArguments().isEmpty()) {
-                return erasure(argument);
-            }
+    /** The expression reading an {@code Optional} member; a raw {@code Optional} reads a {@code String}. */
+    private String optionalLookup(TypeMirror type, String key, String defaultValue) {
+        TypeMirror argument = typeArgument(type);
+        String found = argument == null
+                ? "config.getOptionalValue(" + key + ", String" + DOT_CLASS
+                : valueLookup(argument, key);
+        if (!appliesToOptional(defaultValue)) {
+            return found;
         }
-        return "String";
+        String converted = argument == null ? defaultLookup("String", defaultValue) : defaultLookup(argument, defaultValue);
+        return MISSING_CALL + key + ")\n                    ? " + converted + "\n                    : " + found;
+    }
+
+    /** The expression reading an {@code OptionalInt}, {@code OptionalLong} or {@code OptionalDouble} member. */
+    private String primitiveOptionalLookup(String optional, String key, String defaultValue) {
+        String boxed = switch (optional) {
+            case "java.util.OptionalInt" -> "Integer";
+            case "java.util.OptionalLong" -> "Long";
+            default -> "Double";
+        };
+        String found = "config.getOptionalValue(" + key + ", " + boxed + DOT_CLASS;
+        if (appliesToOptional(defaultValue)) {
+            found = "(" + MISSING_CALL + key + ") ? " + defaultLookup(boxed, defaultValue) + " : " + found + ")";
+        }
+        return "java.util.Optional.of(" + found + ".map(" + optional + "::of).orElse(" + optional + ".empty()))";
+    }
+
+    /** An empty default is no default ({@code ConfigProperty#defaultValue}). */
+    private static boolean appliesToOptional(String defaultValue) {
+        return defaultValue != null && !defaultValue.isEmpty();
+    }
+
+    /** The expression converting {@code defaultValue} to {@code type}, an {@code Optional}. */
+    private String defaultLookup(TypeMirror type, String defaultValue) {
+        String erasure = erasure(type);
+        TypeMirror element = typeArgument(type);
+        if (element != null && (LIST.equals(erasure) || SET.equals(erasure))) {
+            return defaultLookup(erasure(element) + "[]", defaultValue) + ".map(java.util.Arrays::asList).map("
+                    + collectionClass(erasure) + "::new)";
+        }
+        return defaultLookup(erasure, defaultValue);
+    }
+
+    private static String defaultLookup(String typeName, String defaultValue) {
+        return "config.getConverter(" + typeName + ".class).map(c -> c.convert(\"" + escape(defaultValue) + "\"))";
+    }
+
+    private static String collectionClass(String erasure) {
+        return LIST.equals(erasure) ? "java.util.ArrayList" : "java.util.LinkedHashSet";
+    }
+
+    /**
+     * The call reading the value of {@code key} as a {@code type}, an {@code Optional}: a list or a set is converted
+     * element by element (MicroProfile Config 3.1 §5.4), any other type by its converter.
+     */
+    private String valueLookup(TypeMirror type, String key) {
+        String erasure = erasure(type);
+        TypeMirror element = typeArgument(type);
+        if (element != null && (LIST.equals(erasure) || SET.equals(erasure))) {
+            return "config.getOptionalValues(" + key + ", " + erasure(element) + DOT_CLASS + ".map("
+                    + collectionClass(erasure) + "::new)";
+        }
+        return "config.getOptionalValue(" + key + ", " + erasure + DOT_CLASS;
+    }
+
+    private static TypeMirror typeArgument(TypeMirror type) {
+        return type instanceof DeclaredType declared && declared.getTypeArguments().size() == 1
+                ? declared.getTypeArguments().getFirst()
+                : null;
     }
 
     private String classPrefix(TypeElement type) {

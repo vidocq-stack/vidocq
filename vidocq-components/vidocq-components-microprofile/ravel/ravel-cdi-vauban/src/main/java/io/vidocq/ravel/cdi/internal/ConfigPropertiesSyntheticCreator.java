@@ -176,23 +176,23 @@ public class ConfigPropertiesSyntheticCreator implements SyntheticBeanCreator<Ob
 
     private static Object lookupValue(Config config, String name, Class<?> rawType,
                                       java.lang.reflect.Type genericType, ConfigProperty fieldAnno) {
+        String defaultValue = fieldAnno == null ? ConfigProperty.UNCONFIGURED_VALUE : fieldAnno.defaultValue();
         if (rawType == Optional.class) {
-            Class<?> wrapped = optionalArg(genericType);
-            return config.getOptionalValue(name, wrapped);
+            return RavelConfigPropertyResolver.optionalValue(config, name, optionalArg(genericType), defaultValue);
         }
         if (rawType == OptionalInt.class) {
-            return config.getOptionalValue(name, Integer.class)
-                    .map(v -> (Object) OptionalInt.of(v))
+            return RavelConfigPropertyResolver.optionalValue(config, name, Integer.class, defaultValue)
+                    .map(v -> (Object) OptionalInt.of((Integer) v))
                     .orElse(OptionalInt.empty());
         }
         if (rawType == OptionalLong.class) {
-            return config.getOptionalValue(name, Long.class)
-                    .map(v -> (Object) OptionalLong.of(v))
+            return RavelConfigPropertyResolver.optionalValue(config, name, Long.class, defaultValue)
+                    .map(v -> (Object) OptionalLong.of((Long) v))
                     .orElse(OptionalLong.empty());
         }
         if (rawType == OptionalDouble.class) {
-            return config.getOptionalValue(name, Double.class)
-                    .map(v -> (Object) OptionalDouble.of(v))
+            return RavelConfigPropertyResolver.optionalValue(config, name, Double.class, defaultValue)
+                    .map(v -> (Object) OptionalDouble.of((Double) v))
                     .orElse(OptionalDouble.empty());
         }
         Optional<?> v = config.getOptionalValue(name, rawType);
@@ -205,10 +205,10 @@ public class ConfigPropertiesSyntheticCreator implements SyntheticBeanCreator<Ob
         return null;
     }
 
-    private static Class<?> optionalArg(java.lang.reflect.Type genericType) {
-        if (genericType instanceof ParameterizedType pt && pt.getActualTypeArguments().length == 1
-                && pt.getActualTypeArguments()[0] instanceof Class<?> c) {
-            return c;
+    /** The type argument of an {@code Optional} member; {@code String} for a raw one. */
+    private static java.lang.reflect.Type optionalArg(java.lang.reflect.Type genericType) {
+        if (genericType instanceof ParameterizedType pt && pt.getActualTypeArguments().length == 1) {
+            return pt.getActualTypeArguments()[0];
         }
         return String.class;
     }

@@ -73,21 +73,15 @@ public final class RavelConfigPropertyResolver {
         Type targetType = injectionPoint.getType();
 
         if (isOptional(targetType)) {
-            Class<?> wrapped = wrappedType(targetType);
-            return resolveOptional(key, wrapped, metadata.defaultValue());
+            return resolveOptional(key, typeArgument(targetType), metadata.defaultValue());
         }
         if (isProvider(targetType)) {
-            Class<?> wrapped = wrappedType(targetType);
+            Type wrapped = typeArgument(targetType);
             return (Provider<?>) () -> resolveRequired(key, wrapped, metadata.defaultValue());
         }
         if (isSupplier(targetType)) {
-            Class<?> wrapped = wrappedType(targetType);
+            Type wrapped = typeArgument(targetType);
             return (Supplier<?>) () -> resolveRequired(key, wrapped, metadata.defaultValue());
-        }
-        // Spec §5.4: List<T>, Set<T> use comma split + element-wise conversion.
-        if (isList(targetType) || isSet(targetType)) {
-            Class<?> element = wrappedType(targetType);
-            return resolveCollection(key, element, isSet(targetType), metadata.defaultValue());
         }
         Class<?> clazz = rawClass(targetType);
         // Spec §6.3: direct ConfigValue injection, no Converter involved.
@@ -99,7 +93,7 @@ public final class RavelConfigPropertyResolver {
         if (clazz == OptionalInt.class || clazz == OptionalLong.class || clazz == OptionalDouble.class) {
             return resolvePrimitiveOptional(key, clazz, metadata.defaultValue());
         }
-        return resolveRequired(key, clazz, metadata.defaultValue());
+        return resolveRequired(key, targetType, metadata.defaultValue());
     }
 
     /** §6.3: a missing property gets its {@code defaultValue} in a synthetic {@code ConfigValue}. */
@@ -137,7 +131,12 @@ public final class RavelConfigPropertyResolver {
         return OptionalDouble.empty();
     }
 
-    private static Object resolveRequired(String key, Class<?> type, String defaultValue) {
+    private static Object resolveRequired(String key, Type targetType, String defaultValue) {
+        // Spec §5.4: List<T>, Set<T> use comma split + element-wise conversion.
+        if (isList(targetType) || isSet(targetType)) {
+            return resolveCollection(key, wrappedType(targetType), isSet(targetType), defaultValue);
+        }
+        Class<?> type = rawClass(targetType);
         Config config = ConfigProvider.getConfig();
         if (rawValuePresent(config, key)) {
             Optional<?> value = config.getOptionalValue(key, type);
@@ -165,16 +164,49 @@ public final class RavelConfigPropertyResolver {
         throw new DeploymentException("Missing required config property '" + key + "' for type " + type.getName());
     }
 
-    private static Optional<?> resolveOptional(String key, Class<?> wrappedType, String defaultValue) {
+    private static Optional<?> resolveOptional(String key, Type type, String defaultValue) {
         Config config = ConfigProvider.getConfig();
         if (rawValuePresent(config, key)) {
             // §5.3: property is present; strict conversion, no default fallback.
-            return config.getOptionalValue(key, wrappedType);
+            return optionalValue(config, key, type);
         }
-        if (!ConfigProperty.UNCONFIGURED_VALUE.equals(defaultValue)) {
-            return Optional.ofNullable(convertDefault(config, wrappedType, defaultValue));
+        if (ConfigProperty.UNCONFIGURED_VALUE.equals(defaultValue)) {
+            return Optional.empty();
         }
-        return Optional.empty();
+        if (isList(type) || isSet(type)) {
+            return Optional.ofNullable(convertCollection(config, wrappedType(type), isSet(type), defaultValue));
+        }
+        return Optional.ofNullable(convertDefault(config, rawClass(type), defaultValue));
+    }
+
+    /**
+     * The value of {@code key} converted to {@code type}, empty when the property is missing: a list or a set is
+     * converted element by element (§5.4), any other type by its converter.
+     */
+    static Optional<?> optionalValue(Config config, String key, Type type) {
+        if (isList(type)) {
+            return config.getOptionalValues(key, wrappedType(type)).map(ArrayList::new);
+        }
+        if (isSet(type)) {
+            return config.getOptionalValues(key, wrappedType(type)).map(LinkedHashSet::new);
+        }
+        return config.getOptionalValue(key, rawClass(type));
+    }
+
+    /**
+     * {@link #optionalValue(Config, String, Type)} for an optional member of a {@code @ConfigProperties} class: a
+     * missing property takes {@code defaultValue} when the member declares one. An empty default is no default, and a
+     * present value that converts to nothing does not bring it back ({@code ConfigProperty#defaultValue}).
+     */
+    static Optional<?> optionalValue(Config config, String key, Type type, String defaultValue) {
+        if (ConfigProperty.UNCONFIGURED_VALUE.equals(defaultValue) || defaultValue.isEmpty()
+                || rawValuePresent(config, key)) {
+            return optionalValue(config, key, type);
+        }
+        if (isList(type) || isSet(type)) {
+            return Optional.ofNullable(convertCollection(config, wrappedType(type), isSet(type), defaultValue));
+        }
+        return config.getConverter(rawClass(type)).map(c -> c.convert(defaultValue));
     }
 
     /**
@@ -230,21 +262,34 @@ public final class RavelConfigPropertyResolver {
     private static Collection<Object> resolveCollection(
             String key, Class<?> elementType, boolean asSet, String defaultValue) {
         Config config = ConfigProvider.getConfig();
-        String raw;
         if (rawValuePresent(config, key)) {
-            ConfigValue cv = config.getConfigValue(key);
-            raw = cv.getValue();
-        } else if (!ConfigProperty.UNCONFIGURED_VALUE.equals(defaultValue)) {
-            raw = defaultValue;
-        } else {
+            String raw = config.getConfigValue(key).getValue();
+            Collection<Object> converted = convertCollection(config, elementType, asSet, raw);
+            // §5.3, §5.4: a value of separators only converts to nothing, so the property is missing, as for an
+            // array; ConfigProperty#defaultValue does not stand in for it.
+            if (converted == null) {
+                throw new DeploymentException("Cannot convert config property '" + key + "' to a collection of "
+                        + elementType.getName() + " (converter returned null)");
+            }
+            return converted;
+        }
+        if (ConfigProperty.UNCONFIGURED_VALUE.equals(defaultValue)) {
             throw new DeploymentException("Missing required config property '" + key + "'");
         }
+        Collection<Object> converted = convertCollection(config, elementType, asSet, defaultValue);
+        if (converted == null) return asSet ? new LinkedHashSet<>() : new ArrayList<>();
+        return converted;
+    }
+
+    /** {@code raw} as a list or a set of {@code elementType}; {@code null} when it converts to nothing. */
+    private static Collection<Object> convertCollection(
+            Config config, Class<?> elementType, boolean asSet, String raw) {
         // §5.4: comma split with backslash escaping, delegated through element
         // array conversion and then copied into the target collection.
         Object[] arr = (Object[]) config.getConverter(arrayClass(elementType))
                 .orElseThrow(() -> new DeploymentException("No converter for " + elementType.getName() + "[]"))
                 .convert(raw);
-        if (arr == null) return asSet ? new LinkedHashSet<>() : new ArrayList<>();
+        if (arr == null) return null;
         Collection<Object> out = asSet ? LinkedHashSet.newLinkedHashSet(arr.length) : new ArrayList<>(arr.length);
         Collections.addAll(out, arr);
         return out;
@@ -255,10 +300,14 @@ public final class RavelConfigPropertyResolver {
     }
 
     private static Class<?> wrappedType(Type type) {
+        return rawClass(typeArgument(type));
+    }
+
+    private static Type typeArgument(Type type) {
         if (!(type instanceof ParameterizedType pt) || pt.getActualTypeArguments().length != 1) {
             throw new IllegalArgumentException("Expected single-parameterized type, got " + type.getTypeName());
         }
-        return rawClass(pt.getActualTypeArguments()[0]);
+        return pt.getActualTypeArguments()[0];
     }
 
     private static Class<?> rawClass(Type type) {

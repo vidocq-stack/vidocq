@@ -36,6 +36,7 @@ import java.lang.annotation.Annotation;
 import java.lang.reflect.Member;
 import java.lang.reflect.Proxy;
 import java.lang.reflect.Type;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -43,6 +44,7 @@ import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -131,6 +133,76 @@ class ConfigPropertiesSyntheticCreatorTest {
         assertEquals(OptionalLong.empty(), bean.size);
         assertEquals(OptionalDouble.empty(), bean.ratio);
         assertEquals(Optional.empty(), bean.maybe);
+    }
+
+    /** MP Config 3.1 §5.4: an {@code Optional} of a list, a set or an array converts each element. */
+    @Test
+    void optional_list_set_and_array_members_convert_their_elements_spec_section5_4() {
+        registerConfig(Map.of("names", "a,b", "numbers", "1,2,1", "ids", "3,4", "counts", "5"));
+
+        Multi bean = multi();
+
+        assertEquals(Optional.of(List.of("a", "b")), bean.names);
+        assertEquals(Optional.of(Set.of(1, 2)), bean.numbers);
+        assertArrayEquals(new Integer[] {3, 4}, bean.ids.orElseThrow());
+        assertArrayEquals(new int[] {5}, bean.counts.orElseThrow());
+    }
+
+    /** MP Config 3.1 §5.4: a value made of separators only is a missing one. */
+    @Test
+    void optional_multi_valued_members_are_empty_without_elements_spec_section5_4() {
+        registerConfig(Map.of("names", ",", "ids", ","));
+
+        Multi bean = multi();
+
+        assertEquals(Optional.empty(), bean.names);
+        assertEquals(Optional.empty(), bean.numbers);
+        assertEquals(Optional.empty(), bean.ids);
+    }
+
+    /** MP Config 3.1 §6.1: {@code defaultValue} applies to a missing property, an optional member included. */
+    @Test
+    void optional_members_take_the_default_value_of_a_missing_property_spec_section6_1() {
+        registerConfig(Map.of());
+
+        Defaulted bean = defaulted();
+
+        assertEquals(Optional.of(9), bean.maybe);
+        assertEquals(Optional.of(List.of("x", "y")), bean.names);
+        assertEquals(OptionalInt.of(1), bean.count);
+        assertEquals(OptionalLong.of(2L), bean.size);
+        assertEquals(OptionalDouble.of(2.5d), bean.ratio);
+        assertEquals(Optional.empty(), bean.blank);
+    }
+
+    @Test
+    void a_present_property_wins_over_the_default_value_of_an_optional_member_spec_section6_1() {
+        registerConfig(Map.of("maybe", "3", "names", "a", "count", "4", "size", "5", "ratio", "0.5"));
+
+        Defaulted bean = defaulted();
+
+        assertEquals(Optional.of(3), bean.maybe);
+        assertEquals(Optional.of(List.of("a")), bean.names);
+        assertEquals(OptionalInt.of(4), bean.count);
+        assertEquals(OptionalLong.of(5L), bean.size);
+        assertEquals(OptionalDouble.of(0.5d), bean.ratio);
+    }
+
+    /** {@code @ConfigProperty#defaultValue}: a value that converts to nothing does not bring the default back. */
+    @Test
+    void a_value_converting_to_nothing_leaves_an_optional_member_empty() {
+        registerConfig(Map.of("names", ","));
+
+        assertEquals(Optional.empty(), defaulted().names);
+    }
+
+    private Defaulted defaulted() {
+        return (Defaulted) creator.create(
+                lookupOf(new TestInjectionPoint(Defaulted.class, null, Set.of())), null);
+    }
+
+    private Multi multi() {
+        return (Multi) creator.create(lookupOf(new TestInjectionPoint(Multi.class, null, Set.of())), null);
     }
 
     @Test
@@ -262,6 +334,30 @@ class ConfigPropertiesSyntheticCreatorTest {
         Optional<Integer> maybe;
         @SuppressWarnings({"rawtypes", "unused"})
         Optional untyped;
+    }
+
+    @ConfigProperties
+    static class Multi {
+        Optional<List<String>> names;
+        Optional<Set<Integer>> numbers;
+        Optional<Integer[]> ids;
+        Optional<int[]> counts;
+    }
+
+    @ConfigProperties
+    static class Defaulted {
+        @ConfigProperty(defaultValue = "9")
+        Optional<Integer> maybe;
+        @ConfigProperty(defaultValue = "x,y")
+        Optional<List<String>> names;
+        @ConfigProperty(defaultValue = "1")
+        OptionalInt count;
+        @ConfigProperty(defaultValue = "2")
+        OptionalLong size;
+        @ConfigProperty(defaultValue = "2.5")
+        OptionalDouble ratio;
+        @ConfigProperty(defaultValue = "")
+        Optional<String> blank;
     }
 
     @SuppressWarnings("unused")

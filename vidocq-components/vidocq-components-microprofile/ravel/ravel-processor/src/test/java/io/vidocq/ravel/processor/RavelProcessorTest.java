@@ -43,6 +43,7 @@ import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -79,6 +80,52 @@ class RavelProcessorTest {
                 public static String ignored = "static";
 
                 public long size() { return size; }
+            }
+            """;
+
+    private static final String MULTI = """
+            package com.example.app;
+
+            import java.util.List;
+            import java.util.Optional;
+            import java.util.Set;
+            import org.eclipse.microprofile.config.inject.ConfigProperties;
+
+            @ConfigProperties
+            public class Multi {
+                public Optional<List<String>> names;
+                public Optional<Set<Integer>> numbers;
+                public Optional<Integer[]> ids;
+                public Optional<int[]> counts;
+                public Optional<List<Level>> levels;
+            }
+            """;
+
+    private static final String DEFAULTED = """
+            package com.example.app;
+
+            import java.util.List;
+            import java.util.Optional;
+            import java.util.OptionalDouble;
+            import java.util.OptionalInt;
+            import java.util.OptionalLong;
+            import org.eclipse.microprofile.config.inject.ConfigProperties;
+            import org.eclipse.microprofile.config.inject.ConfigProperty;
+
+            @ConfigProperties
+            public class Defaulted {
+                @ConfigProperty(defaultValue = "9")
+                public Optional<Integer> maybe;
+                @ConfigProperty(defaultValue = "x,y")
+                public Optional<List<String>> names;
+                @ConfigProperty(defaultValue = "1")
+                public OptionalInt count;
+                @ConfigProperty(defaultValue = "2")
+                public OptionalLong size;
+                @ConfigProperty(defaultValue = "2.5")
+                public OptionalDouble ratio;
+                @ConfigProperty(defaultValue = "")
+                public Optional<String> blank;
             }
             """;
 
@@ -163,6 +210,71 @@ class RavelProcessorTest {
 
             assertEquals("hi", settings.getClass().getField("greeting").get(settings));
             assertEquals(Optional.empty(), settings.getClass().getField("nick").get(settings));
+        }
+    }
+
+    /** MicroProfile Config 3.1 §5.4: an {@code Optional} of a list, a set or an array converts each element. */
+    @Test
+    void anOptionalListSetOrArrayMemberConvertsItsElements(@TempDir Path dir) throws Exception {
+        try (var loader = compile(dir, MULTI, TYPES)) {
+            Object multi = factoryOf(loader, "com.example.app.Multi").create("", config(Map.of(
+                    "names", "a,b", "numbers", "1,2,1", "ids", "3,4", "counts", "5", "levels", "LOW,HIGH")));
+
+            Class<?> type = multi.getClass();
+            assertEquals(Optional.of(List.of("a", "b")), type.getField("names").get(multi));
+            assertEquals(Optional.of(Set.of(1, 2)), type.getField("numbers").get(multi));
+            assertArrayEquals(new Integer[] {3, 4},
+                    (Integer[]) ((Optional<?>) type.getField("ids").get(multi)).orElseThrow());
+            assertArrayEquals(new int[] {5},
+                    (int[]) ((Optional<?>) type.getField("counts").get(multi)).orElseThrow());
+            assertEquals("[LOW, HIGH]",
+                    ((Optional<?>) type.getField("levels").get(multi)).orElseThrow().toString());
+        }
+    }
+
+    /** MicroProfile Config 3.1 §5.4: a value made of separators only is a missing one. */
+    @Test
+    void anOptionalMultiValuedMemberIsEmptyWithoutElements(@TempDir Path dir) throws Exception {
+        try (var loader = compile(dir, MULTI, TYPES)) {
+            Object multi = factoryOf(loader, "com.example.app.Multi").create("",
+                    config(Map.of("names", ",", "ids", ",")));
+
+            Class<?> type = multi.getClass();
+            assertEquals(Optional.empty(), type.getField("names").get(multi));
+            assertEquals(Optional.empty(), type.getField("numbers").get(multi));
+            assertEquals(Optional.empty(), type.getField("ids").get(multi));
+        }
+    }
+
+    /** MicroProfile Config 3.1 §6.1: {@code defaultValue} applies to a missing property, an optional member included. */
+    @Test
+    void anOptionalMemberTakesTheDefaultValueOfAMissingProperty(@TempDir Path dir) throws Exception {
+        try (var loader = compile(dir, DEFAULTED)) {
+            Object bean = factoryOf(loader, "com.example.app.Defaulted").create("", config(Map.of()));
+
+            Class<?> type = bean.getClass();
+            assertEquals(Optional.of(9), type.getField("maybe").get(bean));
+            assertEquals(Optional.of(List.of("x", "y")), type.getField("names").get(bean));
+            assertEquals(java.util.OptionalInt.of(1), type.getField("count").get(bean));
+            assertEquals(java.util.OptionalLong.of(2L), type.getField("size").get(bean));
+            assertEquals(java.util.OptionalDouble.of(2.5d), type.getField("ratio").get(bean));
+            assertEquals(Optional.empty(), type.getField("blank").get(bean));
+        }
+    }
+
+    @Test
+    void aPresentPropertyWinsOverTheDefaultValueOfAnOptionalMember(@TempDir Path dir) throws Exception {
+        try (var loader = compile(dir, DEFAULTED)) {
+            Object bean = factoryOf(loader, "com.example.app.Defaulted").create("p",
+                    config(Map.of("p.maybe", "3", "p.names", ",", "p.count", "4", "p.size", "5", "p.ratio", "0.5")));
+
+            Class<?> type = bean.getClass();
+            assertEquals(Optional.of(3), type.getField("maybe").get(bean));
+            assertEquals(Optional.empty(), type.getField("names").get(bean),
+                    "a value converting to nothing does not bring the default back");
+            assertEquals(java.util.OptionalInt.of(4), type.getField("count").get(bean));
+            assertEquals(java.util.OptionalLong.of(5L), type.getField("size").get(bean));
+            assertEquals(java.util.OptionalDouble.of(0.5d), type.getField("ratio").get(bean));
         }
     }
 

@@ -218,7 +218,24 @@ public class ConfigCdiExtension implements BuildCompatibleExtension {
                     defaultValue != null ? defaultValue : ConfigStartCheck.NO_DEFAULT,
                     injectionSite(declaration)));
         }
-        collectedTypes.putIfAbsent(ipType.toString(), ipType);
+        Type beanType = beanTypeFor(ipType);
+        collectedTypes.putIfAbsent(beanType.toString(), beanType);
+    }
+
+    /**
+     * The type of the bean an injection point needs: {@code T} for a {@code Provider<T>} or an {@code Instance<T>},
+     * which the container supplies itself and looks {@code T} up, else the type of the injection point.
+     */
+    private static Type beanTypeFor(Type ipType) {
+        if (ipType instanceof ParameterizedType pt && pt.typeArguments().size() == 1
+                && isBuiltInLookupName(pt.genericClass().declaration().name())) {
+            return pt.typeArguments().getFirst();
+        }
+        return ipType;
+    }
+
+    private static boolean isBuiltInLookupName(String fqn) {
+        return "jakarta.inject.Provider".equals(fqn) || "jakarta.enterprise.inject.Instance".equals(fqn);
     }
 
     /** Case 2: an {@code @ConfigProperties} injection point. */

@@ -90,6 +90,27 @@ Any injectable type, including plain `String`, can be wrapped in `Optional`:
 Optional<String> version;
 ----
 
+[#multi-valued]
+== Multi-valued properties [.tag-new]#NEW#
+
+A `List<T>`, a `Set<T>` or an array takes the comma-separated elements of the value (`\,` is a literal comma), also
+inside `Optional`, and a list or a set also inside `Provider` or `Supplier`:
+
+[source,java]
+----
+@Inject
+@ConfigProperty(name = "app.hosts")
+Optional<List<String>> hosts;
+
+@Inject
+@ConfigProperty(name = "app.ports", defaultValue = "80,443")
+Provider<Set<Integer>> ports;
+----
+
+A value made of separators only, such as `app.hosts=,`, has no element: the property is missing. An `Optional` is
+empty, and a required list, set or array fails with a `DeploymentException` when it is read. `defaultValue` does not
+apply to such a value: it stands in for a property that is absent or empty only.
+
 == Supported types
 
 All types supported by xref:type-converters.adoc[type converters] can be injected:
@@ -182,6 +203,10 @@ jakarta.enterprise.inject.spi.DeploymentException: Invalid MicroProfile Config d
 Use `defaultValue` or `Optional<T>` to make injection optional. `Provider<T>`, `Supplier<T>`, `ConfigValue`,
 `OptionalInt`/`OptionalLong`/`OptionalDouble`, collections and arrays are not checked at start: they are resolved
 when the value is read.
+
+[.tag-new]#NEW# In a `@ConfigProperties` class, `defaultValue` also applies to an `Optional`, `OptionalInt`,
+`OptionalLong` or `OptionalDouble` member whose property is absent or empty, and an `Optional` of a list, a set or an
+array converts each element (<<multi-valued>>).
 
 [#start-check]
 === Where the check runs
