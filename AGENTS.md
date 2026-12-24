@@ -50,6 +50,10 @@ and tested, never released: tassis), `vidocq-runtime/` (the runtime, its extensi
 - `BUG.md` and `BENCH.md` stay per component, in its folder. A bug id is unique across the monorepo:
   `pr.yml` refuses one that another entry already holds, on `main` or at the pull request's base
   (`.forgejo/scripts/check-bug-ids.py`); take the next free id.
+- **Testing and reporting**: before recording a bug, opening an issue, or running a fuzz, chaos, soak, security or
+  performance test, read `TESTING-AND-REPORTING.md` of `Vidocq/governance`: the format of a `BUG.md` entry, how to
+  pick an id, the issue templates (`.forgejo/ISSUE_TEMPLATE/`), and how a crashing input or a possible vulnerability
+  is kept private until its fix.
 - **Releases**: `x.y.0` is a full release of the reactor from `main`; `x.y.Z` (`Z > 0`) is a patch release from
   `maintenance/x.y`, which publishes only the modules changed since the previous release of the line, with the
   modules of `.forgejo/release-patch.json` (header of `.forgejo/workflows/release.yml`), among them the build root,

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability, in private
+    url: https://codefloe.com/Vidocq/governance/src/branch/main/SECURITY.md
+    about: Never in a public issue. A crash, a resource exhaustion or a leak a client can trigger over the network is a vulnerability.
+  - name: How to test and report
+    url: https://codefloe.com/Vidocq/governance/src/branch/main/TESTING-AND-REPORTING.md
+    about: BUG.md entries, issues, fuzzing, chaos, soak, security scans and benchmarks, for contributors and their AI assistants.
