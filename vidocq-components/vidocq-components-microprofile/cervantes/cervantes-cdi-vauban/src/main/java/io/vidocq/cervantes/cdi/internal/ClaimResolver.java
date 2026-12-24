@@ -130,13 +130,17 @@ public final class ClaimResolver {
         }
         if (isEither(raw, Integer.class, int.class)) {
             Long l = asLong(token.getClaim(name));
-            return l == null ? null : l.intValue();
+            return l == null || l < Integer.MIN_VALUE || l > Integer.MAX_VALUE ? null : l.intValue();
         }
         if (isEither(raw, Boolean.class, boolean.class)) {
             return token.getClaim(name) instanceof Boolean b ? b : null;
         }
         if (isEither(raw, Double.class, double.class)) {
-            return token.getClaim(name) instanceof Number n ? n.doubleValue() : null;
+            Object c = token.getClaim(name);
+            if (c instanceof JsonNumber jn) {
+                return jn.doubleValue(); // an integral claim past a long
+            }
+            return c instanceof Number n ? n.doubleValue() : null;
         }
         if (raw == Set.class) {
             return stringSet(token, name);
@@ -150,15 +154,14 @@ public final class ClaimResolver {
         return raw == boxed || raw == primitive;
     }
 
+    /** A number past a {@code long} is absent rather than another number. */
     private static Long asLong(Object c) {
         if (c instanceof Long l) {
             return l;
         }
         if (c instanceof Number n) {
-            return n.longValue();
-        }
-        if (c instanceof JsonNumber jn) {
-            return jn.longValue();
+            double value = n.doubleValue();
+            return value >= -0x1p63 && value < 0x1p63 ? n.longValue() : null;
         }
         return null;
     }

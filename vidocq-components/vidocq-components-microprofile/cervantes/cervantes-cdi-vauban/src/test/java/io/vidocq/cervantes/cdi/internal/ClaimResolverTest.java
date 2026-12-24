@@ -41,6 +41,7 @@ import java.lang.annotation.Annotation;
 import java.lang.reflect.Field;
 import java.lang.reflect.Member;
 import java.lang.reflect.Type;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -105,6 +106,11 @@ class ClaimResolverTest {
         @Claim(standard = Claims.raw_token) JsonString rawTokenJson;
         @Claim("upn") List<String> upnAsList;
         @Claim("upn") Optional<String>[] unsupportedArray;
+        @Claim("big") Long big;
+        @Claim("big") Double bigAsDouble;
+        @Claim("big") JsonNumber bigJson;
+        @Claim("wide") Integer wide;
+        @Claim("wide") Long wideAsLong;
         String notAClaim;
     }
 
@@ -190,6 +196,20 @@ class ClaimResolverTest {
 
         context.clear();
         assertNull(supplier.get());
+    }
+
+    /** A claim the asked type cannot hold is absent, never another number (BUG-20261222-72). */
+    @Test
+    void aNumberTheTypeCannotHoldIsNotAnotherOne() {
+        BigDecimal big = new BigDecimal("18446744073709551617");
+        JsonWebTokenContext context = context(new DefaultJsonWebToken(
+                Json.createObjectBuilder().add("big", big).add("wide", 4_294_967_297L).build(), RAW));
+
+        assertNull(resolve("big", context));
+        assertEquals(big.doubleValue(), resolve("bigAsDouble", context));
+        assertEquals(Json.createValue(big), resolve("bigJson", context));
+        assertNull(resolve("wide", context));
+        assertEquals(4_294_967_297L, resolve("wideAsLong", context));
     }
 
     @Test

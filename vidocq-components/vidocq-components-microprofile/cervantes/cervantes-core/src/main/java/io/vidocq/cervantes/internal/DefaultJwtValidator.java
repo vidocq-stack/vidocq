@@ -72,6 +72,10 @@ public final class DefaultJwtValidator implements JwtValidator {
     public JsonWebToken validate(String token) throws JwtValidationException {
         ParsedJwt jwt = parser.parse(decryptIfEncrypted(token));
 
+        // No extension is understood here: a header that makes one critical cannot be honoured (RFC 7515, 4.1.11).
+        if (jwt.header().containsKey("crit")) {
+            throw new JwtValidationException("unsupported 'crit' header");
+        }
         String algName = headerString(jwt, "alg");
         SignatureAlgorithm alg = SignatureAlgorithm.fromJoseName(algName)
                 .orElseThrow(() -> new JwtValidationException("unsupported or missing 'alg' header: " + algName));

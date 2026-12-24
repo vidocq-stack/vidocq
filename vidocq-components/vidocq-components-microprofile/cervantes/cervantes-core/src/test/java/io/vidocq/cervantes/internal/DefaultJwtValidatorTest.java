@@ -235,4 +235,16 @@ class DefaultJwtValidatorTest {
 
         assertNotNull(validator.validate(signedWith(rsa, SignatureAlgorithm.RS512)));
     }
+
+    /** No extension is understood here, so a header that makes one critical is refused (RFC 7515, 4.1.11). */
+    @Test
+    void aCriticalExtensionIsRefused() throws Exception {
+        JsonObject header = Json.createObjectBuilder()
+                .add("alg", "RS256").add("crit", Json.createArrayBuilder().add("x")).add("x", 1).build();
+        String token = TestJwts.sign(header, baseClaims().build(), rsa.getPrivate(), SignatureAlgorithm.RS256);
+
+        JwtValidationException refusal =
+                assertThrows(JwtValidationException.class, () -> rsaValidator().validate(token));
+        assertTrue(refusal.getMessage().contains("crit"), refusal.getMessage());
+    }
 }

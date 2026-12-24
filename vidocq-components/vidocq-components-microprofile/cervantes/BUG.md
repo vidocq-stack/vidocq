@@ -5,6 +5,87 @@ Entry format: `short id · date · symptom · minimal repro · cause hypothesis 
 
 ---
 
+## BUG-20261222-74 — A `crit` header is ignored
+
+- **Opening date**: 2026-12-24
+- **Status**: FIXED on test/cervantes-fuzz
+- **Found by**: review of the fuzz targets
+
+### Symptom
+
+A token, or an encrypted token, whose header listed a critical extension was accepted, though Cervantes understands
+none (RFC 7515 §4.1.11, RFC 7516 §4.1.13).
+
+### Minimal repro
+
+`DefaultJwtValidatorTest.aCriticalExtensionIsRefused`, `JweHeaderRulesTest.aCriticalExtensionIsRefused`.
+
+### Fix
+
+A header with a `crit` member is refused.
+
+## BUG-20261222-75 — `mp.jwt.verify.token.age` accepts a token issued in the future
+
+- **Opening date**: 2026-12-24
+- **Status**: FIXED on test/cervantes-fuzz
+- **Found by**: review of the fuzz targets
+
+### Symptom
+
+With a maximum age configured, a token whose `iat` lay far ahead had a negative age and stayed accepted until that
+time plus the age.
+
+### Minimal repro
+
+`JwtClaimsValidatorTest.tokenAge_refusesATokenIssuedInTheFuture`.
+
+### Fix
+
+With a maximum age, an `iat` past now plus the clock skew is refused. A token without `iat` is still accepted.
+
+## BUG-20261222-72 — A time claim past a `long` is read as another number
+
+- **Opening date**: 2026-12-24
+- **Status**: FIXED on test/cervantes-fuzz
+- **Found by**: fuzzing (`JwtFuzzTest#claims`)
+
+### Symptom
+
+`exp`, `iat` and `nbf` were read with `JsonNumber.longValue()`, which keeps the low 64 bits of a larger number. A
+token whose `nbf` is past the range of a `long` could be accepted at once, one whose `exp` is past it could be refused
+as expired, and `getExpirationTime()`, `getIssuedAtTime()` or an integral custom claim of that size answered another
+number.
+
+### Minimal repro
+
+`JwtClaimsValidatorTest.aTimeClaimPastALongKeepsItsValue`, `DefaultJsonWebTokenTest.aNumberPastALongKeepsItsMeaning`.
+
+### Fix
+
+The claims are compared as `BigDecimal`. A time claim read back is the nearest `long`; an integral custom claim past a
+`long` is returned as the `JsonNumber`. A `@Claim` injection point whose type cannot hold the number is left empty
+(`ClaimResolverTest.aNumberTheTypeCannotHoldIsNotAnotherOne`).
+
+## BUG-20261222-73 — A string claim of another type breaks the accessor that reads it
+
+- **Opening date**: 2026-12-24
+- **Status**: FIXED on test/cervantes-fuzz
+- **Found by**: reading the code while writing the fuzz targets
+
+### Symptom
+
+A token with `sub` and a numeric `upn`, `jti` or `iss` passed the validation, then `getName()`, `getTokenID()` or
+`getIssuer()` threw a `ClassCastException`.
+
+### Minimal repro
+
+`DefaultJsonWebTokenTest.aStringClaimOfAnotherTypeIsAbsent`.
+
+### Fix
+
+`getClaim` answers `null` for `sub`, `jti`, `iss`, `upn` and `preferred_username` when the claim is not a string, as it
+already does for a time claim that is not a number.
+
 ## BUG-20261221-50 — An `http(s)://` key location is read again from a system property at the first token
 
 - **Opening date**: 2026-12-21

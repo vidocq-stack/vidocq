@@ -102,6 +102,10 @@ public final class JweDecryptor {
                     "JWE 'cty' header must be 'JWT' for nested JWT, got: " + cty);
         }
 
+        if (header.containsKey("crit")) {
+            throw new JwtValidationException("unsupported JWE 'crit' header");
+        }
+
         if (!A256GCM.equals(enc)) {
             throw new JwtValidationException("unsupported JWE content-encryption enc: " + enc);
         }

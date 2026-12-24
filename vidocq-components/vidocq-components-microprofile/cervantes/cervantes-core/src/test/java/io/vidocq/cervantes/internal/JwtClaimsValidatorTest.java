@@ -186,4 +186,33 @@ class JwtClaimsValidatorTest {
         assertFalse(rejection(foreign, config(Optional.empty(), Set.of(AUD), true, Optional.empty())).contains("other"));
         assertFalse(rejection(foreign, config(Optional.empty(), Set.of(), true, Optional.of(60L))).contains("4321"));
     }
+
+    /** A NumericDate is any JSON number: one that no {@code long} holds keeps its value (BUG-20261222-72). */
+    @Test
+    void aTimeClaimPastALongKeepsItsValue() {
+        for (String far : new String[] {"1e19", "18446744073709551616", "179807041e1900", "1e999999999"}) {
+            JsonObject notYet = json("{\"sub\":\"alice\",\"exp\":" + (NOW_S + 60) + ",\"nbf\":" + far + "}");
+            assertTrue(rejection(notYet, lenient()).contains("not yet valid"), far);
+            JsonObject longExpired = json("{\"sub\":\"alice\",\"exp\":-" + far + "}");
+            assertTrue(rejection(longExpired, lenient()).contains("expired"), "-" + far);
+            JsonObject farExpiry = json("{\"sub\":\"alice\",\"exp\":" + far + "}");
+            assertDoesNotThrow(() -> validator.validate(farExpiry, lenient(), CLOCK), far);
+        }
+    }
+
+    private static JsonObject json(String claims) {
+        try (var reader = Json.createReader(new java.io.StringReader(claims))) {
+            return reader.readObject();
+        }
+    }
+
+    /** An age is counted from {@code iat}: one that has not come yet gives none (BUG-20261222-75). */
+    @Test
+    void tokenAge_refusesATokenIssuedInTheFuture() {
+        JwtConfig config = config(Optional.empty(), Set.of(), false, Optional.of(60L));
+        JsonObject withinSkew = claims().add(IAT, NOW_S + 60).build();
+        assertDoesNotThrow(() -> validator.validate(withinSkew, config, CLOCK));
+        JsonObject later = claims().add(IAT, NOW_S + 61).build();
+        assertTrue(rejection(later, config).contains("iat"));
+    }
 }

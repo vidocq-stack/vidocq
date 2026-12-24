@@ -19,6 +19,7 @@
  */
 package io.vidocq.cervantes.internal;
 
+import java.math.BigDecimal;
 import io.vidocq.cervantes.api.JwtConfig;
 import io.vidocq.cervantes.api.JwtValidationException;
 import jakarta.json.JsonNumber;
@@ -57,29 +58,31 @@ final class JwtClaimsValidator {
     private static void validateTimes(JsonObject claims, JwtConfig config, long now) throws JwtValidationException {
         long skew = config.clockSkew().toSeconds();
 
-        JsonNumber exp = numberOrNull(claims, "exp");
+        BigDecimal exp = numberOrNull(claims, "exp");
         if (exp == null) {
             if (config.requireExpiration()) throw new JwtValidationException("missing required 'exp' claim");
-        } else if (exp.longValue() + skew < now) {
+        } else if (exp.compareTo(BigDecimal.valueOf(now - skew)) < 0) {
             throw new JwtValidationException("token has expired");
         }
 
-        JsonNumber iat = numberOrNull(claims, "iat");
-        if (iat != null && exp != null && iat.longValue() > exp.longValue()) {
+        BigDecimal iat = numberOrNull(claims, "iat");
+        if (iat != null && exp != null && iat.compareTo(exp) > 0) {
             throw new JwtValidationException("token 'iat' claim is older than 'exp' claim (iat > exp)");
         }
 
         //MP JWT spec §9.2.1: mp.jwt.verify.token.age — reject if now - iat > tokenAge (in seconds)
         Optional<Long> tokenAge = config.tokenAge();
         if (iat != null && tokenAge.isPresent()) {
-            long age = now - iat.longValue();
-            if (age > tokenAge.get()) {
+            if (iat.compareTo(BigDecimal.valueOf(now).add(BigDecimal.valueOf(skew))) > 0) {
+                throw new JwtValidationException("token 'iat' claim is in the future");
+            }
+            if (iat.compareTo(BigDecimal.valueOf(now).subtract(BigDecimal.valueOf(tokenAge.get()))) < 0) {
                 throw new JwtValidationException("token is older than mp.jwt.verify.token.age=" + tokenAge.get() + "s");
             }
         }
 
-        JsonNumber nbf = numberOrNull(claims, "nbf");
-        if (nbf != null && nbf.longValue() - skew > now) {
+        BigDecimal nbf = numberOrNull(claims, "nbf");
+        if (nbf != null && nbf.compareTo(BigDecimal.valueOf(now).add(BigDecimal.valueOf(skew))) > 0) {
             throw new JwtValidationException("token is not yet valid ('nbf' in the future)");
         }
     }
@@ -110,10 +113,10 @@ final class JwtClaimsValidator {
         }
     }
 
-    private static JsonNumber numberOrNull(JsonObject claims, String name) throws JwtValidationException {
+    private static BigDecimal numberOrNull(JsonObject claims, String name) throws JwtValidationException {
         JsonValue v = claims.get(name);
         if (v == null || v.getValueType() == JsonValue.ValueType.NULL) return null;
-        if (v instanceof JsonNumber n) return n;
+        if (v instanceof JsonNumber n) return n.bigDecimalValue(); // a NumericDate may be past a long
         throw new JwtValidationException("claim '" + name + "' must be a number");
     }
 

@@ -146,4 +146,12 @@ class JweHeaderRulesTest {
     void invalidInlineDecryptionKey_isRejected() {
         assertThrows(JwtValidationException.class, () -> Jwe.decryptorFromInlinePem("not a key", null));
     }
+
+    /** No extension is understood here, so a header that makes one critical is refused (RFC 7516, 4.1.13). */
+    @Test
+    void aCriticalExtensionIsRefused() throws Exception {
+        String critical = "{\"alg\":\"RSA-OAEP-256\",\"enc\":\"A256GCM\",\"cty\":\"JWT\",\"crit\":[\"x\"],\"x\":1}";
+
+        assertTrue(rejection(new JweDecryptor(recipient.getPrivate()), encrypt(critical, true)).contains("crit"));
+    }
 }

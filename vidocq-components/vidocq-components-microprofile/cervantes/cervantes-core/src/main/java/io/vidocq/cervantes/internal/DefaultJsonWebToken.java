@@ -19,6 +19,7 @@
  */
 package io.vidocq.cervantes.internal;
 
+import java.math.BigDecimal;
 import jakarta.json.JsonNumber;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonString;
@@ -121,13 +122,28 @@ public final class DefaultJsonWebToken implements JsonWebToken {
         Object result = switch (claimName) {
             case "exp", "iat", "nbf", "auth_time", "updated_at" -> asLong(v);
             case "groups", "aud" -> asStringSet(v);
+            // The default methods of the API cast these to String.
+            case "sub", "jti", "iss", "upn", "preferred_username" -> v instanceof JsonString s ? s.getString() : null;
             default -> asJava(v);
         };
         return (T) result;
     }
 
+    /** The nearest {@code long}: a number past its range must not wrap into another one. */
     private static Long asLong(JsonValue v) {
-        return (v instanceof JsonNumber n) ? n.longValue() : null;
+        if (!(v instanceof JsonNumber n)) {
+            return null;
+        }
+        BigDecimal value = n.bigDecimalValue();
+        if (fitsALong(value)) {
+            return value.longValue();
+        }
+        return value.signum() < 0 ? Long.MIN_VALUE : Long.MAX_VALUE;
+    }
+
+    private static boolean fitsALong(BigDecimal value) {
+        return value.compareTo(BigDecimal.valueOf(Long.MIN_VALUE)) >= 0
+                && value.compareTo(BigDecimal.valueOf(Long.MAX_VALUE)) <= 0;
     }
 
     private static Set<String> asStringSet(JsonValue v) {
@@ -147,7 +163,11 @@ public final class DefaultJsonWebToken implements JsonWebToken {
             case STRING -> ((JsonString) v).getString();
             case NUMBER -> {
                 JsonNumber n = (JsonNumber) v;
-                yield n.isIntegral() ? (Object) n.longValue() : (Object) n.doubleValue();
+                if (!n.isIntegral()) {
+                    yield n.doubleValue();
+                }
+                // Past a long, the number itself rather than its low bits.
+                yield fitsALong(n.bigDecimalValue()) ? (Object) n.longValue() : n;
             }
             case TRUE -> true;
             case FALSE -> false;

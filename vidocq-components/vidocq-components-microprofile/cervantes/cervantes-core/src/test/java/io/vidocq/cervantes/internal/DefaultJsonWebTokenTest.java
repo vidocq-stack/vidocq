@@ -20,12 +20,15 @@
 package io.vidocq.cervantes.internal;
 
 import jakarta.json.Json;
+import jakarta.json.JsonNumber;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonString;
 import jakarta.json.JsonValue;
 import org.eclipse.microprofile.jwt.Claims;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -123,5 +126,29 @@ class DefaultJsonWebTokenTest {
         assertInstanceOf(JsonString.class, jwt.rawClaim(UPN));
         assertSame(JsonValue.NULL, jwt.rawClaim("absent"));
         assertTrue(jwt.getClaimNames().contains(UPN));
+    }
+
+    /** The string claims of the API are cast to {@code String} by it: another type is no claim (BUG-20261222-73). */
+    @Test
+    void aStringClaimOfAnotherTypeIsAbsent() {
+        DefaultJsonWebToken token = token(Json.createObjectBuilder()
+                .add(UPN, 1).add(PREFERRED, true).add("sub", "s").add("iss", 2).add("jti", 3).build());
+        assertEquals("s", token.getName());
+        assertEquals("s", token.getSubject());
+        assertNull(token.getIssuer());
+        assertNull(token.getTokenID());
+        assertNull(token.<Object>getClaim(UPN));
+    }
+
+    /** A number no {@code long} holds is not silently another number (BUG-20261222-72). */
+    @Test
+    void aNumberPastALongKeepsItsMeaning() {
+        BigInteger huge = BigInteger.ONE.shiftLeft(64).add(BigInteger.ONE);
+        DefaultJsonWebToken token = token(Json.createObjectBuilder()
+                .add("exp", new BigDecimal(huge)).add("iat", new BigDecimal(huge.negate()))
+                .add("id", new BigDecimal(huge)).build());
+        assertEquals(Long.MAX_VALUE, token.getExpirationTime());
+        assertEquals(Long.MIN_VALUE, token.getIssuedAtTime());
+        assertEquals(huge, assertInstanceOf(JsonNumber.class, token.getClaim("id")).bigIntegerValue());
     }
 }
