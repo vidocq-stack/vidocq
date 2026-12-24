@@ -21,8 +21,11 @@ package io.vidocq.humboldt.rest;
 
 import io.opentelemetry.api.GlobalOpenTelemetry;
 import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.baggage.Baggage;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.metrics.MeterProvider;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.TraceState;
 import io.opentelemetry.api.trace.TracerProvider;
 import io.opentelemetry.context.Context;
 import io.opentelemetry.context.propagation.ContextPropagators;
@@ -227,6 +230,31 @@ class HumboldtServerRequestFilterTest {
         List<SpanData> spans = exporter.getFinishedSpans();
         assertEquals("/ctx", spans.get(0).attributes().get(URL_PATH));
         assertEquals("/", spans.get(1).attributes().get(URL_PATH));
+    }
+
+    /**
+     * A header received on several lines is its values joined by commas (RFC 9110, 5.3): every member of
+     * {@code baggage} and of {@code tracestate} counts, not those of the first line only (BUG-20261224-70).
+     */
+    @Test
+    void reads_every_line_of_a_repeated_baggage_or_tracestate_header() {
+        MultivaluedMap<String, String> headers = new MultivaluedHashMap<>();
+        headers.add("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
+        headers.add("tracestate", "first=1");
+        headers.add("tracestate", "second=2");
+        headers.add("baggage", "user=naruto");
+        headers.add("baggage", "village=konoha");
+        ContainerRequestContext req = containerRequest(METHOD_GET,
+                uriInfo(URI.create(CONTEXT_BASE), "x", URI.create(CONTEXT_BASE + "x")), headers, new HashMap<>());
+
+        new HumboldtServerRequestFilter().filter(req);
+        Baggage baggage = Baggage.current();
+        TraceState state = Span.current().getSpanContext().getTraceState();
+        new HumboldtServerResponseFilter().filter(req, containerResponse(200));
+
+        assertEquals("naruto", baggage.getEntryValue("user"));
+        assertEquals("konoha", baggage.getEntryValue("village"));
+        assertEquals(Map.of("first", "1", "second", "2"), state.asMap());
     }
 
     @Test
