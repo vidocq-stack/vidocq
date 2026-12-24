@@ -174,7 +174,7 @@ public final class RavelConfigPropertyResolver {
             return Optional.empty();
         }
         if (isList(type) || isSet(type)) {
-            return Optional.ofNullable(convertCollection(config, wrappedType(type), isSet(type), defaultValue));
+            return convertCollection(config, wrappedType(type), isSet(type), defaultValue);
         }
         return Optional.ofNullable(convertDefault(config, rawClass(type), defaultValue));
     }
@@ -204,7 +204,7 @@ public final class RavelConfigPropertyResolver {
             return optionalValue(config, key, type);
         }
         if (isList(type) || isSet(type)) {
-            return Optional.ofNullable(convertCollection(config, wrappedType(type), isSet(type), defaultValue));
+            return convertCollection(config, wrappedType(type), isSet(type), defaultValue);
         }
         return config.getConverter(rawClass(type)).map(c -> c.convert(defaultValue));
     }
@@ -264,35 +264,31 @@ public final class RavelConfigPropertyResolver {
         Config config = ConfigProvider.getConfig();
         if (rawValuePresent(config, key)) {
             String raw = config.getConfigValue(key).getValue();
-            Collection<Object> converted = convertCollection(config, elementType, asSet, raw);
             // §5.3, §5.4: a value of separators only converts to nothing, so the property is missing, as for an
             // array; ConfigProperty#defaultValue does not stand in for it.
-            if (converted == null) {
-                throw new DeploymentException("Cannot convert config property '" + key + "' to a collection of "
-                        + elementType.getName() + " (converter returned null)");
-            }
-            return converted;
+            return convertCollection(config, elementType, asSet, raw)
+                    .orElseThrow(() -> new DeploymentException("Cannot convert config property '" + key
+                            + "' to a collection of " + elementType.getName() + " (converter returned null)"));
         }
         if (ConfigProperty.UNCONFIGURED_VALUE.equals(defaultValue)) {
             throw new DeploymentException("Missing required config property '" + key + "'");
         }
-        Collection<Object> converted = convertCollection(config, elementType, asSet, defaultValue);
-        if (converted == null) return asSet ? new LinkedHashSet<>() : new ArrayList<>();
-        return converted;
+        return convertCollection(config, elementType, asSet, defaultValue)
+                .orElseGet(() -> asSet ? new LinkedHashSet<>() : new ArrayList<>());
     }
 
-    /** {@code raw} as a list or a set of {@code elementType}; {@code null} when it converts to nothing. */
-    private static Collection<Object> convertCollection(
+    /** {@code raw} as a list or a set of {@code elementType}; empty when it converts to nothing. */
+    private static Optional<Collection<Object>> convertCollection(
             Config config, Class<?> elementType, boolean asSet, String raw) {
         // §5.4: comma split with backslash escaping, delegated through element
         // array conversion and then copied into the target collection.
         Object[] arr = (Object[]) config.getConverter(arrayClass(elementType))
                 .orElseThrow(() -> new DeploymentException("No converter for " + elementType.getName() + "[]"))
                 .convert(raw);
-        if (arr == null) return null;
+        if (arr == null) return Optional.empty();
         Collection<Object> out = asSet ? LinkedHashSet.newLinkedHashSet(arr.length) : new ArrayList<>(arr.length);
         Collections.addAll(out, arr);
-        return out;
+        return Optional.of(out);
     }
 
     private static Class<?> arrayClass(Class<?> componentType) {
