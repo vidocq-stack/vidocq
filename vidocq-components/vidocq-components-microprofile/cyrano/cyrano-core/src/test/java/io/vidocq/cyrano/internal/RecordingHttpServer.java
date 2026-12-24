@@ -28,6 +28,8 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -49,6 +51,7 @@ final class RecordingHttpServer implements AutoCloseable {
     private volatile int status = 200;
     private volatile String responseBody = "ok";
     private volatile String contentType;
+    private final Map<String, String> answerHeaders = new ConcurrentHashMap<>();
     private volatile boolean echoQuery;
 
     RecordingHttpServer() {
@@ -66,6 +69,7 @@ final class RecordingHttpServer implements AutoCloseable {
             if (contentType != null) {
                 ex.getResponseHeaders().add("Content-Type", contentType);
             }
+            answerHeaders.forEach(ex.getResponseHeaders()::add);
             byte[] payload = answer.getBytes(StandardCharsets.UTF_8);
             ex.sendResponseHeaders(status, payload.length == 0 ? -1 : payload.length);
             try (var os = ex.getResponseBody()) {
@@ -97,6 +101,11 @@ final class RecordingHttpServer implements AutoCloseable {
 
     RecordingHttpServer contentType(String contentType) {
         this.contentType = contentType;
+        return this;
+    }
+
+    RecordingHttpServer header(String name, String value) {
+        answerHeaders.put(name, value);
         return this;
     }
 

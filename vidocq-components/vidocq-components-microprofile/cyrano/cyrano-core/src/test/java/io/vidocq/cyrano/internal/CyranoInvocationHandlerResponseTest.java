@@ -47,6 +47,7 @@ import org.reactivestreams.Publisher;
 import org.reactivestreams.Subscriber;
 import org.reactivestreams.Subscription;
 
+import java.util.ArrayList;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.annotation.Annotation;
@@ -66,6 +67,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -299,6 +301,60 @@ class CyranoInvocationHandlerResponseTest {
 
     private static ClientRequestFilter abortWith(int status, String body) {
         return ctx -> ctx.abortWith(StubResponse.ofString(status, body));
+    }
+
+    @Test
+    void a_location_header_that_is_no_uri_does_not_fail_the_call() {
+        server.header("Location", "http://host/items/my item").respond(201, "made");
+        ResponseApi api = builder().build(ResponseApi.class);
+
+        Response response = api.response();
+
+        assertEquals(201, response.getStatus());
+        assertNull(response.getLocation());
+        assertEquals("http://host/items/my item", response.getHeaderString("Location"));
+        assertEquals("made", api.text());
+        server.respond(404, "gone");
+        assertThrows(WebApplicationException.class, api::text);
+    }
+
+    @Test
+    void a_response_filter_reads_no_location_from_a_header_that_is_no_uri() {
+        server.header("Location", "http://host/items/{id}").respond(200, "body");
+        List<Object> seen = new ArrayList<>();
+        ClientResponseFilter reading = (_, response) -> seen.add(response.getLocation());
+
+        assertEquals("body", builder().register(reading).build(ResponseApi.class).text());
+        assertEquals(1, seen.size());
+        assertNull(seen.getFirst());
+    }
+
+    @Test
+    void a_status_jakarta_rest_does_not_name_has_a_status_info() {
+        server.respond(520, "origin failure");
+        List<Response.StatusType> filtered = new ArrayList<>();
+        ClientResponseFilter reading = (_, response) -> filtered.add(response.getStatusInfo());
+        ResponseApi api = builder().register(reading).build(ResponseApi.class);
+
+        WebApplicationException failure = assertThrows(WebApplicationException.class, api::text);
+
+        Response.StatusType info = failure.getResponse().getStatusInfo();
+        assertNotNull(info);
+        assertEquals(520, info.getStatusCode());
+        assertEquals(Response.Status.Family.SERVER_ERROR, info.getFamily());
+        assertEquals("Unknown", info.getReasonPhrase());
+        assertEquals(520, filtered.getFirst().getStatusCode());
+        assertEquals(Response.Status.Family.SERVER_ERROR, filtered.getFirst().getFamily());
+    }
+
+    @Test
+    void a_member_of_another_type_leaves_a_private_field_alone() {
+        server.respond(200, "{\"name\":\"n\",\"years\":\"41\",\"big\":1e30,\"active\":\"yes\"}")
+                .contentType("application/json");
+
+        Hidden hidden = builder().build(ResponseApi.class).hidden();
+
+        assertEquals("n/0/0/false/null/null/fixed/shared", hidden.describe());
     }
 
     @Test

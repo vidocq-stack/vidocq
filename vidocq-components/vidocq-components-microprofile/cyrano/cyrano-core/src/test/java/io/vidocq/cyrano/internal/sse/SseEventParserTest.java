@@ -251,4 +251,15 @@ class SseEventParserTest {
         }
         assertEquals(100, dispatched);
     }
+
+    @Test
+    void retry_beyond_a_long_is_ignored_and_does_not_end_the_stream() {
+        var parser = new SseEventParser();
+
+        var events = parser.feed("retry: 99999999999999999999\ndata: x\n\n");
+
+        assertEquals(1, events.size());
+        assertEquals("x", events.getFirst().data());
+        assertNull(events.getFirst().retryMillis());
+    }
 }
