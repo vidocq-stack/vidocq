@@ -90,6 +90,25 @@ class DevConsoleSettingsTest {
     }
 
     @Test
+    void theNetworkOutsideDevIsAllowedByTrueOnly() {
+        assertFalse(DevConsoleSettings.resolve(FakeExtensionContext.of(LaunchMode.PROD).config(), LaunchMode.PROD)
+                .networkOutsideDev(), "off by default");
+        DevConsoleSettings allowed = DevConsoleSettings.resolve(FakeExtensionContext.of(LaunchMode.PROD,
+                DevConsoleSettings.ALLOW_NETWORK_OUTSIDE_DEV_KEY, " TRUE ").config(), LaunchMode.PROD);
+        assertTrue(allowed.networkOutsideDev());
+        assertEquals(List.of(), allowed.invalid());
+        assertFalse(DevConsoleSettings.resolve(FakeExtensionContext.of(LaunchMode.PROD,
+                DevConsoleSettings.ALLOW_NETWORK_OUTSIDE_DEV_KEY, "false").config(), LaunchMode.PROD)
+                .networkOutsideDev());
+
+        DevConsoleSettings invalid = DevConsoleSettings.resolve(FakeExtensionContext.of(LaunchMode.PROD,
+                DevConsoleSettings.ALLOW_NETWORK_OUTSIDE_DEV_KEY, "yes").config(), LaunchMode.PROD);
+        assertFalse(invalid.networkOutsideDev());
+        assertEquals(List.of("Invalid value 'yes' for vidocq.devconsole.allow-network-outside-dev (true, false): "
+                + "using false"), invalid.invalid());
+    }
+
+    @Test
     void forcedOffSaysSo() {
         DevConsoleSettings off = DevConsoleSettings.resolve(FakeExtensionContext.of(LaunchMode.DEV,
                 DevConsoleSettings.ENABLED_KEY, " False ").config(), LaunchMode.DEV);

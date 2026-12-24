@@ -21,6 +21,7 @@ package io.vidocq.runtime.extensions.essentials.devconsole;
 
 import io.vidocq.runtime.core.config.ConfigKeyAudit;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeEngineExtension;
+import io.vidocq.runtime.extensions.essentials.chappe.ChappeMountPoint;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeServerBootstrap;
 import io.vidocq.runtime.spi.report.LaunchMode;
 import io.vidocq.runtime.spi.report.ReportAnomaly;
@@ -29,6 +30,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -58,6 +61,7 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -520,18 +524,61 @@ class DevConsoleExtensionTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"PROD, 0.0.0.0", "TEST, 0.0.0.0", "PROD, ::", "PROD, 192.0.2.10", "PROD, console.example"})
+    void outsideDevAConsoleOpenToTheNetworkFailsTheBoot(LaunchMode mode, String host) {
+        new ChappeEngineExtension().configure((io.vidocq.runtime.spi.config.VidocqConfig) null);
+        DevConsoleExtension console = new DevConsoleExtension(memory);
+        try {
+            FakeExtensionContext context = context(mode, DevConsoleSettings.ENABLED_KEY, "true",
+                    DevConsoleSettings.HOST_KEY, host, DevConsoleSettings.PORT_KEY, "0");
+            IllegalStateException refused = assertThrows(IllegalStateException.class,
+                    () -> console.onStart(context));
+
+            assertEquals("The dev console would listen on " + host + ", which is not a loopback address, in a "
+                    + mode.label() + " launch: whoever reaches this machine could read the startup report and the "
+                    + "configuration of this application, without authentication. Remove vidocq.devconsole.host, "
+                    + "or set it to 127.0.0.1; or remove vidocq.devconsole.enabled=true; or, to accept that risk, "
+                    + "set vidocq.devconsole.allow-network-outside-dev=true", refused.getMessage());
+            assertEquals(0, console.boundPort(), "nothing listens");
+            assertTrue(ChappeMountPoint.instance().boundPort(DevConsoleExtension.LISTENER).isEmpty(),
+                    "no listener declared");
+        } finally {
+            new ChappeServerBootstrap().onStop();
+            console.onStop();
+        }
+    }
+
+    @Test
+    void outsideDevTheOptInIsNeededExactly() {
+        new ChappeEngineExtension().configure((io.vidocq.runtime.spi.config.VidocqConfig) null);
+        DevConsoleExtension console = new DevConsoleExtension(memory);
+        try {
+            FakeExtensionContext context = context(LaunchMode.PROD, DevConsoleSettings.ENABLED_KEY, "true",
+                    DevConsoleSettings.HOST_KEY, "0.0.0.0", DevConsoleSettings.ALLOW_NETWORK_OUTSIDE_DEV_KEY, "yes");
+            assertThrows(IllegalStateException.class, () -> console.onStart(context),
+                    "a value that is not true is no opt-in");
+        } finally {
+            new ChappeServerBootstrap().onStop();
+            console.onStop();
+        }
+    }
+
     @Test
     void aNonLoopbackBindOutsideDevSaysNothingOfActions() {
         new ChappeEngineExtension().configure((io.vidocq.runtime.spi.config.VidocqConfig) null);
         DevConsoleExtension console = new DevConsoleExtension(memory);
         try {
             console.onStart(context(LaunchMode.PROD, DevConsoleSettings.ENABLED_KEY, "true",
-                    DevConsoleSettings.HOST_KEY, "0.0.0.0"));
+                    DevConsoleSettings.HOST_KEY, "0.0.0.0",
+                    DevConsoleSettings.ALLOW_NETWORK_OUTSIDE_DEV_KEY, "true"));
 
             console.bound(new InetSocketAddress(InetAddress.ofLiteral("0.0.0.0"), 8888));
             RecordingSection section = new RecordingSection(console.id(), console.title());
             console.contribute(new ConsoleReportContext(LaunchMode.PROD), section);
 
+            assertEquals(List.of("VIDOCQ-DEVC-001", "VIDOCQ-DEVC-002"),
+                    section.anomalies().stream().map(ReportAnomaly::code).toList(), "the opt-in still warns");
             ReportAnomaly anomaly = section.anomalies().stream().filter(a -> a.code().equals("VIDOCQ-DEVC-002"))
                     .findFirst().orElseThrow();
             assertEquals("The dev console listens on 0.0.0.0:8888, which is not a loopback address: whoever reaches "
@@ -571,7 +618,7 @@ class DevConsoleExtensionTest {
         assertEquals("Dev console", console.title());
         assertEquals(9000, console.priority());
         assertEquals(Set.of("vidocq.devconsole.enabled", "vidocq.devconsole.port", "vidocq.devconsole.host",
-                "vidocq.devconsole.secret"), console.configKeys());
+                "vidocq.devconsole.secret", "vidocq.devconsole.allow-network-outside-dev"), console.configKeys());
         RecordingSection section = new RecordingSection(console.id(), console.title());
         console.contribute(new ConsoleReportContext(LaunchMode.DEV), section);
         assertEquals("not started", section.toSection().summary());
@@ -586,7 +633,8 @@ class DevConsoleExtensionTest {
                 "vidocq.devconsole.enabled", "vidocq.devconsole.port", "vidocq.devconsole.host",
                 "vidocq.devconsole.prot"), declared));
         assertEquals("[VIDOCQ-CFG-003] Configuration key 'vidocq.devconsole.prot' is read by nothing and has no "
-                + "effect. Known keys in this namespace: vidocq.devconsole.enabled, vidocq.devconsole.host, "
+                + "effect. Known keys in this namespace: vidocq.devconsole.allow-network-outside-dev, "
+                + "vidocq.devconsole.enabled, vidocq.devconsole.host, "
                 + "vidocq.devconsole.port, vidocq.devconsole.secret",
                 ConfigKeyAudit.warningFor("vidocq.devconsole.prot", declared));
     }

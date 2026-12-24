@@ -56,7 +56,9 @@ import java.util.regex.Pattern;
  * <p>{@value DevConsoleSettings#ENABLED_KEY} is {@code auto} by default: on in a dev launch, off otherwise;
  * {@code true} and {@code false} force it. It listens on {@value DevConsoleSettings#HOST_KEY}, {@code 127.0.0.1} by
  * default, and {@value DevConsoleSettings#PORT_KEY}, {@code 8888} by default, {@code 0} for a free one. An invalid
- * value is reported ({@code VIDOCQ-DEVC-003}) and its default used.
+ * value is reported ({@code VIDOCQ-DEVC-003}) and its default used. Outside a dev launch, a console whose host is
+ * not a loopback one fails the boot, unless {@value DevConsoleSettings#ALLOW_NETWORK_OUTSIDE_DEV_KEY} is
+ * {@code true}: it would show the report and the configuration to the network, without authentication.
  *
  * <h2>Lifecycle</h2>
  * <p>Priority {@value #PRIORITY}: after {@code chappe-engine} (100), which installs the mount point, and before
@@ -173,13 +175,13 @@ public final class DevConsoleExtension implements VidocqExtension, StartupReport
     }
 
     /**
-     * The console's four keys, each named: a mistyped {@code vidocq.devconsole.*} key, which nothing reads, is
-     * reported by the key audit ({@code VIDOCQ-CFG-003}), with these four as the known keys.
+     * The console's five keys, each named: a mistyped {@code vidocq.devconsole.*} key, which nothing reads, is
+     * reported by the key audit ({@code VIDOCQ-CFG-003}), with these five as the known keys.
      */
     @Override
     public Set<String> configKeys() {
         return Set.of(DevConsoleSettings.ENABLED_KEY, DevConsoleSettings.PORT_KEY, DevConsoleSettings.HOST_KEY,
-                DevConsoleSettings.SECRET_KEY);
+                DevConsoleSettings.SECRET_KEY, DevConsoleSettings.ALLOW_NETWORK_OUTSIDE_DEV_KEY);
     }
 
     @Override
@@ -194,7 +196,11 @@ public final class DevConsoleExtension implements VidocqExtension, StartupReport
 
     /**
      * Resolves the settings and, when the console is on, declares its listener and mounts the snapshot and the page on
-     * it. Never fails the boot: a listener that cannot be declared leaves the console off, with a WARNING.
+     * it. A listener that cannot be declared leaves the console off, with a WARNING.
+     *
+     * @throws IllegalStateException outside a dev launch, when the console is on and its host is not a loopback one,
+     *                               unless {@value DevConsoleSettings#ALLOW_NETWORK_OUTSIDE_DEV_KEY} is {@code true}:
+     *                               the boot fails before anything listens
      */
     @Override
     public void onStart(ExtensionContext context) {
@@ -203,8 +209,11 @@ public final class DevConsoleExtension implements VidocqExtension, StartupReport
         if (!resolved.on()) {
             return;
         }
-        int port = resolved.port() == 0 ? memory.portForAnyPort() : resolved.port();
         HostGuard guard = new HostGuard(resolved.host());
+        if (resolved.launchMode() != LaunchMode.DEV && guard.openToTheNetwork() && !resolved.networkOutsideDev()) {
+            throw new IllegalStateException(openToTheNetworkOutsideDev(resolved));
+        }
+        int port = resolved.port() == 0 ? memory.portForAnyPort() : resolved.port();
         // Actions exist in a dev launch only (ADR 0001): anywhere else, no token, and no panel's actions() called.
         // Open to the network, they need the configured secret instead of the token (ADR 0001, amendment 3). The
         // token is the JVM's, so that the page, which reads it once from its document, survives a dev reload
@@ -249,6 +258,19 @@ public final class DevConsoleExtension implements VidocqExtension, StartupReport
             notStarted = String.valueOf(failed.getMessage());
             LOG.log(System.Logger.Level.WARNING, "Vidocq dev console not started: " + notStarted);
         }
+    }
+
+    /**
+     * Why a console open to the network does not start outside a dev launch, and the three ways out: the keys only,
+     * never a configured value but the host.
+     */
+    private static String openToTheNetworkOutsideDev(DevConsoleSettings resolved) {
+        return "The dev console would listen on " + resolved.host() + ", which is not a loopback address, in a "
+                + resolved.launchMode().label() + " launch: whoever reaches this machine could read the startup "
+                + "report and the configuration of this application, without authentication. Remove "
+                + DevConsoleSettings.HOST_KEY + ", or set it to " + DevConsoleSettings.DEFAULT_HOST + "; or remove "
+                + DevConsoleSettings.ENABLED_KEY + "=true; or, to accept that risk, set "
+                + DevConsoleSettings.ALLOW_NETWORK_OUTSIDE_DEV_KEY + "=true";
     }
 
     /**

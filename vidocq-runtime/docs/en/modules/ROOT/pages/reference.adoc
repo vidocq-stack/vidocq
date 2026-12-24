@@ -642,7 +642,7 @@ Each is one WARNING record on `io.vidocq.startup.anomaly`, its code first, logge
 | Two contributors of different classes use the same id, or one uses the id of a section of the core, or `startup`, `config`, `cdi`, `logs`, `tests` or `jvm`, the dev console's own panels; the second is skipped.
 
 | xref:dev-console.adoc#vidocq-devc-001[`VIDOCQ-DEVC-001`]
-| The dev console is on in a `test` or `prod` launch.
+| The dev console is on in a `test` or `prod` launch. On a host that is not a loopback one, the boot fails instead, unless `vidocq.devconsole.allow-network-outside-dev=true`.
 
 | xref:dev-console.adoc#vidocq-devc-002[`VIDOCQ-DEVC-002`]
 | The dev console listens on an address that is not a loopback one.

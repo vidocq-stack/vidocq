@@ -28,8 +28,8 @@ import java.util.Locale;
 import java.util.Optional;
 
 /**
- * The console's settings for one boot, read from {@value #ENABLED_KEY}, {@value #PORT_KEY} and {@value #HOST_KEY}
- * and the launch mode.
+ * The console's settings for one boot, read from {@value #ENABLED_KEY}, {@value #PORT_KEY}, {@value #HOST_KEY},
+ * {@value #ALLOW_NETWORK_OUTSIDE_DEV_KEY} and the launch mode.
  *
  * <p>The enable, port and host rules are the core's too: the core reads them before any extension is loaded, to
  * promise the console's address on the banner and to have every row of the report collected for it. Each implements
@@ -42,10 +42,13 @@ import java.util.Optional;
  * @param launchMode the launch mode of the boot
  * @param host       the host to listen on
  * @param port       the port to listen on; {@code 0} for a free one
- * @param invalid    the message of each value that was not accepted, in key order: enabled, port, host
+ * @param networkOutsideDev whether {@value #ALLOW_NETWORK_OUTSIDE_DEV_KEY} is {@code true}: outside a dev launch,
+ *                   a console open to the network then starts instead of failing the boot
+ * @param invalid    the message of each value that was not accepted, in key order: enabled, port, host,
+ *                   allow-network-outside-dev
  */
 record DevConsoleSettings(String enabled, boolean on, LaunchMode launchMode, String host, int port,
-                          List<String> invalid) {
+                          boolean networkOutsideDev, List<String> invalid) {
 
     /** {@code auto} (the default: on in a dev launch), {@code true} or {@code false}. */
     static final String ENABLED_KEY = "vidocq.devconsole.enabled";
@@ -58,6 +61,12 @@ record DevConsoleSettings(String enabled, boolean on, LaunchMode launchMode, Str
      * read by {@link #secret}, never kept in these settings, so that no {@code toString()} prints it.
      */
     static final String SECRET_KEY = "vidocq.devconsole.secret";
+    /**
+     * {@code true} lets a console whose host is not a loopback one start outside a dev launch, where it would
+     * otherwise fail the boot: it then shows the startup report and the configuration of the application to
+     * whoever reaches the machine, without authentication. {@code false} by default.
+     */
+    static final String ALLOW_NETWORK_OUTSIDE_DEV_KEY = "vidocq.devconsole.allow-network-outside-dev";
     /** The port of an unset or invalid {@value #PORT_KEY}. */
     static final int DEFAULT_PORT = 8888;
     /** The host of an unset or invalid {@value #HOST_KEY}: loopback only. */
@@ -82,6 +91,7 @@ record DevConsoleSettings(String enabled, boolean on, LaunchMode launchMode, Str
         String enabled = setting(config, ENABLED_KEY);
         String port = setting(config, PORT_KEY);
         String host = setting(config, HOST_KEY);
+        String allowNetwork = setting(config, ALLOW_NETWORK_OUTSIDE_DEV_KEY);
         List<String> invalid = new ArrayList<>();
         if (!validEnabled(enabled)) {
             invalid.add(invalidValue(ENABLED_KEY, enabled, "auto, true, false", "auto"));
@@ -92,12 +102,21 @@ record DevConsoleSettings(String enabled, boolean on, LaunchMode launchMode, Str
         if (!validHost(host)) {
             invalid.add(invalidValue(HOST_KEY, host, "a host name or an IP address", DEFAULT_HOST));
         }
+        if (!validBoolean(allowNetwork)) {
+            invalid.add(invalidValue(ALLOW_NETWORK_OUTSIDE_DEV_KEY, allowNetwork, "true, false", FALSE));
+        }
         String resolved = switch (validEnabled(enabled) && enabled != null ? enabled.toLowerCase(Locale.ROOT) : "") {
             case "true" -> "true";
             case FALSE -> FALSE;
             default -> "auto";
         };
-        return new DevConsoleSettings(resolved, enabled(enabled, mode), mode, host(host), port(port), invalid);
+        return new DevConsoleSettings(resolved, enabled(enabled, mode), mode, host(host), port(port),
+                allowNetwork != null && allowNetwork.equalsIgnoreCase("true"), invalid);
+    }
+
+    /** Whether {@code value} is unset, blank, {@code true} or {@code false}, case and surrounding blanks ignored. */
+    private static boolean validBoolean(String value) {
+        return value == null || value.equalsIgnoreCase("true") || value.equalsIgnoreCase(FALSE);
     }
 
     /**

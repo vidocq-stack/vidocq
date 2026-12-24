@@ -5,6 +5,29 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261224-54 — Outside development, a dev console open to the network started and served its page
+
+- **Date**: 2026-12-24
+- **Status**: FIXED (#277): outside a dev launch, a console whose `vidocq.devconsole.host` is not a loopback one
+  fails the boot, unless `vidocq.devconsole.allow-network-outside-dev=true`.
+- **Module**: vidocq-runtime-devconsole-extension
+- **Symptom**: `vidocq.devconsole.enabled=true` with `vidocq.devconsole.host=0.0.0.0` in a `prod` or `test` launch
+  started the console on every interface. The boot only reported `VIDOCQ-DEVC-001` and `VIDOCQ-DEVC-002`, and the
+  console served its read-only page and `/api/snapshot` (the startup report, the configured keys, the beans, the
+  JVM) to anyone who reached the machine, without authentication.
+- **Minimal reproduction**: `DevConsoleExtensionTest.outsideDevAConsoleOpenToTheNetworkFailsTheBoot`: `onStart` in a
+  `PROD` launch with `enabled=true` and `host=0.0.0.0` declared the listener and returned.
+- **Cause**: the host was checked after the bind, for the report only; `vidocq.devconsole.secret` guards the actions
+  of a dev launch, not the reading, and outside dev nothing guarded it.
+- **Fix**: `DevConsoleExtension.onStart` throws an `IllegalStateException` that names the keys to change, before it
+  declares its listener, when the launch is not `dev` and `HostGuard.openToTheNetwork()` (any host but `localhost`
+  and the loopback literals, read as written, never resolved). The new key
+  `vidocq.devconsole.allow-network-outside-dev` (`false` by default; another value is `VIDOCQ-DEVC-003`) lets it
+  start, still warned. A loopback console outside dev starts as before, with `VIDOCQ-DEVC-001`. Documented in
+  `dev-console.adoc` (On the network outside development) and `configuration.adoc`.
+
+---
+
 ## BUG-20261223-24 — A plain `@Inject DataSource` does not build, `Instance<DataSource>` does
 
 - **Date**: 2026-12-24

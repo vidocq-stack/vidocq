@@ -112,18 +112,22 @@ When the console is off, its section of the startup report says why, and nothing
 
 | `vidocq.devconsole.host`
 | `127.0.0.1`
-| The address the console listens on: a host name or an IP address, an IPv6 literal with or without its brackets. Any address that is not a loopback one raises <<vidocq-devc-002>>. A value with anything but ASCII letters, digits and `.-_:%[]`, or longer than 255 characters, is reported as <<vidocq-devc-003>> and means `127.0.0.1`, on the banner too; write a name with a letter outside ASCII in its ASCII form, `hôte.example` as `xn--hte-kna.example`.
+| The address the console listens on: a host name or an IP address, an IPv6 literal with or without its brackets. Any address that is not a loopback one raises <<vidocq-devc-002>>; outside a `dev` launch, it fails the boot instead, unless `vidocq.devconsole.allow-network-outside-dev=true` (<<network-outside-dev>>). A value with anything but ASCII letters, digits and `.-_:%[]`, or longer than 255 characters, is reported as <<vidocq-devc-003>> and means `127.0.0.1`, on the banner too; write a name with a letter outside ASCII in its ASCII form, `hôte.example` as `xn--hte-kna.example`.
 
 | `vidocq.devconsole.secret`
 | unset
 | Read only when `vidocq.devconsole.host` is not `localhost` nor a loopback address, in a `dev` launch: the secret an action request must carry there (<<actions-on-the-network>>). Unset, the actions are off on such an address. Its value is never logged nor shown: the Configuration panel reads it `configured`.
+
+| `vidocq.devconsole.allow-network-outside-dev`
+| `false`
+| `true` lets a console whose `vidocq.devconsole.host` is not `localhost` nor a loopback address start outside a `dev` launch, where it otherwise fails the boot (<<network-outside-dev>>). Case and surrounding blanks are ignored. Another value is reported as <<vidocq-devc-003>> and means `false`.
 |===
 
-Like every key, they can be set with `-D`, an environment variable (`VIDOCQ_DEVCONSOLE_PORT`), `vidocq.properties` or a profile (`%dev.vidocq.devconsole.port`). On the Maven command line, `mvn vidocq:dev -Dvidocq.devconsole.port=9000` reaches the application: `vidocq:dev` forwards the `-Dvidocq.*` keys to the JVM it forks, as `vidocq:run` does. The console declares these four keys, so the key audit reports a mistyped one as xref:modules/vidocq-runtime-core.adoc#vidocq-cfg-003[`VIDOCQ-CFG-003`]: nothing reads a `vidocq.devconsole.prot=18090`, and the console listens on `8888`, but the boot says so.
+Like every key, they can be set with `-D`, an environment variable (`VIDOCQ_DEVCONSOLE_PORT`), `vidocq.properties` or a profile (`%dev.vidocq.devconsole.port`). On the Maven command line, `mvn vidocq:dev -Dvidocq.devconsole.port=9000` reaches the application: `vidocq:dev` forwards the `-Dvidocq.*` keys to the JVM it forks, as `vidocq:run` does. The console declares these five keys, so the key audit reports a mistyped one as xref:modules/vidocq-runtime-core.adoc#vidocq-cfg-003[`VIDOCQ-CFG-003`]: nothing reads a `vidocq.devconsole.prot=18090`, and the console listens on `8888`, but the boot says so.
 
 [source,text]
 ----
-[VIDOCQ-CFG-003] Configuration key 'vidocq.devconsole.prot' is read by nothing and has no effect. Known keys in this namespace: vidocq.devconsole.enabled, vidocq.devconsole.host, vidocq.devconsole.port, vidocq.devconsole.secret
+[VIDOCQ-CFG-003] Configuration key 'vidocq.devconsole.prot' is read by nothing and has no effect. Known keys in this namespace: vidocq.devconsole.allow-network-outside-dev, vidocq.devconsole.enabled, vidocq.devconsole.host, vidocq.devconsole.port, vidocq.devconsole.secret
 ----
 
 Without the console on the module path, nothing claims the namespace, and a configured `vidocq.devconsole.*` key is not audited.
@@ -837,7 +841,7 @@ part as needed.
 
 The console shows what the application is made of, so it is built to be seen by you only:
 
-* **Loopback by default.** It listens on `127.0.0.1`. Another address raises <<vidocq-devc-002>>, in every mode.
+* **Loopback by default.** It listens on `127.0.0.1`. Another address raises <<vidocq-devc-002>>, in every mode; outside a `dev` launch, it fails the boot, unless `vidocq.devconsole.allow-network-outside-dev=true` (<<network-outside-dev>>).
 * **Its own address only.** A request is answered only when its `Host` header names the console: `localhost`, `127.0.0.1`, `[::1]` or the host it listens on, optionally with the port it bound; when that host is not a loopback one, any IP address too. The host it listens on is the configured one only when the console accepted it: a value refused by the ASCII-only rule of <<configuration>> is reported as <<vidocq-devc-003>> and replaced by `127.0.0.1`, for the bind, the banner and this check alike. Anything else gets `403`. This stops DNS rebinding, where a page of another site has its name resolved to `127.0.0.1` to reach local ports: the browser still sends that site's name.
 * **Read-only outside development**. In a `test` or `prod` launch the console answers `GET` and `HEAD` only, anything else gets `405`, `POST /api/action/…` included: no panel's `actions()` is called, and the snapshot carries neither a token nor an action.
 * **Actions in a `dev` launch, for the console's own page only**. A panel may offer actions, such as setting a log level or running SQL that commits; on the loopback, the console runs one only for a request its own page sent, behind the checks of <<actions>>. Those checks stop another site's page, not a program that is no browser: such a client writes the `Host` and `Origin` it likes and downloads the page like a browser. On the loopback, that client runs on your machine, unless a reverse proxy or a port forwarder on the machine relays the network to the console, which then hands the token to whoever it relays. On another address, it may be anyone on the network, so there the page carries no token, and the actions are off until you set `vidocq.devconsole.secret`, which each action request must then carry (<<actions-on-the-network>>).
@@ -880,6 +884,20 @@ What to do:
 * if you must listen on the network, set `vidocq.devconsole.secret` to a long random value, in the environment (`VIDOCQ_DEVCONSOLE_SECRET`) rather than in a file you commit, on a network you trust: the console speaks plain HTTP, and the secret crosses the network in clear.
 
 The dev MCP and `GET /api/language/<panel>/<id>` need no secret: they only read, the vocabulary of a query editor or what the page shows, which anyone the `Host` check lets in reads anyway, as the snapshot.
+
+[#network-outside-dev]
+=== On the network outside development
+
+Outside a `dev` launch, a console whose `vidocq.devconsole.host` is not `localhost` nor a loopback address does not start: the boot fails, before anything listens, with a message that names the keys to change.
+
+[source,text]
+----
+java.lang.IllegalStateException: The dev console would listen on 0.0.0.0, which is not a loopback address, in a prod launch: whoever reaches this machine could read the startup report and the configuration of this application, without authentication. Remove vidocq.devconsole.host, or set it to 127.0.0.1; or remove vidocq.devconsole.enabled=true; or, to accept that risk, set vidocq.devconsole.allow-network-outside-dev=true
+----
+
+Outside `dev` the console has no actions, but its page and its snapshot still show, to anyone the `Host` check lets in, the startup report, the configured keys, the beans and the JVM of the application (<<security>>). No secret guards that reading: `vidocq.devconsole.secret` guards the actions of a `dev` launch only. A production or test machine is the one you least want to describe to its network. The host is read as for the actions, from the configured value, never resolved: any name other than `localhost` is the network.
+
+`vidocq.devconsole.allow-network-outside-dev=true` lets such a console start. It is an explicit acceptance of that risk, for a machine whose network you trust, such as a container reached only through a port you publish to your own machine: the console then starts, and still raises <<vidocq-devc-001>> and <<vidocq-devc-002>>. Prefer the loopback and an SSH tunnel (<<actions-on-the-network>>). A console on the loopback outside `dev`, with `vidocq.devconsole.enabled=true`, starts as before, with <<vidocq-devc-001>>.
 
 [#dev-mcp]
 == Dev MCP
@@ -940,8 +958,10 @@ The first four are anomalies of the console's section of the startup report: eac
 
 [source,text]
 ----
-[VIDOCQ-DEVC-001] The dev console is on in a prod launch: it shows the startup report and the live values of this application on 0.0.0.0:18093 Remove vidocq.devconsole.enabled=true outside development
+[VIDOCQ-DEVC-001] The dev console is on in a prod launch: it shows the startup report and the live values of this application on 127.0.0.1:18093 Remove vidocq.devconsole.enabled=true outside development
 ----
+
+On a host that is not a loopback one, such a console fails the boot instead, unless `vidocq.devconsole.allow-network-outside-dev=true` (<<network-outside-dev>>).
 
 Remove the key, or scope it to a profile: `%dev.vidocq.devconsole.enabled=true`.
 
@@ -962,7 +982,7 @@ With it, whoever knows it runs them:
 [VIDOCQ-DEVC-002] The dev console listens on [0:0:0:0:0:0:0:0]:18093, which is not a loopback address: whoever reaches this machine can read the startup report and the live values of this application; whoever also knows vidocq.devconsole.secret can run its actions, which change the application and its data, committed SQL included Remove vidocq.devconsole.host, or set it to 127.0.0.1; keep vidocq.devconsole.secret long and random, and this network trusted: the console speaks plain HTTP
 ----
 
-Outside a `dev` launch there are no actions, and the message stops after "the live values of this application". The address is the one bound, as the JVM writes it: `0.0.0.0` reads as the IPv6 wildcard.
+Outside a `dev` launch, such a console starts only with `vidocq.devconsole.allow-network-outside-dev=true` (<<network-outside-dev>>); it has no actions, and the message stops after "the live values of this application". The address is the one bound, as the JVM writes it: `0.0.0.0` reads as the IPv6 wildcard.
 
 [#vidocq-devc-003]
 === VIDOCQ-DEVC-003 — invalid value

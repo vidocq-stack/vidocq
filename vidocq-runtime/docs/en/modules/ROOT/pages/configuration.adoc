@@ -630,11 +630,15 @@ The page `http://127.0.0.1:8888/` that dev mode starts next to the application: 
 
 | `vidocq.devconsole.host`
 | `127.0.0.1`
-| Its address. Any other than the local machine is reported as a problem: the page shows the configuration, and its actions, which can change data, are off unless `vidocq.devconsole.secret` is set.
+| Its address. Any other than the local machine is reported as a problem: the page shows the configuration, and its actions, which can change data, are off unless `vidocq.devconsole.secret` is set. Outside dev mode, such an address stops the start, unless `vidocq.devconsole.allow-network-outside-dev=true`.
 
 | `vidocq.devconsole.secret`
 | unset
 | On an address other than the local machine, the secret the page asks for before it runs an action. Prefer an SSH tunnel to the local address: xref:dev-console.adoc#actions-on-the-network[Actions on another address].
+
+| `vidocq.devconsole.allow-network-outside-dev`
+| `false`
+| `true` lets the console start outside dev mode on an address other than the local machine. Anyone who reaches that address then reads the page, which has no login: xref:dev-console.adoc#network-outside-dev[On the network outside development].
 |===
 
 [#devconsole-explained%collapsible]
@@ -644,7 +648,7 @@ The page `http://127.0.0.1:8888/` that dev mode starts next to the application: 
 
 *What you observe.* `true` starts it in any mode, when the application has the extension `vidocq-runtime-devconsole-extension` (`vidocq dev` adds it by itself, `package` does not), and the start logs a warning, xref:dev-console.adoc#vidocq-devc-001[`VIDOCQ-DEVC-001`]. Outside dev mode the page does not show the values of the configuration, and has no button that acts.
 
-*When to change it.* Rarely. On a server, keep `127.0.0.1` and open an SSH tunnel: `ssh -L 8888:localhost:8888 server`. The page has no login. What protects it: xref:dev-console.adoc#security[Security].
+*When to change it.* Rarely. On a server, keep `127.0.0.1` and open an SSH tunnel: `ssh -L 8888:localhost:8888 server`. Another address stops the start, unless `vidocq.devconsole.allow-network-outside-dev=true`. The page has no login. What protects it: xref:dev-console.adoc#security[Security].
 ====
 
 [#dev-services]
