@@ -129,18 +129,13 @@ public final class ClaimResolver {
             return asLong(token.getClaim(name));
         }
         if (isEither(raw, Integer.class, int.class)) {
-            Long l = asLong(token.getClaim(name));
-            return l == null || l < Integer.MIN_VALUE || l > Integer.MAX_VALUE ? null : l.intValue();
+            return asInteger(token.getClaim(name));
         }
         if (isEither(raw, Boolean.class, boolean.class)) {
             return token.getClaim(name) instanceof Boolean b ? b : null;
         }
         if (isEither(raw, Double.class, double.class)) {
-            Object c = token.getClaim(name);
-            if (c instanceof JsonNumber jn) {
-                return jn.doubleValue(); // an integral claim past a long
-            }
-            return c instanceof Number n ? n.doubleValue() : null;
+            return asDouble(token.getClaim(name));
         }
         if (raw == Set.class) {
             return stringSet(token, name);
@@ -152,6 +147,18 @@ public final class ClaimResolver {
 
     private static boolean isEither(Class<?> raw, Class<?> boxed, Class<?> primitive) {
         return raw == boxed || raw == primitive;
+    }
+
+    private static Integer asInteger(Object c) {
+        Long l = asLong(c);
+        return l == null || l < Integer.MIN_VALUE || l > Integer.MAX_VALUE ? null : l.intValue();
+    }
+
+    private static Double asDouble(Object c) {
+        if (c instanceof JsonNumber jn) {
+            return jn.doubleValue(); // an integral claim past a long
+        }
+        return c instanceof Number n ? n.doubleValue() : null;
     }
 
     /** A number past a {@code long} is absent rather than another number. */
