@@ -104,7 +104,9 @@ class PrivateConstructorNormalScopedTest {
         private PrivateEntry() {
         }
 
-        @SuppressWarnings("java:S1172") // the parameter is the signature under test
+        // Never called and its parameter never read, on purpose: the container only inspects this private
+        // (ProxyLink) signature, and the test expects it to be refused as an entry point.
+        @SuppressWarnings({"java:S1172", "UnusedMethod", "UnusedVariable"})
         private PrivateEntry(ProxyLink link) {
             // not an entry point: the proxy cannot call a private constructor
         }

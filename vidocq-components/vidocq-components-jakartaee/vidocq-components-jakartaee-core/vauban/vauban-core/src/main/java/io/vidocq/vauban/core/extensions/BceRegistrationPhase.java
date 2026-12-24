@@ -243,7 +243,7 @@ final class BceRegistrationPhase {
     /**
      * The line a {@code @Registration} method's failure adds: a {@code DeploymentException} it throws, the invoker
      * factory's own (BUG-20261117-06), or an {@code IllegalStateException}, reads as its message alone; any other
-     * failure as {@link #phaseError} writes it.
+     * failure as {@link ExtensionReflection#phaseError} writes it.
      */
     private static String registrationError(Method method, Exception e) {
         var thrown = unwrapped(e);
