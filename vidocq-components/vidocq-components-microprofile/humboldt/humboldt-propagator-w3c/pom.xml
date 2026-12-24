@@ -30,4 +30,18 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- W3CPropagatorsTest reads what the baggage parser logs; the module itself needs no logging.
+                         @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
+                    <argLine>@{argLine} --add-reads io.vidocq.humboldt.propagator.w3c=java.logging</argLine>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
 </project>

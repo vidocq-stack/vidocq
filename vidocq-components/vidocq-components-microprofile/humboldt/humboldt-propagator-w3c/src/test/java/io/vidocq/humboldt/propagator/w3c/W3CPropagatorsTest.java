@@ -32,9 +32,14 @@ import io.opentelemetry.context.propagation.TextMapSetter;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -128,6 +133,64 @@ class W3CPropagatorsTest {
         assertEquals("p=1", restored.asMap().get("cut").getMetadata().getValue());
         assertEquals("\uFFFDb", restored.getEntryValue("low"));
         assertEquals("\uD83D\uDE00", restored.getEntryValue("pair"));
+    }
+
+    /**
+     * W3C Baggage: a key is a token. One that holds a separator would be read back as other members, so the entry is
+     * not sent (BUG-20261224-76).
+     */
+    @Test
+    void a_baggage_key_that_is_not_a_token_is_not_injected() {
+        Baggage b = Baggage.builder()
+                .put("page=1,admin", "true")
+                .put("a;b", "1")
+                .put("a b", "1")
+                .put("kept.key-1", "v")
+                .build();
+        Map<String, String> headers = new HashMap<>();
+
+        propagator.inject(Context.root().with(b), headers, SETTER);
+
+        assertEquals("kept.key-1=v", headers.get("baggage"));
+    }
+
+    /**
+     * A member that cannot be read is left out without a word: a request header must not choose how many lines the
+     * log gets (BUG-20261224-77).
+     */
+    @Test
+    void unreadable_baggage_members_are_not_logged() {
+        Logger parser = Logger.getLogger("io.opentelemetry.api.baggage.propagation.Parser");
+        List<LogRecord> records = new ArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord logged) {
+                records.add(logged);
+            }
+
+            @Override
+            public void flush() {
+                // nothing buffered
+            }
+
+            @Override
+            public void close() {
+                // nothing to release
+            }
+        };
+        parser.addHandler(handler);
+        try {
+            Map<String, String> headers = new HashMap<>();
+            headers.put("baggage", "a=%zz,b=1;\"x\",c=%4g ;p,ok=2;p=1,d=%,e=100%25");
+
+            Baggage read = Baggage.fromContext(propagator.extract(Context.root(), headers, GETTER));
+
+            assertEquals(List.of(), records);
+            assertEquals(Set.of("ok", "d", "e"), read.asMap().keySet());
+            assertEquals("p=1", read.asMap().get("ok").getMetadata().getValue());
+        } finally {
+            parser.removeHandler(handler);
+        }
     }
 
     @Test
