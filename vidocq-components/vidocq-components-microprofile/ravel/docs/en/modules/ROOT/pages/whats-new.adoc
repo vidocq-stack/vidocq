@@ -6,5 +6,7 @@ New in the `{project-version}` development line — everything listed here lande
 
 * Lists, sets and arrays injected inside `Optional`, `Provider` or `Supplier`, and what a value of separators only
 means: xref:cdi-integration.adoc#multi-valued[Multi-valued properties].
+* Releasing a configuration closes its `AutoCloseable` sources and converters:
+xref:reference.adoc#release-config[releaseConfig()].
 * `defaultValue` on the optional members of a `@ConfigProperties` class:
 xref:cdi-integration.adoc#_validation_at_deployment_time[Validation at deployment time].

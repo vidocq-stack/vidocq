@@ -25,8 +25,10 @@ import org.eclipse.microprofile.config.spi.ConfigSource;
 import org.eclipse.microprofile.config.spi.Converter;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -54,6 +56,8 @@ public final class RavelConfig implements Config, java.io.Serializable {
     private static final long serialVersionUID = 1L;
 
     private static final String PROPERTY_NAME = "propertyName";
+
+    private static final System.Logger LOG = System.getLogger(RavelConfig.class.getName());
 
     /**
      * Serialization hook: Config is required to be Serializable by MP Config 3.1
@@ -84,6 +88,10 @@ public final class RavelConfig implements Config, java.io.Serializable {
     /** The implicit converters generated at build for the application's types, loaded on first need. */
     private final transient java.util.concurrent.atomic.AtomicReference<List<io.vidocq.ravel.spi.GeneratedConverters>>
             generatedConverters = new java.util.concurrent.atomic.AtomicReference<>();
+
+    /** Whether the configuration was released, and what it holds closed. */
+    private final transient java.util.concurrent.atomic.AtomicBoolean closed =
+            new java.util.concurrent.atomic.AtomicBoolean();
 
     public RavelConfig(List<ConfigSource> sources,
                        Map<Class<?>, Converter<?>> converters,
@@ -205,6 +213,41 @@ public final class RavelConfig implements Config, java.io.Serializable {
         }
         throw new IllegalArgumentException(
                 "Cannot unwrap " + RavelConfig.class.getName() + " to " + type.getName());
+    }
+
+    /**
+     * MP Config 3.1: closes the sources and converters that are {@link AutoCloseable}, once, when the configuration
+     * is released. A failure is logged and does not keep the others open.
+     */
+    void close() {
+        if (!closed.compareAndSet(false, true)) {
+            return;
+        }
+        // By identity: a converter of a boxed type also serves its primitive.
+        Set<Object> held = Collections.newSetFromMap(new IdentityHashMap<>());
+        held.addAll(sources);
+        held.addAll(converters.values());
+        for (Object each : held) {
+            if (each instanceof AutoCloseable closeable) {
+                close(closeable);
+            }
+        }
+    }
+
+    private static void close(AutoCloseable closeable) {
+        try {
+            closeable.close();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            closeFailed(closeable, e);
+        } catch (Exception e) {
+            closeFailed(closeable, e);
+        }
+    }
+
+    private static void closeFailed(AutoCloseable closeable, Exception failure) {
+        LOG.log(System.Logger.Level.WARNING,
+                () -> "Closing " + closeable.getClass().getName() + " of a released configuration failed", failure);
     }
 
     /** Associated ClassLoader used by ProviderResolver for the per-ClassLoader registry. */

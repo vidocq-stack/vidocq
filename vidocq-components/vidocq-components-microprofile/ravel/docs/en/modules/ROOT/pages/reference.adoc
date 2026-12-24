@@ -52,6 +52,13 @@ public abstract class ConfigProviderResolver {
 }
 ----
 
+[[release-config]]
+=== releaseConfig() [.tag-new]#NEW#
+
+Unregisters the configuration from every class loader and closes its `ConfigSource`s and `Converter`s that implement `AutoCloseable` (MicroProfile Config 3.1). Each is closed once, and a failure is logged without keeping the others open. A configuration that was never registered is closed too. Do not read a released configuration: ask `ConfigProvider` for a new one.
+
+The `releaseConfigs(ClassLoader)` method of Ravel (<<layered-release>>) closes them the same way, except for a configuration also registered under a class loader outside the released layer.
+
 === getBuilder()
 
 Returns a new, empty `ConfigBuilder` for programmatic configuration.

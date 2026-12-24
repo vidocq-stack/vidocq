@@ -24,7 +24,7 @@ import org.eclipse.microprofile.config.Config;
 import org.eclipse.microprofile.config.spi.ConfigBuilder;
 import org.eclipse.microprofile.config.spi.ConfigProviderResolver;
 
-import java.util.Map;
+import java.util.ArrayList;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -71,19 +71,18 @@ public final class RavelConfigProviderResolver extends ConfigProviderResolver im
         registry.put(cl, config);
     }
 
+    /**
+     * Unregisters {@code config} from every class loader and closes its sources and converters that are
+     * {@link AutoCloseable}. A configuration that was never registered is closed all the same.
+     */
     @Override
     // Identity on purpose: the very Config instance is released, not an equal one.
     @SuppressWarnings("ReferenceEquality")
     public void releaseConfig(Config config) {
         Objects.requireNonNull(config, "config");
         // Remove by value identity, independent of ClassLoader key.
-        for (Map.Entry<ClassLoader, Config> entry : registry.entrySet()) {
-            if (entry.getValue() == config) {
-                registry.remove(entry.getKey(), config);
-                return;
-            }
-        }
-        // Silent no-op if config is not found in the registry.
+        registry.values().removeIf(registered -> registered == config);
+        close(config);
     }
 
     @Override
@@ -91,7 +90,27 @@ public final class RavelConfigProviderResolver extends ConfigProviderResolver im
         if (root == null) {
             return;
         }
-        registry.keySet().removeIf(loader -> isSameOrDescendant(loader, root));
+        var released = new ArrayList<Config>();
+        registry.forEach((loader, config) -> {
+            if (isSameOrDescendant(loader, root) && registry.remove(loader, config)) {
+                released.add(config);
+            }
+        });
+        // A configuration also registered under a loader outside the layer is still in use.
+        released.stream().filter(config -> !isRegistered(config)).forEach(RavelConfigProviderResolver::close);
+    }
+
+    // Identity on purpose, as in releaseConfig.
+    @SuppressWarnings("ReferenceEquality")
+    private boolean isRegistered(Config config) {
+        return registry.values().stream().anyMatch(registered -> registered == config);
+    }
+
+    /** Closes what a released configuration of Ravel holds; another implementation manages its own. */
+    private static void close(Config config) {
+        if (config instanceof RavelConfig ravel) {
+            ravel.close();
+        }
     }
 
     /** Whether {@code root} is {@code loader} or one of its ancestors. */
