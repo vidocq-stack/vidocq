@@ -250,6 +250,22 @@ A matter of pride: the entire engine is testable without HTTP, without CDI, with
 
 No Mockito — only hand-written doubles and generated key pairs.
 
+== Fuzz testing
+
+The token and key parsing is fuzzed with https://github.com/CodeIntelligenceTesting/jazzer[Jazzer] (`com.code-intelligence:jazzer-junit`, Apache-2.0), a coverage-guided fuzzer. It is a test dependency of the `cervantes-fuzz` module alone, which is never published: Cervantes' runtime dependencies do not change. The module has no `module-info.java`, as Jazzer cannot be on the module path.
+
+Whatever stands in place of a token is refused with a `JwtValidationException`, never another exception. The keys are made for each run, so the fuzzer cannot sign: the targets that must reach the claims, the header or the encryption header sign or encrypt its input themselves, and check an accepted token against what it says.
+
+[source,bash]
+----
+# every build replays the committed seeds
+./mvnw -pl vidocq-components/vidocq-components-microprofile/cervantes/cervantes-fuzz -am verify
+# fuzz every target of every *-fuzz module, one hour in all, findings and corpus kept in the given directory
+JAZZER_FUZZ=1 etc/fuzz/run.sh 3600 /path/to/findings
+----
+
+The nightly job `fuzz-nightly.yml` runs the second command. A finding is fixed like any bug: a failing test and the fix in one pull request, an entry in `BUG.md`.
+
 == Further reading
 
 * xref:concepts.adoc[Concepts] — JWT, claims, signature, JWK Set.

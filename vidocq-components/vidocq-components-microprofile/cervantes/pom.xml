@@ -127,6 +127,7 @@
         <module>cervantes-bench</module>
         <module>cervantes-examples</module>
         <module>cervantes-architecture-tests</module>
+        <module>cervantes-fuzz</module>
     </modules>
 
     <profiles>

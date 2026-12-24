@@ -51,6 +51,12 @@ Use **Java Modules** (or **Java module** for a single module) when referring to
 the Java Platform Module System. Do **not** use the abbreviation **JPMS** — in
 prose, identifiers, or documentation.
 
+## Fuzz testing
+
+`cervantes-fuzz` holds the Jazzer targets of the token and key parsing (internals page, "Fuzz testing"). A change to
+how a token, a claim or a key is read keeps them green, and a new claim or header member goes into the dictionaries and
+seeds.
+
 ## Architecture rules
 
 - The architecture rules (module dependencies, layers, no reflection outside the documented fallbacks, no platform thread, no `ThreadLocal`) are ArchUnit tests in `cervantes-architecture-tests`, built on the shared `vidocq-archrules` library of `vidocq-parent` (test scope; Vidocq/vidocq#289). A new reflective path is documented in `internals.adoc` and added to the rule's fallback list with its reason, never silently.
