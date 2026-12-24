@@ -532,7 +532,7 @@ JAVA_OPTS="-Djava.util.logging.config.file=logging.properties" sh target/todo-1.
 
 *What to watch.* The level is set in two places: the logger's, and the one of the `ConsoleHandler`, which is `INFO` unless you lower it. With this file, the format is yours too: Vidocq steps back. `java.util.logging` has no `DEBUG`: the levels are `SEVERE`, `WARNING`, `INFO`, `CONFIG`, `FINE`, `FINER`, `FINEST`.
 
-*What it does not cover.* Sending the logs to a collector: xref:{page-component-version}@humboldt::configuration.adoc#with-vidocq[Telemetry]. How the console output is chosen: xref:modules/vidocq-runtime-core.adoc#console-logging[Console logging].
+*What it does not cover.* The security events and their own file: xref:security-audit-log.adoc[Security audit log] [.tag-new]#NEW#. Sending the logs to a collector: xref:{page-component-version}@humboldt::configuration.adoc#with-vidocq[Telemetry]. How the console output is chosen: xref:modules/vidocq-runtime-core.adoc#console-logging[Console logging].
 ====
 
 [#dev]

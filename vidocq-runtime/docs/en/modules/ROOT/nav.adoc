@@ -27,6 +27,7 @@
 **** xref:migrating-from/glassfish.adoc[GlassFish]
 **** xref:migrating-from/wildfly.adoc[WildFly]
 ** xref:security.adoc[Security]
+*** xref:security-audit-log.adoc[Security audit log]
 ** Reactor sub-modules
 *** xref:modules/vidocq-runtime-core.adoc[vidocq-runtime-core]
 *** xref:modules/vidocq-runtime-spi.adoc[vidocq-runtime-spi]

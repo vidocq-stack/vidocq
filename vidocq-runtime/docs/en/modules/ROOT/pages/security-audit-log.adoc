@@ -1,0 +1,134 @@
+= Security audit log
+:description: The security events Vidocq writes (logins, failed logins, logouts, denied requests, refused tokens, refused dev console actions), their fields, and how to send them to a file of their own.
+
+[.lead]
+Vidocq writes one line for each login, failed login, logout, request a security constraint refuses, bearer token accepted or refused, and dev console action refused, on one logger: `io.vidocq.security.audit` [.tag-new]#NEW#. It is a plain JDK `System.Logger`: the lines go wherever your logging goes, and you route them, filter them or turn them off with the logging configuration you already have. Design: ADR 0002 (`vidocq-runtime/docs/adr/0002-security-audit-log.md`).
+
+== What a line looks like
+
+[source,text]
+----
+event=login outcome=success mechanism=FORM user=alice remote=203.0.113.7 uri=/shop/j_security_check reason=-
+event=login outcome=failure mechanism=BASIC user=alice remote=203.0.113.9 uri=/shop/admin reason=invalid-credentials
+event=access outcome=denied mechanism=BASIC user=bob remote=203.0.113.9 uri=/shop/admin reason=role
+event=token outcome=failure mechanism=MP-JWT user=- remote=- uri=/api/orders reason=expired
+----
+
+Seven fields, always all seven, always in this order. A field without a value is `-`.
+
+[cols="1,4"]
+|===
+| Field | Value
+
+| `event`
+| `login`, `logout`, `access`, `token` or `devconsole.action`.
+
+| `outcome`
+| `success`, `failure` (a login or a token) or `denied` (a request).
+
+| `mechanism`
+| `BASIC`, `FORM`, `CLIENT_CERT` (the `getAuthType()` of the mechanism), `MP-JWT` for a bearer token, `token`, `secret` or `off` for the dev console; `-` for an anonymous request refused.
+
+| `user`
+| The caller on a success, a logout and a denial of an authenticated caller. On a failed login, the name the client *gave* (the BASIC or FORM user name, the subject of a refused client certificate): it is the client's, never proven. `-` when none was given, and for a refused token.
+
+| `remote`
+| The client address (`getRemoteAddr()`, after the xref:modules/vidocq-runtime-extensions.adoc#trusted-proxies[trusted proxy] rules). A JAX-RS filter sees none: a `token` line has `-`, and the access log of the same request has it.
+
+| `uri`
+| The request URI, without the query.
+
+| `reason`
+| A code, from the lists below; `-` on a success.
+|===
+
+=== Events and reason codes
+
+[cols="1,1,2,3"]
+|===
+| Event | Level | Written by | Reasons
+
+| `login` `success`
+| `INFO`
+| Foy (FORM, BASIC, CLIENT-CERT, `HttpServletRequest.login`), Kerckhoffs (its BASIC and FORM mechanisms)
+| -
+
+| `login` `failure`
+| `WARNING`
+| the same
+| `invalid-credentials`, `missing-credentials`, `malformed-credentials` (a `Basic` header that cannot be read), `store-failure` (the identity store threw), `cross-site` (a login posted from another site, refused before the form is read: no user name)
+
+| `logout` `success`
+| `INFO`
+| Foy
+| -
+
+| `access` `denied`
+| `WARNING`
+| Foy
+| `excluded` (an empty `auth-constraint`), `role`, `unauthenticated` (an authentication runtime left the caller anonymous), `policy` (the access control policy refused), `insecure-transport` (a `CONFIDENTIAL` constraint on plain HTTP with no HTTPS port to redirect to)
+
+| `token` `success`
+| `INFO`
+| Cervantes
+| -
+
+| `token` `failure`
+| `WARNING`
+| Cervantes
+| `malformed`, `algorithm`, `signature`, `encryption`, `key`, `expired`, `not-yet-valid`, `issuer`, `audience`, `claims`, `invalid` (any other)
+
+| `devconsole.action` `denied`
+| `WARNING`
+| the dev console
+| `foreign-origin`, `missing-credential`, `wrong-credential`, `actions-off`
+|===
+
+*What is no event.* A request that carries no credential and is asked for one (a `401` challenge, a forward to the login page); a FORM caller restored from its session (its login was the event); a logout of nobody. BASIC, CLIENT-CERT and bearer tokens authenticate every request: each such request is one `login` or `token` line.
+
+*What is never written.* A password, failed or not; a token, a session id, the dev console's token or secret; a cookie; a request or response body; a claim of a refused token; the message of a validator or identity store. A user name is written; a failed password never is.
+
+*Escaping.* A value that is printable ASCII without a space, `"`, `\` or `=` is written as is. Any other is quoted, with `"` and `\` after a backslash and every control character (CR and LF included), bidirectional override, line separator and lone surrogate as `\uXXXX`, and cut at 256 characters. A user name such as `eve\r\nevent=login outcome=success` stays on its line, inside quotes.
+
+== Sending it to a file of its own
+
+The logger is on wherever `INFO` is, which is the default: with no configuration, the lines are in the console with the rest of the log. With `java.util.logging`:
+
+.logging.properties
+[source,properties]
+----
+handlers=java.util.logging.ConsoleHandler
+.level=INFO
+
+# The audit lines in their own files, and not in the console.
+io.vidocq.security.audit.handlers=java.util.logging.FileHandler
+io.vidocq.security.audit.useParentHandlers=false
+java.util.logging.FileHandler.pattern=logs/security-audit-%g.log
+java.util.logging.FileHandler.limit=10485760
+java.util.logging.FileHandler.count=10
+java.util.logging.FileHandler.append=true
+java.util.logging.FileHandler.formatter=java.util.logging.SimpleFormatter
+java.util.logging.SimpleFormatter.format=%1$tFT%1$tT.%1$tLZ %4$s %5$s%n
+----
+
+[source,bash]
+----
+JAVA_OPTS="-Djava.util.logging.config.file=logging.properties" sh target/shop-1.0.0/bin/shop.sh
+----
+
+[source,text]
+----
+2026-12-24T10:42:07.118Z WARNING event=login outcome=failure mechanism=FORM user=alice remote=203.0.113.7 uri=/shop/j_security_check reason=invalid-credentials
+----
+
+*What to watch.* The `SimpleFormatter` format is global: the line above changes the console's too, unless the console has a formatter of its own. A client decides how many failures it causes: keep a size limit and a count on the file. An application that serves many BASIC or bearer-token requests and wants only the failures writes `io.vidocq.security.audit.level=WARNING`.
+
+*Turning it off* is `io.vidocq.security.audit.level=OFF`. There is no Vidocq key: the logging configuration decides, as for any other logger (xref:configuration.adoc#logging[Logs]).
+
+*Another backend.* With SLF4J or Log4j as the `System.LoggerFinder` (`slf4j-jdk-platform-logging`, `log4j-jpl`), the logger is `io.vidocq.security.audit` there too: give it its own appender.
+
+== What it does not cover
+
+* A mechanism of the application (its own `HttpAuthenticationMechanism`) writes its own logins: Vidocq never sees its credential. The logouts and the denials of such an application are written.
+* An authorization decision of the application itself (`isUserInRole` in its code, `@RolesAllowed` on a CDI bean): only the container's constraints, Cervantes's token and the dev console write here.
+* Integrity of the file: the log is as tamper-proof as where you send it. Send it to a collector the application cannot rewrite when that matters.
