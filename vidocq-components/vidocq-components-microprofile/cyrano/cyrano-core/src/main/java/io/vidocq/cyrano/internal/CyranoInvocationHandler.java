@@ -53,6 +53,7 @@ import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpRequest;
@@ -1433,17 +1434,26 @@ public class CyranoInvocationHandler implements io.vidocq.cyrano.spi.gen.ClientI
     }
 
     private static Object jsonInt(jakarta.json.JsonValue value) {
-        if (value.getValueType() == jakarta.json.JsonValue.ValueType.NUMBER) {
-            return ((jakarta.json.JsonNumber) value).intValue();
-        }
-        return Integer.parseInt(value.toString());
+        BigDecimal number = jsonNumber(value, Integer.MIN_VALUE, Integer.MAX_VALUE);
+        return number == null ? null : number.intValue();
     }
 
     private static Object jsonLong(jakarta.json.JsonValue value) {
-        if (value.getValueType() == jakarta.json.JsonValue.ValueType.NUMBER) {
-            return ((jakarta.json.JsonNumber) value).longValue();
+        BigDecimal number = jsonNumber(value, Long.MIN_VALUE, Long.MAX_VALUE);
+        return number == null ? null : number.longValue();
+    }
+
+    /**
+     * The JSON number within that range, or {@code null}: the server chooses the type and the size of a member, and a
+     * field it cannot fill stays as it is.
+     */
+    private static BigDecimal jsonNumber(jakarta.json.JsonValue value, long min, long max) {
+        if (value.getValueType() != jakarta.json.JsonValue.ValueType.NUMBER) {
+            return null;
         }
-        return Long.parseLong(value.toString());
+        BigDecimal number = ((jakarta.json.JsonNumber) value).bigDecimalValue();
+        return number.compareTo(BigDecimal.valueOf(min)) < 0 || number.compareTo(BigDecimal.valueOf(max)) > 0
+                ? null : number;
     }
 
     @SuppressWarnings("unchecked")
