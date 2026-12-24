@@ -20,11 +20,14 @@
 package io.vidocq.runtime.maven;
 
 import java.time.Duration;
+import java.util.concurrent.locks.LockSupport;
 
 /** What a test needs from a thread it started, without a pause of a fixed length. */
 public final class TestThreads {
 
     private static final Duration LIMIT = Duration.ofSeconds(10);
+    /** How long the wait parks between two looks at the thread's state. */
+    private static final Duration POLL = Duration.ofMillis(1);
 
     private TestThreads() {}
 
@@ -40,7 +43,7 @@ public final class TestThreads {
             if (System.nanoTime() > deadline) {
                 throw new IllegalStateException(thread.getName() + " is " + thread.getState() + ", not " + state);
             }
-            Thread.yield();
+            LockSupport.parkNanos(POLL.toNanos());
         }
     }
 }
