@@ -985,3 +985,16 @@
   counted (`droppedBatches()`) and reported by a `FailureLog` of its own, so that it never leads to a "works again"
   line. The slot is freed when the export's thread ends, not when a caller stops waiting, and at once when the thread
   cannot start.
+
+## BUG-20261224-70 — only the first line of a repeated `baggage` or `tracestate` header is read
+- **Date**: 2026-12-24 — **Status**: FIXED (`test/humboldt-fuzz`, #271)
+- **Component**: humboldt-rest (`HumboldtServerRequestFilter`)
+- **Affected**: 0.6.0-SNAPSHOT
+- **Symptom**: a request that carries `baggage` or `tracestate` on two header lines keeps the members of the first
+  line only. The others are missing from `Baggage.current()` and from the span context, and are not passed on.
+- **Minimal repro**:
+  `HumboldtServerRequestFilterTest.reads_every_line_of_a_repeated_baggage_or_tracestate_header`.
+- **Root cause**: the header getter of the filter answered `get` with the first value and did not override
+  `getAll`, whose default returns that one value.
+- **Fix**: `getAll` gives every line (the baggage propagator reads it); `get` joins the lines of `tracestate` with
+  commas (RFC 9110, 5.3), as the trace context propagator reads one value.

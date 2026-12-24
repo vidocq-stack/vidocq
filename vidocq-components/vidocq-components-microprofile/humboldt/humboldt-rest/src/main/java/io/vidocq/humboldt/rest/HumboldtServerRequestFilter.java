@@ -40,6 +40,7 @@ import jakarta.ws.rs.ext.Provider;
 
 import java.lang.reflect.Method;
 import java.net.URI;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -91,7 +92,12 @@ public class HumboldtServerRequestFilter implements ContainerRequestFilter {
     @jakarta.ws.rs.core.Context
     ResourceInfo resourceInfo;
 
-    private static final TextMapGetter<ContainerRequestContext> HEADER_GETTER = new TextMapGetter<>() {
+    /**
+     * A header received on several lines: {@code getAll} gives every line, as the baggage propagator asks for them.
+     * {@code tracestate} is a list too but its propagator asks for one value, which is then the lines joined by
+     * commas (RFC 9110, 5.3). Any other header keeps its first line.
+     */
+    static final TextMapGetter<ContainerRequestContext> HEADER_GETTER = new TextMapGetter<>() {
         @Override
         public Iterable<String> keys(ContainerRequestContext carrier) { // NOSONAR java:S1874 - the API still calls keys() for propagators that list the carrier (Jaeger baggage)
             return carrier.getHeaders().keySet();
@@ -99,9 +105,20 @@ public class HumboldtServerRequestFilter implements ContainerRequestFilter {
 
         @Override
         public String get(ContainerRequestContext carrier, String key) {
-            if (carrier == null) return null;
+            List<String> values = values(carrier, key);
+            if (values.isEmpty()) return null;
+            return "tracestate".equals(key) ? String.join(",", values) : values.getFirst();
+        }
+
+        @Override
+        public Iterator<String> getAll(ContainerRequestContext carrier, String key) {
+            return values(carrier, key).iterator();
+        }
+
+        private List<String> values(ContainerRequestContext carrier, String key) {
+            if (carrier == null) return List.of();
             List<String> values = carrier.getHeaders().get(key);
-            return (values == null || values.isEmpty()) ? null : values.getFirst();
+            return values == null ? List.of() : values;
         }
     };
 
