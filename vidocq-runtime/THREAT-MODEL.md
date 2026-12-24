@@ -90,7 +90,12 @@ the build machine; the documentation sites; the CI infrastructure (see §6, supp
 
 ### 4.5 Repudiation
 
-No audit log of security events (logins, denials). To decide whether the runtime offers one (#277).
+Decided (#277, ADR 0002, `docs/adr/0002-security-audit-log.md`): one `System.Logger`, `io.vidocq.security.audit`,
+writes a `key=value` line for each login and failed login (Foy, Kerckhoffs's built-in mechanisms), logout and request
+a constraint refuses (Foy), bearer token accepted or refused (Cervantes) and dev console action refused. It never
+holds a password, a token or a body, and its values are escaped. Routing it, keeping it and protecting the file are
+the operator's. Not covered: an application's own authentication mechanism, and the authorization decisions of its
+code.
 
 ## 5. Defaults that must be safe in production
 
