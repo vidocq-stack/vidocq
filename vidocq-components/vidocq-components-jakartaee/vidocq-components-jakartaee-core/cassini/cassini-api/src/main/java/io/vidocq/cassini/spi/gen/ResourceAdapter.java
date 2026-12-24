@@ -65,6 +65,10 @@ public interface ResourceAdapter {
      * @return the return value of the invoked method (boxed for primitives; {@code null} for void)
      * @throws Throwable if the resource method throws (propagated raw, without wrapping)
      */
+    // Throwable on purpose: the adapter is a typed direct call that replaces Method.invoke, and a resource
+    // method may declare any Throwable. A narrower clause would not compile against such a method, and a
+    // wrapper would hide the original from the exception mappers.
+    @SuppressWarnings("java:S112")
     Object invoke(int methodId, Object target, Object[] args) throws Throwable;
 
     /**
