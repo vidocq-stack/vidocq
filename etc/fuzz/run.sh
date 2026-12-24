@@ -37,8 +37,10 @@ failed=0
 for list in "${lists[@]}"; do
     module=$(dirname "$list")
     name=$(basename "$module")
-    # Compiled once, in the open: nothing here depends on an input.
-    "${maven[@]}" "${options[@]}" -q -pl "$module" -am test-compile
+    # Compiled once, in the open: nothing here depends on an input. Packaged, here and for each target: a module of the
+    # reactor that shades or copies another one's jar (humboldt-otel-api, vauban-core) cannot work on a classes
+    # directory.
+    "${maven[@]}" "${options[@]}" -q -pl "$module" -am package -DskipTests
     mkdir -p "$private/corpus/$name"
     [ -e "$module/.cifuzz-corpus" ] || ln -s "$private/corpus/$name" "$module/.cifuzz-corpus"
     while IFS= read -r target; do
@@ -47,7 +49,7 @@ for list in "${lists[@]}"; do
         before=$(sources "$module")
         start=$SECONDS
         result=PASS
-        JAZZER_FUZZ=1 "${maven[@]}" "${options[@]}" -pl "$module" -am test \
+        JAZZER_FUZZ=1 "${maven[@]}" "${options[@]}" -pl "$module" -am package \
             -Dtest="$target" -Djazzer.max_duration="${seconds}s" < /dev/null > "$log" 2>&1 || result=FAIL
         # A name that matches no test is a successful build that fuzzed nothing.
         grep -q '^Done [0-9]' "$log" || result=FAIL

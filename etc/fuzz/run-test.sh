@@ -12,7 +12,7 @@ fail() { echo "FAIL: $*" >&2; left | xargs rm -f; exit 1; }
 
 cat > "$tmp/failing" <<'STUB'
 #!/usr/bin/env bash
-case "$*" in *test-compile*) exit 0 ;; esac
+case "$*" in *-DskipTests*) exit 0 ;; esac
 echo SECRET-INPUT
 while [ "$1" != -pl ]; do shift; done
 mkdir -p "$2/src/test/resources"
