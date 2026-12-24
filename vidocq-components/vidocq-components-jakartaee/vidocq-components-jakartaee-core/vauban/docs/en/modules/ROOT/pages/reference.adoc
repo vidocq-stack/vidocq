@@ -12,7 +12,7 @@ This page lists every artefact published by Vauban, the Java Modules packages th
 
 | `io.vidocq.vauban:vauban-api:{project-version}`
 | `compile`
-| Version marker (`Vauban.VERSION`), the generated-code SPI (`ProxyLink`, `VaubanComponentProvider`), `ClientProxies`, which asks the processor for the client proxies of the interfaces synthetic beans have (xref:concepts.adoc#synthetic-interface-proxies[Client proxies of synthetic beans]), and `AnnotationInstanceFactory`, which builds an annotation instance from members written as text (provided by `vauban-core`). `Passivation` binds the container that reads back a session moved from another one: a web container wraps its reads in `Passivation.importInto(beanManager, importer)`, and Vauban's serial forms read it with `importingBeanManager()` (xref:internals.adoc#session-swap[Session entries across a container swap])
+| Version marker (`Vauban.VERSION`), the generated-code SPI (`ProxyLink`, `VaubanComponentProvider`), `ClientProxies`, which asks the processor for the client proxies of the interfaces synthetic beans have (xref:concepts.adoc#synthetic-interface-proxies[Client proxies of synthetic beans]), `HostBeans`, with which a module declares the types of the beans it adds at start, so that the processor accepts a plain injection of them (xref:concepts.adoc#host-beans[Beans a runtime adds at start]), and `AnnotationInstanceFactory`, which builds an annotation instance from members written as text (provided by `vauban-core`). `Passivation` binds the container that reads back a session moved from another one: a web container wraps its reads in `Passivation.importInto(beanManager, importer)`, and Vauban's serial forms read it with `importingBeanManager()` (xref:internals.adoc#session-swap[Session entries across a container swap])
 
 | `io.vidocq.vauban:vauban-core:{project-version}`
 | `compile`
@@ -456,6 +456,10 @@ modules it depends on:
   `-codegen` bundle puts that jar on the processor path, where the processor
   reads the list and the class files of the beans it names, again without loading or running anything of theirs.
   The same holds for a jar on the class path that is also on the processor path.
+* a bean a module of the module graph adds when the application starts, whose type it lists in `@HostBeans` on its
+  module declaration (xref:concepts.adoc#host-beans[Beans a runtime adds at start]). The processor reads the
+  declaration through `Elements`; the bean takes part as a `@Default` one, and only when no other bean has that type
+  with `@Default`.
 
 Those beans of other modules only take part in resolution: their own module validates their injection points,
 generates their artefacts and lists them in its `vauban-beans.list`. An ambiguity among them is the container's to

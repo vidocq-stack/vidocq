@@ -230,6 +230,28 @@ The processor generates a class that `implements` each listed interface, in the 
 
 A brick that stays container-neutral, without a dependency on Vauban, leaves the list to the module that assembles it with Vauban, such as its Vidocq runtime extension. The boot warning names the proxy of a synthetic bean apart, _interface client proxy (java.lang.reflect.Proxy) of a synthetic bean_, with this advice.
 
+[#host-beans]
+=== Beans a runtime adds at start
+
+A runtime that embeds Vauban can add a bean when the application starts, with `VaubanContainerBuilder.addHostBean(type, factory)`: the holder of a connection pool that exists only when it is configured, for one. The processor checks every injection point of an application when it compiles it, and such a bean is not in sight. A plain `@Inject DataSource` failed the build with `Unsatisfied dependency`, while `@Inject Instance<DataSource>`, which a build does not check, worked.
+
+The module that adds the bean declares its type with `@io.vidocq.vauban.api.HostBeans` on its module declaration. Nothing else is needed: no class to write, no jar on the annotation processor path, and no line in the application's `pom.xml` beyond the dependency the application already has on that module.
+
+[source,java]
+----
+@HostBeans(DataSource.class)
+module com.acme.pool {
+    requires io.vidocq.vauban.api;
+    requires java.sql;
+}
+----
+
+*What the processor reads.* The module declaration of every module of the module graph of the compilation, so the module an application `requires`, directly or through another module, jars included. It reads the annotation through the compiler's `Elements`: nothing is loaded or run. The module being compiled is skipped, as are the modules the application does not read.
+
+*What a declared type is.* The type of one bean, `@Default` and `@Any`, in no normal scope. The processor counts it only when no other bean has that type with `@Default`: an application that declares its own `DataSource` is checked against it, as before, and a `@Named("audit") DataSource` is not satisfied by it. A generic type is not matched.
+
+*What it does not do.* The container checks the injection points again when it starts: if the module adds no bean of that type then, the start fails with `Unsatisfied dependency`, as for any bean that is missing. An application on the class path has no module declaration to read, and injects with `Instance<T>`. A bean added by a build compatible extension is not a host bean: the extension runs at build, and its beans are seen.
+
 == Differences from CDI Full
 
 Vauban implements the _Lite_ profile. The following are absent:

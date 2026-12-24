@@ -28,6 +28,9 @@ import io.vidocq.vauban.core.bean.discovery.BeanDiscovery;
 import io.vidocq.vauban.core.bean.model.InjectionPointInfo;
 import io.vidocq.vauban.core.bean.discovery.PackageInfos;
 import io.vidocq.vauban.core.bean.model.BeanDescriptor;
+import io.vidocq.vauban.core.bean.model.BeanId;
+import io.vidocq.vauban.core.bean.model.QualifierInstance;
+import io.vidocq.vauban.core.bean.model.ScopeInfo;
 import io.vidocq.vauban.core.bean.resolution.BeanResolver;
 import io.vidocq.vauban.core.bean.validation.DeploymentValidator;
 import io.vidocq.vauban.core.codegen.CompiledSupertypes;
@@ -208,6 +211,8 @@ public class VaubanProcessor extends AbstractProcessor {
 
     /** The service every Vauban bean archive provides, one implementation per package of beans. */
     private static final String COMPONENT_PROVIDER = "io.vidocq.vauban.api.VaubanComponentProvider";
+    /** The annotation a module declares the types of the beans it adds at start with. */
+    private static final String HOST_BEANS = "io.vidocq.vauban.api.HostBeans";
     /** The interfaces whose client proxies a module asks for, for the synthetic beans of its extension. */
     // Named, never loaded: the processor path may hold an older vauban-api without it (OlderApiOnProcessorPathTest).
     private static final String CLIENT_PROXIES = "io.vidocq.vauban.api.ClientProxies";
@@ -984,6 +989,7 @@ public class VaubanProcessor extends AbstractProcessor {
                 index, List.of(), nonbindingMembers(discoveryResult));
         var candidates = new ArrayList<BeanDescriptor>(beans);
         candidates.addAll(archiveBeans);
+        candidates.addAll(hostBeansNobodyElseHas(candidates));
         var resolver = new BeanResolver(candidates, List.of(), assignability,
                 new io.vidocq.vauban.core.bean.resolution.QualifierMatcher(annotationTypes));
         var validator = new DeploymentValidator(beans, resolver, index).otherObserverInjectionPoints(observerPoints)
@@ -2116,6 +2122,71 @@ public class VaubanProcessor extends AbstractProcessor {
             scanned.add(classInfo.name());
         }
         return scanned;
+    }
+
+    /**
+     * The beans the modules of the compilation's module graph declare with {@code @HostBeans}, those of a type no
+     * candidate has with {@code @Default}: a bean the embedding runtime adds when the application starts, which this
+     * compilation cannot see, takes part in resolution as a {@code @Default} bean of a non-normal scope, and as a
+     * fallback only. A bean of the application with that type, or of an archive, is checked as it was.
+     */
+    private List<BeanDescriptor> hostBeansNobodyElseHas(List<BeanDescriptor> candidates) {
+        var host = new ArrayList<BeanDescriptor>();
+        for (var type : declaredHostBeanTypes()) {
+            if (candidates.stream().noneMatch(
+                    bean -> bean.qualifiers().contains(QualifierInstance.DEFAULT) && hasBeanType(bean, type))) {
+                var name = DotName.of(type);
+                host.add(new BeanDescriptor(new BeanId(type + "#host"), name,
+                        BeanDescriptor.BeanKind.SYNTHETIC,
+                        new LinkedHashSet<>(List.of(new TypeInfo.ClassType(name),
+                                new TypeInfo.ClassType(DotName.of(JAVA_LANG_OBJECT)))),
+                        Set.of(QualifierInstance.DEFAULT, QualifierInstance.ANY),
+                        ScopeInfo.SINGLETON, false, 0, List.of(), null));
+            }
+        }
+        return host;
+    }
+
+    /**
+     * The binary names of the types the modules of the module graph list in {@code @HostBeans} on their module
+     * declaration, in name order. Declarations are read through {@code Elements}: the module path, jars included,
+     * and nothing is loaded. The modules being compiled are skipped, as in {@link #componentProvidersOfOtherModules}.
+     */
+    private Set<String> declaredHostBeanTypes() {
+        var types = new java.util.TreeSet<String>();
+        var elements = processingEnv.getElementUtils();
+        try {
+            for (var module : elements.getAllModuleElements()) {
+                if (module.isUnnamed() || compiledModuleNames.contains(module.getQualifiedName().toString())) {
+                    continue;
+                }
+                for (var mirror : module.getAnnotationMirrors()) {
+                    var annotation = (TypeElement) mirror.getAnnotationType().asElement();
+                    if (HOST_BEANS.contentEquals(annotation.getQualifiedName())) {
+                        collectHostBeanTypes(mirror, elements, types);
+                    }
+                }
+            }
+        } catch (RuntimeException _) {
+            // Module elements unavailable in this javac configuration: nothing is declared.
+        }
+        return types;
+    }
+
+    /** Adds the classes the {@code value} of the {@code @HostBeans} {@code mirror} lists, by binary name. */
+    private static void collectHostBeanTypes(javax.lang.model.element.AnnotationMirror mirror,
+            javax.lang.model.util.Elements elements, Set<String> types) {
+        for (var entry : mirror.getElementValues().entrySet()) {
+            if (entry.getValue().getValue() instanceof List<?> values) {
+                for (var value : values) {
+                    if (value instanceof javax.lang.model.element.AnnotationValue listed
+                            && listed.getValue() instanceof javax.lang.model.type.DeclaredType declared
+                            && declared.asElement() instanceof TypeElement type) {
+                        types.add(elements.getBinaryName(type).toString());
+                    }
+                }
+            }
+        }
     }
 
     /**
