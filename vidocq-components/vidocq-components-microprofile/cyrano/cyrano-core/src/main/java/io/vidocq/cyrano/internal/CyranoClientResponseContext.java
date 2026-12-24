@@ -156,8 +156,7 @@ final class CyranoClientResponseContext implements ClientResponseContext {
     @Override public EntityTag getEntityTag() { return null; }
     @Override public Date getLastModified() { return null; }
     @Override public URI getLocation() {
-        String l = getHeaderString("Location");
-        return l == null ? null : URI.create(l);
+        return CyranoLightResponse.locationOf(getHeaderString("Location"));
     }
     @Override public Set<Link> getLinks() { return Set.of(); }
     @Override public boolean hasLink(String relation) { return false; }

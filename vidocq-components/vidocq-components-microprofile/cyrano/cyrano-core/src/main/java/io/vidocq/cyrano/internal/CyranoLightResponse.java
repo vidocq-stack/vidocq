@@ -92,8 +92,24 @@ public final class CyranoLightResponse extends Response {
                 new MultivaluedHashMap<>(), new MultivaluedHashMap<>(), null);
     }
 
+    /**
+     * The URI of a {@code Location} header, {@code null} without one and for a value that is no URI. The server writes
+     * it, and a caller that does not read it must not fail for it: the value stays readable with
+     * {@code getHeaderString}.
+     */
+    static URI locationOf(String value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return URI.create(value);
+        } catch (IllegalArgumentException _) {
+            return null;
+        }
+    }
+
     static CyranoLightResponse of(HttpResponse<String> resp) {
-        URI loc = resp.headers().firstValue("Location").map(URI::create).orElse(null);
+        URI loc = locationOf(resp.headers().firstValue("Location").orElse(null));
         MultivaluedMap<String, Object> h = new MultivaluedHashMap<>();
         MultivaluedMap<String, String> hs = new MultivaluedHashMap<>();
         resp.headers().map().forEach((k, vs) -> {

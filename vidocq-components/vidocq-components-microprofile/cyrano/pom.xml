@@ -133,6 +133,7 @@
         <module>cyrano-cdi-vauban</module>
         <module>cyrano-it-other-containers</module>
         <module>cyrano-architecture-tests</module>
+        <module>cyrano-fuzz</module>
     </modules>
 
     <dependencyManagement>

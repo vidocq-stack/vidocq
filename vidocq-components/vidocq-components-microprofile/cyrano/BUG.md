@@ -965,3 +965,12 @@ listed when it does not read it; not listed for a package-private interface) and
 - **Fix**: the file holds this compilation's entries, then those the previous file listed whose class still resolves
   and whose source class this compilation did not compile (it then decided on it). Maven deletes the file before a
   compilation, so a full build writes the same file as before. A compilation with none of the processor's annotations does not call it (javac and JDT), so an entry of a removed class stays until the next compilation that holds one; the run time then finds no class.
+
+
+## BUG-20261224-79 — A `Location` header that is no URI failed every call
+
+- **Date**: 2026-12-24
+- **Symptom**: a response whose `Location` header holds a value `java.net.URI` refuses (a space, `{`, `|`) failed the call with an `IllegalArgumentException`, whatever the status and the return type: a `201 Created` whose body was never read, a `200` returning a `String`, and a `404`, which lost its `WebApplicationException`.
+- **Repro**: `CyranoInvocationHandlerResponseTest.a_location_header_that_is_no_uri_does_not_fail_the_call` and `a_response_filter_reads_no_location_from_a_header_that_is_no_uri` (cyrano-core).
+- **Cause**: the response the exception mappers receive is built for every answer, and `CyranoLightResponse.of` parsed the header there with `URI.create`; `CyranoClientResponseContext.getLocation` did the same.
+- **Status**: FIXED — `getLocation()` answers `null` for such a value, which stays readable with `getHeaderString("Location")`.
