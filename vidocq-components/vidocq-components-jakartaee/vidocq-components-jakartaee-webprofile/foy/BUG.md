@@ -1,5 +1,13 @@
 # BUG.md — foy
 
+## BUG-20261225-60 — `writerPrintWhenNotReadyThrowsIseAndSendsNothing` hung 30 s when the client read as fast as the servlet wrote
+- **Date**: 2026-12-25
+- **Symptom**: `ServletNonBlockingIoEndToEndTest.writerPrintWhenNotReadyThrowsIseAndSendsNothing` failed in the `producer` job of #1409 (no Foy change) with `SocketTimeoutException: Read timed out` after 30.05 s (`Client.readAll`, line 545), with `async timeout after the response was committed; connection aborted` logged by `ChappeServletBridge` at the same second. 67 ms and green locally, also with every core busy.
+- **Repro**: lower the test's write cap from 4096 blocks to 1: the loop stops on the cap while `isReady()` is still `true`, the `"!"` is accepted, nothing completes the async context, and the test fails with the same error after 30.09 s.
+- **Cause**: the test, not Foy. The client read the response while the servlet wrote it, so a client that drains as fast as the servlet writes keeps the pipe from filling: `isReady()` never answers `false` and the loop stops on its 16 MiB cap. The cap was meant to fail the test, but after it nothing called `complete()`, so the request waited for the 30 s async timeout. Foy itself was checked: `ResponsePipe.onCapacity` runs the callback at once when the pipe already has room, so a false `isReady()` cannot lose its `onWritePossible`.
+- **Fix**: the client reads nothing until the servlet has met a false `isReady()` (a latch), so the pipe and the socket buffers fill; the cap is 64 MiB and, if reached, ends the response so that the assertion names the number of blocks written. With the cap at 1 the test now fails in 77 ms on that assertion; green 11 runs out of 11, the class 11/11.
+- **Status**: FIXED (fix/foy-nio-writer-hang).
+
 ## BUG-20261222-65 — `multipart/form-data`: what follows the close delimiter counted in `maxRequestSize` only by chance
 - **Date**: 2026-12-23
 - **Symptom**: a body whose epilogue takes it past `maxRequestSize` was refused when the epilogue arrived with the close delimiter, and accepted when it arrived later.

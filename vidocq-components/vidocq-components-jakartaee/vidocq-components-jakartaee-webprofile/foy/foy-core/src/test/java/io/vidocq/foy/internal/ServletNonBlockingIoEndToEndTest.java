@@ -508,7 +508,10 @@ class ServletNonBlockingIoEndToEndTest {
     @Test
     void writerPrintWhenNotReadyThrowsIseAndSendsNothing() throws Exception {
         String block = "a".repeat(4096);
+        int cap = 16_384; // 64 MiB, far above the pipe and the socket buffers the client leaves full
         var refused = new AtomicBoolean();
+        var written = new AtomicInteger();
+        var settled = new CountDownLatch(1);
         start(new HttpServlet() {
             @Override
             protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
@@ -518,33 +521,44 @@ class ServletNonBlockingIoEndToEndTest {
                 // resetBuffer() lets the application switch to the writer: the listener stays set.
                 resp.resetBuffer();
                 var writer = resp.getWriter();
-                var blocks = new AtomicInteger();
                 nio.setWriteListener(new WriteListener() {
                     @Override public void onWritePossible() {
                         if (refused.get()) {
                             ac.complete();
                             return;
                         }
-                        // Capped (16 MiB): a pipe that never fills must fail the test, not hang it.
-                        while (nio.isReady() && blocks.get() < 4096) {
+                        while (nio.isReady() && written.get() < cap) {
                             writer.print(block);
-                            blocks.incrementAndGet();
+                            written.incrementAndGet();
+                        }
+                        if (written.get() >= cap) {
+                            // The pipe never filled: end the response so that the assertion fails, not a timeout.
+                            settled.countDown();
+                            ac.complete();
+                            return;
                         }
                         try {
                             writer.print("!");
                         } catch (IllegalStateException _) {
                             refused.set(true);
                         }
+                        settled.countDown();
                     }
-                    @Override public void onError(Throwable t) { ac.complete(); }
+                    @Override public void onError(Throwable t) {
+                        settled.countDown();
+                        ac.complete();
+                    }
                 });
             }
         });
         try (var client = new Client(port)) {
             client.send("GET /nio HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            // The client reads nothing until the servlet has met a false isReady(): a client that drains as
+            // fast as the servlet writes keeps the pipe from filling (BUG-20261225-60).
+            assertTrue(settled.await(20, TimeUnit.SECONDS), "the servlet neither filled the pipe nor ended");
             String response = client.readAll();
             assertTrue(response.startsWith("HTTP/1.1 200"), response.substring(0, Math.min(100, response.length())));
-            assertTrue(refused.get());
+            assertTrue(refused.get(), "no print was refused after " + written.get() + " blocks of 4 KiB");
             assertFalse(response.contains("!"), "a refused print sends nothing");
         }
     }
