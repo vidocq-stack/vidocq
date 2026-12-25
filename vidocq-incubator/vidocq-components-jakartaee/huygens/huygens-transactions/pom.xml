@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.vidocq.huygens</groupId>
+        <artifactId>huygens-parent</artifactId>
+        <version>0.6.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>huygens-transactions</artifactId>
+    <name>Huygens :: Transactions</name>
+    <description>Jakarta Concurrency 3.1 — the Transaction context provider (PLAN.md H6): a
+        ThreadContextProvider of type "Transaction" over the standard jakarta.transaction
+        API, APIs only. Provided APIs: the container brings them with their implementations.</description>
+
+    <dependencies>
+        <!-- The spec SPI this module implements a provider of. Provided: huygens-core
+             ships it at compile scope and every assembly of Huygens brings it. -->
+        <dependency>
+            <groupId>jakarta.enterprise.concurrent</groupId>
+            <artifactId>jakarta.enterprise.concurrent-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- The Transactions API the provider captures and applies. Provided: the
+             assembly brings it together with a TransactionManager implementation
+             (Mansart in the Vidocq runtime). Required at run time by the module
+             descriptor: without it the module does not resolve and its provider
+             never enters a ServiceLoader scan. -->
+        <dependency>
+            <groupId>jakarta.transaction</groupId>
+            <artifactId>jakarta.transaction-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- jakarta.transaction's module graph: required to compile against it. -->
+        <dependency>
+            <groupId>jakarta.enterprise</groupId>
+            <artifactId>jakarta.enterprise.cdi-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.interceptor</groupId>
+            <artifactId>jakarta.interceptor-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- Tests: the engine and a real CDI container, to prove the provider
+             end to end through CDI.current() and ServiceLoader discovery. -->
+        <dependency>
+            <groupId>io.vidocq.huygens</groupId>
+            <artifactId>huygens-core</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- Tests run on the class path, like huygens-cdi-vauban's: this is
+                         where ServiceLoader reads META-INF/services, for the provider
+                         discovery and for Vauban's CDIProvider. -->
+                    <useModulePath>false</useModulePath>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

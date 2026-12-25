@@ -82,6 +82,7 @@
         <module>huygens-core</module>
         <module>huygens-cdi-vauban</module>
         <module>huygens-cdi-vauban-module-it</module>
+        <module>huygens-transactions</module>
     </modules>
 
     <dependencyManagement>
