@@ -133,6 +133,33 @@ class FrozenExtensionTest {
         }
     }
 
+    /** The same application, plus a definition with qualifiers and its consumer. */
+    private void applicationWithDefinitions() throws Exception {
+        application();
+        copy(DefinedExecutorApplication.class, DefinedExecutorConsumer.class,
+                MyQualifier.class, MyContextQualifier.class);
+        Files.writeString(classes.resolve(BEANS_LIST),
+                HuygensAsynchronousInterceptor.class.getName() + "\n" + FrozenAsyncBean.class.getName() + "\n"
+                        + DefinedExecutorApplication.class.getName() + "\n"
+                        + DefinedExecutorConsumer.class.getName() + "\n");
+    }
+
+    @Test
+    void a_frozen_definition_with_qualifiers_still_produces_its_bean() throws Exception {
+        applicationWithDefinitions();
+        freeze();
+
+        try (var loader = new ApplicationLoader(classes);
+             var container = VaubanContainer.builder().classLoader(loader).scanClasspath().build()) {
+            assertTrue(container.extensionsAtStart().frozen(), String.valueOf(container.extensionsAtStart().note()));
+            assertEquals(List.of(), container.extensionsAtStart().ranAtStart());
+
+            var consumer = container.select(DefinedExecutorConsumer.class);
+            assertTrue(consumer.allInjected(), "the defined beans are re-registered from the record");
+            assertEquals("defined", consumer.runTask());
+        }
+    }
+
     @Test
     void the_start_loads_the_frozen_extension_and_the_application_behaves_the_same() throws Exception {
         application();
