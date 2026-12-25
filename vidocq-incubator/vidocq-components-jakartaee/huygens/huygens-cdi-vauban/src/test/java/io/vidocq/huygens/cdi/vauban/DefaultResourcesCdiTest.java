@@ -24,6 +24,7 @@ import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 import jakarta.enterprise.concurrent.ContextService;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
 import jakarta.enterprise.concurrent.ManagedScheduledExecutorService;
+import jakarta.enterprise.concurrent.ManagedThreadFactory;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
@@ -83,6 +84,17 @@ class DefaultResourcesCdiTest {
                     .start(() -> contextService.contextualRunnable(() -> seen.set("ran")).run());
             thread.join(TimeUnit.SECONDS.toMillis(5));
             assertEquals("ran", seen.get(), "the contextual action ran on the other thread");
+        }
+    }
+
+    @Test
+    void the_default_managed_thread_factory_is_injectable_and_creates_virtual_threads() {
+        try (var container = start()) {
+            var factory = container.select(ManagedThreadFactory.class);
+
+            assertNotNull(factory, "the default ManagedThreadFactory bean");
+            assertTrue(factory.newThread(() -> { }).isVirtual(),
+                    "the default factory creates virtual threads (D4)");
         }
     }
 

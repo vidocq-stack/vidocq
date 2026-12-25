@@ -25,9 +25,11 @@ import io.vidocq.huygens.core.internal.ContextTreatments;
 import io.vidocq.huygens.core.internal.HuygensContextService;
 import io.vidocq.huygens.core.internal.HuygensManagedExecutorService;
 import io.vidocq.huygens.core.internal.HuygensManagedScheduledExecutorService;
+import io.vidocq.huygens.core.internal.HuygensManagedThreadFactory;
 import jakarta.enterprise.concurrent.ContextService;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
 import jakarta.enterprise.concurrent.ManagedScheduledExecutorService;
+import jakarta.enterprise.concurrent.ManagedThreadFactory;
 import jakarta.enterprise.concurrent.spi.ThreadContextProvider;
 import java.util.ArrayList;
 import java.util.List;
@@ -82,6 +84,51 @@ public final class Huygens {
     public static ManagedScheduledExecutorService defaultManagedScheduledExecutorService(
             List<ThreadContextProvider> providers) {
         return new HuygensManagedScheduledExecutorService(ContextCapture.of(providers));
+    }
+
+    /**
+     * The default {@link ManagedThreadFactory}: virtual threads (decision D4), each task
+     * running with the context of the thread that created the factory (spec javadoc).
+     * Virtual threads do not implement {@code ManageableThread} (spec javadoc).
+     */
+    public static ManagedThreadFactory defaultManagedThreadFactory() {
+        return new HuygensManagedThreadFactory(ContextCapture.discover(), true, Thread.NORM_PRIORITY);
+    }
+
+    /**
+     * A {@link ManagedThreadFactory} that captures only the given providers, for a
+     * container that assembles its own provider list.
+     */
+    public static ManagedThreadFactory defaultManagedThreadFactory(List<ThreadContextProvider> providers) {
+        return new HuygensManagedThreadFactory(ContextCapture.of(providers), true, Thread.NORM_PRIORITY);
+    }
+
+    /**
+     * A {@link ManagedThreadFactory} with the given mode, for a
+     * {@code @ManagedThreadFactoryDefinition} (H5): {@code virtual} selects virtual
+     * threads, otherwise platform threads implementing {@code ManageableThread} with
+     * the given priority. The context is captured on the creating thread.
+     */
+    public static ManagedThreadFactory managedThreadFactory(boolean virtual, int priority) {
+        return new HuygensManagedThreadFactory(ContextCapture.discover(), virtual, priority);
+    }
+
+    /**
+     * A {@link ManagedThreadFactory} with the given mode over an explicit provider list.
+     */
+    public static ManagedThreadFactory managedThreadFactory(List<ThreadContextProvider> providers,
+            boolean virtual, int priority) {
+        return new HuygensManagedThreadFactory(ContextCapture.of(providers), virtual, priority);
+    }
+
+    /**
+     * Marks the threads of a factory created by this facade for shutdown — the job of the
+     * CDI disposer, the spec interface carrying no lifecycle method.
+     */
+    public static void shutdownManagedThreadFactory(ManagedThreadFactory factory) {
+        if (factory instanceof HuygensManagedThreadFactory huygens) {
+            huygens.shutdown();
+        }
     }
 
     /**

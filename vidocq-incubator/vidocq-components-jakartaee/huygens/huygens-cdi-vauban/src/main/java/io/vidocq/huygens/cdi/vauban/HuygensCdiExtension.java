@@ -26,6 +26,8 @@ import jakarta.enterprise.concurrent.ManagedExecutorDefinition;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
 import jakarta.enterprise.concurrent.ManagedScheduledExecutorDefinition;
 import jakarta.enterprise.concurrent.ManagedScheduledExecutorService;
+import jakarta.enterprise.concurrent.ManagedThreadFactory;
+import jakarta.enterprise.concurrent.ManagedThreadFactoryDefinition;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.lang.model.AnnotationMember;
 import jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension;
@@ -48,14 +50,15 @@ import java.util.Set;
  * container — the default managed resources as injectable beans, the
  * {@code @Asynchronous} interceptor, and the definition annotations
  * ({@code @ManagedExecutorDefinition}, {@code @ManagedScheduledExecutorDefinition},
- * {@code @ContextServiceDefinition}). It lives in this engine adapter until the
+ * {@code @ContextServiceDefinition}, {@code @ManagedThreadFactoryDefinition}). It lives
+ * in this engine adapter until the
  * Vidocq runtime extension of Huygens exists (decision D6), and moves to that
  * extension's {@code -codegen} bundle when it is written.
  *
  * <p>The default resources and each definition with qualifiers are synthetic
  * {@code @ApplicationScoped} beans typed by their spec interface, so an application
  * injects them with a plain {@code @Inject} (plus the definition's qualifiers).
- * {@link ClientProxies} lists the three interfaces: Vauban's annotation processor
+ * {@link ClientProxies} lists the four interfaces: Vauban's annotation processor
  * generates their client proxies at build time, and no call ever goes through a
  * runtime {@code java.lang.reflect.Proxy}.
  *
@@ -70,7 +73,8 @@ import java.util.Set;
  * <p>Listed in {@code META-INF/services/jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension}
  * for the class path, and in {@code module-info} ({@code provides}) for the module path.
  */
-@ClientProxies({ManagedExecutorService.class, ManagedScheduledExecutorService.class, ContextService.class})
+@ClientProxies({ManagedExecutorService.class, ManagedScheduledExecutorService.class, ContextService.class,
+        ManagedThreadFactory.class})
 public final class HuygensCdiExtension implements BuildCompatibleExtension {
 
     /** A definition annotation read on a deployment class, with its origin for messages. */
@@ -82,10 +86,13 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
     private static final String HUNG_TASK_THRESHOLD = "hungTaskThreshold";
     private static final String CONTEXT = "context";
     private static final String DEFAULT_CONTEXT = "java:comp/DefaultContextService";
+    private static final String VIRTUAL = "virtual";
+    private static final String PRIORITY = "priority";
 
     private final List<Declared> executorDefinitions = new ArrayList<>();
     private final List<Declared> scheduledDefinitions = new ArrayList<>();
     private final List<Declared> contextDefinitions = new ArrayList<>();
+    private final List<Declared> threadFactoryDefinitions = new ArrayList<>();
 
     @Discovery
     public void registerAsynchronousInterceptor(ScannedClasses scanned) {
@@ -110,6 +117,12 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
             withAnnotations = {ContextServiceDefinition.class, ContextServiceDefinition.List.class})
     public void collectContextDefinitions(ClassInfo declaring) {
         collect(declaring, ContextServiceDefinition.class, contextDefinitions);
+    }
+
+    @Enhancement(types = Object.class, withSubtypes = true,
+            withAnnotations = {ManagedThreadFactoryDefinition.class, ManagedThreadFactoryDefinition.List.class})
+    public void collectThreadFactoryDefinitions(ClassInfo declaring) {
+        collect(declaring, ManagedThreadFactoryDefinition.class, threadFactoryDefinitions);
     }
 
     /** The definition is repeatable: one annotation, or several held by the container annotation. */
@@ -142,10 +155,22 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
                 .type(ContextService.class)
                 .scope(ApplicationScoped.class)
                 .createWith(DefaultContextServiceCreator.class);
+        components.addBean(ManagedThreadFactory.class)
+                .type(ManagedThreadFactory.class)
+                .scope(ApplicationScoped.class)
+                .createWith(DefaultManagedThreadFactoryCreator.class)
+                .disposeWith(ManagedThreadFactoryDisposer.class);
         synthesizeDefinitions(components);
     }
 
     private void synthesizeDefinitions(SyntheticComponents components) {
+        synthesizeExecutorDefinitions(components);
+        synthesizeScheduledDefinitions(components);
+        synthesizeContextDefinitions(components);
+        synthesizeThreadFactoryDefinitions(components);
+    }
+
+    private void synthesizeExecutorDefinitions(SyntheticComponents components) {
         for (Declared declared : executorDefinitions) {
             refuseUnsupportedExecutorAttributes(declared, "ManagedExecutorDefinition");
             List<String> qualifiers = qualifierNames(declared.definition());
@@ -161,6 +186,9 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
                 builder.qualifier(loadQualifier(qualifier, declared.origin()));
             }
         }
+    }
+
+    private void synthesizeScheduledDefinitions(SyntheticComponents components) {
         for (Declared declared : scheduledDefinitions) {
             refuseUnsupportedExecutorAttributes(declared, "ManagedScheduledExecutorDefinition");
             List<String> qualifiers = qualifierNames(declared.definition());
@@ -176,6 +204,9 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
                 builder.qualifier(loadQualifier(qualifier, declared.origin()));
             }
         }
+    }
+
+    private void synthesizeContextDefinitions(SyntheticComponents components) {
         for (Declared declared : contextDefinitions) {
             List<String> qualifiers = qualifierNames(declared.definition());
             if (qualifiers.isEmpty()) {
@@ -194,6 +225,30 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
                     .withParam("cleared", cleared.toArray(String[]::new))
                     .withParam("unchanged", unchanged.toArray(String[]::new))
                     .createWith(DefinedContextServiceCreator.class);
+            for (String qualifier : qualifiers) {
+                builder.qualifier(loadQualifier(qualifier, declared.origin()));
+            }
+        }
+    }
+
+    private void synthesizeThreadFactoryDefinitions(SyntheticComponents components) {
+        for (Declared declared : threadFactoryDefinitions) {
+            refuseUnsupportedThreadFactoryAttributes(declared);
+            List<String> qualifiers = qualifierNames(declared.definition());
+            if (qualifiers.isEmpty()) {
+                continue; // JNDI-only per the spec: no CDI bean until the binding arrives (D5)
+            }
+            boolean virtual = declared.definition().hasMember(VIRTUAL)
+                    && declared.definition().member(VIRTUAL).asBoolean();
+            int priority = declared.definition().hasMember(PRIORITY)
+                    ? declared.definition().member(PRIORITY).asInt() : Thread.NORM_PRIORITY;
+            var builder = components.addBean(ManagedThreadFactory.class)
+                    .type(ManagedThreadFactory.class)
+                    .scope(ApplicationScoped.class)
+                    .withParam(VIRTUAL, Boolean.toString(virtual))
+                    .withParam(PRIORITY, Integer.toString(priority))
+                    .createWith(DefinedManagedThreadFactoryCreator.class)
+                    .disposeWith(ManagedThreadFactoryDisposer.class);
             for (String qualifier : qualifiers) {
                 builder.qualifier(loadQualifier(qualifier, declared.origin()));
             }
@@ -221,6 +276,35 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
             values.add(value.asString());
         }
         return values;
+    }
+
+    /**
+     * Fails the deployment of a thread factory definition asking for what the engine does
+     * not implement yet or cannot honor: a named {@code context} reference (the JNDI
+     * binding arrives with the runtime extension, decision D5) or a {@code priority}
+     * outside the thread range.
+     */
+    private static void refuseUnsupportedThreadFactoryAttributes(Declared declared) {
+        AnnotationInfo definition = declared.definition();
+        List<String> problems = new ArrayList<>();
+        if (definition.hasMember(CONTEXT)) {
+            String context = definition.member(CONTEXT).asString();
+            if (!context.equals(DEFAULT_CONTEXT)) {
+                problems.add(CONTEXT + "=" + context
+                        + " (named context references arrive with the JNDI binding, PLAN.md H5)");
+            }
+        }
+        if (definition.hasMember(PRIORITY)) {
+            int priority = definition.member(PRIORITY).asInt();
+            if (priority < Thread.MIN_PRIORITY || priority > Thread.MAX_PRIORITY) {
+                problems.add(PRIORITY + "=" + priority + " outside [" + Thread.MIN_PRIORITY + ", "
+                        + Thread.MAX_PRIORITY + "]");
+            }
+        }
+        if (!problems.isEmpty()) {
+            throw new DeploymentException("Huygens refuses these @ManagedThreadFactoryDefinition attributes: "
+                    + String.join(", ", problems) + " (defined on " + declared.origin() + ")");
+        }
     }
 
     /**
