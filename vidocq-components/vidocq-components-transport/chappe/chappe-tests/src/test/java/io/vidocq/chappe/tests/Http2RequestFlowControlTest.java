@@ -201,6 +201,9 @@ class Http2RequestFlowControlTest {
         start(Duration.ofSeconds(30));
         try (var h2 = H2TestConnection.open(server.port())) {
             sendUnreadBodies(h2, 3);
+            // Every DATA frame reaches the server before a handler ends: a stream that ends first gives back only
+            // what it had received, and the rest is credited later, in another WINDOW_UPDATE (BUG-20261223-08).
+            awaitPingAck(h2);
             release.countDown(); // the three handlers answer without having read: their streams end
             Frame credit = h2.await(TYPE_WINDOW_UPDATE, 0);
             assertTrue(credit.windowIncrement() >= 65_535, "credited " + credit.windowIncrement());
@@ -376,6 +379,15 @@ class Http2RequestFlowControlTest {
             h2.data(id, false, new byte[16_383]); // 65,535 in all
         }
         h2.flush();
+    }
+
+    /** Sends a PING and reads up to its ACK: the server handles frames in order, so it has handled all sent before. */
+    private static void awaitPingAck(H2TestConnection h2) throws IOException {
+        h2.frame(TYPE_PING, 0, 0, new byte[8]);
+        h2.flush();
+        for (Frame f = h2.read(); !isPingAck(f); f = h2.read()) {
+            assertNotEquals(TYPE_GOAWAY, f.type(), "the connection ended");
+        }
     }
 
     private static boolean isPingAck(Frame f) {

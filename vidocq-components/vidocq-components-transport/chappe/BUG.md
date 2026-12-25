@@ -8,7 +8,7 @@ cause hypothesis, and status.
 ## BUG-20261223-08 — `Http2RequestFlowControlTest.theBytesNobodyReadGoBackWhenTheStreamsEnd` fails now and then
 
 - **Date**: 2026-12-23
-- **Status**: OPEN (test only, no defect of the server shown)
+- **Status**: FIXED (fix/chappe-h2-credit-test-race): the test, not the server
 - **Module**: `chappe-tests`
 - **Symptom**: once in about 10 full runs of `chappe-tests`, while other builds loaded the machine:
   `credited 32768 ==> expected: <true> but was: <false>` at the `assertTrue` that follows `h2.await(TYPE_WINDOW_UPDATE, 0)`.
@@ -20,6 +20,17 @@ cause hypothesis, and status.
   one after the other, so the first update may carry only what was given back so far (32,768 here), the others
   following in later frames. The assertion would then have to add up the updates until 65,535 has come back.
 - **Not fixed here**: it came up during a Sonar clean-up that does not touch this test.
+- **Investigations**:
+  - 2026-12-25: failed in the `producer` job of #1409 (no Chappe server change). Cause checked, and it is not the one
+    guessed above. The test released the handlers right after its flush, before the server had handled every DATA
+    frame. A stream whose handler ends gives back the unread bytes it holds (`Http2Stream.releaseUnreadBytes`): when
+    stream 1 ended after two of its four frames, it gave back 32,768 bytes, at or above the update threshold of the
+    256 KiB window (32,767), so that was the first `WINDOW_UPDATE`; its last two frames, arriving for a stream that was
+    gone, were credited after it. Reproduced every time by a throwaway test that ends stream 1 after two frames:
+    `credited 32768`, the message of the CI runs. The server is right.
+  - Fix: the test sends a PING and reads up to its ACK before it releases the handlers (`awaitPingAck`). The server
+    handles frames in order, so every DATA frame is counted before a stream ends, and each end gives back its 65,535
+    bytes at once. Green 16 runs out of 16, the class 13/13, `spotless:check` clean.
 
 ---
 
