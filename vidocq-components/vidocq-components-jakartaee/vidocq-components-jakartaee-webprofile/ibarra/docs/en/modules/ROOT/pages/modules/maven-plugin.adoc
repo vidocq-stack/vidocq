@@ -35,8 +35,8 @@ to build tooling; application compilation and runtime execution use Java Modules
 | `io.vidocq.ibarra:ibarra-compiler` | Compile, project version | Page translation, strict byte decoding and modular packaging
 | `org.apache.maven:maven-plugin-api` | Provided, 3.9.16 | Standard Mojo lifecycle, logging and build failures
 | `org.apache.maven:maven-core` | Provided, 3.9.16 | Project model and resolved compile dependency paths
-| `org.apache.maven.plugin-tools:maven-plugin-annotations` | Provided, 3.15.2 | Goal/parameter metadata consumed during the plugin build
-| `org.apache.maven.plugins:maven-plugin-plugin` | Build plugin, 3.15.2 | Generates the standard Maven plugin descriptor
+| `org.apache.maven.plugin-tools:maven-plugin-annotations` | Provided, 3.15.2 | Goal/parameter metadata, which the test of the hand-written plugin descriptor compares with it
+| `org.apache.maven.plugins:maven-plugin-plugin` | Build plugin, 3.15.2 | Plugin metadata of the repository (goal prefix); the descriptor, `META-INF/maven/plugin.xml`, is written by hand, so that the API inventory of the build reads it from the sources
 |===
 
 These APIs reuse Maven's lifecycle, dependency resolution and descriptor machinery
