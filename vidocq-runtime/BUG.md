@@ -52,6 +52,13 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   connection, `HistoryTable.create` and `HistoryTable.lock`: on a `lockWaitFailed` failure (the same SQL states and
   error codes for every database: H2, PostgreSQL, MySQL/MariaDB, SQL Server), it rolls back, waits `retryEvery`,
   and tries again until `giveUpAfter`. `VdsmltConcurrencyTest` passed 30 runs out of 30 locally after the fix.
+- **Investigations**:
+  - 2026-12-25: failed again in the `producer` job of #1409 (plugin descriptors, no migration change), this time
+    with "another instance holds the migration lock": the retry worked, and the waiter gave up after the 60 s of
+    production. On that loaded runner the holder's scripts took 51 s (V2 31 s, V3 12.7 s, V4 7.4 s; 0.5 s locally),
+    so the test depended on the runner's speed. The test now gives the waiter its own wait, 10 minutes, under a
+    `@Timeout` of 600 s that alone catches a waiter that never gets the lock. Red with a 200 ms wait (the holder
+    slower than the wait, as on that runner), green 5 runs out of 5 with the new wait. The production 60 s stays.
 
 ---
 

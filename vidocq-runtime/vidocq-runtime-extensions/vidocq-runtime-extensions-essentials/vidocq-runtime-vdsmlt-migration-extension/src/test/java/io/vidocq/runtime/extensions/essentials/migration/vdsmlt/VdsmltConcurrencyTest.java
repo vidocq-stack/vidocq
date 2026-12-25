@@ -28,6 +28,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -45,8 +46,15 @@ class VdsmltConcurrencyTest {
     @TempDir
     Path dir;
 
+    /**
+     * How long the instance that waits asks for the lock again. Not the 60 s of production: on a loaded CI runner
+     * the scripts below took 51 s instead of half a second (BUG-20261224-81), and the waiter gave up. The test
+     * proves that it waits, not how fast the holder is; {@link Timeout} alone stops a waiter that never gets it.
+     */
+    private static final Duration WAIT_AS_LONG_AS_THE_TEST = Duration.ofMinutes(10);
+
     @Test
-    @Timeout(120)
+    @Timeout(600)
     void twoInstancesOnOneFileDatabaseApplyEveryScriptOnce() throws Exception {
         // a short lock timeout: the instance that waits meets it, and must retry rather than fail
         String url = "jdbc:h2:file:" + dir.resolve("db") + ";LOCK_TIMEOUT=50";
@@ -65,7 +73,8 @@ class VdsmltConcurrencyTest {
             for (int i = 0; i < 2; i++) {
                 started.add(instances.submit(() -> {
                     go.await();
-                    return new VdsmltSchemaMigrator().migrate(target, scripts.lister(), scripts.loader());
+                    return new VdsmltSchemaMigrator(Duration.ofMillis(500), WAIT_AS_LONG_AS_THE_TEST)
+                            .migrate(target, scripts.lister(), scripts.loader());
                 }));
             }
             go.countDown();
