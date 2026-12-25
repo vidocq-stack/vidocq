@@ -3,7 +3,7 @@
      parameters (PluginDescriptorTest). -->
 <plugin>
     <name>Vidocq :: Build identity plugin</name>
-    <description>Writes the build identity of a jar built with io.vidocq:vidocq-parent (Vidocq/vidocq#713) and computes the scope of its API compatibility gate (Vidocq/vidocq#288)</description>
+    <description>Writes the build identity of a jar built with io.vidocq:vidocq-parent (Vidocq/vidocq#713) and computes the scope of its API compatibility gate and the inventory of the configuration keys and plugin parameters of a release (Vidocq/vidocq#288)</description>
     <groupId>io.vidocq</groupId>
     <artifactId>vidocq-build-info-maven-plugin</artifactId>
     <version>@project.version@</version>
@@ -71,6 +71,44 @@
                 <outOfScope implementation="java.lang.String" default-value="">${japicmp.out-of-scope}</outOfScope>
                 <baseline implementation="java.lang.String" default-value="">${japicmp.baseline}</baseline>
             </configuration>
+        </mojo>
+        <mojo>
+            <goal>api-inventory</goal>
+            <description>Write api-inventory.txt, the inventory of the configuration keys and the Maven plugin goals and parameters that the 1.x compatibility promise freezes (Vidocq/vidocq#288), and attach it to the project, classifier api-inventory, type txt. Bound on the build root of the monorepo: it reads, in the sources of every project of the reactor, the config-user-keys.properties of the modules the release BOM manages and the plugin.xml of the published plugins, and hands them to the tool vidocq-api-inventory of io.vidocq.runtime:vidocq-runtime-tooling, a dependency the build root gives this plugin.</description>
+            <requiresDependencyResolution>none</requiresDependencyResolution>
+            <requiresDirectInvocation>false</requiresDirectInvocation>
+            <requiresProject>true</requiresProject>
+            <requiresOnline>false</requiresOnline>
+            <aggregator>false</aggregator>
+            <phase>package</phase>
+            <implementation>io.vidocq.buildinfo.ApiInventoryMojo</implementation>
+            <language>java</language>
+            <instantiationStrategy>per-lookup</instantiationStrategy>
+            <threadSafe>true</threadSafe>
+            <parameters>
+                <parameter><name>project</name><type>org.apache.maven.project.MavenProject</type><required>true</required><editable>false</editable><description>The Maven project</description></parameter>
+                <parameter><name>session</name><type>org.apache.maven.execution.MavenSession</type><required>true</required><editable>false</editable><description>The Maven session, for every project of the reactor</description></parameter>
+                <parameter><name>outputFile</name><type>java.io.File</type><required>true</required><editable>true</editable><description>The file written</description></parameter>
+                <parameter><name>attach</name><type>boolean</type><required>false</required><editable>true</editable><description>Attach the file to the project, classifier api-inventory, type txt</description></parameter>
+                <parameter><name>skip</name><type>boolean</type><required>false</required><editable>true</editable><description>Write nothing</description></parameter>
+                <parameter><name>bom</name><type>java.lang.String</type><required>true</required><editable>true</editable><description>The BOM whose managed modules are the published jars, as groupId:artifactId</description></parameter>
+                <parameter><name>unreadPlugins</name><type>java.lang.String</type><required>false</required><editable>true</editable><description>The published plugins, as groupId:artifactId separated by commas, whose descriptor is generated at their own build, after the build root: named in the log and left out. Any other published plugin without a descriptor in its sources stops the goal.</description></parameter>
+            </parameters>
+            <configuration>
+                <project implementation="org.apache.maven.project.MavenProject" default-value="${project}"/>
+                <session implementation="org.apache.maven.execution.MavenSession" default-value="${session}"/>
+                <outputFile implementation="java.io.File" default-value="${project.build.directory}/api-inventory.txt"/>
+                <attach implementation="boolean" default-value="true">${vidocq.api-inventory.attach}</attach>
+                <skip implementation="boolean" default-value="false">${vidocq.api-inventory.skip}</skip>
+                <bom implementation="java.lang.String" default-value="io.vidocq.runtime:vidocq-runtime-bom"/>
+                <unreadPlugins implementation="java.lang.String" default-value=""/>
+            </configuration>
+            <requirements>
+                <requirement>
+                    <role>org.apache.maven.project.MavenProjectHelper</role>
+                    <field-name>projectHelper</field-name>
+                </requirement>
+            </requirements>
         </mojo>
     </mojos>
 </plugin>

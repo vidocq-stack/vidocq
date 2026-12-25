@@ -3,7 +3,8 @@
 Part of the 1.x compatibility promise (Vidocq/vidocq#288): "public APIs, configuration keys, extension SPI and Maven
 plugin goals stay compatible within 1.x". The Java part of it, the packages a module exports, is checked by japicmp
 (`vidocq-parent/API-COMPATIBILITY.md`). What japicmp cannot see is the two surfaces below. This note is the design of
-their check, to be built in a later pull request; nothing of it is implemented yet.
+their check, built in three steps: the inventory (implemented, see [What is implemented](#what-is-implemented)), the
+comparison in `pr.yml`, and its section in the pull-request comment of `Vidocq/ci` (both to come).
 
 ## What is compared
 
@@ -34,6 +35,48 @@ the release bill of materials (`vidocq-runtime-bom`, the same list `patch-plan.p
 descriptors, and writes the file. It runs in the build root, next to the aggregate SBOM, and the release attaches the
 file to `io.vidocq:vidocq-build` (classifier `api-inventory`, type `txt`), so that Central holds one inventory per
 release.
+
+## What is implemented
+
+The inventory, as above, with these precisions (Vidocq/vidocq#288, step 1):
+
+- **The writer** is `ApiInventory` in `vidocq-runtime-tooling`, which reads the key descriptions through `KeyFiles` and
+  `KeyCatalog`, and the descriptors with the JDK's XML parser (no DTD, no external entity). It is the
+  `java.util.spi.ToolProvider` named `vidocq-api-inventory`: `--output <file> [--keys <jar or directory>]...
+  [--plugin <jar, directory or plugin.xml>]...`. A description with a problem, or a descriptor that cannot be read,
+  fails it and no file is written: an inventory with a gap would freeze less than it says.
+- **The lines.** A key gives, in this order, `type`, `values`, `default`, `required`, `when`, `ref`, `deprecated`, as
+  its description writes them (no `doc`, no `source`). A goal has a line of its own
+  (`goal|<groupId>:<artifactId>:<goal>`), so that a goal without a parameter is in the inventory too. A parameter is
+  listed when a build can set it (its descriptor does not say `editable=false`): `param`, `type`, `required`, then
+  `property` when its configuration is one `${name}`, `expression` as written otherwise, and `default` (its
+  `default-value`). A `\`, a `|` and a line break in a value are written `\\`, `\|` and `\n`. The file is UTF-8, one
+  line feed after each line.
+- **How it runs.** The `api-inventory` goal of `vidocq-build-info-maven-plugin`, on the build root. The plugin cannot
+  depend on `vidocq-runtime-tooling`, which is built with it, so the root's `pluginManagement` gives it the tooling as
+  a plugin dependency, and the goal finds the tool by name. That dependency makes the reactor build the root after the
+  plugin, the tooling, `vidocq-runtime-config-keys` and their parents, still before the bricks. So the goal reads the
+  **sources** of the reactor, not its jars: a release stages what the root carries when the root is built. The files
+  read are written by hand and copied into the jars as they are, but for `@project.version@`, which the inventory does
+  not hold. It reads every project of the reactor, those `-pl` leaves out too (`MavenSession.getAllProjects()`):
+  - the `META-INF/vidocq/config-user-keys.properties` of each module `vidocq-runtime-bom` manages, in a resource
+    directory without a target path (13 modules today);
+  - the `META-INF/maven/plugin.xml` of each module of packaging `maven-plugin` that is deployed (`maven.deploy.skip` is
+    not `true`). Four plugins have it written by hand: `vidocq-runtime-maven-plugin`, `vidocq-build-info-maven-plugin`,
+    `vauban-maven-plugin`, `mansart-data-maven-plugin`. Five more are published with a descriptor that
+    `maven-plugin-plugin` generates at their own build, after the root: `cassini-maven-plugin`,
+    `champollion-codegen-maven-plugin`, `champollion-protobuf-maven-plugin`, `chappe-static-index-maven-plugin`,
+    `ibarra-maven-plugin`. The root names them in `unreadPlugins`: the goal logs a warning for each and leaves them
+    out. A published plugin in neither case stops the goal. Whether they get a hand-written descriptor (and a
+    `PluginDescriptor*Test`), or the inventory reads them another way, is open.
+- **Where the file lands.** `target/api-inventory.txt` of the build root, next to the aggregate SBOM, attached to
+  `io.vidocq:vidocq-build`, classifier `api-inventory`, type `txt`: the `release` profile of the root runs the goal at
+  `package`, after `makeAggregateBom`, so that `maven-gpg-plugin` signs it and `central-publishing-maven-plugin`
+  publishes it with the SBOM, with no change to `release.yml`. In a patch release (`patch-versions.py`), the root's
+  `${project.version}` of the plugin and of the tooling become the line's version, which Central has.
+- **Outside a release**, the `api-inventory` profile runs the goal alone:
+  `./mvnw -P api-inventory,'!incubator' -pl . -am package -DskipTests` builds what the root needs (the plugin, the
+  tooling and what they are built with, sixteen modules) and writes the file. Two runs on one commit write the same bytes.
 
 ## The comparison
 

@@ -19,6 +19,7 @@
  */
 package io.vidocq.buildinfo;
 
+import org.apache.maven.project.MavenProjectHelper;
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -49,6 +50,11 @@ class PluginDescriptorTest {
         assertDescribes("api-scope", ApiScopeMojo.class);
     }
 
+    @Test
+    void theDescriptorNamesTheParametersAndTheComponentOfTheApiInventoryMojo() throws Exception {
+        assertDescribes("api-inventory", ApiInventoryMojo.class);
+    }
+
     private static void assertDescribes(String goal, Class<?> mojo) throws Exception {
         Document descriptor;
         try (InputStream in = PluginDescriptorTest.class.getResourceAsStream("/META-INF/maven/plugin.xml")) {
@@ -70,14 +76,27 @@ class PluginDescriptorTest {
         for (int i = 0; i < elements.getLength(); i++) {
             parameters.add(((Element) elements.item(i)).getElementsByTagName("name").item(0).getTextContent());
         }
+        // A component Maven injects is a requirement of the descriptor, named by its field, not a parameter.
+        Set<String> required = new TreeSet<>();
+        NodeList requirements = described.getElementsByTagName("requirement");
+        for (int i = 0; i < requirements.getLength(); i++) {
+            required.add(((Element) requirements.item(i)).getElementsByTagName("field-name").item(0).getTextContent());
+        }
         Set<String> declared = new TreeSet<>();
+        Set<String> components = new TreeSet<>();
         for (Field field : mojo.getDeclaredFields()) {
             boolean collaborator = field.getType() == GitStatus.class || field.getType() == GitCommitTime.class;
-            if (!Modifier.isStatic(field.getModifiers()) && !collaborator) {
+            if (Modifier.isStatic(field.getModifiers()) || collaborator) {
+                continue;
+            }
+            if (field.getType() == MavenProjectHelper.class) {
+                components.add(field.getName());
+            } else {
                 declared.add(field.getName());
             }
         }
 
         assertEquals(declared, parameters);
+        assertEquals(components, required);
     }
 }

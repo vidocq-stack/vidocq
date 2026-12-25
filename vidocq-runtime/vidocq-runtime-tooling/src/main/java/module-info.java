@@ -28,4 +28,8 @@ module io.vidocq.runtime.tooling {
     requires transitive io.vidocq.runtime.config.keys;
 
     exports io.vidocq.runtime.tooling;
+
+    // The writer of api-inventory.txt (Vidocq/vidocq#288), which vidocq-build-info-maven-plugin finds by name on its
+    // class path, through META-INF/services: the same provider, declared twice.
+    provides java.util.spi.ToolProvider with io.vidocq.runtime.tooling.ApiInventoryTool;
 }

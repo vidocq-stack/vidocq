@@ -3,7 +3,24 @@
 The 1.x promise (Vidocq/vidocq#288): the public APIs, the extension SPI, the configuration keys and the Maven plugin
 goals stay compatible within 1.x. This page is the gate on the Java part of it: what it compares, how to make it fail
 the build at 1.0.0-RC1, and how to let a change through. The configuration keys and the plugin parameters are another
-design, `vidocq-runtime/docs/api-inventory-design.md`.
+design, `vidocq-runtime/docs/api-inventory-design.md`: their inventory, `api-inventory.txt`, is written by the
+`api-inventory` goal of `vidocq-build-info-maven-plugin` on the build root (below); their comparison is to come.
+
+## The api-inventory goal
+
+Bound on the build root only, by its `release` profile (the file is attached to `io.vidocq:vidocq-build`,
+classifier `api-inventory`, type `txt`, signed and published with the aggregate SBOM) and by its `api-inventory`
+profile (`./mvnw -P api-inventory,'!incubator' -pl . -am package -DskipTests`). It writes
+`target/api-inventory.txt` with the tool `vidocq-api-inventory` of `vidocq-runtime-tooling`, which the root gives the
+plugin as a dependency. No third-party dependency: the plugin stays plain JDK code.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `outputFile` | `${project.build.directory}/api-inventory.txt` | The file written |
+| `attach` (`vidocq.api-inventory.attach`) | `true` | Attach the file to the project |
+| `skip` (`vidocq.api-inventory.skip`) | `false` | Write nothing |
+| `bom` | `io.vidocq.runtime:vidocq-runtime-bom` | The BOM whose managed modules are the published jars |
+| `unreadPlugins` | empty | The published plugins whose descriptor is generated at their own build, left out with a warning |
 
 ## What it does
 

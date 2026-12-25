@@ -18,7 +18,7 @@
     <version>0.6.0-SNAPSHOT</version>
     <packaging>pom</packaging>
     <name>Vidocq</name>
-    <description>The build root of the Vidocq monorepo. Published with each release only to carry the aggregate CycloneDX SBOM of every module the release ships.</description>
+    <description>The build root of the Vidocq monorepo. Published with each release only to carry the aggregate CycloneDX SBOM of every module the release ships and the inventory of its configuration keys and plugin parameters (api-inventory.txt).</description>
     <url>https://codefloe.com/Vidocq/vidocq</url>
 
     <scm>
@@ -132,7 +132,69 @@
         <module>vidocq-runtime</module>
     </modules>
 
+    <build>
+        <pluginManagement>
+            <plugins>
+                <!--
+                  The inventory of the configuration keys and the plugin parameters that the 1.x promise freezes
+                  (Vidocq/vidocq#288, vidocq-runtime/docs/api-inventory-design.md): the api-inventory goal writes
+                  target/api-inventory.txt and attaches it to this POM, classifier api-inventory, type txt. The writer is
+                  a tool of vidocq-runtime-tooling, given to the plugin here: the plugin cannot depend on it, as every
+                  module of the runtime is built with the plugin. That dependency makes the reactor build this POM after
+                  the tooling, its parents and the plugin, still before the bricks: the goal reads the description files
+                  and the plugin descriptors in the sources of every project of the reactor. Run by the release profile
+                  below, and on its own by the api-inventory profile:
+                    ./mvnw -P api-inventory,'!incubator' -pl . -am package -DskipTests
+                -->
+                <plugin>
+                    <groupId>io.vidocq</groupId>
+                    <artifactId>vidocq-build-info-maven-plugin</artifactId>
+                    <version>${project.version}</version>
+                    <configuration>
+                        <!-- Published plugins whose descriptor maven-plugin-plugin generates at their own build, after
+                             this POM: not in the inventory until their descriptor is written by hand, as for the four
+                             others (Vidocq/vidocq#288). A published plugin that is in neither case stops the goal. -->
+                        <unreadPlugins>
+                            io.vidocq.cassini:cassini-maven-plugin,
+                            io.vidocq.champollion:champollion-codegen-maven-plugin,
+                            io.vidocq.champollion:champollion-protobuf-maven-plugin,
+                            io.vidocq.chappe:chappe-static-index-maven-plugin,
+                            io.vidocq.ibarra:ibarra-maven-plugin
+                        </unreadPlugins>
+                    </configuration>
+                    <dependencies>
+                        <dependency>
+                            <groupId>io.vidocq.runtime</groupId>
+                            <artifactId>vidocq-runtime-tooling</artifactId>
+                            <version>${project.version}</version>
+                        </dependency>
+                    </dependencies>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+    </build>
+
     <profiles>
+        <profile>
+            <!-- The inventory alone (see pluginManagement above), outside a release: written, attached, not signed. -->
+            <id>api-inventory</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>io.vidocq</groupId>
+                        <artifactId>vidocq-build-info-maven-plugin</artifactId>
+                        <inherited>false</inherited>
+                        <executions>
+                            <execution>
+                                <id>api-inventory</id>
+                                <phase>package</phase>
+                                <goals><goal>api-inventory</goal></goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
         <profile>
             <!-- On by default (development and CI); the release turns it off with -P '!incubator'. -->
             <id>incubator</id>
@@ -182,6 +244,19 @@
                                 <id>attach-release-sbom</id>
                                 <phase>package</phase>
                                 <goals><goal>makeAggregateBom</goal></goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <!-- api-inventory.txt, next to the SBOM, attached and signed the same way (pluginManagement above). -->
+                    <plugin>
+                        <groupId>io.vidocq</groupId>
+                        <artifactId>vidocq-build-info-maven-plugin</artifactId>
+                        <inherited>false</inherited>
+                        <executions>
+                            <execution>
+                                <id>attach-api-inventory</id>
+                                <phase>package</phase>
+                                <goals><goal>api-inventory</goal></goals>
                             </execution>
                         </executions>
                     </plugin>
