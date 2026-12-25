@@ -595,6 +595,62 @@ class ServletNonBlockingIoEndToEndTest {
         return out;
     }
 
+    /**
+     * BUG-20261010-03: without a write timeout in chappe, the context parameter still bounds the wait for
+     * a client that stopped reading once the async cycle ended.
+     */
+    @Test
+    void theDrainTimeoutGivesUpOnAClientThatStoppedReading() throws Exception {
+        var context = TestSecurity.permitAll(new VidocqServletContext("/"));
+        context.setInitParameter("io.vidocq.foy.async.drain-timeout", "300");
+        var servlet = new HttpServlet() {
+            @Override
+            protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
+                AsyncContext ac = req.startAsync();
+                ServletOutputStream out = resp.getOutputStream();
+                out.setWriteListener(new WriteListener() {
+                    @Override public void onWritePossible() throws IOException {
+                        out.write(new byte[16 << 20]); // kept: nobody reads it
+                        ac.complete();
+                    }
+                    @Override public void onError(Throwable t) { ac.complete(); }
+                });
+            }
+        };
+        var mappings = List.of(new ServletDispatcher.Mapping(UrlPatternMatcher.of("/nio"), servlet, "S"));
+        var bridge = new ChappeServletBridge(new ServletDispatcher(mappings),
+                new FilterRegistry(List.of()), context, null, "/");
+        server = Server.builder().host("127.0.0.1").port(0).writeTimeout(java.time.Duration.ZERO)
+                .handler(bridge).build();
+        server.start();
+        port = server.port();
+
+        var gaveUp = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var _ = LogCapture.holding(ChappeServletBridge.class.getName(),
+                     "the client took no byte of the response for PT0.3S", gaveUp, release);
+             var socket = new Socket()) {
+            socket.setReceiveBufferSize(4096);
+            socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), port));
+            socket.getOutputStream().write("GET /nio HTTP/1.1\r\nHost: localhost\r\n\r\n"
+                    .getBytes(StandardCharsets.US_ASCII));
+            socket.getOutputStream().flush();
+            boolean reached = gaveUp.await(10, TimeUnit.SECONDS);
+            release.countDown();
+            assertTrue(reached, "the drain was never given up");
+        }
+    }
+
+    @Test
+    void aDrainTimeoutThatIsNotANumberStopsTheDeployment() {
+        var context = TestSecurity.permitAll(new VidocqServletContext("/"));
+        context.setInitParameter("io.vidocq.foy.async.drain-timeout", "soon");
+        var dispatcher = new ServletDispatcher(List.of());
+        var filters = new FilterRegistry(List.of());
+        assertThrows(IllegalArgumentException.class,
+                () -> new ChappeServletBridge(dispatcher, filters, context, null, "/"));
+    }
+
     private void start(HttpServlet servlet) {
         var mappings = List.of(new ServletDispatcher.Mapping(UrlPatternMatcher.of("/nio"), servlet, "S"));
         var bridge = new ChappeServletBridge(new ServletDispatcher(mappings),

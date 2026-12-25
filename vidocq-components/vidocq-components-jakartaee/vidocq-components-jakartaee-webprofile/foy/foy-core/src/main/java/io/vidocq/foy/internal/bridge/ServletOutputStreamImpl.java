@@ -25,6 +25,7 @@ import jakarta.servlet.WriteListener;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.Objects;
 import java.util.Set;
@@ -156,6 +157,9 @@ public final class ServletOutputStreamImpl extends ServletOutputStream {
 
     /** The owner of non-blocking mode; without one {@link #setWriteListener} throws. */
     void setHost(NonBlockingHost host) { this.host = host; }
+
+    /** How long kept bytes wait for a client that reads nothing, once the stream is blocking again. */
+    private volatile Duration drainTimeout = ChappeServletBridge.DEFAULT_ASYNC_DRAIN_TIMEOUT;
 
     /** The lock serialising every buffer and pipe operation (shared with the response writer). */
     ReentrantLock lock() { return lock; }
@@ -289,6 +293,11 @@ public final class ServletOutputStreamImpl extends ServletOutputStream {
         } finally {
             lock.unlock();
         }
+    }
+
+    /** See {@link ChappeServletBridge#ASYNC_DRAIN_TIMEOUT_PARAMETER}; zero: no bound. */
+    void drainTimeout(Duration timeout) {
+        this.drainTimeout = timeout;
     }
 
     /**
@@ -525,14 +534,14 @@ public final class ServletOutputStreamImpl extends ServletOutputStream {
             }
         } else {
             flushPendingBlocking();
-            pipeWrite(b, off, len);
+            pipeWrite(b, off, len, Duration.ZERO);
         }
     }
 
     /** Writes into the pipe, blocking; a failure (client gone, body aborted) is reported. */
-    private void pipeWrite(byte[] b, int off, int len) throws IOException {
+    private void pipeWrite(byte[] b, int off, int len, Duration stall) throws IOException {
         try {
-            pipe.write(b, off, len);
+            pipe.write(b, off, len, stall);
         } catch (IOException e) {
             writeFailure(e);
             throw e;
@@ -579,7 +588,7 @@ public final class ServletOutputStreamImpl extends ServletOutputStream {
         int from = pendStart;
         int len = pendEnd - pendStart;
         pendStart = pendEnd = 0;
-        pipeWrite(pend, from, len);
+        pipeWrite(pend, from, len, drainTimeout);
     }
 
     /**

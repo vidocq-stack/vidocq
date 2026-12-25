@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -37,6 +38,24 @@ class ResponsePipeTest {
 
     private static byte[] bytes(String s) {
         return s.getBytes(StandardCharsets.US_ASCII);
+    }
+
+    @Test
+    void aWriteNobodyReadsFailsAtTheStallTimeout() {
+        var pipe = new ResponsePipe(4);
+        var failure = assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertThrows(
+                IOException.class, () -> pipe.write(bytes("abcdefgh"), 0, 8, Duration.ofMillis(200))));
+        assertEquals("the client took no byte of the response for PT0.2S", failure.getMessage());
+    }
+
+    @Test
+    void aReaderThatMakesProgressIsNotCutByTheStallTimeout() throws Exception {
+        var pipe = new ResponsePipe(4);
+        var read = CompletableFuture.supplyAsync(() -> {
+            try { return pipe.reader().readNBytes(16); } catch (IOException e) { throw new java.io.UncheckedIOException(e); }
+        }, r -> Thread.ofVirtual().start(r));
+        pipe.write(bytes("abcdefghijklmnop"), 0, 16, Duration.ofSeconds(5));
+        assertEquals("abcdefghijklmnop", new String(read.get(5, TimeUnit.SECONDS), StandardCharsets.US_ASCII));
     }
 
     @Test

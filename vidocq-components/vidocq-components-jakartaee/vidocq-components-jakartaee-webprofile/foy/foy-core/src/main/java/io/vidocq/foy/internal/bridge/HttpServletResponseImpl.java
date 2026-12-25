@@ -37,6 +37,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -668,6 +669,11 @@ public final class HttpServletResponseImpl implements HttpServletResponse {
 
     /** The declared Content-Length, or -1. */
     long declaredContentLength() { return contentLength; }
+
+    /** Passes the bound on the drain of a non-blocking body to the output stream. */
+    void drainTimeout(Duration timeout) {
+        outputStream.drainTimeout(timeout);
+    }
 
     /** Connects the live body to a new pipe (called by the commit target) and returns it. */
     ResponsePipe startStreaming() {

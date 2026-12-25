@@ -75,6 +75,7 @@ import jakarta.servlet.http.HttpUpgradeHandler;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -116,6 +117,13 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
      * cookies and credentials included.
      */
     public static final String ALLOW_TRACE_PARAMETER = "io.vidocq.foy.allowTrace";
+    /**
+     * The context parameter that bounds, in milliseconds, how long the end of an asynchronous cycle waits for a
+     * client that takes no byte of the body still kept by a non-blocking stream; then the connection is dropped.
+     * Every byte taken starts the wait again. {@code 0}: no bound. Unset: 30 seconds.
+     */
+    public static final String ASYNC_DRAIN_TIMEOUT_PARAMETER = "io.vidocq.foy.async.drain-timeout";
+    static final Duration DEFAULT_ASYNC_DRAIN_TIMEOUT = Duration.ofSeconds(30);
     /** The {@code Retry-After} of a request refused during an undeploy. */
     private static final String RETRY_AFTER_UNDEPLOY = Long.toString(VidocqServletContext.UNDEPLOY_RETRY_AFTER_SECONDS);
     /** Request attribute set once the failure of a request was answered (error page or direct status). */
@@ -128,6 +136,8 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
     private final String contextPath;
     /** Whether a {@code TRACE} request reaches the application ({@value #ALLOW_TRACE_PARAMETER}). */
     private final boolean allowTrace;
+    /** See {@value #ASYNC_DRAIN_TIMEOUT_PARAMETER}. */
+    private final Duration asyncDrainTimeout;
     /** The {@code Allow} header of the container's own answers: {@link #SERVER_ALLOW}, with {@code TRACE} if allowed. */
     private final String serverAllow;
     /** Holds back the WARNING lines of a servlet that keeps throwing {@code UnavailableException}. */
@@ -145,6 +155,7 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         // The root context path is "" (section 3.5); "/" is accepted as its alias.
         this.contextPath = contextPath == null || "/".equals(contextPath) ? "" : contextPath;
         this.allowTrace = traceAllowed(servletContext.getInitParameter(ALLOW_TRACE_PARAMETER));
+        this.asyncDrainTimeout = asyncDrainTimeout(servletContext.getInitParameter(ASYNC_DRAIN_TIMEOUT_PARAMETER));
         this.serverAllow = allowTrace ? SERVER_ALLOW + ", TRACE" : SERVER_ALLOW;
         servletContext.setDispatchInfrastructure(new DispatchResolver(dispatcher), this);
     }
@@ -164,6 +175,21 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
             default -> throw new IllegalArgumentException("the context parameter " + ALLOW_TRACE_PARAMETER
                     + " must be true or false, got '" + value.strip() + "'");
         };
+    }
+
+    private static Duration asyncDrainTimeout(String value) {
+        if (value == null || value.isBlank()) return DEFAULT_ASYNC_DRAIN_TIMEOUT;
+        long millis;
+        try {
+            millis = Long.parseLong(value.strip());
+        } catch (NumberFormatException _) {
+            millis = -1;
+        }
+        if (millis < 0) {
+            throw new IllegalArgumentException("the context parameter " + ASYNC_DRAIN_TIMEOUT_PARAMETER
+                    + " must be a number of milliseconds, 0 or more, got '" + value.strip() + "'");
+        }
+        return Duration.ofMillis(millis);
     }
 
     /** Construction without sessions. */
@@ -244,6 +270,7 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         var head = new ResponseHead();
         var requests = new ArrayList<HttpServletRequestImpl>(1);
         var res = new HttpServletResponseImpl();
+        res.drainTimeout(asyncDrainTimeout);
         // A refused TRACE is never advertised: HttpServlet.doOptions lists it whatever the container does.
         if (!allowTrace) res.dropTraceFromAllow();
         var pipelineEnded = new CompletableFuture<Void>();
@@ -383,7 +410,8 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         try {
             res.finishBody();
         } catch (IOException e) {
-            // The client is gone while the rest of the body was pushed: nothing left to deliver.
+            // The client is gone, or stopped reading, while the rest of the body was pushed.
+            LOG.log(System.Logger.Level.DEBUG, e.getMessage(), e);
             res.abortBody(e);
         }
     }

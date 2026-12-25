@@ -22,6 +22,7 @@ package io.vidocq.foy.internal.bridge;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
+import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
@@ -65,13 +66,20 @@ final class ResponsePipe {
 
     /** Blocks while full; IOException("client disconnected") once the reader side is closed. */
     void write(byte[] b, int off, int len) throws IOException {
+        write(b, off, len, Duration.ZERO);
+    }
+
+    /**
+     * {@link #write(byte[], int, int)}, failing once the pipe stayed full for {@code stall}, that is once the
+     * reader took nothing for that long; every byte it takes starts the wait again. A zero or negative
+     * {@code stall} waits without bound.
+     */
+    void write(byte[] b, int off, int len, Duration stall) throws IOException {
         Objects.checkFromIndexSize(off, len, b.length);
         while (len > 0) {
             lock.lock();
             try {
-                while (count == ring.length && !broken && aborted == null && !finished) {
-                    writable.awaitUninterruptibly();
-                }
+                awaitRoom(stall);
                 if (broken) throw new IOException("client disconnected");
                 if (aborted != null) throw new IOException("response aborted", aborted);
                 if (finished) throw new IOException("response body already ended");
@@ -84,6 +92,28 @@ final class ResponsePipe {
                 readable.signalAll();
             } finally {
                 lock.unlock();
+            }
+        }
+    }
+
+
+    /** Waits, lock held, while the pipe is full and live; see {@link #write(byte[], int, int, Duration)}. */
+    private void awaitRoom(Duration stall) throws InterruptedIOException {
+        boolean bounded = stall.isPositive();
+        long left = bounded ? stall.toNanos() : 0;
+        while (count == ring.length && !broken && aborted == null && !finished) {
+            if (!bounded) {
+                writable.awaitUninterruptibly();
+                continue;
+            }
+            if (left <= 0) {
+                throw new InterruptedIOException("the client took no byte of the response for " + stall);
+            }
+            try {
+                left = writable.awaitNanos(left);
+            } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
+                throw new InterruptedIOException("interrupted while waiting for the client to read");
             }
         }
     }

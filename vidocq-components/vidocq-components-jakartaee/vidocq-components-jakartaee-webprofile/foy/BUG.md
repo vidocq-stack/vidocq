@@ -3639,7 +3639,7 @@ Statuses: `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 ## BUG-20261010-03 — kept non-blocking bytes are sent blocking at the end of a cycle, with no Foy-side bound
 
 - **Date**: 2026-10-10
-- **Status**: OPEN (documented limit, Phase 5 exit)
+- **Status**: FIXED (2026-12-26)
 - **Module**: `foy-core` (`ServletOutputStreamImpl.endNonBlocking`, `ChappeServletBridge.finishBody`)
 - **Symptom**: in non-blocking mode (`WriteListener`), a write the pipe cannot take is kept by
   the stream (at most one buffer plus one write). When the async cycle ends (complete, dispatch,
@@ -3657,6 +3657,11 @@ Statuses: `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   - 2026-10-10 (Task 5.8 review, deferred minor; recorded at the Phase 5 exit, Task 5.10) : fix
     direction — bound the end-of-cycle drain with a container deadline (abort the body, so chappe
     drops the connection) or rely on a mandatory non-zero chappe write timeout.
+- **Fix** (2026-12-26): the end-of-cycle drain has a bound of its own,
+  `io.vidocq.foy.async.drain-timeout` (30 s by default, `0` for none). `ResponsePipe.write` fails
+  once the client took no byte for that long, and the body is aborted. Every byte taken starts the
+  wait again. Regression tests: `ResponsePipeTest`, `ServletOutputStreamImplTest`,
+  `ServletNonBlockingIoEndToEndTest#theDrainTimeoutGivesUpOnAClientThatStoppedReading`.
 
 ---
 

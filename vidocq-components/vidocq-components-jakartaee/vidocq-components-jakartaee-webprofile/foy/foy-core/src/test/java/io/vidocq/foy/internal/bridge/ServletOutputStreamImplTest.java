@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -72,6 +73,22 @@ class ServletOutputStreamImplTest {
         out.setLimit(limit);
         out.streamTo(pipe);
         return out;
+    }
+
+    /** BUG-20261010-03: bytes kept at the end of the async cycle wait for a client that reads, not for ever. */
+    @Test
+    void keptBytesOfAClientThatStoppedReadingAreGivenUp() throws Exception {
+        var out = streaming(new Host(true), new ResponsePipe(16), 8);
+        out.drainTimeout(Duration.ofMillis(200));
+        var listener = new Listener();
+        out.setWriteListener(listener);
+        listener.awaitWritePossible();
+        assertTrue(out.isReady());
+        out.write(bytes(64, 'x'));
+        out.endNonBlocking(); // the async cycle ended, and nobody reads the pipe
+        var failure = assertTimeoutPreemptively(Duration.ofSeconds(10),
+                () -> assertThrows(IOException.class, out::finish));
+        assertEquals("the client took no byte of the response for PT0.2S", failure.getMessage());
     }
 
     @Test

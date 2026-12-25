@@ -62,6 +62,11 @@ The `vidocq.servlet.*`, `vidocq.websocket.*` and `vidocq.http.mount.*` keys are 
 | Yes
 | Yes, with `initParameter(...)` of the builder or a `<context-param>`
 
+| The context parameter `io.vidocq.foy.async.drain-timeout` (xref:usage.adoc#async-drain-timeout[non-blocking I/O]) [.tag-new]#NEW#
+| Yes, a `<context-param>` in `web.xml`
+| Yes
+| Yes, with `initParameter(...)` of the builder or a `<context-param>`
+
 | `web.xml` and the annotations (<<servlet-settings>>)
 | Yes, in `src/main/resources/WEB-INF/web.xml`
 | Yes
