@@ -21,6 +21,7 @@ package io.vidocq.foy.internal.boot;
 
 import io.vidocq.chappe.api.Server;
 import io.vidocq.foy.internal.boot.WebAppModel.ServletDecl;
+import io.vidocq.foy.internal.webxml.WebAppDescriptor;
 import io.vidocq.foy.internal.webxml.WebXmlParser;
 import io.vidocq.foy.internal.container.VidocqServletContext;
 import jakarta.servlet.MultipartConfigElement;
@@ -86,6 +87,9 @@ class WebAppModelElementsEndToEndTest {
               <deny-uncovered-http-methods/>
               <welcome-file-list><welcome-file>index.html</welcome-file></welcome-file-list>
               <mime-mapping><extension>foo</extension><mime-type>application/x-foo</mime-type></mime-mapping>
+              <env-entry><env-entry-name>StringValue</env-entry-name>
+                <env-entry-type>java.lang.String</env-entry-type>
+                <env-entry-value>something</env-entry-value></env-entry>
               <security-role><role-name>admin</role-name></security-role>
               <servlet><servlet-name>probe</servlet-name><servlet-class>%s</servlet-class></servlet>
               <servlet><servlet-name>mp</servlet-name><servlet-class>%s</servlet-class>
@@ -155,6 +159,16 @@ class WebAppModelElementsEndToEndTest {
         assertEquals(10, e.getFileSizeThreshold());
         ServletDecl off = m.servlets().stream().filter(s -> s.name().equals("off")).findFirst().orElseThrow();
         assertFalse(off.enabled());
+        assertEquals(List.of(new WebAppDescriptor.EnvEntryDef("StringValue", "java.lang.String", "something")),
+                m.envEntries());
+    }
+
+    @Test
+    void envEntriesReachTheDeployedContext() throws Exception {
+        deploy(model());
+        var ctx = (VidocqServletContext) deployment.servletContext();
+        assertEquals(List.of(new WebAppDescriptor.EnvEntryDef("StringValue", "java.lang.String", "something")),
+                ctx.envEntries());
     }
 
     @Test

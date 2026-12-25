@@ -23,6 +23,7 @@ import io.vidocq.foy.internal.error.ErrorPageRegistry;
 import io.vidocq.foy.internal.webxml.SecurityDefs.LoginConfigDef;
 import io.vidocq.foy.internal.webxml.SecurityDefs.SecurityConstraintDef;
 import io.vidocq.foy.internal.webxml.WebAppDescriptor.CookieConfigDef;
+import io.vidocq.foy.internal.webxml.WebAppDescriptor.EnvEntryDef;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.Filter;
 import jakarta.servlet.MultipartConfigElement;
@@ -74,6 +75,8 @@ import java.util.function.Supplier;
  * @param securityRoles          declared roles: {@code <security-role>} and {@code @DeclareRoles} (Phase 6)
  * @param securityRoleRefs       servlet name to its {@code security-role-ref}s (role-name to role-link)
  * @param runAsRoles             servlet name to its run-as role ({@code <run-as>}, else {@code @RunAs})
+ * @param jspConfigDescriptor    JSP configuration, {@code null} when absent
+ * @param envEntries             environment entries ({@code <env-entry>}), in declaration order
  */
 public record WebAppModel(String contextPath,
                           String displayName,
@@ -101,7 +104,8 @@ public record WebAppModel(String contextPath,
                           List<String> securityRoles,
                           Map<String, Map<String, String>> securityRoleRefs,
                           Map<String, String> runAsRoles,
-                          jakarta.servlet.descriptor.JspConfigDescriptor jspConfigDescriptor) {
+                          jakarta.servlet.descriptor.JspConfigDescriptor jspConfigDescriptor,
+                          List<EnvEntryDef> envEntries) {
     private static final String FACTORY = "factory";
 
     public WebAppModel {
@@ -127,6 +131,7 @@ public record WebAppModel(String contextPath,
         securityRoleRefs = Collections.unmodifiableMap(refs);
         runAsRoles = copyOf(runAsRoles);
         jspConfigDescriptor = io.vidocq.foy.internal.webxml.JspDescriptors.copy(jspConfigDescriptor);
+        envEntries = List.copyOf(envEntries);
     }
 
     /** Backward-compatible model constructor without JSP configuration. */
@@ -142,7 +147,7 @@ public record WebAppModel(String contextPath,
                 errorPages, sessionTimeoutMinutes, localeEncodingMappings, effectiveMajorVersion, effectiveMinorVersion,
                 welcomeFiles, mimeMappings, requestCharacterEncoding, responseCharacterEncoding, defaultContextPath,
                 denyUncoveredHttpMethods, cookieConfig, trackingModes, securityConstraints, loginConfig, securityRoles,
-                Map.of(), Map.of(), null);
+                Map.of(), Map.of(), null, List.of());
     }
 
     /**
@@ -341,8 +346,14 @@ public record WebAppModel(String contextPath,
         private final Map<String, Map<String, String>> securityRoleRefs = new LinkedHashMap<>();
         private final Map<String, String> runAsRoles = new LinkedHashMap<>();
         private jakarta.servlet.descriptor.JspConfigDescriptor jspConfigDescriptor;
+        private List<EnvEntryDef> envEntries = List.of();
         public Builder jspConfigDescriptor(jakarta.servlet.descriptor.JspConfigDescriptor descriptor) {
             jspConfigDescriptor = descriptor; return this;
+        }
+
+        public Builder envEntries(List<EnvEntryDef> envEntries) {
+            this.envEntries = List.copyOf(envEntries);
+            return this;
         }
 
         private Builder(String contextPath) {
@@ -502,7 +513,7 @@ public record WebAppModel(String contextPath,
                     localeEncodingMappings, effectiveMajorVersion, effectiveMinorVersion, welcomeFiles,
                     mimeMappings, requestCharacterEncoding, responseCharacterEncoding, defaultContextPath,
                     denyUncoveredHttpMethods, cookieConfig, trackingModes, securityConstraints, loginConfig,
-                    securityRoles, securityRoleRefs, runAsRoles, jspConfigDescriptor);
+                    securityRoles, securityRoleRefs, runAsRoles, jspConfigDescriptor, envEntries);
         }
     }
 }
