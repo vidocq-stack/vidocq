@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- Written by hand, so that the API inventory of the build root reads it from the sources (Vidocq/vidocq#288).
+     It says what maven-plugin-plugin generated from the mojo annotations; PluginDescriptorTest keeps it so. -->
+
+<plugin>
+  <name>Cassini :: Maven Plugin</name>
+  <description>Maven plugin that pre-generates CassiniAdapter bytecode at build time for resource
+        classes arriving as pre-compiled .class in external dependency JARs (the APT processor
+        cannot reach those). Closes AOT coverage for GraalVM native-image and Project Leyden CDS.</description>
+  <groupId>io.vidocq.cassini</groupId>
+  <artifactId>cassini-maven-plugin</artifactId>
+  <version>@project.version@</version>
+  <goalPrefix>cassini</goalPrefix>
+  <isolatedRealm>false</isolatedRealm>
+  <inheritedByDefault>true</inheritedByDefault>
+  <requiredJavaVersion>25</requiredJavaVersion>
+  <requiredMavenVersion>3.2.5</requiredMavenVersion>
+  <mojos>
+    <mojo>
+      <goal>generate</goal>
+      <description>Maven Mojo that pre-generates &lt;Class&gt;$$CassiniAdapter bytecode at build time. 
+Scope and purpose
+
+The APT processor (cassini-processor) handles resource classes compiled from source in the current build. This Mojo covers the complementary case: @Path/@Provider classes arriving as pre-compiled .class files in external dependency JARs (e.g. the Jakarta REST TCK jar, legacy/3rd-party archives) that APT cannot reach.
+
+Together with the APT processor they close AOT coverage: in a GraalVM native-image or Project Leyden CDS environment the runtime Class-File generator cannot run, so every adapter must exist at build time. io.vidocq.cassini.internal.gen.AdapterRegistry tries Class.forName(&lt;class&gt;$$CassiniAdapter) first, so pre-generated adapters are picked up automatically.
+
+Java Modules named-module rule
+
+Adapters must live in the resource&apos;s package so that the &lt;clinit&gt; privateLookupIn(ResourceClass, lookup) can access private fields without requiring app-side opens. For a JAR without module-info.class, in a project that is not a module itself, the adapter is written into the project&apos;s output directory — both stay on the class path. In a modular project the same JAR is an automatic module, and the adapter would split its package: the build FAILS with an actionable message (Vidocq/grimm#15). For named Java modules (JAR contains module-info.class) writing the adapter into the project&apos;s output would split the package across two modules (forbidden). The plugin handles this via the repackageModularDependencies option:
+
+* false (default): FAIL THE BUILD with a clear, actionable message. 
+* true: repackage the dependency — produce a derived JAR that contains the original module&apos;s classes PLUS the generated adapters woven into the same module/package. The repackaged JAR is written to target/cassini-repackaged/&lt;groupId&gt;-&lt;artifactId&gt;.jar. 
+Discovery scopes
+
+* project (default): project&apos;s own target/classes only. 
+* dependencies: also scan dependency JARs (configurable includeArtifacts/excludeArtifacts). </description>
+      <requiresDependencyResolution>compile+runtime</requiresDependencyResolution>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <phase>process-classes</phase>
+      <implementation>io.vidocq.cassini.maven.GenerateAdaptersMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-session</executionStrategy>
+      <threadSafe>true</threadSafe>
+      <parameters>
+        <parameter>
+          <name>excludeArtifacts</name>
+          <type>java.util.List</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Artifact coordinates (groupId:artifactId) to exclude from dependency scanning. Only effective when scope=dependencies.</description>
+        </parameter>
+        <parameter>
+          <name>includeArtifacts</name>
+          <type>java.util.List</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Artifact coordinates (groupId:artifactId) to include when scanning dependencies. If empty, all dependency JARs are scanned. Only effective when scope=dependencies.</description>
+        </parameter>
+        <parameter>
+          <name>outputDirectory</name>
+          <type>java.io.File</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Output directory where generated adapter .class files are written. Defaults to the project&apos;s main output directory (target/classes). Set to ${project.build.testOutputDirectory} when generating adapters for test-scoped dependency JARs (e.g. the TCK archive).</description>
+        </parameter>
+        <parameter>
+          <name>project</name>
+          <type>org.apache.maven.project.MavenProject</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description></description>
+        </parameter>
+        <parameter>
+          <name>repackageModularDependencies</name>
+          <type>boolean</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>When true: if a dependency JAR is a named Java module (contains module-info.class) and contains @Path/@Provider resource classes, the plugin will repackage that dependency: produce a derived JAR containing the original module&apos;s classes plus the generated adapters woven into the same module/package, and write it to target/cassini-repackaged/. The user must then wire that derived JAR onto the classpath/modulepath. 
+When false (default) the build FAILS with an actionable message when a named Java module dependency with @Path/@Provider resources is detected.
+</description>
+        </parameter>
+        <parameter>
+          <name>scope</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Discovery scope. Valid values: project, dependencies. 
+* project: scan the project&apos;s own target/classes only. 
+* dependencies: also scan compile+runtime dependency JARs. </description>
+        </parameter>
+        <parameter>
+          <name>sealModules</name>
+          <type>boolean</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>When true (and repackageModularDependencies is on): the repackaged module is sealed — its resource packages are no longer exportsed, and the woven adapters are published as ServiceLoader providers (provides io.vidocq.cassini.spi.gen.ResourceAdapter/RouteProvider with &lt;Class&gt;$$Cassini*). cassini-core then obtains them through the module system from the closed package, so the repackaged dependency needs neither opens nor exports (deployment-side zero-export for an implementation-agnostic JAX-RS wrapper whose adapter is woven at packaging time). 
+When false (default) the repackaged module keeps its original exports and the adapters are resolved by Class.forName (public reflection) — backward compatible.
+</description>
+        </parameter>
+      </parameters>
+      <configuration>
+        <outputDirectory implementation="java.io.File" default-value="${project.build.outputDirectory}">${cassini.outputDirectory}</outputDirectory>
+        <project implementation="org.apache.maven.project.MavenProject" default-value="${project}"/>
+        <repackageModularDependencies implementation="boolean" default-value="false">${cassini.repackageModularDependencies}</repackageModularDependencies>
+        <scope implementation="java.lang.String" default-value="project">${cassini.scope}</scope>
+        <sealModules implementation="boolean" default-value="false">${cassini.sealModules}</sealModules>
+      </configuration>
+    </mojo>
+  </mojos>
+</plugin>
