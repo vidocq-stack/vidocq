@@ -125,6 +125,11 @@
         <maven.source.plugin.version>3.3.1</maven.source.plugin.version>
         <maven.javadoc.plugin.version>3.11.2</maven.javadoc.plugin.version>
         <maven.gpg.plugin.version>3.2.7</maven.gpg.plugin.version>
+        <!-- The site lifecycle: no workflow runs it, but without a version each Maven takes its own default
+             (3.12.1 for Maven 3.9.16, 3.22.0 for Maven 3.10.0), and the site plugin warns about the report plugin
+             it is given without one. 3.22.0 and 3.9.0 are the latest 3.x releases on Central. -->
+        <maven.site.plugin.version>3.22.0</maven.site.plugin.version>
+        <maven.project.info.reports.plugin.version>3.9.0</maven.project.info.reports.plugin.version>
         <!-- Same version as the SBOM the CI writes for the dependency scan (Vidocq/ci sonar-analysis). -->
         <cyclonedx.maven.plugin.version>2.9.3</cyclonedx.maven.plugin.version>
         <!-- 0.12.0 at least: older versions remove only maven-metadata-central-staging.xml from the
@@ -345,6 +350,16 @@
                     <groupId>org.codehaus.mojo</groupId>
                     <artifactId>versions-maven-plugin</artifactId>
                     <version>${versions.plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-site-plugin</artifactId>
+                    <version>${maven.site.plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-project-info-reports-plugin</artifactId>
+                    <version>${maven.project.info.reports.plugin.version}</version>
                 </plugin>
 
                 <!--

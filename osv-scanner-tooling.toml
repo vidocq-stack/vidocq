@@ -15,8 +15,8 @@
 #
 # That measurement ran ./mvnw (Maven 3.10.0) without profiles; the CI lists the build tooling with the runner's Maven
 # (3.9.16, Vidocq/ci setup-maven) and the analysis profiles (quality, errorprone). That adds japicmp-maven-plugin
-# (quality profile) and Maven 3.9.16's default maven-site-plugin, 3.12.1, which no pom pins: 9 more findings, the
-# entries at the end of this file (pull requests #1381 and #1384, 2026-12-24).
+# (quality profile) and Maven 3.9.16's default maven-site-plugin, 3.12.1, which no pom pinned then: 9 more findings
+# (pull requests #1381 and #1384, 2026-12-24). The pin to 3.22.0 left the three of japicmp, at the end of this file.
 
 # --- Maven plugins: their own dependencies, which run on the build machine over our own sources, never in an
 # --- application. A fix needs a release of the plugin that upgrades them, or an override in each plugin's
@@ -131,52 +131,21 @@ ignoreUntil = 2027-03-31
 reason = "guava 32.1.0 to 33.6.0 (CVE-2026-102554): the Maven API our Maven plugins compile against (provided), inside maven-plugin-plugin, central-publishing-maven-plugin and quarkus-maven-plugin, and in the Quarkus integration tests through the Quarkus test bootstrap. Build machine and tests only."
 
 # --- Found by the CI's Maven (3.9.16) with the analysis profiles: japicmp-maven-plugin 0.26.3 (quality profile, the API
-# --- compatibility report over our own jars and the released ones) and maven-site-plugin 3.12.1, the default of
-# --- Maven 3.9.16's site lifecycle, which no pom pins and no workflow runs (no site:site, no site:run). Pinning
-# --- maven-site-plugin to the 3.22.0 of Maven 3.10.0 in the root pom and vidocq-parent would clear the six entries
-# --- that name it alone.
+# --- compatibility report over our own jars and the released ones). The six entries that named Maven 3.9.16's default
+# --- maven-site-plugin, 3.12.1, alone went once the root pom and vidocq-parent pinned it to 3.22.0, the version
+# --- of the entries above.
 
 [[IgnoredVulns]]
 id = "GHSA-6pcc-3rfx-4gpm"
 ignoreUntil = 2027-03-31
-reason = "dom4j 1.1 (CVE-2018-1000632, XML injection when writing): inside japicmp-maven-plugin 0.26.3 and maven-site-plugin 3.12.1. japicmp writes its report from our own jars and the released ones; the site plugin never runs. Build machine only."
+reason = "dom4j 1.1 (CVE-2018-1000632, XML injection when writing): inside japicmp-maven-plugin 0.26.3. japicmp writes its report from our own jars and the released ones. Build machine only."
 
 [[IgnoredVulns]]
 id = "GHSA-hwj3-m3p6-hj38"
 ignoreUntil = 2027-03-31
-reason = "dom4j 1.1 (CVE-2020-10683, XXE when parsing): inside japicmp-maven-plugin 0.26.3 and maven-site-plugin 3.12.1. japicmp parses no outside XML, only our own jars and the released ones; the site plugin never runs. Build machine only."
+reason = "dom4j 1.1 (CVE-2020-10683, XXE when parsing): inside japicmp-maven-plugin 0.26.3. japicmp parses no outside XML, only our own jars and the released ones. Build machine only."
 
 [[IgnoredVulns]]
 id = "GHSA-6phf-73q6-gh87"
 ignoreUntil = 2027-03-31
-reason = "commons-beanutils 1.7.0 (CVE-2019-10086, class property access): inside japicmp-maven-plugin 0.26.3 and maven-site-plugin 3.12.1, which bind only their own Maven configuration. Build machine only."
-
-[[IgnoredVulns]]
-id = "GHSA-7hfm-57qf-j43q"
-ignoreUntil = 2027-03-31
-reason = "commons-compress 1.20 (CVE-2021-35515, 7Z denial of service): inside maven-site-plugin 3.12.1, which no workflow runs. Build machine only."
-
-[[IgnoredVulns]]
-id = "GHSA-crv7-7245-f45f"
-ignoreUntil = 2027-03-31
-reason = "commons-compress 1.20 (CVE-2021-35516, 7Z denial of service): inside maven-site-plugin 3.12.1, which no workflow runs. Build machine only."
-
-[[IgnoredVulns]]
-id = "GHSA-mc84-pj99-q6hh"
-ignoreUntil = 2027-03-31
-reason = "commons-compress 1.20 (CVE-2021-36090, ZIP denial of service): inside maven-site-plugin 3.12.1, which no workflow runs. Build machine only."
-
-[[IgnoredVulns]]
-id = "GHSA-xqfj-vm6h-2x34"
-ignoreUntil = 2027-03-31
-reason = "commons-compress 1.20 (CVE-2021-35517, TAR denial of service): inside maven-site-plugin 3.12.1, which no workflow runs. Build machine only."
-
-[[IgnoredVulns]]
-id = "GHSA-q4rv-gq96-w7c5"
-ignoreUntil = 2027-03-31
-reason = "jetty-server 9.4.46 (CVE-2024-13009): inside maven-site-plugin 3.12.1, for site:run, a local preview server no workflow starts."
-
-[[IgnoredVulns]]
-id = "GHSA-m72m-mhq2-9p6c"
-ignoreUntil = 2027-03-31
-reason = "jsoup 1.10.2 (CVE-2021-37714, denial of service on crafted HTML): inside maven-site-plugin 3.12.1, which no workflow runs. Build machine only."
+reason = "commons-beanutils 1.7.0 (CVE-2019-10086, class property access): inside japicmp-maven-plugin 0.26.3, which binds only its own Maven configuration. Build machine only."
