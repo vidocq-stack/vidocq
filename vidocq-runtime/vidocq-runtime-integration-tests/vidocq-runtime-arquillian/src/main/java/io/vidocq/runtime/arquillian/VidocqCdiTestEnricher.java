@@ -20,6 +20,7 @@
 package io.vidocq.runtime.arquillian;
 
 import io.vidocq.vauban.core.container.VaubanContainer;
+import jakarta.annotation.Resource;
 import jakarta.inject.Inject;
 import jakarta.inject.Qualifier;
 import org.jboss.arquillian.test.spi.TestEnricher;
@@ -34,7 +35,8 @@ import java.util.List;
 
 /**
  * Enriches Arquillian test class instances through the public
- * {@link VaubanContainer} lookup API: every {@code @Inject} field is resolved
+ * {@link VaubanContainer} lookup API: every {@code @Inject} and {@code @Resource}
+ * field is resolved
  * against the running container with its CDI qualifiers ({@code @RestClient},
  * {@code @ConfigProperty}, {@code @Claim}, ...). No implementation internals
  * are touched; reflection is limited to the test class's own fields, which is
@@ -72,6 +74,41 @@ public class VidocqCdiTestEnricher implements TestEnricher {
                 } catch (IllegalAccessException e) {
                     throw new IllegalStateException(
                             "Cannot inject test field " + type.getName() + "#" + field.getName(), e);
+                }
+            }
+        }
+        enrichResourceFields(testCase, container);
+    }
+
+    // Resource fields (Jakarta Common Annotations), like the Concurrency TCK test
+    // fields that look up the default managed executor: resolved through CDI by
+    // type, like the Inject fields above. The lookup name itself is honored by the
+    // Vauban resource registry once it exists; until then, a lookup that the type
+    // alone cannot satisfy fails with a clear message instead of leaving a null field.
+    @SuppressWarnings("java:S3011") // a test class keeps its Resource fields private: injecting them is the contract
+    private static void enrichResourceFields(Object testCase, VaubanContainer container) {
+        for (Class<?> current = testCase.getClass(); current != null && current != Object.class;
+                current = current.getSuperclass()) {
+            for (Field field : current.getDeclaredFields()) {
+                Resource resource = field.getAnnotation(Resource.class);
+                if (resource == null) {
+                    continue;
+                }
+                Object resolved;
+                try {
+                    resolved = container.resolveParameter(field.getType(), field.getGenericType(),
+                            null, new Annotation[0], field);
+                } catch (RuntimeException e) {
+                    throw new IllegalStateException("Cannot resolve Resource field "
+                            + current.getName() + "#" + field.getName() + " (lookup='"
+                            + resource.lookup() + "') through CDI by type", e);
+                }
+                try {
+                    field.setAccessible(true);
+                    field.set(testCase, resolved);
+                } catch (IllegalAccessException e) {
+                    throw new IllegalStateException(
+                            "Cannot inject test field " + current.getName() + "#" + field.getName(), e);
                 }
             }
         }

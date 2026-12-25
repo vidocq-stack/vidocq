@@ -20,6 +20,7 @@
 package io.vidocq.runtime.arquillian;
 
 import io.vidocq.vauban.core.container.VaubanContainer;
+import jakarta.annotation.Resource;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterAll;
@@ -29,6 +30,8 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests for {@link VidocqCdiTestEnricher}: Arquillian test-class enrichment
@@ -59,6 +62,9 @@ class VidocqCdiTestEnricherTest {
         GreetingBean greeting;
 
         GreetingBean notInjectable;
+
+        @Resource(lookup = "java:comp/DefaultManagedExecutorService")
+        GreetingBean resourceGreeting;
 
         public void probe(GreetingBean bean) {
             // Only its parameter matters: the enricher resolves it.
@@ -95,6 +101,19 @@ class VidocqCdiTestEnricherTest {
         assertNotNull(testCase.greeting, "@Inject field must be populated");
         assertEquals("hello", testCase.greeting.greet());
         assertNull(testCase.notInjectable, "fields without @Inject must be left alone");
+    }
+
+    @Test
+    void injectsResourceAnnotatedFieldsFromTheRunningContainer() {
+        // The Concurrency TCK test classes declare
+        // @Resource(lookup="java:comp/DefaultManagedExecutorService") fields: the
+        // enricher resolves them through CDI by type, like the @Inject fields.
+        FakeTestCase testCase = new FakeTestCase();
+
+        new VidocqCdiTestEnricher().enrich(testCase);
+
+        assertNotNull(testCase.resourceGreeting, "@Resource field must be populated");
+        assertEquals("hello", testCase.resourceGreeting.greet());
     }
 
     @Test
@@ -142,5 +161,33 @@ class VidocqCdiTestEnricherTest {
 
         assertEquals(1, values.length);
         assertNull(values[0], "unresolvable parameter must be left to other enrichers");
+    }
+
+    public static class UnresolvableResourceTestCase {
+        @Resource(lookup = "java:comp/env/Unknown")
+        Runnable unresolvable;
+    }
+
+    public static class StaticResourceTestCase {
+        @Resource
+        static final GreetingBean STATIC_GREETING = null;
+    }
+
+    @Test
+    void unresolvableResourceFieldFailsWithAClearMessage() {
+        // A lookup the type alone cannot satisfy must fail loudly, never leave a null field.
+        VidocqCdiTestEnricher enricher = new VidocqCdiTestEnricher();
+        UnresolvableResourceTestCase testCase = new UnresolvableResourceTestCase();
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> enricher.enrich(testCase));
+        assertTrue(e.getMessage().contains("java:comp/env/Unknown"), e.getMessage());
+    }
+
+    @Test
+    void inaccessibleResourceFieldFailsWithAClearMessage() {
+        // A static final field cannot be set, even accessible: the failure must name the field.
+        VidocqCdiTestEnricher enricher = new VidocqCdiTestEnricher();
+        StaticResourceTestCase testCase = new StaticResourceTestCase();
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> enricher.enrich(testCase));
+        assertTrue(e.getMessage().contains("Cannot inject test field"), e.getMessage());
     }
 }
