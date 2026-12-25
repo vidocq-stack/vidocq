@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>io.vidocq.runtime</groupId>
+        <artifactId>vidocq-runtime-integration-tests</artifactId>
+        <version>0.6.0-SNAPSHOT</version>
+    </parent>
+    <artifactId>vidocq-runtime-tck-huygens-concurrency</artifactId>
+    <name>Vidocq :: TCK :: Jakarta Concurrency 3.1 (Huygens)</name>
+    <description>
+        Runs the official Jakarta Concurrency 3.1 TCK (jakarta.enterprise.concurrent:jakarta.enterprise.concurrent-tck)
+        against Huygens as the Vidocq runtime assembles it: each test WAR boots VidocqBootstrap, the Servlet
+        extension deploys it through Foy on the shared Chappe server, CDI comes from Vauban, and the staging
+        Huygens extension (with the naming extension it requires) provides the managed executors and their
+        java:comp bindings. Gated behind the `tck` profile. EJB vehicles are excluded (tck-excludes.txt): the
+        Vidocq runtime has no EJB container, and the maintainer ruled them out; the web/servlet vehicles of the
+        same packages carry the same assertions. Results: vidocq-incubator/vidocq-components-jakartaee/huygens/TCK.md.
+        A local run is not a certification claim.
+    </description>
+    <properties>
+        <concurrency.tck.version>3.1.1</concurrency.tck.version>
+    </properties>
+    <dependencies>
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+            <artifactId>vidocq-runtime-ravel-config-extension</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.runtime</groupId>
+            <artifactId>vidocq-runtime-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <artifactId>vidocq-runtime-foy-servlet-extension</artifactId>
+        </dependency>
+        <!-- The brick under test, as the runtime stages it (not in dependencyManagement while
+             Huygens lives in vidocq-incubator), and the naming extension its descriptor requires. -->
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <artifactId>vidocq-runtime-huygens-concurrency-extension</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <artifactId>vidocq-runtime-naming-extension</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.servlet</groupId>
+            <artifactId>jakarta.servlet-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.enterprise</groupId>
+            <artifactId>jakarta.enterprise.cdi-api</artifactId>
+        </dependency>
+        <!-- APIs the TCK jar declares `provided`: its test and servlet classes reference them even in the
+             web vehicles (EJB-typed fields, @Resource, interceptors), so the runner must supply them. -->
+        <dependency>
+            <groupId>jakarta.servlet.jsp</groupId>
+            <artifactId>jakarta.servlet.jsp-api</artifactId>
+            <version>4.0.0</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.ejb</groupId>
+            <artifactId>jakarta.ejb-api</artifactId>
+            <version>4.0.1</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.annotation</groupId>
+            <artifactId>jakarta.annotation-api</artifactId>
+            <version>3.0.0</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.interceptor</groupId>
+            <artifactId>jakarta.interceptor-api</artifactId>
+            <version>2.2.0</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.enterprise.concurrent</groupId>
+            <artifactId>jakarta.enterprise.concurrent-tck</artifactId>
+            <version>${concurrency.tck.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+            <version>2.0.16</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-simple</artifactId>
+            <version>2.0.16</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <version>4.13.2</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.runtime</groupId>
+            <artifactId>vidocq-runtime-arquillian</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.jboss.arquillian.junit5</groupId>
+            <artifactId>arquillian-junit5-container</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.jboss.shrinkwrap</groupId>
+            <artifactId>shrinkwrap-api</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+    <build>
+        <plugins>
+            <plugin>
+                <!-- checkpom (vidocq-runtime-maven-plugin) requires the codegen bundle of every declared
+                     Vidocq extension in annotationProcessorPaths, as the other vidocq-runtime-tck-* modules do. -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths combine.children="append">
+                        <path>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                            <artifactId>vidocq-runtime-foy-servlet-extension-codegen</artifactId>
+                            <version>${project.version}</version>
+                        </path>
+                        <path>
+                            <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+                            <artifactId>vidocq-runtime-ravel-config-extension-codegen</artifactId>
+                            <version>${project.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+                <dependencies>
+                    <dependency>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                        <artifactId>vidocq-runtime-foy-servlet-extension-codegen</artifactId>
+                        <version>${project.version}</version>
+                        <type>pom</type>
+                        <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+                    </dependency>
+                    <dependency>
+                        <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+                        <artifactId>vidocq-runtime-ravel-config-extension-codegen</artifactId>
+                        <version>${project.version}</version>
+                        <type>pom</type>
+                        <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+                    </dependency>
+                </dependencies>
+            </plugin>
+            <plugin>
+                <!-- Minimal workdir POM for the TCK's ShrinkWrap Maven resolver, as the other
+                     vidocq-runtime-tck-* modules do: surefire runs in target/tck-workdir. -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>copy-tck-workdir-pom</id>
+                        <phase>generate-test-resources</phase>
+                        <goals><goal>copy-resources</goal></goals>
+                        <configuration>
+                            <outputDirectory>${project.build.directory}/tck-workdir</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>src/test/tck-resources</directory>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <useModulePath>false</useModulePath>
+                    <dependenciesToScan>
+                        <dependency>jakarta.enterprise.concurrent:jakarta.enterprise.concurrent-tck</dependency>
+                    </dependenciesToScan>
+                    <includes>
+                        <include>**/*Tests.class</include>
+                    </includes>
+                    <!-- EJB vehicles and known-not-yet-passing tests, with the reason for each line. -->
+                    <excludesFile>${project.basedir}/tck-excludes.txt</excludesFile>
+                    <workingDirectory>${project.build.directory}/tck-workdir</workingDirectory>
+                    <trimStackTrace>false</trimStackTrace>
+                    <systemPropertyVariables>
+                        <!-- Required by the TCK framework's TestProperty enum (it fails at class init
+                             without them). jimage.dir: writable scratch dir where the signature test
+                             caches Java SE modules as classes. signature.sigTestClasspath: the Jakarta
+                             Concurrency API jar Huygens implements — resolved from the user's local
+                             repository, not the build's, so the ShrinkWrap resolver and the signature
+                             test see the same jar. -->
+                        <jimage.dir>${project.build.directory}/jimage</jimage.dir>
+                        <signature.sigTestClasspath>${user.home}/.m2/repository/jakarta/enterprise/concurrent/jakarta.enterprise.concurrent-api/3.1.1/jakarta.enterprise.concurrent-api-3.1.1.jar</signature.sigTestClasspath>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

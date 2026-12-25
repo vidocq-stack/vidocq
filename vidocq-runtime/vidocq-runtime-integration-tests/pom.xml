@@ -140,6 +140,7 @@
                 <module>vidocq-runtime-tck-annotations</module>
                 <module>vidocq-runtime-tck-foy-servlet</module>
                 <module>vidocq-runtime-tck-kerckhoffs-security</module>
+                <module>vidocq-runtime-tck-huygens-concurrency</module>
             </modules>
 
             <build>

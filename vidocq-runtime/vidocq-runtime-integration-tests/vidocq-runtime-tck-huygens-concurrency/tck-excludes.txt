@@ -1,0 +1,24 @@
+# Tests of the Jakarta Concurrency 3.1 TCK this runner does not run (surefire excludesFile).
+# Results and the reason behind each line: vidocq-incubator/vidocq-components-jakartaee/huygens/TCK.md.
+
+# Surefire's default exclusion, which an excludesFile replaces: nested classes.
+**/*$*
+
+# --- EJB vehicles ---
+# The Vidocq runtime has no EJB container and the maintainer ruled these vehicles out. The web/servlet
+# vehicle of the same test package (ContextPropagationWebTests, ForbiddenAPIServletTests,
+# ManagedExecutorDefinitionWebTests, SecurityWebTests, InheritedAPIServletTests/InheritedAPIWebTests,
+# ManagedScheduledExecutorDefinitionWebTests, ContextWebTests, ManagedThreadFactoryDefinitionWebTests,
+# AnnotationWebTests, DeploymentDescriptorWebTests, VirtualWebTests) carries the same assertions
+# through a servlet. Each pattern covers every package that has a class of this name.
+**/ContextPropagationFullTests.class
+**/ForbiddenAPIEJBTests.class
+**/ManagedExecutorDefinitionFullTests.class
+**/SecurityFullTests.class
+**/InheritedAPIFullTests.class
+**/ManagedScheduledExecutorDefinitionFullTests.class
+**/ContextFullTests.class
+**/ManagedThreadFactoryDefinitionFullTests.class
+**/AnnotationFullTests.class
+**/DeploymentDescriptorFullTests.class
+**/VirtualFullTests.class
