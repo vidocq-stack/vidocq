@@ -22,6 +22,7 @@ package io.vidocq.mansart.data.maven;
 import org.apache.maven.artifact.DependencyResolutionRequiredException;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -60,10 +61,17 @@ public class GenerateExternalRepositoriesMojo extends AbstractMojo {
 
     private static final String EXTERNAL_LIST = "META-INF/mansart-repositories-external.list";
 
+    /**
+     * The hand-written descriptor sets it twice, as a parameter and as a requirement; {@code @Component}, of class
+     * retention like {@code @Parameter}, says the second for the descriptor's check.
+     */
+    @SuppressWarnings("java:S1874") // deprecated for @Inject, whose runtime retention could change the injection
     @Parameter(defaultValue = "${project}", readonly = true, required = true)
+    @Component
     private MavenProject project;
 
-    @Parameter(defaultValue = "${project.build.directory}/generated-sources/mansart")
+    @Parameter(property = "mansart.generatedSourcesDirectory",
+               defaultValue = "${project.build.directory}/generated-sources/mansart")
     private File generatedSourcesDirectory;
 
     @Parameter(defaultValue = "${project.build.outputDirectory}")

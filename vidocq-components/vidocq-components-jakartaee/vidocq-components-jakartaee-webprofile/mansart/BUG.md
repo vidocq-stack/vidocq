@@ -9,6 +9,23 @@ short id, date, symptom, minimal repro, cause hypothesis, status. Update on each
 
 ---
 
+## BUG-20261225-51 — The mojo annotations of `mansart-data-maven-plugin` disagree with its hand-written descriptor
+
+- **Date**: 2026-12-25
+- **Status**: FIXED (`test/plugin-descriptors-shared-checker`): the annotations say what the descriptor says;
+  `PluginDescriptorTest`, new, checks the descriptor with the shared `PluginDescriptors` of `vidocq-archrules` (red on
+  the two differences below, then green). The packaged `META-INF/maven/plugin.xml` is byte for byte the same.
+- **Module**: `mansart-data-maven-plugin` (`GenerateExternalRepositoriesMojo`).
+- **Symptom**: none for a user: Maven reads only the hand-written descriptor, and the annotations have class
+  retention. Checked against the annotations, `generate-external-repositories` differs twice: the descriptor reads
+  `generatedSourcesDirectory` from the property `mansart.generatedSourcesDirectory`, which its `@Parameter` does not
+  name; and it lists `project` as a requirement as well as a parameter, the field having only `@Parameter`.
+- **Minimal repro**: `PluginDescriptors.differences(Path.of("target/classes"), ...)` on the plugin's classes before the
+  fix.
+- **Cause**: no test compared the descriptor with the mojo since the descriptor was written by hand.
+- **Fix**: `@Parameter(property = "mansart.generatedSourcesDirectory", ...)`, and `@Component` on `project` (class
+  retention: it describes the descriptor's requirement and changes nothing for Maven).
+
 ## BUG-20261224-56 — A generated repository ignored the `Sort` and `Order` arguments of its queries
 
 - **Date**: 2026-12-24
