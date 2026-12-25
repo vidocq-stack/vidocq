@@ -20,6 +20,7 @@
 package io.vidocq.runtime.maven.idea;
 
 import org.apache.maven.plugins.annotations.Mojo;
+import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.plugins.annotations.ResolutionScope;
 
 import java.nio.file.Path;
@@ -39,11 +40,17 @@ import java.util.Map;
  * Eclipse compiles a project is the rule of {@code IdeOutput}, which was run in the language server of VS Code's Java
  * extension and not in Eclipse: the goal says where to read it, not what Eclipse does.</p>
  */
+@SuppressWarnings("java:S1874") // requiresDirectInvocation is deprecated: it says what the hand-written descriptor does
 @Mojo(name = "eclipse",
       aggregator = true,
+      requiresDirectInvocation = true,
       threadSafe = true,
       requiresDependencyResolution = ResolutionScope.NONE)
 public class VidocqEclipseMojo extends IdeFilesMojo {
+
+    /** Only check that the files are present and up to date; write nothing. */
+    @Parameter(property = "vidocq.eclipse.check", defaultValue = "false")
+    private boolean check;
 
     @Override
     String goal() {
@@ -75,5 +82,14 @@ public class VidocqEclipseMojo extends IdeFilesMojo {
         getLog().info(prefix() + "the configurations are under Run > Run Configurations once the project is imported"
                 + " (File > Import > Existing Maven Projects). Where Eclipse compiles the project: documentation,"
                 + " \"What an IDE compiles, and where\".");
+    }
+
+    @Override
+    boolean check() {
+        return check;
+    }
+
+    void setCheck(boolean check) {
+        this.check = check;
     }
 }

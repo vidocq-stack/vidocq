@@ -5,6 +5,28 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261225-50 — The mojo annotations of the runtime plugin disagree with its hand-written descriptor
+
+- **Date**: 2026-12-25
+- **Status**: FIXED (`test/plugin-descriptors-shared-checker`): the annotations say what the descriptor says;
+  `PluginDescriptorTest` checks the descriptor with the shared `PluginDescriptors` of `vidocq-archrules` (red on the
+  differences below, then green). The packaged `META-INF/maven/plugin.xml` is byte for byte the same.
+- **Module**: `vidocq-runtime-maven-plugin` (mojo annotations; `META-INF/maven/plugin.xml` unchanged).
+- **Symptom**: none for a user: Maven reads only the hand-written descriptor, and the annotations have class
+  retention. Checked against the annotations, the descriptor differs in ten places: `requiresDirectInvocation` is
+  `true` in the descriptor of `dev`, `test`, `run`, `idea`, `vscode` and `eclipse`, `false` (the default) in their
+  `@Mojo`; the `check` parameter of `vscode` and `eclipse` (`vidocq.vscode.check`, `vidocq.eclipse.check`) is a field
+  of `IdeFilesMojo` without `@Parameter`; the requirements `projectBuilder` of `dev` and `repoSystem` of `idea` are
+  fields without an annotation.
+- **Minimal repro**: `PluginDescriptors.differences(Path.of("target/classes"), ...)` on the plugin's classes before the
+  fix.
+- **Cause**: the annotations were not kept with the descriptor once it was written by hand: the old
+  `PluginDescriptorCompletenessTest` compared only the parameters' names and their property or default value. One
+  `@Parameter` on `IdeFilesMojo` could not give `check` the property of each goal.
+- **Fix**: `requiresDirectInvocation = true` on the six `@Mojo`; `check` is a `@Parameter` of `VidocqVscodeMojo` and
+  of `VidocqEclipseMojo`, each with its property, read by `IdeFilesMojo` through `check()`; `@Component` on the two
+  requirement fields (class retention: Maven still reads the descriptor alone).
+
 ## BUG-20261223-26 — The module check asks for `opens` for the exception an `ExceptionMapper` takes
 
 - **Date**: 2026-12-23

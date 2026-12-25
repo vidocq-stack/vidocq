@@ -66,8 +66,9 @@ import java.util.function.Function;
  * its driver on that class path, and the tests it forks need the same resolution anyway, so an unresolvable
  * dependency (an unbuilt reactor module, offline) fails here rather than at the first run (#166).
  */
+@SuppressWarnings("java:S1874") // requiresDirectInvocation is deprecated: it says what the hand-written descriptor does
 @Mojo(name = "test", defaultPhase = LifecyclePhase.NONE, requiresDependencyResolution = ResolutionScope.TEST,
-        threadSafe = false)
+        requiresDirectInvocation = true, threadSafe = false)
 public class VidocqTestMojo extends AbstractMojo {
 
     /** The dev services host this goal is. */

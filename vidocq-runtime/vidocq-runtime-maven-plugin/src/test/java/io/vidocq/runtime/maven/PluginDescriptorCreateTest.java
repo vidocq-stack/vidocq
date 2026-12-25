@@ -72,11 +72,8 @@ class PluginDescriptorCreateTest {
 
         assertEquals(List.of("basedir", "name", "groupId", "pkg", "extensions", "vidocqVersion", "parentVersion", "main",
                 "withParent", "openModule", "runtimeVersion"), new ArrayList<>(parameters.keySet()));
+        // Their types, and that each is a field of the mojo, are PluginDescriptorTest's.
         assertEquals(parameters.keySet(), configuration.keySet());
-        for (Map.Entry<String, String> parameter : parameters.entrySet()) {
-            Class<?> type = parameter.getValue().equals("boolean") ? boolean.class : Class.forName(parameter.getValue());
-            assertEquals(type, VidocqCreateMojo.class.getDeclaredField(parameter.getKey()).getType(), parameter.getKey());
-        }
         assertEquals("${basedir}", configuration.get("basedir").getAttribute("default-value"));
         for (String property : List.of("name", "groupId", "extensions", "vidocqVersion", "parentVersion", "main", "withParent",
                 "openModule")) {

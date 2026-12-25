@@ -66,8 +66,11 @@ abstract class IdeFilesMojo extends AbstractMojo {
     @Parameter(defaultValue = "${mojoExecution}", readonly = true, required = true)
     private MojoExecution mojoExecution;
 
-    /** Only check that the files are present and up to date; write nothing. */
-    private boolean check;
+    /**
+     * Only check that the files are present and up to date; write nothing. The parameter, {@code check}, is a field of
+     * each goal: each reads it from a property of its own ({@code vidocq.<goal>.check}).
+     */
+    abstract boolean check();
 
     /** The goal, as in {@code vidocq:<goal>}. */
     abstract String goal();
@@ -123,7 +126,7 @@ abstract class IdeFilesMojo extends AbstractMojo {
                     + " vidocq:" + goal() + ".");
         }
         warnOfModulesCompiledIntoTarget(allProjects);
-        if (check) {
+        if (check()) {
             getLog().info(prefix() + folder() + "/ is up to date (" + files.size() + " files).");
         } else {
             after();
@@ -215,7 +218,7 @@ abstract class IdeFilesMojo extends AbstractMojo {
                     + content.substring(marker().length()));
         } else if (content.equals(existing)) {
             getLog().debug(prefix() + shown + " is up to date.");
-        } else if (check) {
+        } else if (check()) {
             drift.add(shown + (existing == null ? " is missing" : " is out of date"));
         } else {
             write(path, content);
@@ -226,7 +229,7 @@ abstract class IdeFilesMojo extends AbstractMojo {
     /** Deletes a file of ours this run no longer writes; with {@code check}, notes it. */
     private void remove(Path stale, List<String> drift) throws MojoExecutionException {
         String shown = folder() + "/" + stale.getFileName();
-        if (check) {
+        if (check()) {
             drift.add(shown + " is no longer written");
         } else {
             delete(stale);
@@ -282,10 +285,6 @@ abstract class IdeFilesMojo extends AbstractMojo {
         } catch (IOException e) {
             throw new MojoExecutionException("Cannot delete " + file, e);
         }
-    }
-
-    void setCheck(boolean check) {
-        this.check = check;
     }
 
     void setMojoExecution(MojoExecution mojoExecution) {

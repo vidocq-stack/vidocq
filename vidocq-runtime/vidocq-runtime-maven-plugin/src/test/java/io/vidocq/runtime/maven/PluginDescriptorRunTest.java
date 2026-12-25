@@ -19,7 +19,6 @@
  */
 package io.vidocq.runtime.maven;
 
-import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.AbstractMojo;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -29,8 +28,6 @@ import org.w3c.dom.Node;
 
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
-import java.io.File;
-import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -74,8 +71,7 @@ class PluginDescriptorRunTest {
     }
 
     @Test
-    void theGoalForksTheLifecycleUpToTheIndexingPhase() throws Exception {
-        assertEquals(VidocqRunMojo.class, Class.forName(text(run, "implementation")));
+    void theGoalForksTheLifecycleUpToTheIndexingPhase() {
         assertTrue(AbstractMojo.class.isAssignableFrom(VidocqRunMojo.class));
         // vidocq:generate binds to process-classes: `mvn vidocq:run` alone must compile and index.
         assertEquals("process-classes", text(run, "executePhase"));
@@ -88,27 +84,13 @@ class PluginDescriptorRunTest {
         assertEquals("per-lookup", text(run, "instantiationStrategy"));
     }
 
+    /** Their types, and that each is a field of the mojo, are PluginDescriptorTest's. */
     @Test
-    void everyParameterIsAFieldOfAnAssignableType() throws Exception {
-        Map<String, String> parameters = parameters();
-
+    void theParametersAreTheDocumentedOnes() {
         assertEquals(List.of("project", "session", "mainModule", "mainClass", "extraJvmArgs", "appArgs",
                         "extraSystemProperties", "debug", "debugPort", "debugHost", "debugSuspend", "gracePeriodMillis", "skip",
                         "devServices", "appLayer", "appLayerKeep", "classesDir", "baseDir", "buildDir", "pluginArtifactMap"),
-                new ArrayList<>(parameters.keySet()));
-        for (Map.Entry<String, String> parameter : parameters.entrySet()) {
-            Field field = VidocqRunMojo.class.getDeclaredField(parameter.getKey());
-            Class<?> declared = switch (parameter.getValue()) {
-                case "boolean" -> boolean.class;
-                case "int" -> int.class;
-                case "long" -> long.class;
-                default -> Class.forName(parameter.getValue());
-            };
-            assertTrue(declared == field.getType() || field.getType().isAssignableFrom(declared),
-                    parameter.getKey() + ": " + parameter.getValue() + " vs " + field.getType());
-        }
-        assertEquals(MavenSession.class, VidocqRunMojo.class.getDeclaredField("session").getType());
-        assertEquals(File.class, VidocqRunMojo.class.getDeclaredField("baseDir").getType());
+                new ArrayList<>(parameters().keySet()));
     }
 
     /**

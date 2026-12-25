@@ -28,7 +28,6 @@ import org.w3c.dom.Node;
 
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
-import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -79,12 +78,8 @@ class PluginDescriptorExtensionEditTest {
         }
 
         assertEquals(List.of("basedir", "extensions", "runtimeVersion"), new ArrayList<>(parameters.keySet()));
+        // Their types, and that each is a field of the mojo, are PluginDescriptorTest's.
         assertEquals(parameters.keySet(), configuration.keySet());
-        for (Map.Entry<String, String> parameter : parameters.entrySet()) {
-            assertEquals(Class.forName(parameter.getValue()),
-                    AbstractExtensionEditMojo.class.getDeclaredField(parameter.getKey()).getType(), parameter.getKey());
-        }
-        assertEquals(File.class, AbstractExtensionEditMojo.class.getDeclaredField("basedir").getType());
         assertEquals("${project.basedir}", configuration.get("basedir").getAttribute("default-value"));
         assertEquals("${extensions}", configuration.get("extensions").getTextContent().strip());
         assertEquals("${plugin.version}", configuration.get("runtimeVersion").getAttribute("default-value"));

@@ -40,6 +40,7 @@ import org.apache.maven.artifact.handler.DefaultArtifactHandler;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -113,9 +114,11 @@ import java.util.function.Predicate;
  * <p><b>Not for use against TCK runners</b> ({@code cassini-tck}, {@code foy-tck}, …)
  * — those are detached Model 4.0.0 POMs and would not resolve the plugin.</p>
  */
+@SuppressWarnings("java:S1874") // requiresDirectInvocation is deprecated: it says what the hand-written descriptor does
 @Mojo(name = "dev",
         defaultPhase = LifecyclePhase.NONE,
         requiresDependencyResolution = ResolutionScope.RUNTIME,
+        requiresDirectInvocation = true,
         threadSafe = false)
 public class VidocqDevMojo extends AbstractMojo {
 
@@ -336,8 +339,11 @@ public class VidocqDevMojo extends AbstractMojo {
 
     /**
      * Reads {@code pom.xml} again when it changed during the session, its dependencies resolved (#799). Set by the
-     * {@code requirements} of the hand-written plugin descriptor.
+     * {@code requirements} of the hand-written plugin descriptor, which {@code @Component} says too: it has class
+     * retention and Maven reads only the descriptor.
      */
+    @SuppressWarnings("java:S1874") // deprecated for @Inject, whose runtime retention could change the injection
+    @Component
     private ProjectBuilder projectBuilder;
 
     /**

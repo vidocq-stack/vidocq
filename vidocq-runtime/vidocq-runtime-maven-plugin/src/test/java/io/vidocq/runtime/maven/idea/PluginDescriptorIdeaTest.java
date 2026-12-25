@@ -19,9 +19,7 @@
  */
 package io.vidocq.runtime.maven.idea;
 
-import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.AbstractMojo;
-import org.apache.maven.plugin.MojoExecution;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
@@ -31,8 +29,6 @@ import org.w3c.dom.NodeList;
 
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
-import java.io.File;
-import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -83,11 +79,8 @@ class PluginDescriptorIdeaTest {
     }
 
     @Test
-    void theGoalIsACommandLineAggregatorWithoutPhase() throws Exception {
-        Class<?> implementation = Class.forName(text(idea, "implementation"));
-
-        assertEquals(VidocqIdeaMojo.class, implementation);
-        assertTrue(AbstractMojo.class.isAssignableFrom(implementation));
+    void theGoalIsACommandLineAggregatorWithoutPhase() {
+        assertTrue(AbstractMojo.class.isAssignableFrom(VidocqIdeaMojo.class));
         assertEquals("true", text(idea, "aggregator"));
         assertEquals("true", text(idea, "threadSafe"));
         assertEquals("true", text(idea, "requiresDirectInvocation"));
@@ -97,25 +90,12 @@ class PluginDescriptorIdeaTest {
         assertNull(child(idea, "phase"), "vidocq:idea writes into the source tree and must never run in a build");
     }
 
+    /** Their types, and that each is a field of the mojo, are PluginDescriptorTest's. */
     @Test
-    void everyParameterIsAFieldOfAnAssignableType() throws Exception {
-        Map<String, String> parameters = parameters();
-
+    void theParametersAreTheDocumentedOnes() {
         assertEquals(List.of("session", "reactorProjects", "mojoExecution", "projectDirectory", "check", "kind",
                 "generateBeforeLaunch", "jre", "skip", "junitTemplate", "repoSession", "remoteRepos", "pluginRepos",
-                "pluginVersion"), new ArrayList<>(parameters.keySet()));
-        for (Map.Entry<String, String> parameter : parameters.entrySet()) {
-            Field field = VidocqIdeaMojo.class.getDeclaredField(parameter.getKey());
-            Class<?> declared = switch (parameter.getValue()) {
-                case "boolean" -> boolean.class;
-                default -> Class.forName(parameter.getValue());
-            };
-            assertTrue(declared == field.getType() || field.getType().isAssignableFrom(declared),
-                    parameter.getKey() + ": " + parameter.getValue() + " vs " + field.getType());
-        }
-        assertEquals(MavenSession.class, VidocqIdeaMojo.class.getDeclaredField("session").getType());
-        assertEquals(MojoExecution.class, VidocqIdeaMojo.class.getDeclaredField("mojoExecution").getType());
-        assertEquals(File.class, VidocqIdeaMojo.class.getDeclaredField("projectDirectory").getType());
+                "pluginVersion"), new ArrayList<>(parameters().keySet()));
     }
 
     @Test
@@ -147,13 +127,12 @@ class PluginDescriptorIdeaTest {
 
     /** The goal resolves the test agent the JUnit template names, through the repository system Maven injects. */
     @Test
-    void theRepositorySystemIsInjected() throws Exception {
+    void theRepositorySystemIsInjected() {
         Element requirement = child(child(idea, "requirements"), "requirement");
 
         assertNotNull(requirement, "no <requirement> in the idea mojo");
         assertEquals("org.eclipse.aether.RepositorySystem", text(requirement, "role"));
-        assertEquals(org.eclipse.aether.RepositorySystem.class,
-                VidocqIdeaMojo.class.getDeclaredField(text(requirement, "field-name")).getType());
+        assertEquals("repoSystem", text(requirement, "field-name"));
     }
 
     /**

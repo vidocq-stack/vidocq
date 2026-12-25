@@ -38,11 +38,17 @@ import java.util.Map;
  * is left alone, with what to add to it. {@code -Dvidocq.vscode.check=true} writes nothing and fails when a file is
  * missing or out of date.</p>
  */
+@SuppressWarnings("java:S1874") // requiresDirectInvocation is deprecated: it says what the hand-written descriptor does
 @Mojo(name = "vscode",
       aggregator = true,
+      requiresDirectInvocation = true,
       threadSafe = true,
       requiresDependencyResolution = ResolutionScope.NONE)
 public class VidocqVscodeMojo extends IdeFilesMojo {
+
+    /** Only check that the files are present and up to date; write nothing. */
+    @Parameter(property = "vidocq.vscode.check", defaultValue = "false")
+    private boolean check;
 
     /** The JDK the language server runs on; by default the one running this build, which builds with Java 25. */
     @Parameter(property = "vidocq.vscode.jdk")
@@ -83,7 +89,16 @@ public class VidocqVscodeMojo extends IdeFilesMojo {
         return files;
     }
 
+    @Override
+    boolean check() {
+        return check;
+    }
+
     void setJdk(String jdk) {
         this.jdk = jdk;
+    }
+
+    void setCheck(boolean check) {
+        this.check = check;
     }
 }

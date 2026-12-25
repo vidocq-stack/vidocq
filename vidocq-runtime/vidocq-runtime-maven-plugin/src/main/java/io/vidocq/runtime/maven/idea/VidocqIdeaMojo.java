@@ -31,6 +31,7 @@ import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecution;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
+import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.plugins.annotations.ResolutionScope;
@@ -98,8 +99,10 @@ import java.util.stream.Stream;
  * <p>An aggregator with no default phase: it reads every module of the build once, and refuses to run
  * when a pom binds it to a phase (Maven 3 would run a bound aggregator once per module).
  */
+@SuppressWarnings("java:S1874") // requiresDirectInvocation is deprecated: it says what the hand-written descriptor does
 @Mojo(name = "idea",
       aggregator = true,
+      requiresDirectInvocation = true,
       threadSafe = true,
       requiresDependencyResolution = ResolutionScope.NONE)
 public class VidocqIdeaMojo extends AbstractMojo {
@@ -194,8 +197,11 @@ public class VidocqIdeaMojo extends AbstractMojo {
 
     /**
      * Resolves the test agent. Injected by the {@code <requirement>} of the hand-written descriptor
-     * ({@code META-INF/maven/plugin.xml}), which Maven reads instead of annotations.
+     * ({@code META-INF/maven/plugin.xml}), which Maven reads instead of annotations: {@code @Component}, of class
+     * retention, says the same for the descriptor's check.
      */
+    @SuppressWarnings("java:S1874") // deprecated for @Inject, whose runtime retention could change the injection
+    @Component
     private RepositorySystem repoSystem;
 
     /** Aether repository session, to resolve the test agent the JUnit template names. */

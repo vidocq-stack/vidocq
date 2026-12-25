@@ -120,6 +120,13 @@
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- Test tooling, never shipped: PluginDescriptorTest checks the hand-written descriptor with it. -->
+        <dependency>
+            <groupId>io.vidocq</groupId>
+            <artifactId>vidocq-archrules</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>

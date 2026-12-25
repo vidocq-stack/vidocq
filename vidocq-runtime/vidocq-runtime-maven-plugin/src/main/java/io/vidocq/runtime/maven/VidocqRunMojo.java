@@ -75,9 +75,11 @@ import java.util.function.Function;
  * mvn vidocq:run -Dvidocq.run.debug=true
  * mvn vidocq:run -Dvidocq.run.args="--port 8081"</pre>
  */
+@SuppressWarnings("java:S1874") // requiresDirectInvocation is deprecated: it says what the hand-written descriptor does
 @Mojo(name = "run",
         defaultPhase = LifecyclePhase.NONE,
         requiresDependencyResolution = ResolutionScope.RUNTIME,
+        requiresDirectInvocation = true,
         threadSafe = true)
 @Execute(phase = LifecyclePhase.PROCESS_CLASSES)
 public class VidocqRunMojo extends AbstractMojo {
