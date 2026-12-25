@@ -41,14 +41,25 @@ public final class ContextualProxyFactory {
     private static final System.Logger LOG = System.getLogger(ContextualProxyFactory.class.getName());
 
     private final ContextCapture contextCapture;
+    private final Map<String, ContextTreatment> treatments;
     private final ProxyGenerator generator;
 
     public ContextualProxyFactory(ContextCapture contextCapture) {
-        this(contextCapture, new ClassFileProxyGenerator());
+        this(contextCapture, Map.of(), new ClassFileProxyGenerator());
+    }
+
+    public ContextualProxyFactory(ContextCapture contextCapture, Map<String, ContextTreatment> treatments) {
+        this(contextCapture, treatments, new ClassFileProxyGenerator());
     }
 
     ContextualProxyFactory(ContextCapture contextCapture, ProxyGenerator generator) {
+        this(contextCapture, Map.of(), generator);
+    }
+
+    ContextualProxyFactory(ContextCapture contextCapture, Map<String, ContextTreatment> treatments,
+            ProxyGenerator generator) {
         this.contextCapture = contextCapture;
+        this.treatments = Map.copyOf(treatments);
         this.generator = generator;
     }
 
@@ -82,7 +93,7 @@ public final class ContextualProxyFactory {
                         "serializable contextual proxies are not supported: thread context snapshots are not serializable");
             }
         }
-        var captured = contextCapture.capture(props != null ? props : Map.of());
+        var captured = contextCapture.capture(props != null ? props : Map.of(), treatments);
         var storedProps = props != null ? Map.copyOf(props) : null;
         try {
             var proxyClass = generator.generate(List.of(interfaces));

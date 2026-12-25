@@ -46,16 +46,27 @@ public final class HuygensContextService implements ContextService {
 
     private final HuygensManagedExecutorService executor;
     private final ContextCapture contextCapture;
+    private final Map<String, ContextTreatment> treatments;
     private final ContextualProxyFactory proxyFactory;
 
     HuygensContextService(HuygensManagedExecutorService executor, ContextCapture contextCapture) {
+        this(executor, contextCapture, Map.of());
+    }
+
+    /**
+     * A context service whose captures honor per-type treatments (PLAN.md H4,
+     * {@code @ContextServiceDefinition}'s propagated/cleared/unchanged).
+     */
+    public HuygensContextService(HuygensManagedExecutorService executor, ContextCapture contextCapture,
+            Map<String, ContextTreatment> treatments) {
         this.executor = executor;
         this.contextCapture = contextCapture;
-        this.proxyFactory = new ContextualProxyFactory(contextCapture);
+        this.treatments = Map.copyOf(treatments);
+        this.proxyFactory = new ContextualProxyFactory(contextCapture, treatments);
     }
 
     private ContextCapture.CapturedContext capture() {
-        return contextCapture.capture();
+        return contextCapture.capture(Map.of(), treatments);
     }
 
     private static void runWith(ContextCapture.CapturedContext captured, Runnable action) {

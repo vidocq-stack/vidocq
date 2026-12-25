@@ -20,12 +20,20 @@
 package io.vidocq.huygens.core;
 
 import io.vidocq.huygens.core.internal.ContextCapture;
+import io.vidocq.huygens.core.internal.ContextTreatment;
+import io.vidocq.huygens.core.internal.ContextTreatments;
+import io.vidocq.huygens.core.internal.HuygensContextService;
 import io.vidocq.huygens.core.internal.HuygensManagedExecutorService;
 import io.vidocq.huygens.core.internal.HuygensManagedScheduledExecutorService;
+import jakarta.enterprise.concurrent.ContextService;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
 import jakarta.enterprise.concurrent.ManagedScheduledExecutorService;
 import jakarta.enterprise.concurrent.spi.ThreadContextProvider;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.ServiceLoader;
+import java.util.Set;
 
 /**
  * The assembly API of the Huygens brick: how a container adapter or a Vidocq
@@ -74,5 +82,34 @@ public final class Huygens {
     public static ManagedScheduledExecutorService defaultManagedScheduledExecutorService(
             List<ThreadContextProvider> providers) {
         return new HuygensManagedScheduledExecutorService(ContextCapture.of(providers));
+    }
+
+    /**
+     * A {@link ContextService} whose captures honor the {@code propagated}/{@code cleared}/{@code unchanged}
+     * lists of a {@code @ContextServiceDefinition} (PLAN.md H4), over the providers
+     * discovered through {@link ServiceLoader}. The lists hold context type names;
+     * {@code ContextServiceDefinition.ALL_REMAINING} stands for every type not
+     * explicitly listed.
+     *
+     * @throws IllegalArgumentException when a context type appears in several lists
+     */
+    public static ContextService defaultContextService(Set<String> propagated, Set<String> cleared,
+            Set<String> unchanged) {
+        List<ThreadContextProvider> providers = new ArrayList<>();
+        ServiceLoader.load(ThreadContextProvider.class).forEach(providers::add);
+        return defaultContextService(providers, propagated, cleared, unchanged);
+    }
+
+    /**
+     * A {@link ContextService} with the given treatments, over an explicit provider
+     * list — for a container that assembles its own providers.
+     *
+     * @throws IllegalArgumentException when a context type appears in several lists
+     */
+    public static ContextService defaultContextService(List<ThreadContextProvider> providers,
+            Set<String> propagated, Set<String> cleared, Set<String> unchanged) {
+        Map<String, ContextTreatment> treatments = ContextTreatments.resolve(providers, propagated, cleared, unchanged);
+        ContextCapture capture = ContextCapture.of(providers);
+        return new HuygensContextService(new HuygensManagedExecutorService(capture), capture, treatments);
     }
 }

@@ -90,9 +90,24 @@ public final class ContextCapture {
      * properties (PLAN.md H2).
      */
     public CapturedContext capture(Map<String, String> props) {
+        return capture(props, Map.of());
+    }
+
+    /**
+     * Captures with a per-type treatment (PLAN.md H4, {@code @ContextServiceDefinition}):
+     * a provider mapped to CLEARED snapshots its cleared context, one mapped to
+     * UNCHANGED is skipped, anything else — including unmapped types — is propagated.
+     */
+    public CapturedContext capture(Map<String, String> props, Map<String, ContextTreatment> treatments) {
         List<ThreadContextSnapshot> snapshots = new ArrayList<>(providers.size());
         for (ThreadContextProvider provider : providers) {
-            snapshots.add(provider.currentContext(props));
+            switch (treatments.getOrDefault(provider.getThreadContextType(), ContextTreatment.PROPAGATED)) {
+                case PROPAGATED -> snapshots.add(provider.currentContext(props));
+                case CLEARED -> snapshots.add(provider.clearedContext(props));
+                case UNCHANGED -> {
+                    // skipped: the execution thread keeps its own context of this type
+                }
+            }
         }
         return new CapturedContext(snapshots);
     }
