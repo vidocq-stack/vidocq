@@ -104,14 +104,14 @@ final class ReleaseSignature {
         if (begin < 0 || end < begin) {
             throw new IOException("Not an OpenPGP signature: no " + BEGIN + " block.");
         }
-        String[] lines = armored.substring(begin + BEGIN.length(), end).strip().split("\\R");
+        List<String> lines = armored.substring(begin + BEGIN.length(), end).strip().lines().toList();
         int i = 0;
-        while (i < lines.length && lines[i].contains(": ")) {
+        while (i < lines.size() && lines.get(i).contains(": ")) {
             i++; // a header line, such as Version: or Comment:
         }
         StringBuilder base64 = new StringBuilder();
-        for (; i < lines.length; i++) {
-            String line = lines[i].strip();
+        for (; i < lines.size(); i++) {
+            String line = lines.get(i).strip();
             if (line.length() == 5 && line.startsWith("=")) {
                 break; // the CRC-24 line closes the data; the signature itself guards the octets
             }
