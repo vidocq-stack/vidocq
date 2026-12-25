@@ -9,15 +9,34 @@ Runner: `vidocq-runtime/vidocq-runtime-integration-tests/vidocq-runtime-tck-huyg
 jar. EJB vehicles are excluded (no EJB container in the runtime, maintainer decision) — see the
 runner's `tck-excludes.txt`.
 
-## Baseline — 2026-12-25 (smoke: `api.ManagedExecutors.ManagedExecutorsTests`)
+## Smoke — 2026-12-25 (`api.ManagedExecutors`, `api.ManagedTaskListener`, `api.ManagedTask`)
 
-10 tests: **4 pass, 2 failures, 4 errors**.
+16 tests: **16 pass, 0 failure, 0 error** (baseline was 4 pass / 2 failures / 4 errors on
+`ManagedExecutorsTests` alone).
 
-| Test | Result | Cause |
+| Test class | Tests | Result |
 |---|---|---|
-| 4 tests not needing injected fields or env lookups | pass | — |
-| `manageRunnableTaskWithTaskListener` (+`AndMap`, callable variants) — 4 errors | error | `RunnableTask.lookupEnvRef()` does `InitialContext.doLookup("java:comp/env/StringValue")` from the managed thread; the runtime does not process `<env-entry>` from web.xml, so the lookup fails ("jndi test passed: false, class loading test passed: true") |
-| `isCurrentThreadShutdown`, `isCurrentThreadShutdownManageableThread` — 2 failures | failure | "shutdown is set to be true when running job": the task observes shutdown=true while running. Under investigation: huygens defect (premature isShutdown) or cross-test contamination (the test class's `shutdown` field + `after()`) |
+| `api.ManagedExecutors.ManagedExecutorsTests` | 10 | 10 pass |
+| `api.ManagedTaskListener.ManagedTaskListenerTests` | 4 | 4 pass |
+| `api.ManagedTask.ManagedTaskTests` | 2 | 2 pass |
+
+Fixed since the baseline:
+
+1. **`<env-entry>` support** (the 4 baseline errors) — foyer parses the declarations into
+   `WebAppDescriptor.EnvEntryDef`, carries them to the deployed context, and the foyer-servlet
+   extension binds them in `java:comp/env` through an `EnvEntriesProvider` naming bean
+   (commits `dc17792a47`, `aac9068a8c`, `b8060cf45d`).
+2. **`isCurrentThreadShutdown`** (the 2 baseline failures) — the TCK initializes its probe
+   field to `true` and submits the thread returned by `newThread()` as a `Runnable`; on an
+   unstarted **virtual** thread `run()` is a no-op (JDK 25), so the probe never ran. The
+   default `ManagedThreadFactory` now creates **platform** threads — the spec default
+   (`@ManagedThreadFactoryDefinition.virtual()` defaults to `false`), decision D4 revised by
+   the maintainer on 2026-12-25. The executors' own pools stay on virtual threads.
+3. **`ManagedTaskListener` callbacks** (the 4 baseline timeouts) — the plain executor had no
+   listener wiring at all; `submit` now notifies submitted/starting/done (done carries the
+   failure, aborted then done on a cancellation) through `ManagedFutureTask`, and the
+   scheduled executor's failure path was aligned on the spec javadoc (taskDone carries the
+   failure; taskAborted is cancellation-only).
 
 Fixed during the baseline: the 6 original `NullPointerException`s (test-class `@Resource` fields never
 injected) — `VidocqCdiTestEnricher` now resolves `@Resource` fields through CDI by type
@@ -25,15 +44,13 @@ injected) — `VidocqCdiTestEnricher` now resolves `@Resource` fields through CD
 
 ## Open gaps for the full run
 
-1. **`<env-entry>` support** (the 4 errors): no component of the runtime processes `env-entry`
-   declarations from web.xml. The naming SPI exists (`vauban-naming`: `JndiNameProvider` beans
-   aggregated by `DefaultNamingService`; `CdiInitialContextFactory` resolves through `CDI.current()`
-   — the container reference is a global `AtomicReference`, so managed threads are NOT the problem).
-   Design question: which component owns env-entry processing (foy parses web.xml; the runtime
-   extension assembles) — see PLAN.md H7.
-2. **`isCurrentThreadShutdown`** (the 2 failures): investigate, then a `BUG.md` entry.
-3. Some web test classes contain EJB-flavored **methods** (e.g.
+1. ~~**`<env-entry>` support**~~ — done (see above).
+2. ~~**`isCurrentThreadShutdown`**~~ — done (D4 revised, platform default factory).
+3. ~~**`ManagedTaskListener` callbacks**~~ — done on `submit`; `invokeAll`/`invokeAny` still
+   delegate to the JDK executor without listener notification (documented follow-up).
+4. Some web test classes contain EJB-flavored **methods** (e.g.
    `ManagedExecutorDefinitionWebTests#testCopyCompletableFutureEJB`): method-level excludes to add
    with reasons when the full run reaches them.
-4. Signature tests (`spec.signature.SignatureTests`) need `jimage.dir` and
+5. Signature tests (`spec.signature.SignatureTests`) need `jimage.dir` and
    `signature.sigTestClasspath` (set in the runner pom) — not yet exercised.
+6. The full run (all web-vehicle classes) has not been executed yet.

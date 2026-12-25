@@ -21,10 +21,13 @@ package io.vidocq.huygens.core.internal;
 
 import jakarta.enterprise.concurrent.ContextService;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
+import jakarta.enterprise.concurrent.ManagedTask;
+import jakarta.enterprise.concurrent.ManagedTaskListener;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -50,6 +53,14 @@ import java.util.function.Supplier;
  * the context is captured on the submitting thread, applied on the execution thread and
  * restored afterwards. Pre-contextualized actions (created by {@link ContextService})
  * are not wrapped again — they keep their own captured context.
+ *
+ * <p>A submitted {@link jakarta.enterprise.concurrent.ManagedTask} carries its execution
+ * properties into the capture and its {@link jakarta.enterprise.concurrent.ManagedTaskListener}
+ * is notified per the spec javadoc — submitted before the task can start, starting before
+ * the run, done with the failure or after aborted on a cancellation — through the
+ * {@link ManagedFutureTask} the executor hands to its delegate. {@code execute} carries no
+ * {@link Future}, so it notifies no listener; {@code invokeAll}/{@code invokeAny} delegate
+ * to the JDK executor and do not notify listeners yet (follow-up).
  *
  * <p>The completion-stage factory methods return futures whose default asynchronous
  * execution facility captures the context of the code that creates each dependent
@@ -123,9 +134,12 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
 
     private Runnable wrap(Runnable command) {
         if (command instanceof ContextualTask) {
-            return command; // pre-contextualized: run as-is, keep its own context
+            return command; // pre-contextualized: run as-is, keep its own context, capture nothing
         }
-        ContextCapture.CapturedContext captured = captureContext();
+        return contextual(command, captureContext());
+    }
+
+    private Runnable contextual(Runnable command, ContextCapture.CapturedContext captured) {
         return () -> {
             ContextCapture.Restorer restorer = captured.begin();
             try {
@@ -140,7 +154,10 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
         if (task instanceof ContextualTask) {
             return task;
         }
-        ContextCapture.CapturedContext captured = captureContext();
+        return contextual(task, captureContext());
+    }
+
+    private <T> Callable<T> contextual(Callable<T> task, ContextCapture.CapturedContext captured) {
         return () -> {
             ContextCapture.Restorer restorer = captured.begin();
             try {
@@ -193,17 +210,64 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
 
     @Override
     public <T> Future<T> submit(Callable<T> task) {
-        return delegate.submit(wrap(task));
+        return submitTask(task, null, null);
     }
 
     @Override
     public <T> Future<T> submit(Runnable task, T result) {
-        return delegate.submit(wrap(task), result);
+        return submitTask(null, task, result);
     }
 
     @Override
     public Future<?> submit(Runnable task) {
-        return delegate.submit(wrap(task));
+        return submitTask(null, task, null);
+    }
+
+    /**
+     * Submits a task with its {@link ManagedTaskListener} callbacks (spec javadoc): the
+     * execution properties reach the context capture, {@code taskSubmitted} fires before
+     * the task can enter the starting state, and the future notifies
+     * {@code taskStarting}, then {@code taskDone} — with the task's failure, or after
+     * {@code taskAborted} on a cancellation. A rejected task still gets {@code taskDone}
+     * with the rejection. {@link #execute(Runnable)} carries no {@link Future}, so it
+     * notifies no listener.
+     */
+    private <T> Future<T> submitTask(Callable<T> callable, Runnable runnable, T result) {
+        Object task = callable != null ? callable : runnable;
+        Objects.requireNonNull(task, "task");
+        ManagedTaskListener listener = null;
+        Map<String, String> props = Map.of();
+        if (task instanceof ManagedTask managedTask) {
+            listener = managedTask.getManagedTaskListener();
+            Map<String, String> executionProperties = managedTask.getExecutionProperties();
+            if (executionProperties != null) {
+                props = executionProperties;
+            }
+        }
+        ManagedFutureTask<T> future;
+        if (task instanceof ContextualTask) {
+            // pre-contextualized: run as-is, keep its own context, capture nothing
+            future = callable != null
+                    ? new ManagedFutureTask<>(callable, this, task, listener)
+                    : new ManagedFutureTask<>(runnable, result, this, task, listener);
+        } else {
+            ContextCapture.CapturedContext captured = contextCapture.capture(props, treatments);
+            future = callable != null
+                    ? new ManagedFutureTask<>(contextual(callable, captured), this, task, listener)
+                    : new ManagedFutureTask<>(contextual(runnable, captured), result, this, task, listener);
+        }
+        if (listener != null) {
+            listener.taskSubmitted(future, this, task);
+        }
+        try {
+            delegate.execute(future);
+        } catch (RuntimeException rejected) {
+            if (listener != null) {
+                listener.taskDone(future, this, task, rejected);
+            }
+            throw rejected;
+        }
+        return future;
     }
 
     @Override

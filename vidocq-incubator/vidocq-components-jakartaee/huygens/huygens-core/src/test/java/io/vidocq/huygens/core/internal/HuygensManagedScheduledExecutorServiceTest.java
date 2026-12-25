@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -557,12 +558,15 @@ class HuygensManagedScheduledExecutorServiceTest {
         var provider = new RecordingThreadContextProvider();
         try (var scheduler = newScheduler(provider)) {
             var listener = new RecordingListener();
+            var failure = new IllegalStateException("boom");
             var failing = new ManagedRunnable(new ListenerTask(listener), () -> {
-                throw new IllegalStateException("boom");
+                throw failure;
             });
             var future = scheduler.schedule(failing, 10, TimeUnit.MILLISECONDS);
             assertThrows(ExecutionException.class, () -> future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-            assertEquals(List.of("submitted", "starting", "aborted"), listener.events);
+            assertEquals(List.of("submitted", "starting", "done"), listener.events);
+            assertSame(failure, listener.lastFailure,
+                    "taskDone carries the task's failure (spec javadoc of ManagedTaskListener)");
         }
     }
 
@@ -574,7 +578,7 @@ class HuygensManagedScheduledExecutorServiceTest {
             var managed = new ManagedRunnable(new ListenerTask(listener), () -> { });
             var future = scheduler.schedule(managed, 10, TimeUnit.SECONDS);
             assertTrue(future.cancel(false));
-            assertEquals(List.of("submitted", "aborted"), listener.events);
+            assertEquals(List.of("submitted", "aborted", "done"), listener.events);
         }
     }
 
@@ -596,6 +600,7 @@ class HuygensManagedScheduledExecutorServiceTest {
     /** A {@link ManagedTaskListener} that records its callbacks in order. */
     static final class RecordingListener implements ManagedTaskListener {
         final List<String> events = new CopyOnWriteArrayList<>();
+        volatile Throwable lastFailure;
 
         @Override
         public void taskSubmitted(java.util.concurrent.Future<?> future,
@@ -612,6 +617,7 @@ class HuygensManagedScheduledExecutorServiceTest {
         @Override
         public void taskDone(java.util.concurrent.Future<?> future,
                 jakarta.enterprise.concurrent.ManagedExecutorService executor, Object task, Throwable ex) {
+            lastFailure = ex;
             events.add("done");
         }
 

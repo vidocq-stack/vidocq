@@ -135,14 +135,16 @@ final class HuygensScheduledFuture<V> implements ScheduledFuture<V>, Runnable, C
         long runEndMillis = System.currentTimeMillis();
         if (failure != null) {
             // One-shot: completes exceptionally. Repeating: subsequent runs are suppressed.
-            if (listener != null) {
-                listener.taskAborted(this, owner, task, failure);
+            // taskDone carries the failure (spec javadoc of ManagedTaskListener); a
+            // cancellation already notified through cancel() is not notified again.
+            if (!cancelled && listener != null) {
+                listener.taskDone(this, owner, task, failure);
             }
             done = true;
             completion.countDown();
             return;
         }
-        if (listener != null) {
+        if (!cancelled && listener != null) {
             listener.taskDone(this, owner, task, null);
         }
         if (!repeating) {
@@ -216,7 +218,11 @@ final class HuygensScheduledFuture<V> implements ScheduledFuture<V>, Runnable, C
         cancelled = true;
         owner.remove(this);
         if (listener != null) {
-            listener.taskAborted(this, owner, task, new CancellationException("cancelled"));
+            // taskAborted on the cancellation, then taskDone — the spec javadoc's state
+            // diagram ends every cancelled task with taskDone.
+            var cancellation = new CancellationException("cancelled");
+            listener.taskAborted(this, owner, task, cancellation);
+            listener.taskDone(this, owner, task, cancellation);
         }
         completion.countDown();
         return true;
