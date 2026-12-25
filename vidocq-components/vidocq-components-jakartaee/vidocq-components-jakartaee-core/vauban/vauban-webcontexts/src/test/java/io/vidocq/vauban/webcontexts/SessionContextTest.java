@@ -21,6 +21,8 @@ package io.vidocq.vauban.webcontexts;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -146,5 +148,15 @@ class SessionContextTest {
         WebContexts.destroySession(container.getBeanManager(), ended, "ended");
 
         assertEquals(outerCart, cart.id(), "the outer session is still the active one");
+    }
+
+    @Test
+    void currentSessionReturnsTheBoundStoreAndNullWhenNoneIsBound() {
+        assertNull(WebContexts.currentSession());
+        var session = new MapSessionStore();
+        WebContexts.activateSession(session);
+        assertSame(session, WebContexts.currentSession());
+        WebContexts.deactivateSession();
+        assertNull(WebContexts.currentSession());
     }
 }
