@@ -181,5 +181,6 @@ nightly` workflow is dispatched on the branch with the `HUYGENS` tag. Results ar
 - [x] This PLAN.md, corrected the same day against the 3.1.1 API jar (no `@MaxConcurrency`; the context SPI is the spec's own `jakarta.enterprise.concurrent.spi`)
 - [x] Maintainer sign-off on D2–D6 (2026-12-25)
 - [x] H0 scaffold: brick folder, POMs, `module-info.java`, grouping POM module, `components.json` entry `[HUYGENS]`, `AGENTS.md`/`README.md`/`BUG.md`/`BENCH.md` skeletons — build verified from the worktree root (`-pl …/huygens/huygens-core -am verify` green; full reactor `validate` green, 424 projects)
-- [ ] Commit and pull request `[HUYGENS] chore(concurrency): scaffold the huygens brick in the incubator (#72)`
-- [ ] H1: `ManagedExecutorService` on virtual threads, test first
+- [x] Commit and push `feat/huygens-concurrency` (no pull request yet: the maintainer wants a stable status with TCK first)
+- [x] H1: `ManagedExecutorService` on virtual threads — TDD red→green→refactor, 16 tests green (`HuygensManagedExecutorServiceTest`); the spec API module graph (jakarta.cdi, jakarta.interceptor, jakarta.inject, jakarta.annotation, jakarta.cdi.lang.model) declared `provided` in `huygens-core` so the module path resolves at test runtime; `getContextService()` is an explicit `UnsupportedOperationException` placeholder until H2
+- [ ] H2: `ContextService` + the snapshot/restorer machinery around the spec SPI + `huygens-cdi-vauban`

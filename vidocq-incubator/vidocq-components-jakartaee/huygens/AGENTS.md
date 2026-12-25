@@ -8,7 +8,9 @@ Instructions for coding agents (Codex, Claude Code, ...) working on the Huygens 
 > **Jakarta Concurrency 3.1**: execution is managed and scheduled by the container, and the
 > context of the submitting thread travels with the task.
 
-**Status: scaffold H0 — no implementation code yet.** Read [PLAN.md](PLAN.md) before any
+**Status: milestone H1 done (2026-12-25) — `HuygensManagedExecutorService` runs the
+`ManagedExecutorService` contract on virtual threads, 16 tests green; H2 (ContextService +
+context SPI) is next.** Read [PLAN.md](PLAN.md) before any
 change — it is the design of record (spec scope, structuring questions Q1–Q4, Java Modules
 layout, TCK plan, milestones H0–H7). Structural decisions marked "to validate" there need the
 maintainer's sign-off first; decisions D1–D6 were signed off on 2026-12-25.

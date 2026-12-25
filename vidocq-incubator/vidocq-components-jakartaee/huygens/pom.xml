@@ -91,10 +91,19 @@
                 <version>${jakarta.concurrent.version}</version>
             </dependency>
 
-            <!-- CDI, and the APIs the spec API itself requires -->
+            <!-- CDI, and the APIs the spec API module graph requires at runtime
+                 (jakarta.concurrency requires jakarta.cdi + jakarta.interceptor;
+                 jakarta.cdi requires transitive jakarta.annotation, jakarta.cdi.lang.model,
+                 jakarta.inject, jakarta.interceptor). Left provided: the future Vidocq
+                 runtime extension brings them, with their implementations. -->
             <dependency>
                 <groupId>jakarta.enterprise</groupId>
                 <artifactId>jakarta.enterprise.cdi-api</artifactId>
+                <version>${jakarta.cdi.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>jakarta.enterprise</groupId>
+                <artifactId>jakarta.enterprise.lang-model</artifactId>
                 <version>${jakarta.cdi.version}</version>
             </dependency>
             <dependency>
