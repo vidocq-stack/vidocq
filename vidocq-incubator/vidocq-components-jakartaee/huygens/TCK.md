@@ -42,15 +42,34 @@ Fixed during the baseline: the 6 original `NullPointerException`s (test-class `@
 injected) — `VidocqCdiTestEnricher` now resolves `@Resource` fields through CDI by type
 (`vidocq-runtime-arquillian`, commit `4d5625b164`).
 
-## Open gaps for the full run
+## Full run — 2026-12-26 (all web-vehicle classes, EJB vehicles excluded)
 
-1. ~~**`<env-entry>` support**~~ — done (see above).
-2. ~~**`isCurrentThreadShutdown`**~~ — done (D4 revised, platform default factory).
-3. ~~**`ManagedTaskListener` callbacks**~~ — done on `submit`; `invokeAll`/`invokeAny` still
-   delegate to the JDK executor without listener notification (documented follow-up).
-4. Some web test classes contain EJB-flavored **methods** (e.g.
-   `ManagedExecutorDefinitionWebTests#testCopyCompletableFutureEJB`): method-level excludes to add
-   with reasons when the full run reaches them.
-5. Signature tests (`spec.signature.SignatureTests`) need `jimage.dir` and
-   `signature.sigTestClasspath` (set in the runner pom) — not yet exercised.
-6. The full run (all web-vehicle classes) has not been executed yet.
+135 tests: **31 pass, 28 failures, 44 errors, 10 skipped**. All `api.*` classes pass except
+`ContextServiceTests` (4 failures), `LastExecutionTests` (3), `TriggerTests` (1).
+
+Note: a first full run showed 76 errors caused by a stale `vauban-core` jar in the scratch
+Maven repository (a remote SNAPSHOT re-resolution had replaced the branch build, losing
+`RequestContext.captureRequest()`). Rebuilding the scratch repository from the branch and
+running with `-nsu` fixed it — **always pass `-nsu` with the scratch repository**.
+
+Failure triage (details in the session notes, `huygens-tck-full-triage.md`):
+
+| Category | Tests | Cause | Action |
+|---|---|---|---|
+| `maxAsync`/`hungTaskThreshold` refused (H4 decision) | ~5 classes | deployments using these definition attributes are refused | maintainer arbitration: implement or exclude |
+| Transactions (`spec.*.tx`) | 14 | no `TransactionManager` in the assembled runtime (D11 open) | maintainer arbitration (D11) or exclude |
+| Forbidden API (lifecycle methods from a managed thread) | 10 | no `IllegalStateException` guard | implement the guard |
+| `ContextServiceTests` null instance | 4 | NPE instead of `IllegalArgumentException` | quick fix |
+| `LastExecutionTests` | 3 | wrong last-execution result | investigate |
+| `TriggerTests` skip | 1 | skip semantics | investigate |
+| EJB inside web classes | ~9 | no EJB container (maintainer decision) | method/class excludes |
+| `DeploymentDescriptorWebTests` | 1 | qualifier definitions via web.xml produce no bean (H4 limitation) + ambiguous MTF | gap in definition support |
+| `SignatureTests` | 1 | no `sig_25` signature file in TCK 3.1.1 | exclude with reason |
+| Servlet propagation (classloader/JNDI/security) | 3 | servlet output without SUCCESS | investigate |
+| `VirtualWebTests`, `ContextPropagationWebTests` | 21 | deployment/URL enrichment failures, cause under read | investigate |
+
+## Remaining follow-ups
+
+1. `invokeAll`/`invokeAny` listener notification (documented follow-up of the listener wiring).
+2. Method-level excludes for EJB-flavored methods inside web test classes, with reasons.
+3. The `run-official-tck-concurrency-3.1.sh` script and `ci.tck.command` in the brick POM.

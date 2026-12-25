@@ -189,24 +189,32 @@ public final class HuygensContextService implements ContextService {
     @Override
     @SuppressWarnings("unchecked")
     public <T> T createContextualProxy(T instance, Class<T> intf) {
-        return (T) proxyFactory.create(instance, null, intf);
+        return (T) proxyFactory.create(requireInstance(instance), null, intf);
     }
 
     @Override
     public Object createContextualProxy(Object instance, Class<?>... interfaces) {
-        return proxyFactory.create(instance, null, interfaces);
+        return proxyFactory.create(requireInstance(instance), null, interfaces);
     }
 
     @Override
     @SuppressWarnings("unchecked")
     public <T> T createContextualProxy(T instance, Map<String, String> executionProperties, Class<T> intf) {
-        return (T) proxyFactory.create(instance, executionProperties, intf);
+        return (T) proxyFactory.create(requireInstance(instance), executionProperties, intf);
     }
 
     @Override
     public Object createContextualProxy(Object instance, Map<String, String> executionProperties,
             Class<?>... interfaces) {
-        return proxyFactory.create(instance, executionProperties, interfaces);
+        return proxyFactory.create(requireInstance(instance), executionProperties, interfaces);
+    }
+
+    /** The spec requires an {@link IllegalArgumentException}, not a {@link NullPointerException}. */
+    private static Object requireInstance(Object instance) {
+        if (instance == null) {
+            throw new IllegalArgumentException("the contextual proxy instance cannot be null");
+        }
+        return instance;
     }
 
     private static final class ContextualSubscriberImpl<T> implements ContextualSubscriber<T> {

@@ -22,3 +22,15 @@
 **/AnnotationFullTests.class
 **/DeploymentDescriptorFullTests.class
 **/VirtualFullTests.class
+
+# --- EJB injection inside a web-vehicle class ---
+# InheritedAPIWebTests injects its executor through @EJB (TestEjbInterface): every one of its
+# seven methods fails with "this.testEjb is null". The runtime has no EJB container (maintainer
+# decision), so the whole class is excluded; the servlet vehicle InheritedAPIServletTests of the
+# same package carries the same API assertions.
+**/ManagedScheduledExecutorService/inheritedapi/InheritedAPIWebTests.class
+
+# --- Signature tests ---
+# The TCK 3.1.1 jar carries no signature file for Java 25 ("No signature file exists for name:
+# jakarta.enterprise.concurrent.sig_25"), so the signature test cannot run against this JDK.
+**/signature/SignatureTests.class

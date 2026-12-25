@@ -257,6 +257,23 @@ class HuygensContextServiceTest {
     }
 
     @Test
+    void createContextualProxyRejectsANullInstance() {
+        var provider = new RecordingThreadContextProvider();
+        try (var executor = executorWith(provider)) {
+            var service = executor.getContextService();
+            assertThrows(IllegalArgumentException.class,
+                    () -> service.createContextualProxy(null, ContextualProxyTest.Greeter.class));
+            assertThrows(IllegalArgumentException.class,
+                    () -> service.createContextualProxy(null, Map.of(), ContextualProxyTest.Greeter.class));
+            assertThrows(IllegalArgumentException.class,
+                    () -> service.createContextualProxy(null, new Class<?>[] {ContextualProxyTest.Greeter.class}));
+            assertThrows(IllegalArgumentException.class,
+                    () -> service.createContextualProxy(null, Map.of(),
+                            new Class<?>[] {ContextualProxyTest.Greeter.class}));
+        }
+    }
+
+    @Test
     void contextualProcessorAppliesTheCapturedContextAroundEachCallback() {
         var provider = new RecordingThreadContextProvider();
         try (var executor = executorWith(provider)) {
