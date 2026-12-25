@@ -70,7 +70,8 @@ import javax.net.ssl.SSLContext;
  *     timed — while there is data to send, so a streamed response (e.g. Server-Sent
  *     Events) with long idle gaps between events, and no bytes in flight, is never
  *     affected by this timeout, however long the gap. Use {@code idleTimeout} to bound
- *     connection inactivity instead. On HTTP/2 it bounds each write of a flushed frame
+ *     connection inactivity instead. It bounds each write of an upgraded connection too
+ *     ({@link ConnectionUpgrade}), which it closes on expiry. On HTTP/2 it bounds each write of a flushed frame
  *     buffer (up to 16 KiB), and on expiry the whole multiplexed connection is closed, with
  *     every stream on it. On HTTP/2 it also bounds each wait for a flow-control window the
  *     client keeps closed, the HTTP/2 form of a client that does not read: past it, a stream

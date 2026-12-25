@@ -180,6 +180,7 @@ Before, the same filter had to test `WebSocketUpgrade`, `ConnectionUpgrade`, `Gr
 * `ServerSettings.read(settings)` no longer reads nor checks the `websocket.*` keys: an invalid `websocket.allowed-origins` or `websocket.require-same-scheme` no longer fails it, and a standalone server that serves no WebSocket ignores them. `WebSocketOrigins.read(settings)` reads and checks them, naming the key.
 * `GrpcWebResponse#firstMessage()` returns an `Optional<byte[]>`, empty when the server sent no message: it returned `null`, and an empty array could not stand for it, an empty message being a message. Code that read it as a `byte[]` calls `.orElseThrow()` or tests `isPresent()`.
 * An `AssertionError`, a `StackOverflowError` or a `LinkageError` that a `WebSocketHandler` throws still ends the session with `1011` and reaches `onError`, as an exception does. Another `Error`, such as `OutOfMemoryError`, is no longer reported to `onError`: it goes on, after the session was closed, as it does for an HTTP handler.
+* `writeTimeout` (30 s by default) now bounds each write of an upgraded connection (`ConnectionUpgrade`), as it bounds a response and a WebSocket frame: a write the peer does not take within it fails with `IOException` and the connection is closed. These writes used to ignore `writeTimeout`. An application whose writes may wait longer sets a longer value.
 
 [#protocol-modules-vidocq]
 === With Vidocq

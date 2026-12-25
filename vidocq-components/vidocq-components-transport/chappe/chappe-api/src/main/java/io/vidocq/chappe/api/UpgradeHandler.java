@@ -38,8 +38,10 @@ public interface UpgradeHandler {
      * legitimate half-close after which the application still writes. The application
      * <b>must</b> therefore call {@link UpgradedConnection#close()} when it is done, in
      * particular after reading {@code -1} and on any I/O error; otherwise the connection (and
-     * its thread) stays open until the server stops. The server's idle and write timeouts no
-     * longer apply.
+     * its thread) stays open until the server stops. The server's idle timeout no longer applies.
+     * Its write timeout still bounds each write to {@link UpgradedConnection#output()}: when the
+     * peer does not take the bytes within it, the write fails with {@link java.io.IOException} and
+     * the transport closes the connection.
      *
      * @param connection the raw byte streams of the upgraded connection
      * @throws Exception any failure; the transport then closes the connection

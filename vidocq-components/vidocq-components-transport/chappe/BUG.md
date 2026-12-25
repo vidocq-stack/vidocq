@@ -5,6 +5,21 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261225-61 — `writeTimeout` did not apply to the writes of an upgraded connection
+
+- **Date**: 2026-12-25
+- **Status**: FIXED (test/chappe-chaos)
+- **Module**: `chappe-http`
+- **Symptom**: a write of `UpgradedConnection.output()` did not respect `writeTimeout`, unlike the writes of a
+  response or of a WebSocket session. Over plaintext and TLS alike.
+- **Minimal repro**: `UpgradeWriteTimeoutTest` (chappe-tests).
+- **Cause**: `HttpConnection.runUpgrade` handed `UpgradedConnectionImpl` the raw write channel.
+- **Fix**: the upgraded output writes through `TimedWriteChannel`, and a write that passes the deadline also closes
+  the `UpgradedConnection`, so the connection thread stops waiting for an application that does not call `close()`.
+  An upgraded connection that writes nothing is not timed.
+
+---
+
 ## BUG-20261223-08 — `Http2RequestFlowControlTest.theBytesNobodyReadGoBackWhenTheStreamsEnd` fails now and then
 
 - **Date**: 2026-12-23

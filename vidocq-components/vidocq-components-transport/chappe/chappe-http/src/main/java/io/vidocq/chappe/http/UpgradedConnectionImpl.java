@@ -28,6 +28,7 @@ import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.WritableByteChannel;
 import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
+import java.util.function.BooleanSupplier;
 
 import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.UpgradedConnection;
@@ -40,10 +41,10 @@ import io.vidocq.chappe.api.UpgradedConnection;
  * parse buffer at construction: that buffer is pooled and goes back to the pool when the
  * connection thread ends, so the application must never see it. {@link #input()} serves the copy
  * first, then reads the channel. {@link #output()} writes straight to the channel, without
- * buffering and without the server's write timeout (a write stalled by the peer is released by
- * {@link #close()}). Once closed, both streams throw {@link IOException} and never touch the
- * channel again. {@link #close()} closes the connection once and releases {@link #awaitClose()},
- * on which the connection thread parks.
+ * buffering; each write is bounded by the server's write timeout, past which the connection is
+ * closed (a write stalled by the peer is also released by {@link #close()}). Once closed, both
+ * streams throw {@link IOException} and never touch the channel again. {@link #close()} closes the
+ * connection once and releases {@link #awaitClose()}, on which the connection thread parks.
  */
 final class UpgradedConnectionImpl implements UpgradedConnection {
 
@@ -51,6 +52,7 @@ final class UpgradedConnectionImpl implements UpgradedConnection {
     private final WritableByteChannel writeChannel;
     private final Closeable closeable;
     private final Request request;
+    private final BooleanSupplier writeTimedOut;
     private final CountDownLatch closedLatch = new CountDownLatch(1);
     private final InputStream input = new Input();
     private final OutputStream output = new Output();
@@ -64,13 +66,16 @@ final class UpgradedConnectionImpl implements UpgradedConnection {
     /**
      * @param leftover the parse buffer in read mode; its remaining bytes are copied and it is
      *     not referenced afterwards
+     * @param writeTimedOut whether a write of {@code writeChannel} passed the write timeout
      */
     UpgradedConnectionImpl(
             ReadableByteChannel readChannel,
             WritableByteChannel writeChannel,
             ByteBuffer leftover,
             Closeable closeable,
-            Request request) {
+            Request request,
+            BooleanSupplier writeTimedOut) {
+        this.writeTimedOut = writeTimedOut;
         this.readChannel = readChannel;
         this.writeChannel = writeChannel;
         this.leftover = new byte[leftover.remaining()];
@@ -169,9 +174,24 @@ final class UpgradedConnectionImpl implements UpgradedConnection {
         public synchronized void write(byte[] b, int off, int len) throws IOException {
             Objects.checkFromIndexSize(off, len, b.length);
             var src = ByteBuffer.wrap(b, off, len);
-            while (src.hasRemaining()) {
-                ensureOpen();
-                writeChannel.write(src);
+            try {
+                while (src.hasRemaining()) {
+                    ensureOpen();
+                    writeChannel.write(src);
+                }
+            } catch (IOException e) {
+                // The watchdog closed the transport: the connection is over, whether or not the application
+                // calls close(), and the connection thread must stop waiting for it.
+                if (writeTimedOut.getAsBoolean()) closeAfter(e);
+                throw e;
+            }
+        }
+
+        private void closeAfter(IOException failure) {
+            try {
+                UpgradedConnectionImpl.this.close();
+            } catch (IOException e) {
+                failure.addSuppressed(e);
             }
         }
 

@@ -122,6 +122,11 @@ final class ConnectionWatchdog {
         return read.get() == FIRED;
     }
 
+    /** Whether the watchdog closed the connection from the write side. */
+    boolean writeFired() {
+        return write.get() == FIRED;
+    }
+
     /**
      * One blocking write bounded by {@code timeoutNanos}, none when it is {@code 0} or less: at the
      * deadline the connection is closed, which wakes the write.

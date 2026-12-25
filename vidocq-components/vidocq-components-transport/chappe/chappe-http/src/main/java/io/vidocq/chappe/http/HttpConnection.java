@@ -902,11 +902,15 @@ public final class HttpConnection {
      * {@link UpgradedConnection#close()} is called (by the application, from any thread). An
      * exception from {@code onUpgrade}, or an interruption of the parked thread (server stop),
      * closes it. The idle timeout no longer applies once the connection is upgraded; end of
-     * stream on the input does not close it either — the application decides.
+     * stream on the input does not close it either — the application decides. {@code writeTimeout}
+     * still bounds each write of the output: a write the peer does not take within it closes the
+     * connection (BUG-20261225-61).
      */
     private void runUpgrade(ConnectionUpgrade upgrade) throws IOException {
         writer.writeUpgradeHead(upgrade.status(), upgrade.headers(), writeBuffer, writeChannel, config.writeTimeout());
-        try (var conn = new UpgradedConnectionImpl(readChannel, writeChannel, readBuffer, closeable, request)) {
+        var timed = TimedWriteChannel.of(writeChannel, watchdog, config.writeTimeout());
+        try (var conn =
+                new UpgradedConnectionImpl(readChannel, timed, readBuffer, closeable, request, watchdog::writeFired)) {
             serveUpgraded(upgrade.handler(), conn);
         }
     }
