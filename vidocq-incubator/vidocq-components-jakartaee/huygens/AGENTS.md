@@ -8,11 +8,14 @@ Instructions for coding agents (Codex, Claude Code, ...) working on the Huygens 
 > **Jakarta Concurrency 3.1**: execution is managed and scheduled by the container, and the
 > context of the submitting thread travels with the task.
 
-**Status: milestone H2 complete (2026-12-25) — context propagation around the spec SPI,
-`huygens-cdi-vauban` (CDI request/session propagation on Vauban, with the Vauban-side
-`RequestContext.captureRequest()`/`bindRequest()` API added on this branch), and
-`createContextualProxy` (Class-File API generation first, JDK proxy as documented
-fallback); 48 tests green in `huygens-core`. Next: H3 (scheduling).** Read
+**Status: milestones H1–H5 (except JNDI) complete (2026-12-25) — managed executors on
+virtual threads, context propagation around the spec SPI, scheduling with triggers and
+`@Schedule`, the CDI wiring (`@Asynchronous`, default injectable beans, the four
+`*Definition` annotations, frozen-extension proof), `ManagedThreadFactory` with its
+definition annotation, and the module-path proof vehicle `huygens-cdi-vauban-module-it`;
+102 tests green in `huygens-core`, 38 in `huygens-cdi-vauban`, SonarQube gate green.
+Next: JNDI default names (H5, D5 — needs a vidocq-runtime Huygens extension), then H6
+(transaction/security propagation) and H7 (official TCK).** Read
 [PLAN.md](PLAN.md) before any
 change — it is the design of record (spec scope, structuring questions Q1–Q4, Java Modules
 layout, TCK plan, milestones H0–H7). Structural decisions marked "to validate" there need the

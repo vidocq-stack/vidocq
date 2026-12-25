@@ -25,6 +25,7 @@ part 1) per `vidocq-runtime/ROADMAP.md`.
 |---|---|
 | `huygens-core` | The implementation: `ManagedExecutorService`, `ManagedScheduledExecutorService`, `ManagedThreadFactory`, `ContextService`, triggers, and the snapshot/restorer machinery around the spec SPI `jakarta.enterprise.concurrent.spi` (milestones H1–H6) |
 | `huygens-cdi-vauban` | The Vauban engine adapter: a `ThreadContextProvider` propagating the CDI request and session contexts (H2), and the build compatible extension wiring the default managed resources (`ManagedExecutorService`, `ManagedScheduledExecutorService`, `ContextService`, `ManagedThreadFactory`), the `@Asynchronous`/`@Schedule` interceptor and the `*Definition` annotations into a CDI container (H4–H5, decision D6) |
+| `huygens-cdi-vauban-module-it` | A proof vehicle, never published: an application as a Java module whose bean injects the four default resources on the module path, nothing opened to the container (strict Java Modules proof) |
 | `huygens-tck` | (planned, H7) the official TCK runner, behind the `tck` profile |
 
 The spec API `jakarta.enterprise.concurrent:jakarta.enterprise.concurrent-api` (module
