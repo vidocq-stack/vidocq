@@ -30,17 +30,22 @@ import jakarta.enterprise.concurrent.ManagedThreadFactory;
 import jakarta.enterprise.concurrent.ManagedThreadFactoryDefinition;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.lang.model.AnnotationMember;
+import jakarta.enterprise.inject.build.compatible.spi.AnnotationBuilder;
 import jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension;
 import jakarta.enterprise.inject.build.compatible.spi.Discovery;
 import jakarta.enterprise.inject.build.compatible.spi.Enhancement;
+import jakarta.enterprise.inject.build.compatible.spi.MetaAnnotations;
 import jakarta.enterprise.inject.build.compatible.spi.ScannedClasses;
 import jakarta.enterprise.inject.build.compatible.spi.Synthesis;
+import jakarta.enterprise.inject.build.compatible.spi.SyntheticBeanBuilder;
 import jakarta.enterprise.inject.build.compatible.spi.SyntheticComponents;
 import jakarta.enterprise.inject.spi.DeploymentException;
 import jakarta.enterprise.lang.model.AnnotationInfo;
 import jakarta.enterprise.lang.model.declarations.ClassInfo;
+import jakarta.inject.Singleton;
 import java.lang.annotation.Annotation;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -70,9 +75,10 @@ import java.util.Set;
  * A {@code context} attribute that names another {@code @ContextServiceDefinition} of
  * the deployment is resolved at build: the resource captures with that definition's
  * lists (PLAN.md point 2); a name no definition has stops the deployment. A definition
- * without qualifiers is JNDI-only per the spec and produces no CDI bean yet (D5). The
- * {@code virtual} attribute is accepted: the engine runs on virtual threads by design
- * (H1).
+ * without qualifiers is JNDI-only per the spec: its bean carries the internal
+ * {@link HuygensBinding} qualifier of its name, which no injection point can match,
+ * and a naming service binds the name to it (point 2). The {@code virtual} attribute
+ * is accepted: the engine runs on virtual threads by design (H1).
  *
  * <p>Listed in {@code META-INF/services/jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension}
  * for the class path, and in {@code module-info} ({@code provides}) for the module path.
@@ -89,6 +95,10 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
     private record ContextLists(Set<String> propagated, Set<String> cleared, Set<String> unchanged) {
     }
 
+    /** A definition synthesized into a bean, recorded for the naming service (point 2). */
+    private record Defined(String name, String kind, List<String> qualifiers) {
+    }
+
     /** Definition attribute names, repeated in the refusal messages. */
     private static final String MAX_ASYNC = "maxAsync";
     private static final String HUNG_TASK_THRESHOLD = "hungTaskThreshold";
@@ -101,6 +111,18 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
     private final List<Declared> scheduledDefinitions = new ArrayList<>();
     private final List<Declared> contextDefinitions = new ArrayList<>();
     private final List<Declared> threadFactoryDefinitions = new ArrayList<>();
+    private final List<Defined> defined = new ArrayList<>();
+
+    /**
+     * The internal binding qualifier lives in this jar, which a container need not
+     * index: without this declaration it would not know {@link HuygensBinding} is a
+     * qualifier, and would resolve the JNDI-only definitions' beans as {@code @Default}
+     * (pattern: NoetherPersistenceExtension).
+     */
+    @Discovery
+    public void bindingQualifier(MetaAnnotations meta) {
+        meta.addQualifier(HuygensBinding.class);
+    }
 
     @Discovery
     public void registerAsynchronousInterceptor(ScannedClasses scanned) {
@@ -177,6 +199,21 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
         synthesizeScheduledDefinitions(components, contexts);
         synthesizeContextDefinitions(components, contexts);
         synthesizeThreadFactoryDefinitions(components, contexts);
+        if (!defined.isEmpty()) {
+            // One listing per deployment that declares definitions, for the naming
+            // service that binds their names (pattern: NoetherPersistenceExtension).
+            // Strings only, so the freeze serializes them.
+            List<Defined> sorted = defined.stream().sorted(Comparator.comparing(Defined::name)).toList();
+            components.addBean(HuygensDefinitions.class).type(HuygensDefinitions.class)
+                    .scope(Singleton.class)
+                    .withParam(HuygensDefinitionsCreator.NAMES,
+                            sorted.stream().map(Defined::name).toArray(String[]::new))
+                    .withParam(HuygensDefinitionsCreator.KINDS,
+                            sorted.stream().map(Defined::kind).toArray(String[]::new))
+                    .withParam(HuygensDefinitionsCreator.QUALIFIERS,
+                            sorted.stream().map(d -> String.join(",", d.qualifiers())).toArray(String[]::new))
+                    .createWith(HuygensDefinitionsCreator.class);
+        }
     }
 
     /**
@@ -228,10 +265,8 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
         for (Declared declared : executorDefinitions) {
             refuseUnsupportedExecutorAttributes(declared, "ManagedExecutorDefinition");
             ContextLists context = resolveContext(declared, contexts);
+            String name = definitionName(declared, "ManagedExecutorDefinition");
             List<String> qualifiers = qualifierNames(declared.definition());
-            if (qualifiers.isEmpty()) {
-                continue; // JNDI-only per the spec: no CDI bean until the binding arrives (H5, D5)
-            }
             var builder = components.addBean(ManagedExecutorService.class)
                     .type(ManagedExecutorService.class)
                     .scope(ApplicationScoped.class)
@@ -240,9 +275,8 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
                     .withParam("unchanged", context.unchanged().toArray(String[]::new))
                     .createWith(DefinedManagedExecutorServiceCreator.class)
                     .disposeWith(ManagedExecutorServiceDisposer.class);
-            for (String qualifier : qualifiers) {
-                builder.qualifier(loadQualifier(qualifier, declared.origin()));
-            }
+            qualify(builder, declared, name, qualifiers);
+            defined.add(new Defined(name, HuygensDefinitionsCreator.EXECUTOR, qualifiers));
         }
     }
 
@@ -250,10 +284,8 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
         for (Declared declared : scheduledDefinitions) {
             refuseUnsupportedExecutorAttributes(declared, "ManagedScheduledExecutorDefinition");
             ContextLists context = resolveContext(declared, contexts);
+            String name = definitionName(declared, "ManagedScheduledExecutorDefinition");
             List<String> qualifiers = qualifierNames(declared.definition());
-            if (qualifiers.isEmpty()) {
-                continue;
-            }
             var builder = components.addBean(ManagedScheduledExecutorService.class)
                     .type(ManagedScheduledExecutorService.class)
                     .scope(ApplicationScoped.class)
@@ -262,19 +294,16 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
                     .withParam("unchanged", context.unchanged().toArray(String[]::new))
                     .createWith(DefinedManagedScheduledExecutorServiceCreator.class)
                     .disposeWith(ManagedScheduledExecutorServiceDisposer.class);
-            for (String qualifier : qualifiers) {
-                builder.qualifier(loadQualifier(qualifier, declared.origin()));
-            }
+            qualify(builder, declared, name, qualifiers);
+            defined.add(new Defined(name, HuygensDefinitionsCreator.SCHEDULED, qualifiers));
         }
     }
 
     private void synthesizeContextDefinitions(SyntheticComponents components, Map<String, ContextLists> contexts) {
         for (Declared declared : contextDefinitions) {
+            String name = definitionName(declared, "ContextServiceDefinition");
             List<String> qualifiers = qualifierNames(declared.definition());
-            if (qualifiers.isEmpty()) {
-                continue;
-            }
-            ContextLists lists = contexts.get(declared.definition().member("name").asString());
+            ContextLists lists = contexts.get(name);
             Set<String> propagated = lists.propagated();
             Set<String> cleared = lists.cleared();
             Set<String> unchanged = lists.unchanged();
@@ -285,9 +314,8 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
                     .withParam("cleared", cleared.toArray(String[]::new))
                     .withParam("unchanged", unchanged.toArray(String[]::new))
                     .createWith(DefinedContextServiceCreator.class);
-            for (String qualifier : qualifiers) {
-                builder.qualifier(loadQualifier(qualifier, declared.origin()));
-            }
+            qualify(builder, declared, name, qualifiers);
+            defined.add(new Defined(name, HuygensDefinitionsCreator.CONTEXT, qualifiers));
         }
     }
 
@@ -296,10 +324,8 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
         for (Declared declared : threadFactoryDefinitions) {
             refuseUnsupportedThreadFactoryAttributes(declared);
             ContextLists context = resolveContext(declared, contexts);
+            String name = definitionName(declared, "ManagedThreadFactoryDefinition");
             List<String> qualifiers = qualifierNames(declared.definition());
-            if (qualifiers.isEmpty()) {
-                continue; // JNDI-only per the spec: no CDI bean until the binding arrives (D5)
-            }
             boolean virtual = declared.definition().hasMember(VIRTUAL)
                     && declared.definition().member(VIRTUAL).asBoolean();
             int priority = declared.definition().hasMember(PRIORITY)
@@ -314,9 +340,33 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
                     .withParam("unchanged", context.unchanged().toArray(String[]::new))
                     .createWith(DefinedManagedThreadFactoryCreator.class)
                     .disposeWith(ManagedThreadFactoryDisposer.class);
-            for (String qualifier : qualifiers) {
-                builder.qualifier(loadQualifier(qualifier, declared.origin()));
-            }
+            qualify(builder, declared, name, qualifiers);
+            defined.add(new Defined(name, HuygensDefinitionsCreator.THREAD_FACTORY, qualifiers));
+        }
+    }
+
+    /** The mandatory JNDI name of a definition. */
+    private static String definitionName(Declared declared, String kind) {
+        if (!declared.definition().hasMember("name")) {
+            throw new DeploymentException("@" + kind + " without a name, defined on " + declared.origin());
+        }
+        return declared.definition().member("name").asString();
+    }
+
+    /**
+     * The qualifiers of a definition's bean: its own qualifiers, or — when it has
+     * none, JNDI-only per the spec — the internal {@link HuygensBinding} of its name,
+     * which no application injection point can match but a naming service can bind
+     * the name to (PLAN.md point 2).
+     */
+    private static void qualify(SyntheticBeanBuilder<?> builder, Declared declared, String name,
+            List<String> qualifiers) {
+        if (qualifiers.isEmpty()) {
+            builder.qualifier(AnnotationBuilder.of(HuygensBinding.class).value(name).build());
+            return;
+        }
+        for (String qualifier : qualifiers) {
+            builder.qualifier(loadQualifier(qualifier, declared.origin()));
         }
     }
 

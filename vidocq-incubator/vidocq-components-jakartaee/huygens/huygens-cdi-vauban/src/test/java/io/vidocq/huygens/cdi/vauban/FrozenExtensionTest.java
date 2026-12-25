@@ -144,6 +144,36 @@ class FrozenExtensionTest {
                         + DefinedExecutorConsumer.class.getName() + "\n");
     }
 
+    /** The same application, plus a JNDI-only definition (no qualifiers). */
+    private void applicationWithJndiOnlyDefinition() throws Exception {
+        applicationWithDefinitions();
+        copy(JndiOnlyDefinitionApplication.class);
+        Files.writeString(classes.resolve(BEANS_LIST),
+                HuygensAsynchronousInterceptor.class.getName() + "\n" + FrozenAsyncBean.class.getName() + "\n"
+                        + DefinedExecutorApplication.class.getName() + "\n"
+                        + DefinedExecutorConsumer.class.getName() + "\n"
+                        + JndiOnlyDefinitionApplication.class.getName() + "\n");
+    }
+
+    @Test
+    void a_frozen_jndi_only_definition_keeps_its_internal_binding() throws Exception {
+        applicationWithJndiOnlyDefinition();
+        freeze();
+
+        try (var loader = new ApplicationLoader(classes);
+             var container = VaubanContainer.builder().classLoader(loader).scanClasspath().build()) {
+            assertTrue(container.extensionsAtStart().frozen(), String.valueOf(container.extensionsAtStart().note()));
+            assertEquals(List.of(), container.extensionsAtStart().ranAtStart());
+
+            assertEquals(1, container.getBeanManager()
+                    .getBeans(ManagedExecutorService.class,
+                            new HuygensBindingLiteral("java:module/concurrent/JndiOnly"))
+                    .size(), "the @HuygensBinding qualifier and its member value survive the freeze");
+            assertEquals(3, container.select(HuygensDefinitions.class).definitions().size(),
+                    "the definitions listing is re-registered from the record");
+        }
+    }
+
     @Test
     void a_frozen_definition_with_qualifiers_still_produces_its_bean() throws Exception {
         applicationWithDefinitions();

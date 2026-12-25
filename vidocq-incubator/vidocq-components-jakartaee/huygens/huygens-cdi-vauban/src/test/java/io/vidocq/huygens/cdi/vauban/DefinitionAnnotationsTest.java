@@ -35,9 +35,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * H4 (PLAN.md): the definition annotations — {@code @ManagedExecutorDefinition},
  * {@code @ManagedScheduledExecutorDefinition}, {@code @ContextServiceDefinition} —
  * read by the build compatible extension. A definition with qualifiers produces
- * an injectable bean; one without qualifiers is JNDI-only (binding deferred to
- * H5, decision D5) and produces no bean; what the engine does not implement yet
- * stops the deployment with a clear message.
+ * an injectable bean; one without qualifiers is JNDI-only per the spec: no
+ * injection point can match its bean, which carries the internal
+ * {@link HuygensBinding} qualifier of its name instead (PLAN.md point 2); what the
+ * engine does not implement yet stops the deployment with a clear message.
  */
 class DefinitionAnnotationsTest {
 
@@ -61,12 +62,16 @@ class DefinitionAnnotationsTest {
     }
 
     @Test
-    void a_definition_without_qualifiers_produces_no_bean() {
+    void a_definition_without_qualifiers_produces_no_injection_point_bean() {
         try (var container = start(JndiOnlyDefinitionApplication.class)) {
             assertNotNull(container.select(ManagedExecutorService.class), "the default bean still resolves");
             assertTrue(container.getBeanManager()
                     .getBeans(ManagedExecutorService.class, new AnnotationLiteral<MyQualifier>() {})
-                    .isEmpty(), "the JNDI-only definition produced no CDI bean (binding deferred to H5)");
+                    .isEmpty(), "no application qualifier matches the JNDI-only definition");
+            assertEquals(1, container.getBeanManager()
+                    .getBeans(ManagedExecutorService.class,
+                            new HuygensBindingLiteral("java:module/concurrent/JndiOnly"))
+                    .size(), "the internal binding qualifier marks the JNDI-only definition's bean (point 2)");
         }
     }
 

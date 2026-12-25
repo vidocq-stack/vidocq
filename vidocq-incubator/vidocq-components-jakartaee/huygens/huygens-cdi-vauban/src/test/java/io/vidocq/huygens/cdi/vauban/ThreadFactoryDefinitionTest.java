@@ -70,12 +70,16 @@ class ThreadFactoryDefinitionTest {
     }
 
     @Test
-    void a_definition_without_qualifiers_produces_no_bean() {
+    void a_definition_without_qualifiers_produces_no_injection_point_bean() {
         try (var container = start(JndiOnlyThreadFactoryApplication.class)) {
             assertNotNull(container.select(ManagedThreadFactory.class), "the default bean still resolves");
             assertTrue(container.getBeanManager()
                     .getBeans(ManagedThreadFactory.class, new AnnotationLiteral<MyQualifier>() { })
-                    .isEmpty(), "the JNDI-only definition produced no CDI bean (binding deferred, D5)");
+                    .isEmpty(), "no application qualifier matches the JNDI-only definition");
+            assertEquals(1, container.getBeanManager()
+                    .getBeans(ManagedThreadFactory.class,
+                            new HuygensBindingLiteral("java:module/concurrent/JndiOnlyThreadFactory"))
+                    .size(), "the internal binding qualifier marks the JNDI-only definition's bean (point 2)");
         }
     }
 
