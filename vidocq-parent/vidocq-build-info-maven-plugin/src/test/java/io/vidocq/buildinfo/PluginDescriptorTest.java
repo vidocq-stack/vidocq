@@ -19,84 +19,76 @@
  */
 package io.vidocq.buildinfo;
 
-import org.apache.maven.project.MavenProjectHelper;
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
+import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
- * The plugin descriptor is written by hand: it names each mojo and every parameter its class declares, and no other.
+ * The plugin descriptor is written by hand. That it says what the mojo annotations declare is checked by
+ * {@code BuildInfoPluginDescriptorTest} of {@code vidocq-archrules}, which this plugin cannot take in test scope. What
+ * is left here: every field of a mojo is one Maven sets, a parameter or a component of its goal, but for the
+ * collaborators the tests replace, so that a field added without its annotation does not go missing from both.
  */
 class PluginDescriptorTest {
 
     @Test
-    void theDescriptorNamesTheParametersOfTheBuildInfoMojo() throws Exception {
-        assertDescribes("build-info", BuildInfoMojo.class);
-    }
-
-    @Test
-    void theDescriptorNamesTheParametersOfTheApiScopeMojo() throws Exception {
-        assertDescribes("api-scope", ApiScopeMojo.class);
-    }
-
-    @Test
-    void theDescriptorNamesTheParametersAndTheComponentOfTheApiInventoryMojo() throws Exception {
-        assertDescribes("api-inventory", ApiInventoryMojo.class);
-    }
-
-    private static void assertDescribes(String goal, Class<?> mojo) throws Exception {
+    void everyFieldOfAMojoIsAParameterOrAComponentOfItsGoal() throws Exception {
         Document descriptor;
         try (InputStream in = PluginDescriptorTest.class.getResourceAsStream("/META-INF/maven/plugin.xml")) {
             assertNotNull(in, "META-INF/maven/plugin.xml");
-            descriptor = DocumentBuilderFactory.newDefaultInstance().newDocumentBuilder().parse(in);
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newDefaultInstance();
+            factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            descriptor = factory.newDocumentBuilder().parse(in);
         }
-        Element described = null;
+        Map<String, Set<String>> described = new TreeMap<>();
+        Map<String, Set<String>> fields = new TreeMap<>();
         NodeList mojos = descriptor.getElementsByTagName("mojo");
         for (int i = 0; i < mojos.getLength(); i++) {
-            Element candidate = (Element) mojos.item(i);
-            if (goal.equals(candidate.getElementsByTagName("goal").item(0).getTextContent())) {
-                described = candidate;
+            Element mojo = (Element) mojos.item(i);
+            String goal = text(mojo, "goal");
+            Set<String> names = new TreeSet<>();
+            names.addAll(texts(mojo, "parameter", "name"));
+            names.addAll(texts(mojo, "requirement", "field-name"));
+            described.put(goal, names);
+            Set<String> set = new TreeSet<>();
+            for (Field field : Class.forName(text(mojo, "implementation")).getDeclaredFields()) {
+                boolean collaborator = field.getType() == GitStatus.class || field.getType() == GitCommitTime.class;
+                if (!Modifier.isStatic(field.getModifiers()) && !collaborator) {
+                    set.add(field.getName());
+                }
             }
-        }
-        assertNotNull(described, "the mojo " + goal);
-        assertEquals(mojo.getName(), described.getElementsByTagName("implementation").item(0).getTextContent());
-        Set<String> parameters = new TreeSet<>();
-        NodeList elements = described.getElementsByTagName("parameter");
-        for (int i = 0; i < elements.getLength(); i++) {
-            parameters.add(((Element) elements.item(i)).getElementsByTagName("name").item(0).getTextContent());
-        }
-        // A component Maven injects is a requirement of the descriptor, named by its field, not a parameter.
-        Set<String> required = new TreeSet<>();
-        NodeList requirements = described.getElementsByTagName("requirement");
-        for (int i = 0; i < requirements.getLength(); i++) {
-            required.add(((Element) requirements.item(i)).getElementsByTagName("field-name").item(0).getTextContent());
-        }
-        Set<String> declared = new TreeSet<>();
-        Set<String> components = new TreeSet<>();
-        for (Field field : mojo.getDeclaredFields()) {
-            boolean collaborator = field.getType() == GitStatus.class || field.getType() == GitCommitTime.class;
-            if (Modifier.isStatic(field.getModifiers()) || collaborator) {
-                continue;
-            }
-            if (field.getType() == MavenProjectHelper.class) {
-                components.add(field.getName());
-            } else {
-                declared.add(field.getName());
-            }
+            fields.put(goal, set);
         }
 
-        assertEquals(declared, parameters);
-        assertEquals(components, required);
+        assertEquals(Set.of("api-inventory", "api-scope", "build-info"), described.keySet());
+        assertEquals(fields, described);
+    }
+
+    private static String text(Element parent, String name) {
+        return parent.getElementsByTagName(name).item(0).getTextContent().strip();
+    }
+
+    private static Set<String> texts(Element mojo, String element, String name) {
+        Set<String> texts = new TreeSet<>();
+        NodeList entries = mojo.getElementsByTagName(element);
+        for (int i = 0; i < entries.getLength(); i++) {
+            texts.add(text((Element) entries.item(i), name));
+        }
+        return texts;
     }
 }

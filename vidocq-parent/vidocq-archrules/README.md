@@ -88,6 +88,11 @@ only the descriptor, so it changes nothing for Maven and tells the check what th
 default, that only names the parameter's own type, says nothing; and an entry that names no `<parameter>` of its mojo
 is reported.
 
+`vidocq-build-info-maven-plugin` does not take this library in test scope. Every module with sources, this one
+included, is built with that plugin: Maven drops a plugin edge that would close a cycle in the reactor, so the
+dependency would build this library before the plugin it is built with, and resolve the plugin from a repository.
+Its descriptor is checked here instead, by `BuildInfoPluginDescriptorTest`, which takes the plugin in test scope.
+
 ## Use
 
 ```xml

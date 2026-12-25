@@ -47,6 +47,15 @@
             <version>1</version>
             <scope>test</scope>
         </dependency>
+        <!-- Its descriptor is checked here, by BuildInfoPluginDescriptorTest: the plugin cannot take this library in
+             test scope, as this library is built with it (README.md, Hand-written plugin descriptors). Its own
+             dependencies are provided, so only its classes and its descriptor come in. -->
+        <dependency>
+            <groupId>io.vidocq</groupId>
+            <artifactId>vidocq-build-info-maven-plugin</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>

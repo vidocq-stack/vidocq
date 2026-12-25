@@ -25,6 +25,7 @@ import org.apache.maven.model.DependencyManagement;
 import org.apache.maven.model.Resource;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -101,7 +102,12 @@ public class ApiInventoryMojo extends AbstractMojo {
     @Parameter(defaultValue = "io.vidocq.runtime:vidocq-runtime-bom", required = true)
     String bom;
 
-    /** Injected by Maven: a requirement of the hand-written descriptor, named by this field. */
+    /**
+     * Injected by Maven: a requirement of the hand-written descriptor, named by this field. {@code @Component} has
+     * class retention and Maven reads only the descriptor: the annotation says what the descriptor says, for its check.
+     */
+    @SuppressWarnings("java:S1874") // deprecated for @Inject, whose runtime retention could change the injection
+    @Component
     MavenProjectHelper projectHelper;
 
     @Override
