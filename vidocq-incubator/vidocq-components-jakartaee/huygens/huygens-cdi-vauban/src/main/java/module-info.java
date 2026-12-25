@@ -31,6 +31,8 @@
  */
 module io.vidocq.huygens.cdi.vauban {
     requires static jakarta.concurrency;
+    requires static jakarta.cdi;
+    requires static jakarta.interceptor;
     requires io.vidocq.vauban.core;
     requires io.vidocq.vauban.webcontexts;
 
