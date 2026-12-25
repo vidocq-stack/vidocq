@@ -57,7 +57,7 @@ public final class ApiInventoryTool implements ToolProvider {
 
     @Override
     public int run(PrintWriter out, PrintWriter err, String... args) {
-        Path output = null;
+        List<Path> outputs = new ArrayList<>();
         List<Path> keys = new ArrayList<>();
         List<Path> plugins = new ArrayList<>();
         for (int i = 0; i < args.length; i += 2) {
@@ -69,7 +69,7 @@ public final class ApiInventoryTool implements ToolProvider {
             }
             Path value = Path.of(args[i + 1]);
             switch (option) {
-                case "--output" -> output = value;
+                case "--output" -> outputs.add(value);
                 case "--keys" -> keys.add(value);
                 case "--plugin" -> plugins.add(value);
                 default -> {
@@ -79,11 +79,12 @@ public final class ApiInventoryTool implements ToolProvider {
                 }
             }
         }
-        if (output == null) {
-            err.println(TOOL_NAME + ": --output is required");
+        if (outputs.size() != 1) {
+            err.println(TOOL_NAME + ": --output is required, once");
             err.println(USAGE);
             return 2;
         }
+        Path output = outputs.getFirst();
         ApiInventory inventory = ApiInventory.of(keys, plugins);
         if (!inventory.problems().isEmpty()) {
             inventory.problems().forEach(problem -> err.println(TOOL_NAME + ": " + problem));

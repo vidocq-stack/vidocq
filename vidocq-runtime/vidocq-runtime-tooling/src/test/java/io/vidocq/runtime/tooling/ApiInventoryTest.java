@@ -237,7 +237,7 @@ class ApiInventoryTest {
         Path output = dir.resolve("api-inventory.txt");
         ByteArrayOutputStream err = new ByteArrayOutputStream();
 
-        int code = tool.get().run(new PrintWriter(OutputStream.nullOutputStream(), true),
+        int code = tool.get().run(new PrintWriter(OutputStream.nullOutputStream(), true, StandardCharsets.UTF_8),
                 new PrintWriter(err, true, StandardCharsets.UTF_8), "--output", output.toString(),
                 "--keys", wrong.toString());
 
@@ -250,7 +250,7 @@ class ApiInventoryTest {
     void aCommandLineWithoutAnOutputIsAUsageError() {
         ByteArrayOutputStream err = new ByteArrayOutputStream();
 
-        int code = new ApiInventoryTool().run(new PrintWriter(OutputStream.nullOutputStream(), true),
+        int code = new ApiInventoryTool().run(new PrintWriter(OutputStream.nullOutputStream(), true, StandardCharsets.UTF_8),
                 new PrintWriter(err, true, StandardCharsets.UTF_8), "--keys", "x.jar");
 
         assertEquals(2, code);
@@ -258,8 +258,8 @@ class ApiInventoryTest {
     }
 
     private int run(String... args) {
-        return new ApiInventoryTool().run(new PrintWriter(OutputStream.nullOutputStream(), true),
-                new PrintWriter(OutputStream.nullOutputStream(), true), args);
+        return new ApiInventoryTool().run(new PrintWriter(OutputStream.nullOutputStream(), true, StandardCharsets.UTF_8),
+                new PrintWriter(OutputStream.nullOutputStream(), true, StandardCharsets.UTF_8), args);
     }
 
     private Path jar(String name, String entry, String content) throws IOException {
