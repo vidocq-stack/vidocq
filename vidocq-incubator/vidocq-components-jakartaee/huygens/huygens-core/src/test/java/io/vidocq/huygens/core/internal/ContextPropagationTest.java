@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import jakarta.enterprise.concurrent.spi.ThreadContextProvider;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -46,7 +47,7 @@ class ContextPropagationTest {
         var provider = new RecordingThreadContextProvider();
         try (var executor = executorWith(provider)) {
             provider.state.set("alice");
-            String seen = executor.submit(() -> provider.state.get()).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            String seen = executor.submit(provider.state::get).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
             assertEquals("alice", seen, "the task must see the submitter's context");
             assertEquals("alice", provider.state.get(), "the submitting thread is left untouched");
         }
@@ -73,7 +74,7 @@ class ContextPropagationTest {
         var provider = new RecordingThreadContextProvider();
         try (var executor = executorWith(provider)) {
             provider.state.set("alice");
-            String seen = executor.supplyAsync(() -> provider.state.get()).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            String seen = executor.supplyAsync(provider.state::get).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
             assertEquals("alice", seen);
         }
     }
@@ -149,7 +150,7 @@ class ContextPropagationTest {
         var events = java.util.Collections.synchronizedList(new java.util.ArrayList<String>());
         var provider = new RecordingThreadContextProvider("Same", events);
         var duplicate = new RecordingThreadContextProvider("Same", events);
-        assertThrows(IllegalStateException.class,
-                () -> ContextCapture.of(List.of(provider, duplicate)));
+        List<ThreadContextProvider> providers = List.of(provider, duplicate);
+        assertThrows(IllegalStateException.class, () -> ContextCapture.of(providers));
     }
 }

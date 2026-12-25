@@ -35,8 +35,8 @@ interface ProxyGenerator {
      * {@link ContextualProxy}, with the constructor
      * {@code (Object delegate, ContextCapture.CapturedContext captured, Map props)}.
      *
-     * @throws Exception when the class cannot be generated or defined on this stack —
-     *                   the factory then falls back to the JDK dynamic proxy
+     * @throws ProxyGenerationException when the class cannot be generated or defined on
+     *                   this stack — the factory then falls back to the JDK dynamic proxy
      */
-    Class<?> generate(List<Class<?>> interfaces) throws Exception;
+    Class<?> generate(List<Class<?>> interfaces);
 }

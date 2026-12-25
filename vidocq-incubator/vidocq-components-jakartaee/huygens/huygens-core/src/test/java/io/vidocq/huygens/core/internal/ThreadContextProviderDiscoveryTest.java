@@ -19,6 +19,7 @@
  */
 package io.vidocq.huygens.core.internal;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -59,9 +60,9 @@ class ThreadContextProviderDiscoveryTest {
 
     @Test
     void discoverDoesNotFailWhenNoProviderIsVisibleInTheModuleLayer() {
-        // In this patched-module test runtime no provider is visible to ServiceLoader;
-        // discovery must still return a usable, empty capture rather than fail.
+        // In this patched-module test runtime, no provider is visible to the ServiceLoader
+        // and discovery must still return a usable, empty capture rather than fail.
         var capture = ContextCapture.discover();
-        assertTrue(capture.providerTypes() != null);
+        assertNotNull(capture.providerTypes());
     }
 }

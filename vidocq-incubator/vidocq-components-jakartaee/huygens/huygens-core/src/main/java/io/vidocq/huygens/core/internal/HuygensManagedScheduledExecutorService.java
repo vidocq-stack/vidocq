@@ -82,9 +82,12 @@ public final class HuygensManagedScheduledExecutorService implements ManagedSche
     }
 
     void enqueue(HuygensScheduledFuture<?> task) {
-        queue.offer(task);
+        if (!queue.offer(task)) {
+            throw new RejectedExecutionException("scheduler queue is full");
+        }
     }
 
+    @SuppressWarnings("java:S899") // best-effort removal: the task may already have been polled by the scheduler
     void remove(HuygensScheduledFuture<?> task) {
         queue.remove(task);
     }
@@ -98,20 +101,21 @@ public final class HuygensManagedScheduledExecutorService implements ManagedSche
                         core.shutdown();
                         return;
                     }
-                    continue;
-                }
-                if (task.isCancelled() || task.isDone()) {
-                    continue;
-                }
-                try {
-                    core.execute(task);
-                } catch (RejectedExecutionException e) {
-                    task.cancel(false);
+                } else if (!task.isCancelled() && !task.isDone()) {
+                    executeTask(task);
                 }
             }
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
             core.shutdownNow();
+        }
+    }
+
+    private void executeTask(HuygensScheduledFuture<?> task) {
+        try {
+            core.execute(task);
+        } catch (RejectedExecutionException _) {
+            task.cancel(false);
         }
     }
 
@@ -176,7 +180,7 @@ public final class HuygensManagedScheduledExecutorService implements ManagedSche
             throw new IllegalArgumentException("period must be greater than zero");
         }
         var future = new HuygensScheduledFuture<V>(this, runnable, callable, captured, listener, identityName,
-                trigger, periodMillis, fixedRate, new Date());
+                new HuygensScheduledFuture.ScheduleSpec(trigger, periodMillis, fixedRate, new Date()));
         future.scheduleFirst(initialDelayMillis);
         if (listener != null) {
             listener.taskSubmitted(future, this, task);
@@ -205,11 +209,14 @@ public final class HuygensManagedScheduledExecutorService implements ManagedSche
     public List<Runnable> shutdownNow() {
         accepting = false;
         List<Runnable> drained = new ArrayList<>();
-        HuygensScheduledFuture<?> task;
-        while ((task = queue.poll()) != null) {
-            task.cancel(false);
-            drained.add(task);
+        // DelayQueue.poll() only returns expired elements: snapshot the whole queue so the tasks
+        // still waiting for their delay are drained and cancelled too (BUG-20261225-01).
+        for (Object task : queue.toArray()) {
+            var future = (HuygensScheduledFuture<?>) task;
+            future.cancel(false);
+            drained.add(future);
         }
+        queue.clear();
         scheduler.interrupt();
         var running = core.shutdownNow();
         drained.addAll(running);

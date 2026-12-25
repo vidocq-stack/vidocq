@@ -54,6 +54,7 @@ final class HuygensScheduledFuture<V> implements ScheduledFuture<V>, Runnable, C
     private final Date taskScheduledTime;
 
     private volatile long nextRunMillis;
+    /** Single writer per instance (its own run(), after the queue handoff); volatile publishes to getDelay readers. */
     private volatile long scheduledStartMillis;
     private volatile boolean cancelled;
     private volatile boolean done;
@@ -62,9 +63,13 @@ final class HuygensScheduledFuture<V> implements ScheduledFuture<V>, Runnable, C
     private final CountDownLatch completion = new CountDownLatch(1);
     private HuygensLastExecution lastExecution;
 
+    /** The scheduling parameters of a task, grouped to keep the constructor readable. */
+    record ScheduleSpec(Trigger trigger, long periodMillis, boolean fixedRate, Date taskScheduledTime) {
+    }
+
     HuygensScheduledFuture(HuygensManagedScheduledExecutorService owner, Runnable runnable, Callable<V> callable,
             ContextCapture.CapturedContext captured, ManagedTaskListener listener, String identityName,
-            Trigger trigger, long periodMillis, boolean fixedRate, Date taskScheduledTime) {
+            ScheduleSpec spec) {
         this.owner = owner;
         this.task = callable != null ? callable : runnable;
         this.runnable = runnable;
@@ -72,11 +77,11 @@ final class HuygensScheduledFuture<V> implements ScheduledFuture<V>, Runnable, C
         this.captured = captured;
         this.listener = listener;
         this.identityName = identityName;
-        this.trigger = trigger;
-        this.periodMillis = periodMillis;
-        this.fixedRate = fixedRate;
-        this.repeating = trigger != null || periodMillis > 0;
-        this.taskScheduledTime = taskScheduledTime;
+        this.trigger = spec.trigger();
+        this.periodMillis = spec.periodMillis();
+        this.fixedRate = spec.fixedRate();
+        this.repeating = spec.trigger() != null || spec.periodMillis() > 0;
+        this.taskScheduledTime = spec.taskScheduledTime();
     }
 
     boolean isRepeating() {
@@ -101,6 +106,7 @@ final class HuygensScheduledFuture<V> implements ScheduledFuture<V>, Runnable, C
     }
 
     @Override
+    @SuppressWarnings("java:S1181") // Throwable is deliberate: an Error from the task is recorded as its failure, not left to kill the executor thread
     public void run() {
         if (cancelled || done) {
             return;
@@ -149,6 +155,11 @@ final class HuygensScheduledFuture<V> implements ScheduledFuture<V>, Runnable, C
         scheduleNext();
     }
 
+    /**
+     * The read-modify-write of {@link #scheduledStartMillis} runs on the single writer thread
+     * (this task's own run); the queue handoff and the volatile field publish it to the other threads.
+     */
+    @SuppressWarnings("java:S3078")
     private void scheduleNext() {
         if (cancelled || done || !owner.isAccepting()) {
             done = true;

@@ -196,16 +196,18 @@ class ContextualProxyTest {
     void anInstanceNotImplementingTheInterfaceIsRejected() {
         var provider = new RecordingThreadContextProvider();
         var factory = factoryWith(provider);
+        var foreign = new Object();
         assertThrows(IllegalArgumentException.class,
-                () -> factory.create(new Object(), null, Greeter.class));
+                () -> factory.create(foreign, null, Greeter.class));
     }
 
     @Test
     void aSerializableInterfaceIsRefused() {
         var provider = new RecordingThreadContextProvider();
         var factory = factoryWith(provider);
+        var serializableImpl = new SerializableGreeterImpl(provider);
         assertThrows(UnsupportedOperationException.class,
-                () -> factory.create(new SerializableGreeterImpl(provider), null, SerializableGreeter.class));
+                () -> factory.create(serializableImpl, null, SerializableGreeter.class));
     }
 
     @Test
@@ -233,6 +235,6 @@ class ContextualProxyTest {
 
         assertEquals("GreeterImpl", proxy.toString());
         assertEquals(impl.hashCode(), proxy.hashCode());
-        assertTrue(proxy.equals(impl));
+        assertEquals(proxy, impl);
     }
 }

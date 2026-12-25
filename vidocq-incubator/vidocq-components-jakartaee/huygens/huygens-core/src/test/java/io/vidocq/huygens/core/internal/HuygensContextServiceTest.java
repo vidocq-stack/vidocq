@@ -28,7 +28,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -71,8 +72,8 @@ class HuygensContextServiceTest {
         try (var executor = executorWith(provider)) {
             var service = executor.getContextService();
             provider.state.set("alice");
-            var callable = service.contextualCallable(() -> provider.state.get());
-            var supplier = service.contextualSupplier(() -> provider.state.get());
+            var callable = service.contextualCallable(provider.state::get);
+            var supplier = service.contextualSupplier(provider.state::get);
             provider.state.set("bob");
             assertEquals("alice", callable.call());
             assertEquals("alice", supplier.get());
@@ -150,7 +151,7 @@ class HuygensContextServiceTest {
     }
 
     @Test
-    void contextualSubscriberAppliesTheCapturedContextAroundEachCallback() throws Exception {
+    void contextualSubscriberAppliesTheCapturedContextAroundEachCallback() {
         var provider = new RecordingThreadContextProvider();
         try (var executor = executorWith(provider)) {
             var service = executor.getContextService();
@@ -159,6 +160,7 @@ class HuygensContextServiceTest {
             var subscriber = service.contextualSubscriber(new Flow.Subscriber<String>() {
                 @Override
                 public void onSubscribe(Flow.Subscription subscription) {
+                    seen.set(provider.state.get());
                 }
 
                 @Override
@@ -168,16 +170,24 @@ class HuygensContextServiceTest {
 
                 @Override
                 public void onError(Throwable throwable) {
+                    seen.set(provider.state.get());
                 }
 
                 @Override
                 public void onComplete() {
+                    seen.set(provider.state.get());
                 }
             });
             provider.state.set("bob");
+            subscriber.onSubscribe(null);
+            assertEquals("alice", seen.get());
             subscriber.onNext("item");
             assertEquals("alice", seen.get());
-            assertEquals("bob", provider.state.get());
+            subscriber.onError(new IllegalStateException("expected"));
+            assertEquals("alice", seen.get());
+            subscriber.onComplete();
+            assertEquals("alice", seen.get());
+            assertEquals("bob", provider.state.get(), "the calling thread is left untouched");
         }
     }
 
@@ -215,7 +225,8 @@ class HuygensContextServiceTest {
         var provider = new RecordingThreadContextProvider();
         try (var executor = executorWith(provider)) {
             var service = executor.getContextService();
-            assertThrows(IllegalArgumentException.class, () -> service.getExecutionProperties(new Object()));
+            var foreign = new Object();
+            assertThrows(IllegalArgumentException.class, () -> service.getExecutionProperties(foreign));
         }
     }
 
@@ -242,6 +253,123 @@ class HuygensContextServiceTest {
             var proxy = service.createContextualProxy(new ContextualProxyTest.GreeterImpl(provider),
                     ContextualProxyTest.Greeter.class);
             assertNull(service.getExecutionProperties(proxy));
+        }
+    }
+
+    @Test
+    void contextualProcessorAppliesTheCapturedContextAroundEachCallback() {
+        var provider = new RecordingThreadContextProvider();
+        try (var executor = executorWith(provider)) {
+            var service = executor.getContextService();
+            provider.state.set("alice");
+            var seen = new AtomicReference<String>();
+            var processor = service.contextualProcessor(new Flow.Processor<String, String>() {
+                @Override
+                public void subscribe(Flow.Subscriber<? super String> subscriber) {
+                    seen.set(provider.state.get());
+                }
+
+                @Override
+                public void onSubscribe(Flow.Subscription subscription) {
+                    seen.set(provider.state.get());
+                }
+
+                @Override
+                public void onNext(String item) {
+                    seen.set(provider.state.get());
+                }
+
+                @Override
+                public void onError(Throwable throwable) {
+                    seen.set(provider.state.get());
+                }
+
+                @Override
+                public void onComplete() {
+                    seen.set(provider.state.get());
+                }
+            });
+            provider.state.set("bob");
+            processor.subscribe(null);
+            assertEquals("alice", seen.get());
+            processor.onSubscribe(null);
+            assertEquals("alice", seen.get());
+            processor.onNext("item");
+            assertEquals("alice", seen.get());
+            processor.onError(new IllegalStateException("expected"));
+            assertEquals("alice", seen.get());
+            processor.onComplete();
+            assertEquals("alice", seen.get());
+            assertEquals("bob", provider.state.get(), "the calling thread is left untouched");
+        }
+    }
+
+    @Test
+    void withContextCaptureCopiesTheOutcome() throws Exception {
+        var provider = new RecordingThreadContextProvider();
+        try (var executor = executorWith(provider)) {
+            var service = executor.getContextService();
+            var stage = new CompletableFuture<String>();
+            var copy = service.withContextCapture(stage);
+            stage.complete("value");
+            assertEquals("value", copy.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
+    void withContextCaptureCopiesTheFailure() {
+        var provider = new RecordingThreadContextProvider();
+        try (var executor = executorWith(provider)) {
+            var service = executor.getContextService();
+            var stage = new CompletableFuture<String>();
+            var copy = service.withContextCapture(stage);
+            stage.completeExceptionally(new IllegalStateException("boom"));
+            var failure = assertThrows(ExecutionException.class,
+                    () -> copy.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertEquals(IllegalStateException.class, failure.getCause().getClass());
+        }
+    }
+
+    @Test
+    void withContextCaptureAcceptsACompletionStage() throws Exception {
+        var provider = new RecordingThreadContextProvider();
+        try (var executor = executorWith(provider)) {
+            var service = executor.getContextService();
+            CompletionStage<String> stage = CompletableFuture.completedFuture("stage");
+            assertEquals("stage", service.withContextCapture(stage).toCompletableFuture()
+                    .get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
+    void currentContextExecutorRunsAPlainRunnableWithTheCapturedContext() {
+        var provider = new RecordingThreadContextProvider();
+        try (var executor = executorWith(provider)) {
+            var service = executor.getContextService();
+            provider.state.set("alice");
+            var snapshot = service.currentContextExecutor();
+            provider.state.set("bob");
+            var seen = new AtomicReference<String>();
+            snapshot.execute(() -> seen.set(provider.state.get()));
+            assertEquals("alice", seen.get(), "the snapshot context applies to a plain runnable");
+            assertEquals("bob", provider.state.get(), "the calling thread is left untouched");
+        }
+    }
+
+    @Test
+    void createContextualProxyVarargsVariants() {
+        var provider = new RecordingThreadContextProvider();
+        try (var executor = executorWith(provider)) {
+            var service = executor.getContextService();
+            provider.state.set("alice");
+            var impl = new ContextualProxyTest.GreeterImpl(provider);
+            Object proxy = service.createContextualProxy(impl,
+                    new Class<?>[] {ContextualProxyTest.Greeter.class});
+            provider.state.set("bob");
+            assertEquals("alice:bob", ((ContextualProxyTest.Greeter) proxy).greet("bob"));
+            Object withProps = service.createContextualProxy(impl, Map.of("k", "v"),
+                    new Class<?>[] {ContextualProxyTest.Greeter.class});
+            assertEquals(Map.of("k", "v"), service.getExecutionProperties(withProps));
         }
     }
 }

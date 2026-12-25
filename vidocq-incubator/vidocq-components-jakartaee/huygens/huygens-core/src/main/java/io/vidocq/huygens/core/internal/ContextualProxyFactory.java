@@ -75,6 +75,7 @@ public final class ContextualProxyFactory {
      *                                       thread context snapshots are not
      *                                       serializable
      */
+    @SuppressWarnings("java:S1181") // Throwable is deliberate: ANY generation failure (LinkageError included) falls back to the documented JDK dynamic proxy
     public Object create(Object instance, Map<String, String> props, Class<?>... interfaces) {
         Objects.requireNonNull(instance, "instance");
         if (interfaces == null || interfaces.length == 0) {

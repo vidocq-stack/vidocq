@@ -21,6 +21,7 @@ package io.vidocq.huygens.core.internal;
 
 import io.vidocq.huygens.core.Huygens;
 import jakarta.enterprise.concurrent.ContextService;
+import jakarta.enterprise.concurrent.spi.ThreadContextProvider;
 import jakarta.enterprise.concurrent.ContextServiceDefinition;
 import org.junit.jupiter.api.Test;
 
@@ -132,8 +133,12 @@ class ContextTreatmentTest {
         List<String> events = new ArrayList<>();
         RecordingThreadContextProvider provider = provider(events);
 
-        assertThrows(IllegalArgumentException.class, () -> ContextTreatments.resolve(
-                List.of(provider), Set.of(TYPE), Set.of(TYPE), Set.of()),
+        List<ThreadContextProvider> providers = List.of(provider);
+        Set<String> propagated = Set.of(TYPE);
+        Set<String> cleared = Set.of(TYPE);
+        Set<String> unchanged = Set.of();
+        assertThrows(IllegalArgumentException.class,
+                () -> ContextTreatments.resolve(providers, propagated, cleared, unchanged),
                 "overlap of the same context type across the lists is an error (spec javadoc)");
     }
 

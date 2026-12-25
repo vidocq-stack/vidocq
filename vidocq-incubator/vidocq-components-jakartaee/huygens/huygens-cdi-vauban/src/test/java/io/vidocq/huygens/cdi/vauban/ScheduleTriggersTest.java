@@ -99,8 +99,9 @@ class ScheduleTriggersTest {
 
     @Test
     void a_non_positive_skip_if_late_by_is_refused() {
+        Schedule invalid = scheduleOf(InvalidSkip.class);
         assertThrows(IllegalArgumentException.class,
-                () -> ScheduleTriggers.toTrigger(scheduleOf(InvalidSkip.class)),
+                () -> ScheduleTriggers.toTrigger(invalid),
                 "skipIfLateBy must be greater than 0 (spec javadoc)");
     }
 

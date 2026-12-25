@@ -62,6 +62,7 @@ public class HuygensAsynchronousInterceptor {
     ManagedScheduledExecutorService scheduledExecutor;
 
     public HuygensAsynchronousInterceptor() {
+        // No state of its own: the container injects the executors.
     }
 
     @AroundInvoke
@@ -96,6 +97,7 @@ public class HuygensAsynchronousInterceptor {
      * One execution, without a schedule: the body completes the future through
      * {@code Asynchronous.Result.complete(...)}, per the spec, or its return value does.
      */
+    @SuppressWarnings("java:S1181") // Throwable is deliberate: an Error from the method body must complete the future exceptionally, not escape
     private void invokeOnce(InvocationContext ctx, CompletableFuture<Object> future) {
         // The ThreadLocal carries the future on the execution thread.
         Asynchronous.Result.setFuture(future);
@@ -119,6 +121,7 @@ public class HuygensAsynchronousInterceptor {
      * at the next scheduled time; the next run time is computed after each execution,
      * so executions never overlap.
      */
+    @SuppressWarnings("java:S1181") // Throwable is deliberate: an Error from the method body must complete the future exceptionally and stop the schedule
     private void scheduleRepeatedly(InvocationContext ctx, CompletableFuture<Object> future, Schedule[] schedules) {
         List<Trigger> triggers = new ArrayList<>();
         for (Schedule schedule : schedules) {

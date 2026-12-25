@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -33,6 +34,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -109,7 +111,8 @@ class HuygensManagedExecutorServiceTest {
         try (var executor = new HuygensManagedExecutorService()) {
             String result = executor.invokeAny(List.of(
                     () -> {
-                        Thread.sleep(2_000);
+                        // simulate a slow task
+                        LockSupport.parkNanos(Duration.ofSeconds(2).toNanos());
                         return "slow";
                     },
                     () -> "fast"),
@@ -132,7 +135,7 @@ class HuygensManagedExecutorServiceTest {
     void awaitTerminationCompletesAfterShutdown() throws Exception {
         try (var executor = new HuygensManagedExecutorService()) {
             executor.submit(() -> {
-                Thread.sleep(50);
+                LockSupport.parkNanos(Duration.ofMillis(50).toNanos());
                 return "done";
             }).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
             executor.shutdown();

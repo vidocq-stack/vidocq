@@ -72,6 +72,11 @@ final class ClassFileProxyGenerator implements ProxyGenerator {
 
     private static final AtomicInteger COUNTER = new AtomicInteger();
 
+    /** The generated proxy's field names, repeated in the bytecode emitters. */
+    private static final String FIELD_DELEGATE = "delegate";
+    private static final String FIELD_CAPTURED = "captured";
+    private static final String FIELD_PROPS = "props";
+
     private final Map<List<Class<?>>, Class<?>> cache = new ConcurrentHashMap<>();
 
     @Override
@@ -109,30 +114,41 @@ final class ClassFileProxyGenerator implements ProxyGenerator {
             if (intf.isSealed()) {
                 throw new ProxyGenerationException("sealed interface " + intf.getName());
             }
-            var effectivelyPublic = true;
-            for (Class<?> c = intf; c != null; c = c.getEnclosingClass()) {
-                if (!Modifier.isPublic(c.getModifiers())) {
-                    effectivelyPublic = false;
-                    break;
-                }
+            checkVisibility(intf, ourModule, ourPackage);
+        }
+    }
+
+    private static void checkVisibility(Class<?> intf, Module ourModule, String ourPackage) {
+        var module = intf.getModule();
+        if (isEffectivelyPublic(intf)) {
+            checkExported(intf, module, ourModule);
+        } else if (module != ourModule || !intf.getPackageName().equals(ourPackage)) {
+            throw new ProxyGenerationException(
+                    "non-public interface " + intf.getName() + " outside package " + ourPackage);
+        }
+    }
+
+    /** Public through the whole enclosing chain — the generated class implements the interface directly. */
+    private static boolean isEffectivelyPublic(Class<?> intf) {
+        for (Class<?> c = intf; c != null; c = c.getEnclosingClass()) {
+            if (!Modifier.isPublic(c.getModifiers())) {
+                return false;
             }
-            var module = intf.getModule();
-            if (effectivelyPublic) {
-                if (module == ourModule || !module.isNamed()) {
-                    continue;
-                }
-                if (!ourModule.canRead(module)) {
-                    // Caller-sensitive: this code runs inside ourModule.
-                    ourModule.addReads(module);
-                }
-                if (!module.isExported(intf.getPackageName(), ourModule)) {
-                    throw new ProxyGenerationException(
-                            "package " + intf.getPackageName() + " is not exported to " + ourModule);
-                }
-            } else if (module != ourModule || !intf.getPackageName().equals(ourPackage)) {
-                throw new ProxyGenerationException(
-                        "non-public interface " + intf.getName() + " outside package " + ourPackage);
-            }
+        }
+        return true;
+    }
+
+    private static void checkExported(Class<?> intf, Module module, Module ourModule) {
+        if (module == ourModule || !module.isNamed()) {
+            return;
+        }
+        if (!ourModule.canRead(module)) {
+            // Caller-sensitive: this code runs inside ourModule.
+            ourModule.addReads(module);
+        }
+        if (!module.isExported(intf.getPackageName(), ourModule)) {
+            throw new ProxyGenerationException(
+                    "package " + intf.getPackageName() + " is not exported to " + ourModule);
         }
     }
 
@@ -145,69 +161,67 @@ final class ClassFileProxyGenerator implements ProxyGenerator {
         cls.withFlags(AccessFlag.PUBLIC, AccessFlag.FINAL, AccessFlag.SUPER);
         cls.withSuperclass(CD_OBJECT);
         cls.withInterfaceSymbols(interfaceDescs);
-        cls.withField("delegate", CD_OBJECT, AccessFlag.PRIVATE.mask() | AccessFlag.FINAL.mask());
-        cls.withField("captured", CD_CAPTURED, AccessFlag.PRIVATE.mask() | AccessFlag.FINAL.mask());
-        cls.withField("props", CD_MAP, AccessFlag.PRIVATE.mask() | AccessFlag.FINAL.mask());
+        cls.withField(FIELD_DELEGATE, CD_OBJECT, AccessFlag.PRIVATE.mask() | AccessFlag.FINAL.mask());
+        cls.withField(FIELD_CAPTURED, CD_CAPTURED, AccessFlag.PRIVATE.mask() | AccessFlag.FINAL.mask());
+        cls.withField(FIELD_PROPS, CD_MAP, AccessFlag.PRIVATE.mask() | AccessFlag.FINAL.mask());
 
         // (Object delegate, CapturedContext captured, Map props)
-        cls.withMethod("<init>", MTD_INIT, AccessFlag.PUBLIC.mask(), mb -> mb.withCode(cb -> {
+        cls.withMethodBody("<init>", MTD_INIT, AccessFlag.PUBLIC.mask(), cb -> {
             cb.aload(0);
             cb.invokespecial(CD_OBJECT, "<init>", MethodTypeDesc.ofDescriptor("()V"), false);
             cb.aload(0);
             cb.aload(1);
-            cb.fieldAccess(Opcode.PUTFIELD, thisDesc, "delegate", CD_OBJECT);
+            cb.fieldAccess(Opcode.PUTFIELD, thisDesc, FIELD_DELEGATE, CD_OBJECT);
             cb.aload(0);
             cb.aload(2);
-            cb.fieldAccess(Opcode.PUTFIELD, thisDesc, "captured", CD_CAPTURED);
+            cb.fieldAccess(Opcode.PUTFIELD, thisDesc, FIELD_CAPTURED, CD_CAPTURED);
             cb.aload(0);
             cb.aload(3);
-            cb.fieldAccess(Opcode.PUTFIELD, thisDesc, "props", CD_MAP);
+            cb.fieldAccess(Opcode.PUTFIELD, thisDesc, FIELD_PROPS, CD_MAP);
             cb.return_(TypeKind.VOID);
-        }));
+        });
 
         // ContextualProxy.executionProperties()
-        cls.withMethod("executionProperties", MTD_PROPS, AccessFlag.PUBLIC.mask(), mb -> mb.withCode(cb -> {
+        cls.withMethodBody("executionProperties", MTD_PROPS, AccessFlag.PUBLIC.mask(), cb -> {
             cb.aload(0);
-            cb.fieldAccess(Opcode.GETFIELD, thisDesc, "props", CD_MAP);
+            cb.fieldAccess(Opcode.GETFIELD, thisDesc, FIELD_PROPS, CD_MAP);
             cb.areturn();
-        }));
+        });
 
         // Object methods: delegate to the instance, without context (same as the fallback).
         objectMethod(cls, thisDesc, "toString", MethodTypeDesc.ofDescriptor("()Ljava/lang/String;"));
         objectMethod(cls, thisDesc, "hashCode", MethodTypeDesc.ofDescriptor("()I"));
-        cls.withMethod("equals", MethodTypeDesc.ofDescriptor("(Ljava/lang/Object;)Z"), AccessFlag.PUBLIC.mask(),
-                mb -> mb.withCode(cb -> {
+        cls.withMethodBody("equals", MethodTypeDesc.ofDescriptor("(Ljava/lang/Object;)Z"), AccessFlag.PUBLIC.mask(),
+                cb -> {
                     cb.aload(0);
-                    cb.fieldAccess(Opcode.GETFIELD, thisDesc, "delegate", CD_OBJECT);
+                    cb.fieldAccess(Opcode.GETFIELD, thisDesc, FIELD_DELEGATE, CD_OBJECT);
                     cb.aload(1);
                     cb.invoke(Opcode.INVOKEVIRTUAL, CD_OBJECT, "equals",
                             MethodTypeDesc.ofDescriptor("(Ljava/lang/Object;)Z"), false);
                     cb.ireturn();
-                }));
+                });
 
         // Interface methods, deduplicated by erased signature.
         Set<String> seen = new HashSet<>();
         for (var intf : interfaces) {
             for (Method m : intf.getMethods()) {
-                if (Modifier.isStatic(m.getModifiers()) || m.isBridge() || m.isSynthetic()) {
-                    continue;
+                if (!Modifier.isStatic(m.getModifiers()) && !m.isBridge() && !m.isSynthetic()) {
+                    var mtd = MethodTypeDesc.ofDescriptor(methodDescriptor(m.getReturnType(), m.getParameterTypes()));
+                    if (seen.add(m.getName() + mtd.descriptorString())) {
+                        dispatchMethod(cls, thisDesc, intf, m, mtd);
+                    }
                 }
-                var mtd = MethodTypeDesc.ofDescriptor(methodDescriptor(m.getReturnType(), m.getParameterTypes()));
-                if (!seen.add(m.getName() + mtd.descriptorString())) {
-                    continue;
-                }
-                dispatchMethod(cls, thisDesc, intf, m, mtd);
             }
         }
     }
 
     private static void objectMethod(ClassBuilder cls, ClassDesc thisDesc, String name, MethodTypeDesc mtd) {
-        cls.withMethod(name, mtd, AccessFlag.PUBLIC.mask(), mb -> mb.withCode(cb -> {
+        cls.withMethodBody(name, mtd, AccessFlag.PUBLIC.mask(), cb -> {
             cb.aload(0);
-            cb.fieldAccess(Opcode.GETFIELD, thisDesc, "delegate", CD_OBJECT);
+            cb.fieldAccess(Opcode.GETFIELD, thisDesc, FIELD_DELEGATE, CD_OBJECT);
             cb.invoke(Opcode.INVOKEVIRTUAL, CD_OBJECT, name, mtd, false);
             cb.return_(TypeKind.from(mtd.returnType()));
-        }));
+        });
     }
 
     /**
@@ -220,7 +234,7 @@ final class ClassFileProxyGenerator implements ProxyGenerator {
         var paramTypes = m.getParameterTypes();
         var returnType = m.getReturnType();
         var returnKind = returnType == void.class ? TypeKind.VOID : TypeKind.from(returnType);
-        cls.withMethod(m.getName(), mtd, AccessFlag.PUBLIC.mask(), mb -> mb.withCode(cb -> {
+        cls.withMethodBody(m.getName(), mtd, AccessFlag.PUBLIC.mask(), cb -> {
             int restorerSlot = cb.allocateLocal(TypeKind.REFERENCE);
             int resultSlot = returnKind == TypeKind.VOID ? -1 : cb.allocateLocal(returnKind);
             int exceptionSlot = cb.allocateLocal(TypeKind.REFERENCE);
@@ -230,14 +244,14 @@ final class ClassFileProxyGenerator implements ProxyGenerator {
 
             // restorer = this.captured.begin() — outside the protected range.
             cb.aload(0);
-            cb.fieldAccess(Opcode.GETFIELD, thisDesc, "captured", CD_CAPTURED);
+            cb.fieldAccess(Opcode.GETFIELD, thisDesc, FIELD_CAPTURED, CD_CAPTURED);
             cb.invoke(Opcode.INVOKEVIRTUAL, CD_CAPTURED, "begin", MTD_BEGIN, false);
             cb.storeLocal(TypeKind.REFERENCE, restorerSlot);
 
             cb.labelBinding(tryStart);
             // result = this.delegate.m(args)
             cb.aload(0);
-            cb.fieldAccess(Opcode.GETFIELD, thisDesc, "delegate", CD_OBJECT);
+            cb.fieldAccess(Opcode.GETFIELD, thisDesc, FIELD_DELEGATE, CD_OBJECT);
             int slot = 1;
             for (var paramType : paramTypes) {
                 var kind = TypeKind.from(paramType);
@@ -266,7 +280,7 @@ final class ClassFileProxyGenerator implements ProxyGenerator {
             cb.loadLocal(TypeKind.REFERENCE, exceptionSlot);
             cb.athrow();
             cb.exceptionCatchAll(tryStart, tryEnd, handler);
-        }));
+        });
     }
 
     private static String methodDescriptor(Class<?> returnType, Class<?>[] paramTypes) {
@@ -277,17 +291,13 @@ final class ClassFileProxyGenerator implements ProxyGenerator {
         return sb.append(')').append(descriptor(returnType)).toString();
     }
 
+    private static final Map<Class<?>, String> PRIMITIVE_DESCRIPTORS = Map.of(
+            void.class, "V", boolean.class, "Z", byte.class, "B", char.class, "C", short.class, "S",
+            int.class, "I", long.class, "J", float.class, "F", double.class, "D");
+
     private static String descriptor(Class<?> type) {
         if (type.isPrimitive()) {
-            if (type == void.class) return "V";
-            if (type == boolean.class) return "Z";
-            if (type == byte.class) return "B";
-            if (type == char.class) return "C";
-            if (type == short.class) return "S";
-            if (type == int.class) return "I";
-            if (type == long.class) return "J";
-            if (type == float.class) return "F";
-            if (type == double.class) return "D";
+            return PRIMITIVE_DESCRIPTORS.get(type);
         }
         if (type.isArray()) {
             // Class.getName() of an array is already in descriptor form.
@@ -296,14 +306,4 @@ final class ClassFileProxyGenerator implements ProxyGenerator {
         return "L" + type.getName().replace('.', '/') + ";";
     }
 
-    /** Signals that generation cannot run on this stack — the factory falls back. */
-    static final class ProxyGenerationException extends RuntimeException {
-        ProxyGenerationException(String message) {
-            super(message);
-        }
-
-        ProxyGenerationException(String message, Throwable cause) {
-            super(message, cause);
-        }
-    }
 }

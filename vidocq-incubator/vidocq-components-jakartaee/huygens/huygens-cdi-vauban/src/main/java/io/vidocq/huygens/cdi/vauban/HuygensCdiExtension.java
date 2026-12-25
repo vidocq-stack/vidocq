@@ -77,6 +77,12 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
     private record Declared(String origin, AnnotationInfo definition) {
     }
 
+    /** Definition attribute names, repeated in the refusal messages. */
+    private static final String MAX_ASYNC = "maxAsync";
+    private static final String HUNG_TASK_THRESHOLD = "hungTaskThreshold";
+    private static final String CONTEXT = "context";
+    private static final String DEFAULT_CONTEXT = "java:comp/DefaultContextService";
+
     private final List<Declared> executorDefinitions = new ArrayList<>();
     private final List<Declared> scheduledDefinitions = new ArrayList<>();
     private final List<Declared> contextDefinitions = new ArrayList<>();
@@ -225,16 +231,24 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
     private static void refuseUnsupportedExecutorAttributes(Declared declared, String kind) {
         AnnotationInfo definition = declared.definition();
         List<String> problems = new ArrayList<>();
-        if (definition.hasMember("maxAsync") && definition.member("maxAsync").asInt() != -1) {
-            problems.add("maxAsync=" + definition.member("maxAsync").asInt());
+        if (definition.hasMember(MAX_ASYNC)) {
+            int maxAsync = definition.member(MAX_ASYNC).asInt();
+            if (maxAsync != -1) {
+                problems.add(MAX_ASYNC + "=" + maxAsync);
+            }
         }
-        if (definition.hasMember("hungTaskThreshold") && definition.member("hungTaskThreshold").asLong() != -1) {
-            problems.add("hungTaskThreshold=" + definition.member("hungTaskThreshold").asLong());
+        if (definition.hasMember(HUNG_TASK_THRESHOLD)) {
+            long hungTaskThreshold = definition.member(HUNG_TASK_THRESHOLD).asLong();
+            if (hungTaskThreshold != -1) {
+                problems.add(HUNG_TASK_THRESHOLD + "=" + hungTaskThreshold);
+            }
         }
-        if (definition.hasMember("context")
-                && !definition.member("context").asString().equals("java:comp/DefaultContextService")) {
-            problems.add("context=" + definition.member("context").asString()
-                    + " (named context references arrive with the JNDI binding, PLAN.md H5)");
+        if (definition.hasMember(CONTEXT)) {
+            String context = definition.member(CONTEXT).asString();
+            if (!context.equals(DEFAULT_CONTEXT)) {
+                problems.add(CONTEXT + "=" + context
+                        + " (named context references arrive with the JNDI binding, PLAN.md H5)");
+            }
         }
         if (!problems.isEmpty()) {
             throw new DeploymentException("Huygens does not implement these @" + kind + " attributes yet, remove them: "

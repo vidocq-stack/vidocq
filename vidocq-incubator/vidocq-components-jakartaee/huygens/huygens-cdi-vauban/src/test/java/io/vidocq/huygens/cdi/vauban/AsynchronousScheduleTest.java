@@ -26,10 +26,12 @@ import jakarta.enterprise.context.ApplicationScoped;
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
  * H4 (PLAN.md): {@code @Asynchronous(runAt = ...)} end to end on a real Vauban
@@ -47,14 +49,15 @@ class AsynchronousScheduleTest {
                 .build()) {
             var bean = container.select(ScheduledBean.class);
             ScheduledBean.RUNS.set(0);
+            ScheduledBean.extraRun = new CountDownLatch(1);
 
             CompletableFuture<String> future = bean.counted();
 
             assertEquals("done-2", future.get(15, TimeUnit.SECONDS),
                     "the second execution returned a result: the future completes with it");
             assertEquals(2, ScheduledBean.RUNS.get());
-            Thread.sleep(3_000);
-            assertEquals(2, ScheduledBean.RUNS.get(), "the schedule stopped after the non-null return");
+            assertFalse(ScheduledBean.extraRun.await(3, TimeUnit.SECONDS),
+                    "the schedule stopped after the non-null return: no third run within 3 seconds");
         }
     }
 
@@ -63,10 +66,14 @@ class AsynchronousScheduleTest {
     public static class ScheduledBean {
 
         static final AtomicInteger RUNS = new AtomicInteger();
+        static volatile CountDownLatch extraRun = new CountDownLatch(1);
 
         @Asynchronous(runAt = @Schedule(cron = "*/2 * * * * *"))
         public CompletableFuture<String> counted() {
             int run = RUNS.incrementAndGet();
+            if (run >= 3) {
+                extraRun.countDown();
+            }
             if (run >= 2) {
                 return Asynchronous.Result.complete("done-" + run);
             }

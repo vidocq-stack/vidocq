@@ -52,6 +52,42 @@ public final class ContextTreatments {
     public static Map<String, ContextTreatment> resolve(List<ThreadContextProvider> providers,
             Set<String> propagated, Set<String> cleared, Set<String> unchanged) {
         String remaining = ContextServiceDefinition.ALL_REMAINING;
+        refuseOverlap(propagated, cleared, unchanged);
+        boolean remainingListed = propagated.contains(remaining) || cleared.contains(remaining)
+                || unchanged.contains(remaining);
+        Set<String> effectiveCleared = remainingListed ? cleared : union(cleared, remaining);
+
+        Map<String, ContextTreatment> treatments = new HashMap<>();
+        for (ThreadContextProvider provider : providers) {
+            String type = provider.getThreadContextType();
+            treatments.put(type, treatmentOf(type, propagated, effectiveCleared, unchanged, remaining));
+        }
+        return treatments;
+    }
+
+    /** The treatment of one provider type: explicit lists first, then {@code Remaining}. */
+    private static ContextTreatment treatmentOf(String type, Set<String> propagated, Set<String> effectiveCleared,
+            Set<String> unchanged, String remaining) {
+        if (propagated.contains(type)) {
+            return ContextTreatment.PROPAGATED;
+        }
+        if (effectiveCleared.contains(type)) {
+            return ContextTreatment.CLEARED;
+        }
+        if (unchanged.contains(type)) {
+            return ContextTreatment.UNCHANGED;
+        }
+        if (propagated.contains(remaining)) {
+            return ContextTreatment.PROPAGATED;
+        }
+        if (effectiveCleared.contains(remaining)) {
+            return ContextTreatment.CLEARED;
+        }
+        return ContextTreatment.UNCHANGED;
+    }
+
+    /** A context type in several lists is an error (spec javadoc). */
+    private static void refuseOverlap(Set<String> propagated, Set<String> cleared, Set<String> unchanged) {
         Set<String> seen = new HashSet<>();
         for (Set<String> list : List.of(propagated, cleared, unchanged)) {
             for (String type : list) {
@@ -61,28 +97,6 @@ public final class ContextTreatments {
                 }
             }
         }
-        boolean remainingListed = propagated.contains(remaining) || cleared.contains(remaining)
-                || unchanged.contains(remaining);
-        Set<String> effectiveCleared = remainingListed ? cleared : union(cleared, remaining);
-
-        Map<String, ContextTreatment> treatments = new HashMap<>();
-        for (ThreadContextProvider provider : providers) {
-            String type = provider.getThreadContextType();
-            if (propagated.contains(type)) {
-                treatments.put(type, ContextTreatment.PROPAGATED);
-            } else if (effectiveCleared.contains(type)) {
-                treatments.put(type, ContextTreatment.CLEARED);
-            } else if (unchanged.contains(type)) {
-                treatments.put(type, ContextTreatment.UNCHANGED);
-            } else if (propagated.contains(remaining)) {
-                treatments.put(type, ContextTreatment.PROPAGATED);
-            } else if (effectiveCleared.contains(remaining)) {
-                treatments.put(type, ContextTreatment.CLEARED);
-            } else {
-                treatments.put(type, ContextTreatment.UNCHANGED);
-            }
-        }
-        return treatments;
     }
 
     private static Set<String> union(Set<String> list, String extra) {

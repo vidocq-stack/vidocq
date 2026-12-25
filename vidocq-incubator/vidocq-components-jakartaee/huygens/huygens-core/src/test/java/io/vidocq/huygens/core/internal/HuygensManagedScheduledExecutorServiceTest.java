@@ -31,17 +31,20 @@ import jakarta.enterprise.concurrent.LastExecution;
 import jakarta.enterprise.concurrent.ManagedTask;
 import jakarta.enterprise.concurrent.ManagedTaskListener;
 import jakarta.enterprise.concurrent.Trigger;
+import java.time.Duration;
 import java.time.ZoneId;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -107,12 +110,16 @@ class HuygensManagedScheduledExecutorServiceTest {
         var provider = new RecordingThreadContextProvider();
         try (var scheduler = newScheduler(provider)) {
             var runs = new AtomicInteger();
-            var future = scheduler.scheduleAtFixedRate(runs::incrementAndGet, 50, 100, TimeUnit.MILLISECONDS);
-            Thread.sleep(450);
-            assertTrue(runs.get() >= 3, "repeated roughly every 100ms: " + runs.get());
+            var threeRuns = new CountDownLatch(3);
+            var future = scheduler.scheduleAtFixedRate(() -> {
+                runs.incrementAndGet();
+                threeRuns.countDown();
+            }, 50, 100, TimeUnit.MILLISECONDS);
+            assertTrue(threeRuns.await(TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "repeated roughly every 100ms: " + runs.get());
             future.cancel(false);
             var afterCancel = runs.get();
-            Thread.sleep(250);
+            LockSupport.parkNanos(Duration.ofMillis(250).toNanos());
             assertEquals(afterCancel, runs.get(), "no run after cancel");
         }
     }
@@ -125,11 +132,8 @@ class HuygensManagedScheduledExecutorServiceTest {
             var latch = new CountDownLatch(2);
             var future = scheduler.scheduleWithFixedDelay(() -> {
                 runTimes.add(System.currentTimeMillis());
-                try {
-                    Thread.sleep(80);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
+                // simulate a long-running task
+                LockSupport.parkNanos(Duration.ofMillis(80).toNanos());
                 latch.countDown();
             }, 50, 150, TimeUnit.MILLISECONDS);
             assertTrue(latch.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
@@ -185,7 +189,7 @@ class HuygensManagedScheduledExecutorServiceTest {
         var provider = new RecordingThreadContextProvider();
         try (var scheduler = newScheduler(provider)) {
             provider.state.set("alice");
-            var future = scheduler.schedule(() -> provider.state.get(), 80, TimeUnit.MILLISECONDS);
+            var future = scheduler.schedule(provider.state::get, 80, TimeUnit.MILLISECONDS);
             provider.state.set("bob");
             assertEquals("alice", future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS),
                     "the task runs under the context of the schedule() call");
@@ -202,7 +206,7 @@ class HuygensManagedScheduledExecutorServiceTest {
     }
 
     @Test
-    void aFailingOneShotCompletesExceptionally() throws Exception {
+    void aFailingOneShotCompletesExceptionally() {
         var provider = new RecordingThreadContextProvider();
         try (var scheduler = newScheduler(provider)) {
             var future = scheduler.schedule(() -> {
@@ -219,12 +223,15 @@ class HuygensManagedScheduledExecutorServiceTest {
         var provider = new RecordingThreadContextProvider();
         try (var scheduler = newScheduler(provider)) {
             var runs = new AtomicInteger();
+            var twoRuns = new CountDownLatch(2);
             var future = scheduler.scheduleAtFixedRate(() -> {
+                twoRuns.countDown();
                 if (runs.incrementAndGet() == 2) {
                     throw new IllegalStateException("boom");
                 }
             }, 50, 80, TimeUnit.MILLISECONDS);
-            Thread.sleep(400);
+            assertTrue(twoRuns.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            LockSupport.parkNanos(Duration.ofMillis(400).toNanos());
             assertEquals(2, runs.get(), "the exception suppressed the following runs");
             assertThrows(ExecutionException.class, () -> future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
         }
@@ -247,32 +254,7 @@ class HuygensManagedScheduledExecutorServiceTest {
     void managedTaskListenerIsNotifiedAndIdentityNamePropagates() throws Exception {
         var provider = new RecordingThreadContextProvider();
         try (var scheduler = newScheduler(provider)) {
-            var events = new CopyOnWriteArrayList<String>();
-            var listener = new ManagedTaskListener() {
-                @Override
-                public void taskSubmitted(java.util.concurrent.Future<?> future,
-                        jakarta.enterprise.concurrent.ManagedExecutorService executor, Object task) {
-                    events.add("submitted");
-                }
-
-                @Override
-                public void taskStarting(java.util.concurrent.Future<?> future,
-                        jakarta.enterprise.concurrent.ManagedExecutorService executor, Object task) {
-                    events.add("starting");
-                }
-
-                @Override
-                public void taskDone(java.util.concurrent.Future<?> future,
-                        jakarta.enterprise.concurrent.ManagedExecutorService executor, Object task, Throwable ex) {
-                    events.add("done");
-                }
-
-                @Override
-                public void taskAborted(java.util.concurrent.Future<?> future,
-                        jakarta.enterprise.concurrent.ManagedExecutorService executor, Object task, Throwable ex) {
-                    events.add("aborted");
-                }
-            };
+            var listener = new RecordingListener();
             var task = new ManagedTask() {
                 @Override
                 public ManagedTaskListener getManagedTaskListener() {
@@ -287,6 +269,7 @@ class HuygensManagedScheduledExecutorServiceTest {
             var runnable = new Runnable() {
                 @Override
                 public void run() {
+                    // no-op: only the ManagedTask wrapper matters for this test
                 }
             };
             // a Runnable that is also a ManagedTask
@@ -294,7 +277,7 @@ class HuygensManagedScheduledExecutorServiceTest {
             var future = scheduler.schedule(managedRunnable, 50, TimeUnit.MILLISECONDS);
             future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
 
-            assertEquals(List.of("submitted", "starting", "done"), events);
+            assertEquals(List.of("submitted", "starting", "done"), listener.events);
             assertEquals("my-task", provider.lastProps.get(ManagedTask.IDENTITY_NAME),
                     "the execution properties reach the context providers");
         }
@@ -367,10 +350,294 @@ class HuygensManagedScheduledExecutorServiceTest {
             var runs = new AtomicInteger();
             var future = scheduler.schedule(runs::incrementAndGet, trigger);
             future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            Thread.sleep(200);
+            LockSupport.parkNanos(Duration.ofMillis(200).toNanos());
             assertEquals(1, runs.get(), "a null next run time ends the repetition");
             assertTrue(future.isDone());
             assertEquals(2, calls.get(), "trigger consulted twice: first run, then null");
+        }
+    }
+
+    @Test
+    void delegatedExecutorServiceMethodsWork() throws Exception {
+        var provider = new RecordingThreadContextProvider();
+        try (var scheduler = newScheduler(provider)) {
+            assertEquals("callable", scheduler.submit(() -> "callable").get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertEquals("with-result",
+                    scheduler.submit(() -> { }, "with-result").get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertNull(scheduler.submit(() -> { }).get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            var all = scheduler.invokeAll(List.of(() -> "a", () -> "b"));
+            assertEquals("a", all.get(0).get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertEquals("b", all.get(1).get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            var allTimed = scheduler.invokeAll(List.of(() -> "c"), TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            assertEquals("c", allTimed.get(0).get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertEquals("any", scheduler.invokeAny(List.of(() -> "any")));
+            assertEquals("any-timed",
+                    scheduler.invokeAny(List.of(() -> "any-timed"), TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertEquals("cf", scheduler.completedFuture("cf").get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertEquals("cs", scheduler.completedStage("cs").toCompletableFuture()
+                    .get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertTrue(scheduler.failedFuture(new IllegalStateException("x")).isCompletedExceptionally());
+            assertTrue(scheduler.failedStage(new IllegalStateException("x")).toCompletableFuture()
+                    .isCompletedExceptionally());
+            assertEquals("copy", scheduler.copy(scheduler.completedFuture("copy"))
+                    .get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertEquals("stage-copy", scheduler.copy(scheduler.completedStage("stage-copy"))
+                    .toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertFalse(scheduler.newIncompleteFuture().isDone());
+            scheduler.runAsync(() -> { }).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            assertEquals("supplied", scheduler.supplyAsync(() -> "supplied").get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertNotNull(scheduler.getContextService());
+            scheduler.execute(() -> { });
+        }
+    }
+
+    @Test
+    void aNegativePeriodIsRejected() {
+        var provider = new RecordingThreadContextProvider();
+        try (var scheduler = newScheduler(provider)) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> scheduler.scheduleAtFixedRate(() -> { }, 0, -1, TimeUnit.MILLISECONDS));
+        }
+    }
+
+    @Test
+    void shutdownCancelsTheQueuedRepeatingTasks() throws Exception {
+        var provider = new RecordingThreadContextProvider();
+        try (var scheduler = newScheduler(provider)) {
+            var future = scheduler.scheduleAtFixedRate(() -> { }, 10, 10, TimeUnit.SECONDS);
+            scheduler.shutdown();
+            assertTrue(scheduler.isShutdown());
+            assertTrue(future.isCancelled(), "a graceful shutdown cancels the repeating tasks still queued");
+            assertTrue(scheduler.awaitTermination(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertTrue(scheduler.isTerminated());
+        }
+    }
+
+    @Test
+    void shutdownNowDrainsAndCancelsTheQueuedTasks() throws Exception {
+        var provider = new RecordingThreadContextProvider();
+        try (var scheduler = newScheduler(provider)) {
+            var runs = new AtomicInteger();
+            var oneShot = scheduler.schedule(runs::incrementAndGet, 10, TimeUnit.SECONDS);
+            var repeating = scheduler.scheduleAtFixedRate(runs::incrementAndGet, 10, 10, TimeUnit.SECONDS);
+            var drained = scheduler.shutdownNow();
+            assertEquals(2, drained.size(), "the queued tasks are returned");
+            assertTrue(oneShot.isCancelled());
+            assertTrue(repeating.isCancelled());
+            assertTrue(scheduler.isShutdown());
+            assertEquals(0, runs.get(), "no task ever ran");
+            assertTrue(scheduler.awaitTermination(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertTrue(scheduler.isTerminated());
+        }
+    }
+
+    @Test
+    void getWithTimeoutExpiresOnALongDelay() {
+        var provider = new RecordingThreadContextProvider();
+        try (var scheduler = newScheduler(provider)) {
+            var future = scheduler.schedule(() -> "late", 10, TimeUnit.SECONDS);
+            assertThrows(TimeoutException.class, () -> future.get(100, TimeUnit.MILLISECONDS));
+            assertTrue(future.cancel(false));
+            assertTrue(future.isCancelled());
+            assertTrue(future.isDone());
+            assertThrows(CancellationException.class, future::get);
+        }
+    }
+
+    @Test
+    void cancelAfterCompletionReturnsFalse() throws Exception {
+        var provider = new RecordingThreadContextProvider();
+        try (var scheduler = newScheduler(provider)) {
+            var future = scheduler.schedule(() -> "done", 10, TimeUnit.MILLISECONDS);
+            assertEquals("done", future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertFalse(future.cancel(false), "a completed future cannot be cancelled");
+            assertFalse(future.isCancelled());
+            assertTrue(future.isDone());
+        }
+    }
+
+    @Test
+    void plainGetWaitsForTheOutcome() throws Exception {
+        var provider = new RecordingThreadContextProvider();
+        try (var scheduler = newScheduler(provider)) {
+            var future = scheduler.schedule(() -> "plain", 10, TimeUnit.MILLISECONDS);
+            assertEquals("plain", future.get());
+        }
+    }
+
+    @Test
+    void aTriggerReturningNullFirstRunNeverRunsTheTask() {
+        var provider = new RecordingThreadContextProvider();
+        try (var scheduler = newScheduler(provider)) {
+            var runs = new AtomicInteger();
+            var future = scheduler.schedule(runs::incrementAndGet, new Trigger() {
+                @Override
+                public Date getNextRunTime(LastExecution lastExecutionInfo, Date taskScheduledTime) {
+                    return null;
+                }
+
+                @Override
+                public boolean skipRun(LastExecution lastExecutionInfo, Date scheduledRunTime) {
+                    return false;
+                }
+            });
+            assertTrue(future.isDone(), "a null first run time completes the future at once");
+            assertEquals(0, runs.get());
+        }
+    }
+
+    @Test
+    void skipRunSuppressesTheRunsAfterTheFirst() {
+        var provider = new RecordingThreadContextProvider();
+        try (var scheduler = newScheduler(provider)) {
+            var runs = new AtomicInteger();
+            var future = scheduler.schedule(runs::incrementAndGet, new Trigger() {
+                @Override
+                public Date getNextRunTime(LastExecution lastExecutionInfo, Date taskScheduledTime) {
+                    return new Date(System.currentTimeMillis() + 50);
+                }
+
+                @Override
+                public boolean skipRun(LastExecution lastExecutionInfo, Date scheduledRunTime) {
+                    return true;
+                }
+            });
+            LockSupport.parkNanos(Duration.ofMillis(400).toNanos());
+            assertEquals(1, runs.get(), "the first run executes, the following ones are skipped");
+            future.cancel(false);
+        }
+    }
+
+    @Test
+    void shutdownDuringARunCompletesTheRepeatingTask() throws Exception {
+        var provider = new RecordingThreadContextProvider();
+        try (var scheduler = newScheduler(provider)) {
+            var started = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            var future = scheduler.scheduleWithFixedDelay(() -> {
+                started.countDown();
+                try {
+                    release.await(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                } catch (InterruptedException _) {
+                    Thread.currentThread().interrupt();
+                }
+            }, 10, 50, TimeUnit.MILLISECONDS);
+            assertTrue(started.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            scheduler.shutdown();
+            release.countDown();
+            LockSupport.parkNanos(Duration.ofMillis(150).toNanos());
+            assertTrue(future.isDone(), "the run in flight is not rescheduled after shutdown");
+        }
+    }
+
+    @Test
+    void shutdownDuringATriggerRunCompletesTheTask() throws Exception {
+        var provider = new RecordingThreadContextProvider();
+        try (var scheduler = newScheduler(provider)) {
+            var started = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            var future = scheduler.schedule(() -> {
+                started.countDown();
+                try {
+                    release.await(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                } catch (InterruptedException _) {
+                    Thread.currentThread().interrupt();
+                }
+            }, new FixedTrigger(50));
+            assertTrue(started.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            scheduler.shutdown();
+            release.countDown();
+            LockSupport.parkNanos(Duration.ofMillis(150).toNanos());
+            assertTrue(future.isDone(), "the trigger task in flight is not rescheduled after shutdown");
+        }
+    }
+
+    @Test
+    void aFailingManagedTaskNotifiesTheListener() {
+        var provider = new RecordingThreadContextProvider();
+        try (var scheduler = newScheduler(provider)) {
+            var listener = new RecordingListener();
+            var failing = new ManagedRunnable(new ListenerTask(listener), () -> {
+                throw new IllegalStateException("boom");
+            });
+            var future = scheduler.schedule(failing, 10, TimeUnit.MILLISECONDS);
+            assertThrows(ExecutionException.class, () -> future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertEquals(List.of("submitted", "starting", "aborted"), listener.events);
+        }
+    }
+
+    @Test
+    void cancellingAManagedTaskNotifiesTheListener() {
+        var provider = new RecordingThreadContextProvider();
+        try (var scheduler = newScheduler(provider)) {
+            var listener = new RecordingListener();
+            var managed = new ManagedRunnable(new ListenerTask(listener), () -> { });
+            var future = scheduler.schedule(managed, 10, TimeUnit.SECONDS);
+            assertTrue(future.cancel(false));
+            assertEquals(List.of("submitted", "aborted"), listener.events);
+        }
+    }
+
+    @Test
+    void delayAndCompareToReflectTheSchedule() {
+        var provider = new RecordingThreadContextProvider();
+        try (var scheduler = newScheduler(provider)) {
+            var soon = scheduler.schedule(() -> { }, 60, TimeUnit.MILLISECONDS);
+            var later = scheduler.schedule(() -> { }, 10, TimeUnit.SECONDS);
+            assertTrue(soon.getDelay(TimeUnit.MILLISECONDS) <= 60);
+            assertTrue(later.getDelay(TimeUnit.MILLISECONDS) > 60);
+            assertTrue(soon.compareTo(later) < 0);
+            assertTrue(later.compareTo(soon) > 0);
+            soon.cancel(false);
+            later.cancel(false);
+        }
+    }
+
+    /** A {@link ManagedTaskListener} that records its callbacks in order. */
+    static final class RecordingListener implements ManagedTaskListener {
+        final List<String> events = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void taskSubmitted(java.util.concurrent.Future<?> future,
+                jakarta.enterprise.concurrent.ManagedExecutorService executor, Object task) {
+            events.add("submitted");
+        }
+
+        @Override
+        public void taskStarting(java.util.concurrent.Future<?> future,
+                jakarta.enterprise.concurrent.ManagedExecutorService executor, Object task) {
+            events.add("starting");
+        }
+
+        @Override
+        public void taskDone(java.util.concurrent.Future<?> future,
+                jakarta.enterprise.concurrent.ManagedExecutorService executor, Object task, Throwable ex) {
+            events.add("done");
+        }
+
+        @Override
+        public void taskAborted(java.util.concurrent.Future<?> future,
+                jakarta.enterprise.concurrent.ManagedExecutorService executor, Object task, Throwable ex) {
+            events.add("aborted");
+        }
+    }
+
+    /** A {@link ManagedTask} that only carries a listener, without execution properties. */
+    static final class ListenerTask implements ManagedTask {
+        private final ManagedTaskListener listener;
+
+        ListenerTask(ManagedTaskListener listener) {
+            this.listener = listener;
+        }
+
+        @Override
+        public ManagedTaskListener getManagedTaskListener() {
+            return listener;
+        }
+
+        @Override
+        public Map<String, String> getExecutionProperties() {
+            return Map.of();
         }
     }
 }
