@@ -24,6 +24,7 @@ import jakarta.enterprise.concurrent.ManagedScheduledExecutorService;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.build.compatible.spi.Parameters;
 import jakarta.enterprise.inject.build.compatible.spi.SyntheticBeanCreator;
+import java.util.Set;
 
 /**
  * Creates the {@link ManagedScheduledExecutorService} of a
@@ -35,6 +36,9 @@ public final class DefinedManagedScheduledExecutorServiceCreator
 
     @Override
     public ManagedScheduledExecutorService create(Instance<Object> lookup, Parameters params) {
-        return Huygens.defaultManagedScheduledExecutorService();
+        Set<String> propagated = Set.of(params.get("propagated", String[].class));
+        Set<String> cleared = Set.of(params.get("cleared", String[].class));
+        Set<String> unchanged = Set.of(params.get("unchanged", String[].class));
+        return Huygens.managedScheduledExecutorService(propagated, cleared, unchanged);
     }
 }

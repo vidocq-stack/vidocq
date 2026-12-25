@@ -21,7 +21,7 @@ package io.vidocq.huygens.cdi.vauban;
 
 import jakarta.enterprise.concurrent.ManagedThreadFactoryDefinition;
 
-/** A named context reference the engine does not implement yet (H5, D5). */
+/** A {@code context} reference no definition of the deployment has (PLAN.md point 2). */
 @ManagedThreadFactoryDefinition(name = "java:module/concurrent/NamedContextThreadFactory",
         qualifiers = MyQualifier.class, context = "java:global/concurrent/OtherContext")
 public class NamedContextThreadFactoryApplication {

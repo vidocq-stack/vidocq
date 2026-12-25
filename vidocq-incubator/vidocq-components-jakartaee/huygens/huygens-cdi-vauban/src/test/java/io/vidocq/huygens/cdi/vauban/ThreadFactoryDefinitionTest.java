@@ -80,10 +80,12 @@ class ThreadFactoryDefinitionTest {
     }
 
     @Test
-    void a_named_context_reference_stops_the_deployment() {
-        assertThrows(DeploymentException.class,
+    void a_context_reference_no_definition_has_stops_the_deployment() {
+        var failure = assertThrows(DeploymentException.class,
                 () -> start(NamedContextThreadFactoryApplication.class),
-                "named context references arrive with the JNDI binding (D5)");
+                "a context reference no @ContextServiceDefinition of the deployment has is refused at build");
+        assertTrue(failure.getMessage().contains("java:global/concurrent/OtherContext"),
+                "the message names the unresolvable reference: " + failure.getMessage());
     }
 
     @Test

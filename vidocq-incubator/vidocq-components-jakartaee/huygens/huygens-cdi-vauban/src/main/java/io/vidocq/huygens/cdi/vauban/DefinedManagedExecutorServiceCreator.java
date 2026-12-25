@@ -24,17 +24,23 @@ import jakarta.enterprise.concurrent.ManagedExecutorService;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.build.compatible.spi.Parameters;
 import jakarta.enterprise.inject.build.compatible.spi.SyntheticBeanCreator;
+import java.util.Set;
 
 /**
  * Creates the {@link ManagedExecutorService} of a {@code @ManagedExecutorDefinition}
  * (H4, PLAN.md). The definition's tuning attributes are refused at build when the
  * engine does not implement them; the engine runs on virtual threads by design
- * (H1), so the {@code virtual} attribute changes nothing.
+ * (H1), so the {@code virtual} attribute changes nothing. The {@code context}
+ * attribute is resolved at build (PLAN.md point 2): the propagated/cleared/unchanged
+ * lists of the named context definition arrive as parameters.
  */
 public final class DefinedManagedExecutorServiceCreator implements SyntheticBeanCreator<ManagedExecutorService> {
 
     @Override
     public ManagedExecutorService create(Instance<Object> lookup, Parameters params) {
-        return Huygens.defaultManagedExecutorService();
+        Set<String> propagated = Set.of(params.get("propagated", String[].class));
+        Set<String> cleared = Set.of(params.get("cleared", String[].class));
+        Set<String> unchanged = Set.of(params.get("unchanged", String[].class));
+        return Huygens.managedExecutorService(propagated, cleared, unchanged);
     }
 }

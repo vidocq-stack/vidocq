@@ -24,6 +24,7 @@ import jakarta.enterprise.concurrent.ManagedThreadFactory;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.build.compatible.spi.Parameters;
 import jakarta.enterprise.inject.build.compatible.spi.SyntheticBeanCreator;
+import java.util.Set;
 
 /**
  * Creates the {@link ManagedThreadFactory} of a {@code @ManagedThreadFactoryDefinition}
@@ -36,6 +37,9 @@ public final class DefinedManagedThreadFactoryCreator implements SyntheticBeanCr
     public ManagedThreadFactory create(Instance<Object> lookup, Parameters params) {
         boolean virtual = Boolean.parseBoolean(params.get("virtual", String.class));
         int priority = Integer.parseInt(params.get("priority", String.class));
-        return Huygens.managedThreadFactory(virtual, priority);
+        Set<String> propagated = Set.of(params.get("propagated", String[].class));
+        Set<String> cleared = Set.of(params.get("cleared", String[].class));
+        Set<String> unchanged = Set.of(params.get("unchanged", String[].class));
+        return Huygens.managedThreadFactory(propagated, cleared, unchanged, virtual, priority);
     }
 }

@@ -41,8 +41,10 @@ import jakarta.enterprise.lang.model.AnnotationInfo;
 import jakarta.enterprise.lang.model.declarations.ClassInfo;
 import java.lang.annotation.Annotation;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -64,11 +66,13 @@ import java.util.Set;
  *
  * <p>What the engine does not implement yet is refused loudly at build rather than
  * ignored: executor tuning attributes ({@code maxAsync}, {@code hungTaskThreshold}),
- * named {@code context} references (JNDI binding arrives with H5, decision D5), and
- * a context type present in several of {@code propagated}/{@code cleared}/{@code unchanged}.
- * A definition without qualifiers is JNDI-only per the spec and produces no CDI bean
- * yet (D5). The {@code virtual} attribute is accepted: the engine runs on virtual
- * threads by design (H1).
+ * and a context type present in several of {@code propagated}/{@code cleared}/{@code unchanged}.
+ * A {@code context} attribute that names another {@code @ContextServiceDefinition} of
+ * the deployment is resolved at build: the resource captures with that definition's
+ * lists (PLAN.md point 2); a name no definition has stops the deployment. A definition
+ * without qualifiers is JNDI-only per the spec and produces no CDI bean yet (D5). The
+ * {@code virtual} attribute is accepted: the engine runs on virtual threads by design
+ * (H1).
  *
  * <p>Listed in {@code META-INF/services/jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension}
  * for the class path, and in {@code module-info} ({@code provides}) for the module path.
@@ -79,6 +83,10 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
 
     /** A definition annotation read on a deployment class, with its origin for messages. */
     private record Declared(String origin, AnnotationInfo definition) {
+    }
+
+    /** The propagated/cleared/unchanged lists of a context definition, resolved at build. */
+    private record ContextLists(Set<String> propagated, Set<String> cleared, Set<String> unchanged) {
     }
 
     /** Definition attribute names, repeated in the refusal messages. */
@@ -164,15 +172,62 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
     }
 
     private void synthesizeDefinitions(SyntheticComponents components) {
-        synthesizeExecutorDefinitions(components);
-        synthesizeScheduledDefinitions(components);
-        synthesizeContextDefinitions(components);
-        synthesizeThreadFactoryDefinitions(components);
+        Map<String, ContextLists> contexts = contextTreatments();
+        synthesizeExecutorDefinitions(components, contexts);
+        synthesizeScheduledDefinitions(components, contexts);
+        synthesizeContextDefinitions(components, contexts);
+        synthesizeThreadFactoryDefinitions(components, contexts);
     }
 
-    private void synthesizeExecutorDefinitions(SyntheticComponents components) {
+    /**
+     * The treatments of each {@code @ContextServiceDefinition} of the deployment, by
+     * name: what the {@code context} attribute of another definition resolves to
+     * (PLAN.md point 2). The annotation defaults apply ({@code propagated} is
+     * {@code Remaining}, {@code cleared} is {@code Transaction}).
+     */
+    private Map<String, ContextLists> contextTreatments() {
+        Map<String, ContextLists> byName = new LinkedHashMap<>();
+        for (Declared declared : contextDefinitions) {
+            AnnotationInfo definition = declared.definition();
+            if (!definition.hasMember("name")) {
+                throw new DeploymentException("@ContextServiceDefinition without a name, defined on "
+                        + declared.origin());
+            }
+            Set<String> propagated = stringSet(definition, "propagated",
+                    Set.of(ContextServiceDefinition.ALL_REMAINING));
+            Set<String> cleared = stringSet(definition, "cleared", Set.of(ContextServiceDefinition.TRANSACTION));
+            Set<String> unchanged = stringSet(definition, "unchanged", Set.of());
+            refuseOverlap(propagated, cleared, unchanged, declared.origin());
+            byName.put(definition.member("name").asString(), new ContextLists(propagated, cleared, unchanged));
+        }
+        return byName;
+    }
+
+    /**
+     * The treatments a definition's {@code context} attribute asks for (PLAN.md point 2):
+     * the all-propagated capture for the default reference
+     * ({@code java:comp/DefaultContextService}), the lists of the named context
+     * definition, or a refusal when no definition of the deployment has that name.
+     */
+    private static ContextLists resolveContext(Declared declared, Map<String, ContextLists> contexts) {
+        String reference = declared.definition().hasMember(CONTEXT)
+                ? declared.definition().member(CONTEXT).asString() : DEFAULT_CONTEXT;
+        if (reference.equals(DEFAULT_CONTEXT)) {
+            return new ContextLists(Set.of(ContextServiceDefinition.ALL_REMAINING), Set.of(), Set.of());
+        }
+        ContextLists lists = contexts.get(reference);
+        if (lists == null) {
+            throw new DeploymentException("Huygens cannot resolve the context reference '" + reference
+                    + "' of the definition on " + declared.origin()
+                    + ": no @ContextServiceDefinition of this deployment has that name");
+        }
+        return lists;
+    }
+
+    private void synthesizeExecutorDefinitions(SyntheticComponents components, Map<String, ContextLists> contexts) {
         for (Declared declared : executorDefinitions) {
             refuseUnsupportedExecutorAttributes(declared, "ManagedExecutorDefinition");
+            ContextLists context = resolveContext(declared, contexts);
             List<String> qualifiers = qualifierNames(declared.definition());
             if (qualifiers.isEmpty()) {
                 continue; // JNDI-only per the spec: no CDI bean until the binding arrives (H5, D5)
@@ -180,6 +235,9 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
             var builder = components.addBean(ManagedExecutorService.class)
                     .type(ManagedExecutorService.class)
                     .scope(ApplicationScoped.class)
+                    .withParam("propagated", context.propagated().toArray(String[]::new))
+                    .withParam("cleared", context.cleared().toArray(String[]::new))
+                    .withParam("unchanged", context.unchanged().toArray(String[]::new))
                     .createWith(DefinedManagedExecutorServiceCreator.class)
                     .disposeWith(ManagedExecutorServiceDisposer.class);
             for (String qualifier : qualifiers) {
@@ -188,9 +246,10 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
         }
     }
 
-    private void synthesizeScheduledDefinitions(SyntheticComponents components) {
+    private void synthesizeScheduledDefinitions(SyntheticComponents components, Map<String, ContextLists> contexts) {
         for (Declared declared : scheduledDefinitions) {
             refuseUnsupportedExecutorAttributes(declared, "ManagedScheduledExecutorDefinition");
+            ContextLists context = resolveContext(declared, contexts);
             List<String> qualifiers = qualifierNames(declared.definition());
             if (qualifiers.isEmpty()) {
                 continue;
@@ -198,6 +257,9 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
             var builder = components.addBean(ManagedScheduledExecutorService.class)
                     .type(ManagedScheduledExecutorService.class)
                     .scope(ApplicationScoped.class)
+                    .withParam("propagated", context.propagated().toArray(String[]::new))
+                    .withParam("cleared", context.cleared().toArray(String[]::new))
+                    .withParam("unchanged", context.unchanged().toArray(String[]::new))
                     .createWith(DefinedManagedScheduledExecutorServiceCreator.class)
                     .disposeWith(ManagedScheduledExecutorServiceDisposer.class);
             for (String qualifier : qualifiers) {
@@ -206,18 +268,16 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
         }
     }
 
-    private void synthesizeContextDefinitions(SyntheticComponents components) {
+    private void synthesizeContextDefinitions(SyntheticComponents components, Map<String, ContextLists> contexts) {
         for (Declared declared : contextDefinitions) {
             List<String> qualifiers = qualifierNames(declared.definition());
             if (qualifiers.isEmpty()) {
                 continue;
             }
-            Set<String> propagated = stringSet(declared.definition(), "propagated",
-                    Set.of(ContextServiceDefinition.ALL_REMAINING));
-            Set<String> cleared = stringSet(declared.definition(), "cleared",
-                    Set.of(ContextServiceDefinition.TRANSACTION));
-            Set<String> unchanged = stringSet(declared.definition(), "unchanged", Set.of());
-            refuseOverlap(propagated, cleared, unchanged, declared.origin());
+            ContextLists lists = contexts.get(declared.definition().member("name").asString());
+            Set<String> propagated = lists.propagated();
+            Set<String> cleared = lists.cleared();
+            Set<String> unchanged = lists.unchanged();
             var builder = components.addBean(ContextService.class)
                     .type(ContextService.class)
                     .scope(ApplicationScoped.class)
@@ -231,9 +291,11 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
         }
     }
 
-    private void synthesizeThreadFactoryDefinitions(SyntheticComponents components) {
+    private void synthesizeThreadFactoryDefinitions(SyntheticComponents components,
+            Map<String, ContextLists> contexts) {
         for (Declared declared : threadFactoryDefinitions) {
             refuseUnsupportedThreadFactoryAttributes(declared);
+            ContextLists context = resolveContext(declared, contexts);
             List<String> qualifiers = qualifierNames(declared.definition());
             if (qualifiers.isEmpty()) {
                 continue; // JNDI-only per the spec: no CDI bean until the binding arrives (D5)
@@ -247,6 +309,9 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
                     .scope(ApplicationScoped.class)
                     .withParam(VIRTUAL, Boolean.toString(virtual))
                     .withParam(PRIORITY, Integer.toString(priority))
+                    .withParam("propagated", context.propagated().toArray(String[]::new))
+                    .withParam("cleared", context.cleared().toArray(String[]::new))
+                    .withParam("unchanged", context.unchanged().toArray(String[]::new))
                     .createWith(DefinedManagedThreadFactoryCreator.class)
                     .disposeWith(ManagedThreadFactoryDisposer.class);
             for (String qualifier : qualifiers) {
@@ -279,21 +344,12 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
     }
 
     /**
-     * Fails the deployment of a thread factory definition asking for what the engine does
-     * not implement yet or cannot honor: a named {@code context} reference (the JNDI
-     * binding arrives with the runtime extension, decision D5) or a {@code priority}
-     * outside the thread range.
+     * Fails the deployment of a thread factory definition asking for what the engine
+     * cannot honor: a {@code priority} outside the thread range.
      */
     private static void refuseUnsupportedThreadFactoryAttributes(Declared declared) {
         AnnotationInfo definition = declared.definition();
         List<String> problems = new ArrayList<>();
-        if (definition.hasMember(CONTEXT)) {
-            String context = definition.member(CONTEXT).asString();
-            if (!context.equals(DEFAULT_CONTEXT)) {
-                problems.add(CONTEXT + "=" + context
-                        + " (named context references arrive with the JNDI binding, PLAN.md H5)");
-            }
-        }
         if (definition.hasMember(PRIORITY)) {
             int priority = definition.member(PRIORITY).asInt();
             if (priority < Thread.MIN_PRIORITY || priority > Thread.MAX_PRIORITY) {
@@ -325,13 +381,6 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
             long hungTaskThreshold = definition.member(HUNG_TASK_THRESHOLD).asLong();
             if (hungTaskThreshold != -1) {
                 problems.add(HUNG_TASK_THRESHOLD + "=" + hungTaskThreshold);
-            }
-        }
-        if (definition.hasMember(CONTEXT)) {
-            String context = definition.member(CONTEXT).asString();
-            if (!context.equals(DEFAULT_CONTEXT)) {
-                problems.add(CONTEXT + "=" + context
-                        + " (named context references arrive with the JNDI binding, PLAN.md H5)");
             }
         }
         if (!problems.isEmpty()) {
