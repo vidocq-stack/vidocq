@@ -431,6 +431,40 @@ class ReflectedPackagesTest {
         assertEquals(Map.of(), ReflectedPackages.of(classes).reasons());
     }
 
+    private static final ClassDesc EXCEPTION_MAPPER = ClassDesc.of("jakarta.ws.rs.ext.ExceptionMapper");
+
+    /**
+     * The exception an {@code ExceptionMapper} takes is no JSON-B payload: the mapper answers with a {@code Response},
+     * and nothing reads or writes the exception as JSON. Its package is not reached because of the mapper.
+     */
+    @Test
+    void theExceptionAnExceptionMapperTakesIsNotReached() throws IOException {
+        ClassDesc refused = ClassDesc.of("com.acme.shop.loan.LoanRefused");
+        write(refused, cb -> cb.withSuperclass(ClassDesc.of("java.lang.RuntimeException")));
+        write(ClassDesc.of("com.acme.shop.rest.LoanRefusedMapper"), annotated("jakarta.ws.rs.ext.Provider", cb -> {
+            cb.withInterfaceSymbols(EXCEPTION_MAPPER);
+            cb.withMethodBody("toResponse", MethodTypeDesc.of(ClassDesc.of("jakarta.ws.rs.core.Response"), refused),
+                    ClassFile.ACC_PUBLIC, code -> code.aconst_null().areturn());
+        }));
+
+        assertEquals(Map.of(), ReflectedPackages.of(classes).reasons());
+    }
+
+    /** Only {@code toResponse} is left out: another public method of the mapper still names a payload. */
+    @Test
+    void anotherMethodOfAnExceptionMapperStillReachesItsTypes() throws IOException {
+        bookAndAuthor();
+        write(ClassDesc.of("com.acme.shop.rest.LoanRefusedMapper"), annotated("jakarta.ws.rs.ext.Provider", cb -> {
+            cb.withInterfaceSymbols(EXCEPTION_MAPPER);
+            cb.withMethodBody("toResponse", MethodTypeDesc.of(ClassDesc.of("jakarta.ws.rs.core.Response"),
+                    ClassDesc.of("java.lang.Throwable")), ClassFile.ACC_PUBLIC, code -> code.aconst_null().areturn());
+            cb.withMethodBody("describe", MethodTypeDesc.of(BOOK), ClassFile.ACC_PUBLIC,
+                    code -> code.aconst_null().areturn());
+        }));
+
+        assertEquals(Set.of("com.acme.shop.book", "com.acme.shop.people"), ReflectedPackages.of(classes).reasons().keySet());
+    }
+
     @Test
     void aClassNoResourceOrEntityReachesIsLeftAlone() throws IOException {
         bookAndAuthor();

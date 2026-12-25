@@ -5,6 +5,28 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261223-26 — The module check asks for `opens` for the exception an `ExceptionMapper` takes
+
+- **Date**: 2026-12-23
+- **Status**: FIXED (`fix/tooling-exception-mapper-reflected`): `ReflectedPackages` leaves out the `toResponse` of a
+  provider that implements `ExceptionMapper`; `ReflectedPackagesTest.theExceptionAnExceptionMapperTakesIsNotReached`
+  (red, then green) and `anotherMethodOfAnExceptionMapperStillReachesItsTypes`.
+- **Module**: `vidocq-runtime-tooling` (`ReflectedPackages.roots`; read by `vidocq:check-module-info`,
+  `vidocq:complete-module-info` and `vidocq doctor`).
+- **Symptom**: an application whose entities, DTOs and records all have a generated JSON-B binding still failed
+  `vidocq:check-module-info` with `opens com.example.library.book;   (com.example.library.book.DuplicateIsbn, reached
+  through com.example.library.book.DuplicateIsbnMapper)`, and `doctor --fix` wrote the `opens` (the tutorial's `library`
+  carries two of them, marked `vidocq:reflection`, which opened the package of its entities too).
+- **Minimal repro**: `@Provider class LoanRefusedMapper implements ExceptionMapper<LoanRefused>` with
+  `class LoanRefused extends RuntimeException` in another package: `ReflectedPackages.of(classes)` reports the package
+  of `LoanRefused` as reached through the mapper. Built with 0.5.0, the tutorial's `library` without its two
+  `opens` fails the check; without the two `@Provider` annotations it passes.
+- **Cause**: the check takes every public method of a `@Path` or `@Provider` class as a JSON-B payload. The parameter
+  of `toResponse` is the exception, which the mapper turns into a `Response`: nothing reads or writes it as JSON, and
+  an exception class, with no no-argument constructor, gets no binding either, so the package was always reported.
+- **Fix**: the `toResponse` of a class that implements `ExceptionMapper` is not a root of the check. The types the
+  `Response` entity holds are still reached through Champollion's `rest-entity-types` list.
+
 ## BUG-20261224-81 — Two VDSMLT instances starting together: one can fail on H2's lock timeout instead of waiting
 
 - **Date**: 2026-12-24

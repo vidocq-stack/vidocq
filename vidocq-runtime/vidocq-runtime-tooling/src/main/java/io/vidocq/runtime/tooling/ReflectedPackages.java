@@ -77,6 +77,8 @@ public final class ReflectedPackages {
     private static final Set<String> ENTITY_ANNOTATIONS = Set.of(
             "Ljakarta/persistence/Entity;", "Ljakarta/persistence/Embeddable;",
             "Ljakarta/persistence/MappedSuperclass;");
+    /** The provider whose {@code toResponse} takes an exception, which JSON-B neither reads nor writes. */
+    private static final String EXCEPTION_MAPPER = "jakarta/ws/rs/ext/ExceptionMapper";
     private static final String INTERCEPTOR = "Ljakarta/interceptor/Interceptor;";
     /** The annotations of the methods the container calls on an interceptor. */
     private static final Set<String> INTERCEPTOR_METHOD_ANNOTATIONS = Set.of(
@@ -317,7 +319,7 @@ public final class ReflectedPackages {
      * The starting points {@code model} gives, as {@code {class, how it is reached}}: itself when it is an
      * entity, and the types its public methods take or return when it is a REST resource or provider. Not those of
      * its constructors: an {@code @Inject} constructor takes beans, which the container hands over, and no JSON-B
-     * payload.
+     * payload. Nor the {@code toResponse} of an {@code ExceptionMapper}: it takes an exception.
      */
     private static List<String[]> roots(ClassModel model) {
         String name = model.thisClass().asInternalName();
@@ -327,9 +329,13 @@ public final class ReflectedPackages {
             roots.add(new String[] {name, ENTITY});
         }
         if (annotations.stream().anyMatch(RESOURCE_ANNOTATIONS::contains)) {
+            // The exception an ExceptionMapper takes is no payload: the mapper answers with a Response.
+            boolean mapper = model.interfaces().stream()
+                    .anyMatch(implemented -> EXCEPTION_MAPPER.equals(implemented.asInternalName()));
             model.methods().stream()
                     .filter(method -> (method.flags().flagsMask() & ClassFile.ACC_PUBLIC) != 0)
                     .filter(method -> !method.methodName().equalsString(ConstantDescs.INIT_NAME))
+                    .filter(method -> !mapper || !method.methodName().equalsString("toResponse"))
                     .flatMap(method -> referenced(signature(method)).stream())
                     .forEach(type -> roots.add(new String[] {type, "reached through " + dotted(name)}));
         }
