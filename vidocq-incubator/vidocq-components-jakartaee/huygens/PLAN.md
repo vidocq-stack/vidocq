@@ -1,0 +1,185 @@
+# PLAN.md — Huygens, Jakarta Concurrency 3.1
+
+Design of record of the Huygens brick. Written 2026-12-25 at plan time, before any code.
+Everything marked **(to validate)** needs the maintainer's sign-off before code; everything marked
+**(to verify)** is a fact still to be checked against the spec or the TCK sources.
+
+> Christiaan Huygens (1629–1695) built the pendulum clock (*Horologium Oscillatorium*, 1673):
+> precise timekeeping, and oscillation regulated from outside the swinging body. Huygens brings
+> the same idea to the platform: execution is managed and scheduled by the container, and the
+> context of the submitting thread travels with the task — the application never winds its own
+> clock.
+
+Tracked in [vidocq#72](https://codefloe.com/Vidocq/vidocq/issues/72) (umbrella
+[vidocq#67](https://codefloe.com/Vidocq/vidocq/issues/67)); target release 1.1.0 (Web Profile
+part 1, S2 2027) per `vidocq-runtime/ROADMAP.md` and `vidocq-runtime/WEB-PROFILE.md`. The name
+`huygens` comes from the RFC "Vidocq monorepo, incubator and VCU" (2026-11-17), recorded in
+`MONOREPO.md` §11 of the workspace.
+
+## 1. Goal and non-goals
+
+**Goal.** Implement **Jakarta Concurrency 3.1** (Jakarta EE 11), the API
+`jakarta.enterprise.concurrent:jakarta.enterprise.concurrent-api:3.1.1`
+**(verified 2026-12-25 against the jar in the local M2)**, Java module `jakarta.concurrency`,
+packages `jakarta.enterprise.concurrent` and `jakarta.enterprise.concurrent.spi`; the API module
+`requires jakarta.cdi` and `jakarta.interceptor`:
+
+| Spec area | Content (class list verified 2026-12-25 against the 3.1.1 API jar) |
+|---|---|
+| Managed executors | `ManagedExecutorService`, `ManagedScheduledExecutorService`, `ManagedThreadFactory`, `ManageableThread`, the utility `ManagedExecutors`, the `*Definition` annotations (`@ManagedExecutorDefinition`, `@ManagedScheduledExecutorDefinition`, `@ManagedThreadFactoryDefinition`, `@ContextServiceDefinition`) |
+| Context propagation | `ContextService`, contextual proxies, and the **spec's own container-neutral SPI** `jakarta.enterprise.concurrent.spi`: `ThreadContextProvider` / `ThreadContextSnapshot` / `ThreadContextRestorer` (capture at submission, `begin()`/`endContext()` around execution, cleared contexts) |
+| Scheduling | `Trigger`, `LastExecution`, `CronTrigger`, `ZonedTrigger`, `@Schedule` and scheduled `@Asynchronous` methods **(to verify how much of this Web Profile 11 mandates)** |
+| Annotations | `@Asynchronous` (an `@InterceptorBinding` whose `executor()` attribute names a JNDI-managed executor), `@ManagedTask`/`ManagedTaskListener`, `AbortedException`, `SkippedException` |
+| CDI integration | the default managed executors, thread factories and `ContextService` as injectable CDI beans **(to verify the exact injection rules in the spec document)** |
+| JNDI | the default resources bound at `java:comp/DefaultManagedExecutorService` and sibling names **(to verify the exact names in the spec document)** |
+
+**Corrected on 2026-12-25 after reading the 3.1.1 API jar:** there is **no `@MaxConcurrency`**
+in Concurrency 3.1 (an earlier draft of this plan, and blog posts about EE 11, mentioned it —
+it is not in the API); and the context-propagation SPI is **the spec's own**
+(`jakarta.enterprise.concurrent.spi`), not a Vidocq-invented one. Both corrections change
+§3 below.
+
+**Non-goals.** Not an EJB container. No certification claim from a local TCK run (workspace
+rule). No dependency on any container implementation. No application-server-specific integration
+beyond the container-neutral SPI of §3.
+
+## 2. Where Huygens sits
+
+```
+application ── jakarta.enterprise.concurrent API (jakarta.concurrency, compile)
+     │
+ huygens-core ─ managed executors, scheduling, context snapshot/restorer    (this brick)
+     │   application around the spec SPI `jakarta.enterprise.concurrent.spi`
+     │   provided APIs: CDI 4.1, Transactions 2.0, Annotation 3.0 **(to verify)**
+     ▼
+ container adapters: huygens-cdi-vauban (a `ThreadContextProvider` for the CDI contexts, on Vauban)
+     │
+ container: Vauban (CDI) + Mansart (Transactions) + Kerckhoffs (Security)
+            ← the Vidocq runtime extension assembles (later milestone)
+```
+
+Per the ecosystem rule, Huygens depends on **APIs only**. It never depends on Vauban, Mansart,
+Kerckhoffs or Foy implementations: its Vidocq runtime extension picks them. The spec API reaches
+applications transitively (`huygens-core` → compile `jakarta.enterprise.concurrent-api`, an
+upstream Jakarta jar that carries its own `module-info` — no repackaging, unlike the MicroProfile
+APIs); every other API is `provided` in the POM.
+
+## 3. The structuring questions
+
+### Q1. Context propagation through the spec's own SPI (recommended: A)
+
+The heart of the spec is capturing the submitting thread's context and activating it on the
+execution thread. Activating a CDI *request* context on another thread is container-internal:
+it cannot be done through the CDI API alone. **Concurrency 3.1 already defines the neutral
+contract for this**: `jakarta.enterprise.concurrent.spi.ThreadContextProvider`
+(`currentContext(props)` / `clearedContext(props)`), `ThreadContextSnapshot` (`begin()`) and
+`ThreadContextRestorer` (`endContext()`, exactly once, on the same thread, in reverse order).
+The product provider discovers the `ThreadContextProvider` implementations
+**(to verify the discovery mechanism — ServiceLoader — in the spec document)**.
+
+| Option | What | For | Against |
+|---|---|---|---|
+| **A. Adapters implement the spec SPI** | `huygens-core` runs the executors and applies the snapshots/restorers of every discovered `ThreadContextProvider`; `huygens-cdi-vauban` *provides* a `ThreadContextProvider` for the CDI contexts; other containers provide their own | Respects "a brick depends on APIs; the extension assembles"; no Vidocq-invented SPI to design and defend; the engine-adapter exception is documented (`tassis-cdi-vauban`, `cassini-chappe`); Open Liberty / Weld runs stay possible | One more module; the discovery mechanism must be matched exactly |
+| **B. APIs only** | capture through `CDI.current()`, JNDI, `TransactionManager` | No adapter module | Cannot activate a request context on a foreign thread; the TCK context-propagation tests stay red |
+| **C. Depend on Vauban directly** | `huygens-core` calls Vauban internals | Simplest code | Violates the brick rule; no other container can run the brick |
+
+**Recommendation: A.** The adapter lives in `huygens-cdi-vauban` and implements the **spec's**
+SPI, not a Vidocq one.
+
+### Q2. Virtual threads as the default execution (recommended: yes)
+
+Concurrency 3.1 supports virtual threads **(to verify the exact support in the spec document)**,
+and the ecosystem rule is "Virtual Threads everywhere for I/O". **Recommendation: yes** — the
+default `ManagedExecutorService` runs on `Executors.newVirtualThreadPerTaskExecutor()` and
+`ManagedThreadFactory` offers a virtual-thread factory whose threads implement `ManageableThread`
+(the 3.1 `isShutdown()` contract). No platform-thread pool without a documented reason. Pinning
+risks (synchronized blocks, native frames) go through the workspace `virtual-threads-reviewer`
+agent review.
+
+### Q3. JNDI binding: now or with the runtime extension (recommended: later)
+
+The spec binds the default resources in JNDI. Vidocq already has the runtime naming extension
+(`vidocq#297`, `vidocq.naming.*`). **Recommendation: later** — the first milestones expose the
+resources as injectable CDI beans (the 3.1 way); the JNDI names are bound when the Vidocq runtime
+extension of Huygens is written, on the naming extension. **(to validate)**
+
+### Q4. Build-time CDI wiring before the runtime extension exists (recommended: huygens-cdi-vauban)
+
+`@Asynchronous`, the scheduled methods and the injectable default beans are CDI wiring. Vauban's
+build compatible extension rules apply (guide: `docs/writing-a-build-compatible-extension.md`):
+beans added through `ContainerCustomizer`/`addHostBean`, never `addBeanClass`; data in
+parameters, never in fields; annotations added, never removed; environment checks in an observer
+of `Startup` that throws `DeploymentException`; every interface registered as a synthetic bean of
+a normal scope listed in `@io.vidocq.vauban.api.ClientProxies`. **Recommendation:** until the
+Vidocq runtime extension of Huygens exists, this wiring lives in `huygens-cdi-vauban`, compiled
+with `vauban-processor` (precedent: `tassis-cdi-vauban`), and moves to the runtime extension's
+`-codegen` bundle when that extension is written. **(to validate)**
+
+## 4. Java Modules layout
+
+| Module | Artifact | Content | Scaffold |
+|---|---|---|---|
+| `io.vidocq.huygens.core` | `huygens-core` | `ManagedExecutorService`, `ManagedScheduledExecutorService`, `ManagedThreadFactory`, `ContextService`, `Trigger`/`CronTrigger`/`ZonedTrigger`, the `@Asynchronous` interceptor logic, the snapshot/restorer machinery around the spec SPI `jakarta.enterprise.concurrent.spi`. `requires transitive jakarta.concurrency`. No dependency on any container. | H0 |
+| `io.vidocq.huygens.cdi.vauban` | `huygens-cdi-vauban` | A `ThreadContextProvider` for the CDI contexts + the build compatible extension (default beans, interceptors, definition annotations). Compiled with `vauban-processor`. | H2 |
+| `io.vidocq.huygens.tck` | `huygens-tck` | The official TCK runner, behind the `tck` profile | H7 |
+
+Every module has its own `module-info.java`, minimal `exports`, no unjustified `opens`.
+
+## 5. Ecosystem friction points
+
+- **Zero external dependency for what ships**: virtual threads are JDK 25; the cron trigger is
+  parsed by our own code, no third-party library.
+- **Mandatory TDD**: every milestone below starts from a failing test or TCK scenario.
+- **Incubator rules**: `vidocq-incubator/vidocq-components-jakartaee/huygens/`, module of the
+  `vidocq-incubator-jakartaee` grouping POM, entry `{ "tag": "HUYGENS", …, "level": "incubator" }`
+  in `components.json`, never in the BOM, release builds with `-P '!incubator'`. An incubator
+  module lives on `main`, never on a long-lived branch.
+- **Traceability**: `BUG.md` and `BENCH.md` from the scaffold; a bug id is unique across the
+  monorepo (`check-bug-ids.py`); every performance figure goes to `BENCH.md`.
+- **English-only**: code, Javadoc, comments and every Markdown file.
+
+## 6. TCK plan
+
+The official **Jakarta Concurrency 3.1 TCK** (EE4J Concurrency project,
+`github.com/jakartaee/concurrency`) **(to verify: standalone distribution, runner shape, whether
+it needs an Arquillian container adapter like the other runners)**. It runs behind the `tck`
+profile / a `run-official-tck-concurrency-3.1.sh` script, never in a pull request; the `TCK
+nightly` workflow is dispatched on the branch with the `HUYGENS` tag. Results are recorded in
+`huygens/TCK.md`; a local run is not a certification claim. Before any TCK run, read
+`TESTING-AND-REPORTING.md` of `Vidocq/governance`.
+
+## 7. Milestones (TDD: test or TCK scenario first, then code)
+
+| Milestone | Content | Test first |
+|---|---|---|
+| **H0** | Scaffold: folder, POMs, `module-info.java`, grouping POM module, `components.json` entry, `AGENTS.md`/`README.md`/`BUG.md`/`BENCH.md` skeletons, this PLAN | the reactor builds |
+| **H1** | `ManagedExecutorService` on virtual threads: submit/execute/invokeAll/invokeAny, lifecycle, rejection | unit tests of the executor contract |
+| **H2** | `ContextService` + the snapshot/restorer machinery around the spec SPI + `huygens-cdi-vauban`: a `ThreadContextProvider` for the CDI contexts (application, session, request) | propagation tests on Vauban, red without the adapter |
+| **H3** | `ManagedScheduledExecutorService`, `Trigger`/`CronTrigger`/`ZonedTrigger`, `LastExecution`, `@Schedule` | scheduling tests with virtual-time-friendly assertions |
+| **H4** | CDI integration: `@Asynchronous`, injectable default beans, `*Definition` annotations, build compatible extension per Q4 | Vauban deployment tests, frozen-extension run |
+| **H5** | `ManagedThreadFactory` (virtual-thread factory); JNDI default names via the runtime naming extension (Q3) | naming extension integration test |
+| **H6** | Transaction and security context propagation (provided APIs; Mansart/Kerckhoffs adapters as engine adapters) | propagation tests on the assembled runtime |
+| **H7** | Official TCK run, `TCK.md`; candidate to move to `vidocq-preview/` when usable | the TCK itself |
+
+## 8. Decisions and open questions
+
+| # | Question | State |
+|---|---|---|
+| D1 | The brick is named **huygens** (RFC tree, `MONOREPO.md` §11; Christiaan Huygens, pendulum clock) | decided by the maintainer, 2026-12-25 |
+| D2 | Target: full Concurrency 3.1 as required by Web Profile 11, in incubator first | **decided by the maintainer, 2026-12-25** |
+| D3 | Q1: context propagation through the **spec's own SPI** (`jakarta.enterprise.concurrent.spi`) + a `ThreadContextProvider` adapter in `huygens-cdi-vauban` (option A) | **decided by the maintainer, 2026-12-25** (mechanism corrected the same day after reading the 3.1.1 API jar: the SPI is the spec's, not Vidocq's) |
+| D4 | Q2: virtual threads as the default execution, `ManagedThreadFactory` threads implementing `ManageableThread` | **decided by the maintainer, 2026-12-25** (corrected: no `@MaxConcurrency` in 3.1) |
+| D5 | Q3: JNDI binding deferred to the runtime extension milestone | **decided by the maintainer, 2026-12-25** |
+| D6 | Q4: build-time CDI wiring in `huygens-cdi-vauban` until the runtime extension exists | **decided by the maintainer, 2026-12-25** |
+| D7 | API GAV `jakarta.enterprise.concurrent:jakarta.enterprise.concurrent-api:3.1.1`, module `jakarta.concurrency`, packages `jakarta.enterprise.concurrent` + `…spi` | **verified 2026-12-25** against the jar in the local M2 |
+| D8 | JNDI default names, Web Profile mandate scope, TCK distribution shape, `ThreadContextProvider` discovery mechanism, exact CDI injection rules | **(to verify)** against the spec document and the EE4J sources |
+
+## 9. Bootstrap checklist (state at scaffold H0, 2026-12-25)
+
+- [x] Worktree `vidocq/feat/huygens-concurrency/` (branch `feat/huygens-concurrency`, base `origin/main`)
+- [x] Workspace analysis: tracking (vidocq#72, WEB-PROFILE.md, ROADMAP 1.1.0), incubator model (tassis), naming trace (MONOREPO.md §11)
+- [x] This PLAN.md, corrected the same day against the 3.1.1 API jar (no `@MaxConcurrency`; the context SPI is the spec's own `jakarta.enterprise.concurrent.spi`)
+- [x] Maintainer sign-off on D2–D6 (2026-12-25)
+- [x] H0 scaffold: brick folder, POMs, `module-info.java`, grouping POM module, `components.json` entry `[HUYGENS]`, `AGENTS.md`/`README.md`/`BUG.md`/`BENCH.md` skeletons — build verified from the worktree root (`-pl …/huygens/huygens-core -am verify` green; full reactor `validate` green, 424 projects)
+- [ ] Commit and pull request `[HUYGENS] chore(concurrency): scaffold the huygens brick in the incubator (#72)`
+- [ ] H1: `ManagedExecutorService` on virtual threads, test first

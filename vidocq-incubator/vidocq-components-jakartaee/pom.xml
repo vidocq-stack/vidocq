@@ -18,5 +18,6 @@
 
     <modules>
         <module>tassis</module>
+        <module>huygens</module>
     </modules>
 </project>

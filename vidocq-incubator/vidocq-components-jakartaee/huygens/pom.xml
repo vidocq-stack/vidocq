@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.vidocq</groupId>
+        <artifactId>vidocq-parent</artifactId>
+        <version>0.6.0-SNAPSHOT</version>
+        <relativePath>../../../vidocq-parent/pom.xml</relativePath>
+    </parent>
+
+    <groupId>io.vidocq.huygens</groupId>
+    <artifactId>huygens-parent</artifactId>
+    <version>0.6.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <name>Huygens</name>
+    <description>Jakarta Concurrency 3.1 implementation — zero third-party dependency, virtual threads, strict Java Modules (incubator: built and tested, never released)</description>
+    <url>https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-incubator/vidocq-components-jakartaee/huygens</url>
+
+    <developers>
+        <developer>
+            <name>Yann Blazart</name>
+            <email>yann.blazart@gmail.com</email>
+        </developer>
+    </developers>
+
+    <!--
+        Disjunctive triple license: a recipient may use this software under
+        ANY ONE of the three licences below, at their option. EPL-2.0 is the
+        anchor (see the LICENSE file); per EPL-2.0 section 1, GPL-2.0-or-later
+        is offered as a Secondary License.
+        SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+    -->
+    <licenses>
+        <license>
+            <name>EPL-2.0</name>
+            <url>https://www.eclipse.org/legal/epl-2.0/</url>
+            <distribution>repo</distribution>
+        </license>
+        <license>
+            <name>EUPL-1.2</name>
+            <url>https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12</url>
+            <distribution>repo</distribution>
+        </license>
+        <license>
+            <name>GPL-2.0-or-later</name>
+            <url>https://www.gnu.org/licenses/old-licenses/gpl-2.0.html</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <scm>
+        <url>https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-incubator/vidocq-components-jakartaee/huygens</url>
+        <connection>scm:git:https://codefloe.com/Vidocq/vidocq.git</connection>
+        <developerConnection>scm:git:ssh://git@codefloe.com/Vidocq/vidocq.git</developerConnection>
+    </scm>
+
+    <properties>
+        <!-- Jakarta Concurrency 3.1 spec API: already modular upstream (module jakarta.concurrency,
+             packages jakarta.enterprise.concurrent and jakarta.enterprise.concurrent.spi),
+             no Vidocq fork needed. Version verified against the jar on 2026-12-25. -->
+        <jakarta.concurrent.version>3.1.1</jakarta.concurrent.version>
+
+        <!-- CDI integration (huygens-cdi-vauban, milestone H2) -->
+        <jakarta.cdi.version>4.1.0</jakarta.cdi.version>
+        <jakarta.inject.version>2.0.1</jakarta.inject.version>
+        <jakarta.annotation.version>3.0.0</jakarta.annotation.version>
+        <jakarta.interceptor.version>2.2.0</jakarta.interceptor.version>
+        <!-- Transaction context propagation (milestone H6): the API only -->
+        <jakarta.transaction.version>2.0.1</jakarta.transaction.version>
+    </properties>
+
+    <!--
+        Main reactor modules. huygens-tck joins the reactor only under the `tck`
+        Maven profile, same pattern as every other brick of the monorepo: a regular
+        build neither builds nor downloads the TCK harness.
+    -->
+    <modules>
+        <module>huygens-core</module>
+    </modules>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- Jakarta Concurrency 3.1 -->
+            <dependency>
+                <groupId>jakarta.enterprise.concurrent</groupId>
+                <artifactId>jakarta.enterprise.concurrent-api</artifactId>
+                <version>${jakarta.concurrent.version}</version>
+            </dependency>
+
+            <!-- CDI, and the APIs the spec API itself requires -->
+            <dependency>
+                <groupId>jakarta.enterprise</groupId>
+                <artifactId>jakarta.enterprise.cdi-api</artifactId>
+                <version>${jakarta.cdi.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>jakarta.inject</groupId>
+                <artifactId>jakarta.inject-api</artifactId>
+                <version>${jakarta.inject.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>jakarta.annotation</groupId>
+                <artifactId>jakarta.annotation-api</artifactId>
+                <version>${jakarta.annotation.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>jakarta.interceptor</groupId>
+                <artifactId>jakarta.interceptor-api</artifactId>
+                <version>${jakarta.interceptor.version}</version>
+            </dependency>
+
+            <!-- Jakarta Transactions -->
+            <dependency>
+                <groupId>jakarta.transaction</groupId>
+                <artifactId>jakarta.transaction-api</artifactId>
+                <version>${jakarta.transaction.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+</project>
