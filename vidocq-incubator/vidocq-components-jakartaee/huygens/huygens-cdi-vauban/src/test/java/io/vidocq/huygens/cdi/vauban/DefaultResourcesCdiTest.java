@@ -25,6 +25,7 @@ import jakarta.enterprise.concurrent.ContextService;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
 import jakarta.enterprise.concurrent.ManagedScheduledExecutorService;
 import jakarta.enterprise.concurrent.ManagedThreadFactory;
+import jakarta.enterprise.concurrent.ManageableThread;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
@@ -88,13 +89,16 @@ class DefaultResourcesCdiTest {
     }
 
     @Test
-    void the_default_managed_thread_factory_is_injectable_and_creates_virtual_threads() {
+    void the_default_managed_thread_factory_is_injectable_and_creates_platform_threads() {
         try (var container = start()) {
             var factory = container.select(ManagedThreadFactory.class);
 
             assertNotNull(factory, "the default ManagedThreadFactory bean");
-            assertTrue(factory.newThread(() -> { }).isVirtual(),
-                    "the default factory creates virtual threads (D4)");
+            Thread thread = factory.newThread(() -> { });
+            assertFalse(thread.isVirtual(),
+                    "the default factory creates platform threads (the spec default, D4 revised 2026-12-25)");
+            assertTrue(thread instanceof ManageableThread,
+                    "platform threads implement ManageableThread (spec javadoc)");
         }
     }
 

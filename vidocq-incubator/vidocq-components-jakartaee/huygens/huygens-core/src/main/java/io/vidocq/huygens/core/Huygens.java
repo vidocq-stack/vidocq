@@ -87,12 +87,15 @@ public final class Huygens {
     }
 
     /**
-     * The default {@link ManagedThreadFactory}: virtual threads (decision D4), each task
-     * running with the context of the thread that created the factory (spec javadoc).
-     * Virtual threads do not implement {@code ManageableThread} (spec javadoc).
+     * The default {@link ManagedThreadFactory}: platform threads (the spec default,
+     * {@code @ManagedThreadFactoryDefinition(virtual = false)}; D4 revised 2026-12-25 — the
+     * Concurrency TCK probes {@code ManageableThread.isShutdown()} by running the returned
+     * thread's target directly, which a virtual thread never does), each task running with
+     * the context of the thread that created the factory (spec javadoc). Platform threads
+     * implement {@code ManageableThread}.
      */
     public static ManagedThreadFactory defaultManagedThreadFactory() {
-        return new HuygensManagedThreadFactory(ContextCapture.discover(), true, Thread.NORM_PRIORITY);
+        return new HuygensManagedThreadFactory(ContextCapture.discover(), false, Thread.NORM_PRIORITY);
     }
 
     /**
@@ -100,7 +103,7 @@ public final class Huygens {
      * container that assembles its own provider list.
      */
     public static ManagedThreadFactory defaultManagedThreadFactory(List<ThreadContextProvider> providers) {
-        return new HuygensManagedThreadFactory(ContextCapture.of(providers), true, Thread.NORM_PRIORITY);
+        return new HuygensManagedThreadFactory(ContextCapture.of(providers), false, Thread.NORM_PRIORITY);
     }
 
     /**

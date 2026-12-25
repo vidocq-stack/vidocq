@@ -35,10 +35,13 @@ import java.util.concurrent.atomic.AtomicLong;
  * that created (looked-up) this ManagedThreadFactory instance" — and applied around every
  * task the factory's threads run.
  *
- * <p>{@code virtual} selects virtual threads (the default, decision D4); virtual threads
- * do not implement {@link ManageableThread}, per the spec javadoc. Platform threads
- * implement it: {@link ManageableThread#isShutdown()} reads the factory's shutdown mark,
- * set by {@link #shutdown()} when the owning resource is destroyed.
+ * <p>{@code virtual} selects virtual threads (decision D4 for the executors' own pools;
+ * the default factory is platform since D4 was revised on 2026-12-25: the spec default is
+ * {@code virtual = false} and the Concurrency TCK probes {@code ManageableThread} by
+ * running a returned thread's target directly, which a virtual thread never does).
+ * Virtual threads do not implement {@link ManageableThread}, per the spec javadoc.
+ * Platform threads implement it: {@link ManageableThread#isShutdown()} reads the factory's
+ * shutdown mark, set by {@link #shutdown()} when the owning resource is destroyed.
  */
 public final class HuygensManagedThreadFactory implements ManagedThreadFactory {
 

@@ -42,14 +42,16 @@ class HuygensManagedThreadFactoryTest {
     private static final long TIMEOUT_SECONDS = 10;
 
     @Test
-    void theDefaultFactoryCreatesVirtualThreads() {
+    void theDefaultFactoryCreatesPlatformThreads() {
         var factory = Huygens.defaultManagedThreadFactory();
 
         Thread thread = factory.newThread(() -> { });
 
-        assertTrue(thread.isVirtual(), "the default factory creates virtual threads (D4)");
-        assertFalse(thread instanceof ManageableThread,
-                "virtual threads do not implement ManageableThread (spec javadoc)");
+        assertFalse(thread.isVirtual(),
+                "the default factory creates platform threads (the spec default, D4 revised 2026-12-25)");
+        assertTrue(thread instanceof ManageableThread,
+                "platform threads implement ManageableThread (spec javadoc)");
+        assertFalse(((ManageableThread) thread).isShutdown(), "a fresh factory marks no thread for shutdown");
     }
 
     @Test
