@@ -63,8 +63,8 @@ import java.util.stream.Stream;
  *
  * <p>Beyond what {@code maven-plugin-plugin} writes, it reads what the older hand-written descriptors of the monorepo
  * use: {@code @Execute} gives {@code executePhase}, {@code executeGoal} and {@code executeLifecycle}; a field with
- * {@code @javax.inject.Inject} is a component as one with {@code @Component} is, its {@code @Named} the role hint, and
- * the descriptor names it as a requirement; an empty {@code default-value} is no default value, as for Maven, which
+ * {@code @javax.inject.Inject} is injected by Maven itself, so the descriptor may leave it out of its requirements or
+ * name it there with its type as role and its {@code @Named} as role hint; an empty {@code default-value} is no default value, as for Maven, which
  * skips it; and a {@code <configuration>} entry with neither expression nor default value, that only names the
  * parameter's own type as {@code implementation}, says nothing. A {@code <configuration>} entry that names no
  * {@code <parameter>} of its mojo is a difference.
@@ -215,6 +215,7 @@ public final class PluginDescriptors {
 
         Map<String, Map<String, String>> parameters = new TreeMap<>();
         List<String> requirements = new ArrayList<>();
+        Map<String, String> injected = new HashMap<>();
         for (ClassModel type = model; type != null; type = superclass(type, models)) {
             for (FieldModel field : type.fields()) {
                 List<Annotation> annotations = fieldAnnotations(field);
@@ -227,7 +228,8 @@ public final class PluginDescriptors {
                                 + string(component, "hint").filter(hint -> !hint.isEmpty()).map(hint -> ":" + hint)
                                 .orElse("")));
                 if (annotation(annotations, INJECT).isPresent()) {
-                    requirements.add(field.fieldName().stringValue() + "=" + typeName(field.fieldTypeSymbol())
+                    injected.put(field.fieldName().stringValue(), field.fieldName().stringValue() + "="
+                            + typeName(field.fieldTypeSymbol())
                             + annotation(annotations, NAMED).flatMap(named -> string(named, "value"))
                             .filter(hint -> !hint.isEmpty()).map(hint -> ":" + hint).orElse(""));
                 }
@@ -244,6 +246,11 @@ public final class PluginDescriptors {
                 + name + " is in plugin.xml, not a parameter of it"));
 
         List<String> writtenRequirements = writtenRequirements(element);
+        // Maven injects an @Inject field itself: the descriptor may also name it as a requirement, then as declared.
+        writtenRequirements.stream()
+                .map(requirement -> requirement.substring(0, requirement.indexOf('=')))
+                .filter(injected::containsKey)
+                .forEach(field -> requirements.add(injected.get(field)));
         List<String> declaredRequirements = requirements.stream().sorted().toList();
         if (!writtenRequirements.equals(declaredRequirements)) {
             differences.add(GOAL + goal + ": requirements are " + writtenRequirements + IN_DESCRIPTOR

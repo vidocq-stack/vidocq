@@ -179,6 +179,27 @@ class PluginDescriptorsTest {
                 PluginDescriptors.differences(CLASSES, descriptor(changed)));
     }
 
+    /** Maven injects an {@code @Inject} field itself, a requirement or not: a requirement of no field is reported. */
+    @Test
+    void aFieldInjectedWithInjectMayBeLeftOutOfTheRequirements() throws IOException {
+        String requirement = """
+                        <requirement>
+                          <role>java.util.concurrent.Executor</role>
+                          <field-name>executor</field-name>
+                        </requirement>
+                """;
+        String fixture = fixture();
+        assertTrue(fixture.contains(requirement), "the fixture names the executor requirement");
+
+        assertEquals(List.of(), PluginDescriptors.differences(CLASSES, descriptor(fixture.replace(requirement, ""))));
+        assertEquals(List.of("goal forking: requirements are [executor=java.util.concurrent.Executor, other=java.lang"
+                        + ".Runnable, runner=java.lang.Runnable:forking] in plugin.xml, [executor=java.util.concurrent"
+                        + ".Executor, runner=java.lang.Runnable:forking] in " + FORKING),
+                PluginDescriptors.differences(CLASSES, descriptor(fixture.replace(requirement, requirement
+                        + requirement.replace("java.util.concurrent.Executor", "java.lang.Runnable")
+                        .replace("<field-name>executor", "<field-name>other")))));
+    }
+
     @Test
     void anEmptyConfigurationEntryOfAnotherTypeIsReported() throws IOException {
         String changed = fixture().replace("<excludes implementation=\"java.util.List\"/>",
