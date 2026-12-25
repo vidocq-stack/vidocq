@@ -40,6 +40,7 @@ class ExtensionIdsTest {
 
     /** The id of each catalog extension, and the one it had up to 0.4.0 (the same when it did not change). */
     private static final Map<String, String> FORMER_IDS = table(
+            "concurrency-huygens", "concurrency-huygens",
             "config-ravel", "ravel-config",
             "crac", "crac",
             "data-mansart", "mansart-data",

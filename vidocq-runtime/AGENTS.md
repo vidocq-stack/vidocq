@@ -78,6 +78,7 @@ Each extension is named after a **codename** mapping to its spec — keep this m
 | Grimm | MicroProfile OpenAPI 4.2 (+ Swagger UI) | `vidocq-runtime-grimm-openapi-extension` |
 | Mansart | Jakarta Data 1.0 / Pool / JTA | `vidocq-runtime-mansart-{data,pool,transactions}-extension` |
 | Noether | Jakarta Persistence 3.2 | `vidocq-runtime-noether-persistence-extension` |
+| Huygens | Jakarta Concurrency 3.1 | `vidocq-runtime-huygens-concurrency-extension` (staging: not published while the brick is in the incubator) |
 
 ### Codegen (APT) wiring — required pattern for apps/examples
 

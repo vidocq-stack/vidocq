@@ -42,8 +42,8 @@ final class BeanApi {
     static final String BEANS = "beans";
 
     /** The extensions whose directives give the API already ({@code BeanApiTest} reads them from the modules). */
-    static final Set<String> GIVEN_BY = Set.of("data-mansart", "health-knock", "metrics-dirac", "migration",
-            "persistence-noether", "pool-mansart", "rest-cassini", "security-kerckhoffs", "servlet-foy",
+    static final Set<String> GIVEN_BY = Set.of("concurrency-huygens", "data-mansart", "health-knock", "metrics-dirac",
+            "migration", "persistence-noether", "pool-mansart", "rest-cassini", "security-kerckhoffs", "servlet-foy",
             "transactions-mansart", "webserver-chappe");
 
     /** The modules an extension that does not give the API makes the application read. */
