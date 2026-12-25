@@ -129,6 +129,9 @@ public final class WebAppDescriptor {
     }
     public record ErrorPageDef(Integer statusCode, String exceptionType, String location) {}
 
+    /** An {@code <env-entry>} declaration: the name bound under {@code java:comp/env}, its type and value. */
+    public record EnvEntryDef(String name, String type, String value) {}
+
     private final Map<String, String> contextParams;
     private final List<ServletDef> servlets;
     private final List<ServletMappingDef> servletMappings;
@@ -167,6 +170,16 @@ public final class WebAppDescriptor {
     }
 
     private List<String> welcomeFiles = List.of();
+
+    /** {@code <env-entry>} declarations of the descriptor, in declaration order. */
+    private List<EnvEntryDef> envEntries = List.of();
+
+    public List<EnvEntryDef> envEntries() { return envEntries; }
+
+    public WebAppDescriptor withEnvEntries(List<EnvEntryDef> entries) {
+        this.envEntries = List.copyOf(entries);
+        return this;
+    }
     private Map<String, String> mimeMappings = Map.of();
     private String requestCharacterEncoding;
     private String responseCharacterEncoding;

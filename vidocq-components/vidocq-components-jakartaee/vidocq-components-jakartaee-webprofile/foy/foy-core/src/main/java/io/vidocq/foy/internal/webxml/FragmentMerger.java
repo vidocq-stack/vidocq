@@ -86,6 +86,8 @@ public final class FragmentMerger {
         localeEncodings.webXml(webXml.localeEncodingMappings());
         var errorPages = new Keyed<ErrorPageDef>("<error-page>", "");
         for (ErrorPageDef p : webXml.errorPages()) errorPages.webXml(errorPageKey(p), p);
+        var envEntries = new Keyed<WebAppDescriptor.EnvEntryDef>("<env-entry>", "");
+        for (WebAppDescriptor.EnvEntryDef e : webXml.envEntries()) envEntries.webXml(e.name(), e);
 
         var timeout = new Single<Integer>("<session-timeout>").webXml(timeout(webXml));
         var cookieConfig = new CookieConfigSlots();
@@ -107,6 +109,7 @@ public final class FragmentMerger {
             WebAppDescriptor d = f.descriptor();
             String id = f.id();
             contextParams.fragment(id, d.contextParams());
+            for (WebAppDescriptor.EnvEntryDef e : d.envEntries()) envEntries.fragment(id, e.name(), e);
             mimeMappings.fragment(id, d.mimeMappings());
             localeEncodings.fragment(id, d.localeEncodingMappings());
             for (ErrorPageDef p : d.errorPages()) errorPages.fragment(id, errorPageKey(p), p);
@@ -145,6 +148,7 @@ public final class FragmentMerger {
                 .withMetadataComplete(webXml.metadataComplete())
                 .withAbsoluteOrdering(webXml.absoluteOrdering())
                 .withWelcomeFiles(webXml.welcomeFiles().isEmpty() ? List.copyOf(welcomeFiles) : webXml.welcomeFiles())
+                .withEnvEntries(List.copyOf(envEntries.values().values()))
                 .withMimeMappings(mimeMappings.values())
                 .withRequestCharacterEncoding(requestEncoding.value())
                 .withResponseCharacterEncoding(responseEncoding.value())
