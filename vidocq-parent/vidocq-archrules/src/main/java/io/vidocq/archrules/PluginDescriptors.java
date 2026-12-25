@@ -60,6 +60,14 @@ import java.util.stream.Stream;
  * safety, ...), each parameter's type, {@code required}, {@code editable} and alias, its user property and default
  * value, and the injected components. A fact the descriptor leaves out takes the default Maven gives it. The
  * descriptions are not compared.
+ *
+ * <p>Beyond what {@code maven-plugin-plugin} writes, it reads what the older hand-written descriptors of the monorepo
+ * use: {@code @Execute} gives {@code executePhase}, {@code executeGoal} and {@code executeLifecycle}; a field with
+ * {@code @javax.inject.Inject} is a component as one with {@code @Component} is, its {@code @Named} the role hint, and
+ * the descriptor names it as a requirement; an empty {@code default-value} is no default value, as for Maven, which
+ * skips it; and a {@code <configuration>} entry with neither expression nor default value, that only names the
+ * parameter's own type as {@code implementation}, says nothing. A {@code <configuration>} entry that names no
+ * {@code <parameter>} of its mojo is a difference.
  */
 public final class PluginDescriptors {
 
@@ -70,6 +78,8 @@ public final class PluginDescriptors {
     private static final String PARAMETER = "Lorg/apache/maven/plugins/annotations/Parameter;";
     private static final String COMPONENT = "Lorg/apache/maven/plugins/annotations/Component;";
     private static final String EXECUTE = "Lorg/apache/maven/plugins/annotations/Execute;";
+    private static final String INJECT = "Ljavax/inject/Inject;";
+    private static final String NAMED = "Ljavax/inject/Named;";
     private static final String NONE = "none";
     private static final String TRUE = "true";
     private static final String FALSE = "false";
@@ -82,6 +92,10 @@ public final class PluginDescriptors {
     private static final String ALIAS = "alias";
     private static final String GOAL = "goal ";
     private static final String IN_DESCRIPTOR = " in plugin.xml, ";
+    private static final String NOT_CHECKED = " is not checked";
+    /** The descriptor element each {@code @Execute} attribute gives. */
+    private static final Map<String, String> EXECUTE_ELEMENTS = Map.of(
+            "phase", "executePhase", "goal", "executeGoal", "lifecycle", "executeLifecycle");
 
     /**
      * A fact of a mojo, in the order they are reported: the descriptor element, the {@code @Mojo} attribute that gives
@@ -102,7 +116,10 @@ public final class PluginDescriptors {
         ONLINE("requiresOnline", FALSE),
         INHERITED("inheritedByDefault", "inheritByDefault", TRUE),
         CONFIGURATOR("configurator", NONE),
-        THREAD_SAFE("threadSafe", FALSE);
+        THREAD_SAFE("threadSafe", FALSE),
+        EXECUTE_PHASE("executePhase", "", NONE),
+        EXECUTE_GOAL("executeGoal", "", NONE),
+        EXECUTE_LIFECYCLE("executeLifecycle", "", NONE);
 
         private final String element;
         private final String attribute;
@@ -209,10 +226,34 @@ public final class PluginDescriptors {
                                 + classValue(component, "role").orElse(typeName(field.fieldTypeSymbol()))
                                 + string(component, "hint").filter(hint -> !hint.isEmpty()).map(hint -> ":" + hint)
                                 .orElse("")));
+                if (annotation(annotations, INJECT).isPresent()) {
+                    requirements.add(field.fieldName().stringValue() + "=" + typeName(field.fieldTypeSymbol())
+                            + annotation(annotations, NAMED).flatMap(named -> string(named, "value"))
+                            .filter(hint -> !hint.isEmpty()).map(hint -> ":" + hint).orElse(""));
+                }
             }
         }
 
         Map<String, Map<String, String>> written = writtenParameters(element);
+        compareParameters(goal, className, parameters, written, differences);
+        written.keySet().stream()
+                .filter(name -> !parameters.containsKey(name))
+                .forEach(name -> differences.add(GOAL + goal + ": parameter " + name
+                        + " is in plugin.xml, not a @Parameter of " + className));
+        unknownConfigurationEntries(element, written).forEach(name -> differences.add(GOAL + goal + ": configuration "
+                + name + " is in plugin.xml, not a parameter of it"));
+
+        List<String> writtenRequirements = writtenRequirements(element);
+        List<String> declaredRequirements = requirements.stream().sorted().toList();
+        if (!writtenRequirements.equals(declaredRequirements)) {
+            differences.add(GOAL + goal + ": requirements are " + writtenRequirements + IN_DESCRIPTOR
+                    + declaredRequirements + where);
+        }
+    }
+
+    /** Each {@code @Parameter} against the {@code <parameter>} of its name, fact by fact. */
+    private static void compareParameters(String goal, String className, Map<String, Map<String, String>> parameters,
+                                          Map<String, Map<String, String>> written, List<String> differences) {
         for (Map.Entry<String, Map<String, String>> parameter : parameters.entrySet()) {
             Map<String, String> facts = written.get(parameter.getKey());
             if (facts == null) {
@@ -224,20 +265,9 @@ public final class PluginDescriptors {
                 String value = facts.get(fact.getKey());
                 if (!value.equals(fact.getValue())) {
                     differences.add(GOAL + goal + ", parameter " + parameter.getKey() + ": " + fact.getKey()
-                            + " is " + value + IN_DESCRIPTOR + fact.getValue() + where);
+                            + " is " + value + IN_DESCRIPTOR + fact.getValue() + " in " + className);
                 }
             }
-        }
-        written.keySet().stream()
-                .filter(name -> !parameters.containsKey(name))
-                .forEach(name -> differences.add(GOAL + goal + ": parameter " + name
-                        + " is in plugin.xml, not a @Parameter of " + className));
-
-        List<String> writtenRequirements = writtenRequirements(element);
-        List<String> declaredRequirements = requirements.stream().sorted().toList();
-        if (!writtenRequirements.equals(declaredRequirements)) {
-            differences.add(GOAL + goal + ": requirements are " + writtenRequirements + IN_DESCRIPTOR
-                    + declaredRequirements + where);
         }
     }
 
@@ -252,14 +282,19 @@ public final class PluginDescriptors {
             }
             Optional<MojoFact> fact = MojoFact.ofAttribute(name);
             if (fact.isEmpty()) {
-                differences.add(GOAL + goal + ": the @Mojo attribute " + name + " is not checked");
+                differences.add(GOAL + goal + ": the @Mojo attribute " + name + NOT_CHECKED);
             } else {
                 facts.put(fact.get().element, mojoValue(name, attribute.value()));
             }
         }
-        if (annotation(classAnnotations(model), EXECUTE).isPresent()) {
-            differences.add(GOAL + goal + ": @Execute is not checked");
-        }
+        annotation(classAnnotations(model), EXECUTE).ifPresent(execute -> {
+            for (AnnotationElement attribute : execute.elements()) {
+                String name = attribute.name().stringValue();
+                Optional.ofNullable(EXECUTE_ELEMENTS.get(name)).ifPresentOrElse(
+                        written -> facts.put(written, mojoValue(name, attribute.value())),
+                        () -> differences.add(GOAL + goal + ": the @Execute attribute " + name + NOT_CHECKED));
+            }
+        });
         return facts;
     }
 
@@ -278,7 +313,7 @@ public final class PluginDescriptors {
         for (AnnotationElement attribute : parameter.elements()) {
             String name = attribute.name().stringValue();
             if (!List.of("name", ALIAS, PROPERTY, "defaultValue", REQUIRED, "readonly").contains(name)) {
-                differences.add(GOAL + goal + ": the @Parameter attribute " + name + " is not checked");
+                differences.add(GOAL + goal + ": the @Parameter attribute " + name + NOT_CHECKED);
             }
         }
         return facts;
@@ -301,18 +336,42 @@ public final class PluginDescriptors {
         for (Element parameter : children(parametersElement)) {
             String name = text(parameter, "name").orElse("");
             Map<String, String> facts = new LinkedHashMap<>();
-            facts.put(TYPE, text(parameter, TYPE).orElse(NONE));
+            String type = text(parameter, TYPE).orElse(NONE);
+            facts.put(TYPE, type);
             facts.put(REQUIRED, text(parameter, REQUIRED).orElse(FALSE));
             facts.put(EDITABLE, text(parameter, EDITABLE).orElse(TRUE));
             facts.put(ALIAS, text(parameter, ALIAS).orElse(NONE));
             Element configured = configuration.get(name);
-            facts.put(IMPLEMENTATION, attribute(configured, IMPLEMENTATION));
-            facts.put(PROPERTY, configured == null || configured.getTextContent().isBlank()
-                    ? NONE : configured.getTextContent().strip());
-            facts.put(DEFAULT_VALUE, attribute(configured, DEFAULT_VALUE));
+            String property = configured == null || configured.getTextContent().isBlank()
+                    ? NONE : configured.getTextContent().strip();
+            // Maven skips an empty default value, as it does an absent one.
+            String defaultValue = attribute(configured, DEFAULT_VALUE);
+            defaultValue = defaultValue.isEmpty() ? NONE : defaultValue;
+            // An entry with neither expression nor default only names the parameter's own type: it says nothing the
+            // annotations could say.
+            String implementation = attribute(configured, IMPLEMENTATION);
+            if (NONE.equals(property) && NONE.equals(defaultValue) && implementation.equals(type)) {
+                implementation = NONE;
+            }
+            facts.put(IMPLEMENTATION, implementation);
+            facts.put(PROPERTY, property);
+            facts.put(DEFAULT_VALUE, defaultValue);
             parameters.put(name, facts);
         }
         return parameters;
+    }
+
+    /** The entries of a mojo's {@code <configuration>} that no {@code <parameter>} of it names, sorted. */
+    private static List<String> unknownConfigurationEntries(Element mojo, Map<String, Map<String, String>> parameters) {
+        Element configuration = child(mojo, "configuration");
+        if (configuration == null) {
+            return List.of();
+        }
+        return children(configuration).stream()
+                .map(Element::getTagName)
+                .filter(name -> !parameters.containsKey(name))
+                .sorted()
+                .toList();
     }
 
     private static List<String> writtenRequirements(Element mojo) {
@@ -409,10 +468,14 @@ public final class PluginDescriptors {
                 .orElse(List.of());
     }
 
+    /** The annotations of a field, those of class retention ({@code @Parameter}) and of runtime retention ({@code @Inject}). */
     private static List<Annotation> fieldAnnotations(FieldModel field) {
-        return field.findAttribute(Attributes.runtimeInvisibleAnnotations())
-                .map(attribute -> attribute.annotations())
-                .orElse(List.of());
+        List<Annotation> annotations = new ArrayList<>();
+        field.findAttribute(Attributes.runtimeInvisibleAnnotations())
+                .ifPresent(attribute -> annotations.addAll(attribute.annotations()));
+        field.findAttribute(Attributes.runtimeVisibleAnnotations())
+                .ifPresent(attribute -> annotations.addAll(attribute.annotations()));
+        return annotations;
     }
 
     private static Optional<Annotation> annotation(List<Annotation> annotations, String descriptor) {

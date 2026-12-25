@@ -41,6 +41,7 @@ class PluginDescriptorsTest {
 
     private static final Path CLASSES = Path.of("target", "test-classes");
     private static final String FIXTURE = "io.vidocq.archrules.fixture.plugin.FixtureMojo";
+    private static final String FORKING = "io.vidocq.archrules.fixture.plugin.ForkingMojo";
 
     @TempDir
     Path work;
@@ -52,7 +53,10 @@ class PluginDescriptorsTest {
 
     @Test
     void aParameterTypeThatDiffersIsReported() throws IOException {
-        String changed = fixture().replace("<type>java.util.List</type>", "<type>java.lang.String</type>");
+        String fixture = fixture();
+        int at = fixture.indexOf("<type>java.util.List</type>");
+        String changed = fixture.substring(0, at) + "<type>java.lang.String</type>"
+                + fixture.substring(at + "<type>java.util.List</type>".length());
 
         assertEquals(List.of("goal fixture, parameter includes: type is java.lang.String in plugin.xml, java.util.List"
                         + " in " + FIXTURE),
@@ -87,8 +91,8 @@ class PluginDescriptorsTest {
 
     @Test
     void aConfigurationThatTheAnnotationsDoNotGiveIsReported() throws IOException {
-        String changed = fixture().replace("<configuration>",
-                "<configuration>\n        <includes implementation=\"java.util.List\">${fixture.includes}</includes>");
+        String changed = inFirstConfiguration(
+                "<includes implementation=\"java.util.List\">${fixture.includes}</includes>");
 
         assertEquals(List.of(
                         "goal fixture, parameter includes: implementation is java.util.List in plugin.xml, none in "
@@ -143,6 +147,57 @@ class PluginDescriptorsTest {
     }
 
     @Test
+    void aForkedLifecycleIsComparedWithExecute() throws IOException {
+        String changed = fixture()
+                .replace("<executePhase>process-classes</executePhase>", "<executePhase>compile</executePhase>")
+                .replace("<instantiationStrategy>singleton</instantiationStrategy>",
+                        "<instantiationStrategy>singleton</instantiationStrategy>\n      <executeGoal>other</executeGoal>");
+
+        assertEquals(List.of(
+                        "goal bare: executeGoal is other in plugin.xml, none in io.vidocq.archrules.fixture.plugin.BareMojo",
+                        "goal forking: executePhase is compile in plugin.xml, process-classes in " + FORKING),
+                PluginDescriptors.differences(CLASSES, descriptor(changed)));
+    }
+
+    @Test
+    void aFieldInjectedWithInjectIsARequirementAndItsNameIsTheHint() throws IOException {
+        String changed = fixture().replace("<role-hint>forking</role-hint>", "");
+
+        assertEquals(List.of("goal forking: requirements are [executor=java.util.concurrent.Executor,"
+                        + " runner=java.lang.Runnable] in plugin.xml, [executor=java.util.concurrent.Executor,"
+                        + " runner=java.lang.Runnable:forking] in " + FORKING),
+                PluginDescriptors.differences(CLASSES, descriptor(changed)));
+    }
+
+    /** Maven skips an empty default value: the fixture writes {@code default-value=""} for a parameter without one. */
+    @Test
+    void anEmptyDefaultValueIsNoDefaultButAnyOtherIsOne() throws IOException {
+        String changed = fixture().replace("default-value=\"\">${forking.args}", "default-value=\"x\">${forking.args}");
+
+        assertEquals(List.of(), PluginDescriptors.differences(CLASSES, descriptor(fixture())));
+        assertEquals(List.of("goal forking, parameter args: default-value is x in plugin.xml, none in " + FORKING),
+                PluginDescriptors.differences(CLASSES, descriptor(changed)));
+    }
+
+    @Test
+    void anEmptyConfigurationEntryOfAnotherTypeIsReported() throws IOException {
+        String changed = fixture().replace("<excludes implementation=\"java.util.List\"/>",
+                "<excludes implementation=\"java.util.Set\"/>");
+
+        assertEquals(List.of("goal forking, parameter excludes: implementation is java.util.Set in plugin.xml, none in "
+                        + FORKING),
+                PluginDescriptors.differences(CLASSES, descriptor(changed)));
+    }
+
+    @Test
+    void aConfigurationEntryWithoutAParameterIsReported() throws IOException {
+        String changed = inFirstConfiguration("<stray implementation=\"java.lang.String\">${fixture.stray}</stray>");
+
+        assertEquals(List.of("goal fixture: configuration stray is in plugin.xml, not a parameter of it"),
+                PluginDescriptors.differences(CLASSES, descriptor(changed)));
+    }
+
+    @Test
     void theAssertionFailsWithEveryDifferenceAndPassesOnATrueDescriptor() throws IOException {
         Path classes = Files.createDirectories(work.resolve("classes"));
         Path written = classes.resolve(PluginDescriptors.DESCRIPTOR);
@@ -177,6 +232,13 @@ class PluginDescriptorsTest {
 
     private static String fixture() throws IOException {
         return Files.readString(CLASSES.resolve("fixture/plugin.xml"), StandardCharsets.UTF_8);
+    }
+
+    /** The fixture with {@code entry} added to the configuration of its first mojo, {@code fixture}. */
+    private static String inFirstConfiguration(String entry) throws IOException {
+        String fixture = fixture();
+        int at = fixture.indexOf("<configuration>") + "<configuration>".length();
+        return fixture.substring(0, at) + "\n        " + entry + fixture.substring(at);
     }
 
     private Path descriptor(String content) throws IOException {

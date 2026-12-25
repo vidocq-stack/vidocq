@@ -79,6 +79,15 @@ parameter by parameter: the mojo attributes, each parameter's type, `required`, 
 property and default value, and the injected components. A fact the descriptor leaves out takes the default Maven
 gives it; descriptions are not compared. It reports what `maven-plugin-plugin` would have written differently.
 
+It also reads what the older hand-written descriptors use: `@Execute` gives `executePhase`, `executeGoal` and
+`executeLifecycle`; a field with `@javax.inject.Inject` is a component, as one with `@Component` is (its `@Named` is
+the role hint), and the descriptor names it as a requirement. A component that Maven injects through a requirement
+of the descriptor alone is annotated `@Component` all the same: the annotation has class retention and Maven reads
+only the descriptor, so it changes nothing for Maven and tells the check what the descriptor says. An empty
+`default-value` is no default, as for Maven, which skips it; a `<configuration>` entry with neither expression nor
+default, that only names the parameter's own type, says nothing; and an entry that names no `<parameter>` of its mojo
+is reported.
+
 ## Use
 
 ```xml
