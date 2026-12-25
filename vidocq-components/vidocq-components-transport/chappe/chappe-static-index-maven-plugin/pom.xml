@@ -20,7 +20,8 @@
     </description>
 
     <properties>
-        <!-- Cible Java 21 pour compat avec maven-plugin-plugin (ASM lit pas major 69 = Java 25). -->
+        <!-- The plugin runs on Java 21: its descriptor says requiredJavaVersion 21 (it was compiled for 21 when
+             maven-plugin-plugin, which generated it, could not read Java 25 class files). -->
         <maven.compiler.release>21</maven.compiler.release>
         <maven.compiler.enablePreview>false</maven.compiler.enablePreview>
         <maven.plugin.tools.version>3.15.1</maven.plugin.tools.version>
@@ -51,15 +52,44 @@
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- Test tooling, never shipped: PluginDescriptorTest checks the hand-written descriptor with it. -->
+        <dependency>
+            <groupId>io.vidocq</groupId>
+            <artifactId>vidocq-archrules</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
+        <!-- The plugin descriptor is written by hand (src/main/resources/META-INF/maven/plugin.xml), so that the API
+             inventory of the build root reads it from the sources (Vidocq/vidocq#288); PluginDescriptorTest keeps it
+             true to the mojo. Only its @project.version@ is filtered: every ${...} in it is a parameter default
+             that Maven resolves in the project that runs the goal. -->
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>true</filtering>
+                <includes>
+                    <include>META-INF/maven/plugin.xml</include>
+                </includes>
+            </resource>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>false</filtering>
+                <excludes>
+                    <exclude>META-INF/maven/plugin.xml</exclude>
+                </excludes>
+            </resource>
+        </resources>
         <plugins>
+            <!-- The tests compile for Java 25: vidocq-archrules, which they use, is a Java 25 library. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
                 <configuration combine.self="override">
                     <release>21</release>
+                    <testRelease>25</testRelease>
                     <enablePreview>false</enablePreview>
                 </configuration>
             </plugin>
@@ -71,8 +101,25 @@
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <configuration>
+                    <useDefaultDelimiters>false</useDefaultDelimiters>
+                    <delimiters>
+                        <delimiter>@</delimiter>
+                    </delimiters>
+                </configuration>
+            </plugin>
+            <!-- The descriptor is not generated (see the resources above). -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-plugin-plugin</artifactId>
                 <version>${maven.plugin.tools.version}</version>
+                <executions>
+                    <execution>
+                        <id>default-descriptor</id>
+                        <phase>none</phase>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

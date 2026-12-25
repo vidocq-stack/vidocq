@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- Written by hand, so that the API inventory of the build root reads it from the sources (Vidocq/vidocq#288).
+     It says what maven-plugin-plugin generated from the mojo annotations; PluginDescriptorTest keeps it so. -->
+
+<plugin>
+  <name>Chappe Static Index Maven Plugin</name>
+  <description>Generates META-INF/chappe-static-index.properties at build to speed up
+        StaticFileHandler (an O(1) lookup instead of URLConnection.openConnection()).</description>
+  <groupId>io.vidocq.chappe</groupId>
+  <artifactId>chappe-static-index-maven-plugin</artifactId>
+  <version>@project.version@</version>
+  <goalPrefix>chappe-static-index</goalPrefix>
+  <isolatedRealm>false</isolatedRealm>
+  <inheritedByDefault>true</inheritedByDefault>
+  <requiredJavaVersion>21</requiredJavaVersion>
+  <requiredMavenVersion>3.9.9</requiredMavenVersion>
+  <mojos>
+    <mojo>
+      <goal>index</goal>
+      <description>Scans a configured resource root under the project build output and writes an index file listing each static resource with its size, last-modified timestamp, MIME type and content-hash ETag. 
+At runtime, StaticFileHandler loads this index to resolve resources in O(1) without calling URLConnection.openConnection() per request.
+</description>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <phase>process-resources</phase>
+      <implementation>io.vidocq.chappe.maven.IndexMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-session</executionStrategy>
+      <threadSafe>true</threadSafe>
+      <parameters>
+        <parameter>
+          <name>compress</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Pre-compression scheme for compressible resources. Accepted values: none (default) or gzip. When gzip, a sidecar &lt;path&gt;.gz is generated next to each compressible resource and indexed in chappe-static-index.properties, allowing StaticFileHandler.preferPrecompressed(true) to serve it zero-copy.</description>
+        </parameter>
+        <parameter>
+          <name>compressThreshold</name>
+          <type>int</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Minimum size (bytes) below which a resource is not pre-compressed.</description>
+        </parameter>
+        <parameter>
+          <name>outputDirectory</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>false</editable>
+          <description>Root directory to scan. Defaults to ${project.build.outputDirectory} so the scan sees all resources already copied by maven-resources-plugin.</description>
+        </parameter>
+        <parameter>
+          <name>project</name>
+          <type>org.apache.maven.project.MavenProject</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description></description>
+        </parameter>
+        <parameter>
+          <name>rootPrefix</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Directory, relative to the build output, that contains static resources to index. Defaults to static, so files under src/main/resources/static/** are indexed.</description>
+        </parameter>
+        <parameter>
+          <name>skip</name>
+          <type>boolean</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Skip execution without failing the build.</description>
+        </parameter>
+      </parameters>
+      <configuration>
+        <compress implementation="java.lang.String" default-value="none">${chappe.staticIndex.compress}</compress>
+        <compressThreshold implementation="int" default-value="1024">${chappe.staticIndex.compressThreshold}</compressThreshold>
+        <outputDirectory implementation="java.lang.String" default-value="${project.build.outputDirectory}"/>
+        <project implementation="org.apache.maven.project.MavenProject" default-value="${project}"/>
+        <rootPrefix implementation="java.lang.String" default-value="static"/>
+        <skip implementation="boolean" default-value="false">${chappe.staticIndex.skip}</skip>
+      </configuration>
+    </mojo>
+  </mojos>
+</plugin>
