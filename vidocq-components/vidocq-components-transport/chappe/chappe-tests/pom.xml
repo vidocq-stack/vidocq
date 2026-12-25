@@ -55,6 +55,13 @@
             <scope>test</scope>
         </dependency>
 
+        <!-- The raw client (RawClient) of the tests of clients that stall, stop reading or reset. -->
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-test-support</artifactId>
+            <scope>test</scope>
+        </dependency>
+
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
