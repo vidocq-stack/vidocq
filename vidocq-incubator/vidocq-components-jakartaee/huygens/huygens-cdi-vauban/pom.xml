@@ -45,13 +45,31 @@
             <artifactId>jakarta.interceptor-api</artifactId>
             <scope>provided</scope>
         </dependency>
+        <dependency>
+            <groupId>jakarta.inject</groupId>
+            <artifactId>jakarta.inject-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.annotation</groupId>
+            <artifactId>jakarta.annotation-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- Compile-only, like the CDI API: the @ClientProxies annotation and the service
+             type of the generated _VaubanComponents provider. -->
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
 
-        <!-- Tests: the end-to-end test runs the Huygens executor with this provider. -->
+        <!-- The engine: the creators of the default beans build the resources through
+             its assembly facade (io.vidocq.huygens.core.Huygens). Same brick, so this is
+             not the forbidden brick-to-brick dependency. -->
         <dependency>
             <groupId>io.vidocq.huygens</groupId>
             <artifactId>huygens-core</artifactId>
             <version>${project.version}</version>
-            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
@@ -62,6 +80,46 @@
 
     <build>
         <plugins>
+            <!--
+                Vauban's code generation runs as an annotation processor on this module's
+                own beans (the @Asynchronous interceptor) and on the @ClientProxies list of
+                the extension: client proxies of the three default resources, and one
+                _VaubanComponents provider that instantiates them in-module, so the
+                container needs no reflection into this module. Build-time only.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>io.vidocq.vauban</groupId>
+                            <artifactId>vauban-processor</artifactId>
+                            <version>${project.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+                <executions>
+                    <!-- The test fixtures are not application beans to generate code for. -->
+                    <execution>
+                        <id>default-testCompile</id>
+                        <configuration>
+                            <proc>none</proc>
+                        </configuration>
+                    </execution>
+                </executions>
+                <!-- The processor as a plugin dependency: Maven orders the reactor by those,
+                     not by annotationProcessorPaths (same reason as fastbuild.sh). -->
+                <dependencies>
+                    <dependency>
+                        <groupId>io.vidocq.vauban</groupId>
+                        <artifactId>vauban-processor</artifactId>
+                        <version>${project.version}</version>
+                        <type>pom</type>
+                        <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+                    </dependency>
+                </dependencies>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>

@@ -25,8 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.vidocq.huygens.core.internal.ContextCapture;
-import io.vidocq.huygens.core.internal.HuygensManagedExecutorService;
+import io.vidocq.huygens.core.Huygens;
 import io.vidocq.vauban.core.container.VaubanContainer;
 import io.vidocq.vauban.webcontexts.SessionStore;
 import io.vidocq.vauban.webcontexts.WebContexts;
@@ -179,7 +178,7 @@ class VaubanThreadContextProviderTest {
         var provider = new VaubanThreadContextProvider();
         var requestContext = container.requestContext();
         requestContext.activate();
-        try (var executor = new HuygensManagedExecutorService(ContextCapture.of(List.of(provider)))) {
+        try (var executor = Huygens.defaultManagedExecutorService(List.of(provider))) {
             var idOnA = container.select(RequestBean.class).id();
             var seen = executor.submit(() -> container.select(RequestBean.class).id())
                     .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);

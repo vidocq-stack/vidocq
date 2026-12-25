@@ -17,15 +17,14 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.huygens.cdi;
+package io.vidocq.huygens.cdi.vauban;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.vidocq.huygens.core.internal.ContextCapture;
-import io.vidocq.huygens.core.internal.HuygensManagedExecutorService;
+import io.vidocq.huygens.core.Huygens;
 import jakarta.interceptor.InvocationContext;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
@@ -137,7 +136,7 @@ class HuygensAsynchronousInterceptorTest {
 
     private static HuygensAsynchronousInterceptor interceptorWith(RecordingProvider provider) {
         var interceptor = new HuygensAsynchronousInterceptor();
-        interceptor.executor = new HuygensManagedExecutorService(ContextCapture.of(List.of(provider)));
+        interceptor.executor = Huygens.defaultManagedExecutorService(List.of(provider));
         return interceptor;
     }
 

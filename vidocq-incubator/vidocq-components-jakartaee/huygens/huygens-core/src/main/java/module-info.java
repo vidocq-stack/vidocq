@@ -31,4 +31,9 @@
 module io.vidocq.huygens.core {
     requires transitive jakarta.concurrency;
     uses jakarta.enterprise.concurrent.spi.ThreadContextProvider;
+
+    // The assembly API (Huygens): what a container adapter or a Vidocq runtime
+    // extension uses to create the default managed resources. The engine itself
+    // stays unexported.
+    exports io.vidocq.huygens.core;
 }
