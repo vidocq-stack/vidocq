@@ -30,4 +30,5 @@
  */
 module io.vidocq.huygens.core {
     requires transitive jakarta.concurrency;
+    uses jakarta.enterprise.concurrent.spi.ThreadContextProvider;
 }

@@ -21,6 +21,7 @@ package io.vidocq.huygens.core.internal;
 
 import jakarta.enterprise.concurrent.ContextService;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -36,35 +37,112 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 
 /**
- * H1 (PLAN.md): a {@link ManagedExecutorService} whose tasks run on virtual threads
+ * H1+H2 (PLAN.md): a {@link ManagedExecutorService} whose tasks run on virtual threads
  * (decision D4: {@link Executors#newVirtualThreadPerTaskExecutor()}, no platform-thread
- * pool). The {@link ExecutorService} contract is delegated to the JDK executor, which
- * keeps the lifecycle semantics (shutdown, awaitTermination, invokeAll/invokeAny
- * timeouts, rejection after shutdown) exactly those of the JDK.
+ * pool) and under the thread context captured from the submitting thread (decision D3:
+ * the spec's own SPI, {@code jakarta.enterprise.concurrent.spi}, discovered through
+ * {@link java.util.ServiceLoader}).
+ *
+ * <p>The {@link ExecutorService} contract is delegated to the JDK executor, which keeps
+ * the lifecycle semantics (shutdown, awaitTermination, invokeAll/invokeAny timeouts,
+ * rejection after shutdown) exactly those of the JDK. Every submitted task is wrapped:
+ * the context is captured on the submitting thread, applied on the execution thread and
+ * restored afterwards. Pre-contextualized actions (created by {@link ContextService})
+ * are not wrapped again — they keep their own captured context.
  *
  * <p>The completion-stage factory methods return futures whose default asynchronous
- * execution facility is this executor ({@link CompletableFuture#defaultExecutor()}),
- * as the spec javadoc requires. Thread context capture at submission and
- * {@link ContextService} are milestone H2; {@link #getContextService()} says so
- * explicitly rather than returning a half-working object.
+ * execution facility captures the context of the code that creates each dependent
+ * stage, as the spec javadoc requires.
  */
 public final class HuygensManagedExecutorService implements ManagedExecutorService {
 
     private final ExecutorService delegate;
+    private final ContextCapture contextCapture;
 
     public HuygensManagedExecutorService() {
-        this(Executors.newVirtualThreadPerTaskExecutor());
+        this(Executors.newVirtualThreadPerTaskExecutor(), ContextCapture.discover());
     }
 
-    HuygensManagedExecutorService(ExecutorService delegate) {
+    HuygensManagedExecutorService(ContextCapture contextCapture) {
+        this(Executors.newVirtualThreadPerTaskExecutor(), contextCapture);
+    }
+
+    private HuygensManagedExecutorService(ExecutorService delegate, ContextCapture contextCapture) {
         this.delegate = delegate;
+        this.contextCapture = contextCapture;
+    }
+
+    // --- context capture -----------------------------------------------------------
+
+    ContextCapture.CapturedContext captureContext() {
+        return contextCapture.capture();
+    }
+
+    /**
+     * An executor that captures the context of the thread calling this method and
+     * applies it around each submitted task. Used as the default asynchronous execution
+     * facility of the futures this executor creates, so that each dependent stage runs
+     * under the context of the code that creates it.
+     */
+    Executor capturingExecutor() {
+        ContextCapture.CapturedContext captured = captureContext();
+        return command -> executeWithCaptured(captured, command);
+    }
+
+    void executeWithCaptured(ContextCapture.CapturedContext captured, Runnable command) {
+        delegate.execute(() -> {
+            ContextCapture.Restorer restorer = captured.begin();
+            try {
+                command.run();
+            } finally {
+                restorer.end();
+            }
+        });
+    }
+
+    private Runnable wrap(Runnable command) {
+        if (command instanceof ContextualTask) {
+            return command; // pre-contextualized: run as-is, keep its own context
+        }
+        ContextCapture.CapturedContext captured = captureContext();
+        return () -> {
+            ContextCapture.Restorer restorer = captured.begin();
+            try {
+                command.run();
+            } finally {
+                restorer.end();
+            }
+        };
+    }
+
+    private <T> Callable<T> wrap(Callable<T> task) {
+        if (task instanceof ContextualTask) {
+            return task;
+        }
+        ContextCapture.CapturedContext captured = captureContext();
+        return () -> {
+            ContextCapture.Restorer restorer = captured.begin();
+            try {
+                return task.call();
+            } finally {
+                restorer.end();
+            }
+        };
+    }
+
+    private <T> List<Callable<T>> wrapAll(Collection<? extends Callable<T>> tasks) {
+        List<Callable<T>> wrapped = new ArrayList<>(tasks.size());
+        for (Callable<T> task : tasks) {
+            wrapped.add(wrap(task));
+        }
+        return wrapped;
     }
 
     // --- ExecutorService contract, delegated to the JDK executor -------------------
 
     @Override
     public void execute(Runnable command) {
-        delegate.execute(command);
+        delegate.execute(wrap(command));
     }
 
     @Override
@@ -94,40 +172,40 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
 
     @Override
     public <T> Future<T> submit(Callable<T> task) {
-        return delegate.submit(task);
+        return delegate.submit(wrap(task));
     }
 
     @Override
     public <T> Future<T> submit(Runnable task, T result) {
-        return delegate.submit(task, result);
+        return delegate.submit(wrap(task), result);
     }
 
     @Override
     public Future<?> submit(Runnable task) {
-        return delegate.submit(task);
+        return delegate.submit(wrap(task));
     }
 
     @Override
     public <T> List<Future<T>> invokeAll(Collection<? extends Callable<T>> tasks) throws InterruptedException {
-        return delegate.invokeAll(tasks);
+        return delegate.invokeAll(wrapAll(tasks));
     }
 
     @Override
     public <T> List<Future<T>> invokeAll(Collection<? extends Callable<T>> tasks, long timeout, TimeUnit unit)
             throws InterruptedException {
-        return delegate.invokeAll(tasks, timeout, unit);
+        return delegate.invokeAll(wrapAll(tasks), timeout, unit);
     }
 
     @Override
     public <T> T invokeAny(Collection<? extends Callable<T>> tasks) throws InterruptedException,
             ExecutionException {
-        return delegate.invokeAny(tasks);
+        return delegate.invokeAny(wrapAll(tasks));
     }
 
     @Override
     public <T> T invokeAny(Collection<? extends Callable<T>> tasks, long timeout, TimeUnit unit)
             throws InterruptedException, ExecutionException, TimeoutException {
-        return delegate.invokeAny(tasks, timeout, unit);
+        return delegate.invokeAny(wrapAll(tasks), timeout, unit);
     }
 
     @Override
@@ -184,47 +262,50 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
         return new ManagedCompletableFuture<>(this);
     }
 
+    /** Package-private factory for {@link HuygensContextService#withContextCapture}. */
+    <T> CompletableFuture<T> newManagedFuture() {
+        return new ManagedCompletableFuture<>(this);
+    }
+
     @Override
     public CompletableFuture<Void> runAsync(Runnable runnable) {
         ManagedCompletableFuture<Void> future = new ManagedCompletableFuture<>(this);
         future.completeAsync(() -> {
             runnable.run();
             return null;
-        }, this);
+        }, capturingExecutor());
         return future;
     }
 
     @Override
     public <U> CompletableFuture<U> supplyAsync(Supplier<U> supplier) {
         ManagedCompletableFuture<U> future = new ManagedCompletableFuture<>(this);
-        future.completeAsync(supplier, this);
+        future.completeAsync(supplier, capturingExecutor());
         return future;
     }
 
     @Override
     public ContextService getContextService() {
-        // Milestone H2 (PLAN.md): ContextService and the thread-context SPI.
-        throw new UnsupportedOperationException(
-                "ContextService is milestone H2 — see PLAN.md");
+        return new HuygensContextService(this, contextCapture);
     }
 
     /**
-     * A {@link CompletableFuture} whose default asynchronous execution facility is the
-     * managed executor that created it, so every dependent stage created without an
-     * explicit executor runs on this executor (spec javadoc of
+     * A {@link CompletableFuture} whose default asynchronous execution facility is an
+     * executor that captures the context of the code creating each dependent stage and
+     * runs it on this managed executor (spec javadoc of
      * {@link ManagedExecutorService#completedFuture(Object)}).
      */
     private static final class ManagedCompletableFuture<T> extends CompletableFuture<T> {
 
-        private final Executor executor;
+        private final HuygensManagedExecutorService executor;
 
-        private ManagedCompletableFuture(Executor executor) {
+        private ManagedCompletableFuture(HuygensManagedExecutorService executor) {
             this.executor = executor;
         }
 
         @Override
         public Executor defaultExecutor() {
-            return executor;
+            return executor.capturingExecutor();
         }
 
         @Override
