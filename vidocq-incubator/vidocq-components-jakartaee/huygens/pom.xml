@@ -83,6 +83,7 @@
         <module>huygens-cdi-vauban</module>
         <module>huygens-cdi-vauban-module-it</module>
         <module>huygens-transactions</module>
+        <module>huygens-security</module>
     </modules>
 
     <dependencyManagement>
@@ -147,6 +148,14 @@
             <dependency>
                 <groupId>io.vidocq.vauban</groupId>
                 <artifactId>vauban-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+
+            <!-- Kerckhoffs, for the huygens-security engine adapter (provided: the
+                 assembly brings it; same version as the whole monorepo) -->
+            <dependency>
+                <groupId>io.vidocq.kerckhoffs</groupId>
+                <artifactId>kerckhoffs-api</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>
