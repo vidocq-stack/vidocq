@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- Written by hand, so that the API inventory of the build root reads it from the sources (Vidocq/vidocq#288).
+     It says what maven-plugin-plugin generated from the mojo annotations; PluginDescriptorTest keeps it so. -->
+
+<plugin>
+  <name>Champollion :: Protobuf Maven Plugin</name>
+  <description>Maven plugin: scans src/main/proto and has champollion-protobuf-codegen generate the bindings</description>
+  <groupId>io.vidocq.champollion</groupId>
+  <artifactId>champollion-protobuf-maven-plugin</artifactId>
+  <version>@project.version@</version>
+  <goalPrefix>champollion-protobuf</goalPrefix>
+  <isolatedRealm>false</isolatedRealm>
+  <inheritedByDefault>true</inheritedByDefault>
+  <requiredJavaVersion>25</requiredJavaVersion>
+  <requiredMavenVersion>3.9.16</requiredMavenVersion>
+  <mojos>
+    <mojo>
+      <goal>generate</goal>
+      <description>Mojo champollion-protobuf:generate — orchestrates the chain .proto → AST → Descriptors → compilable Java records. 
+Hooks into org.apache.maven.plugins.annotations.LifecyclePhase.GENERATE_SOURCES: emitted sources are automatically added to the host project compileSourceRoots.
+
+Steps (per .proto file):
+
+* io.vidocq.champollion.protobuf.codegen.internal.ProtoParser.parse(java.lang.String,java.lang.String) — syntax AST 
+* io.vidocq.champollion.protobuf.codegen.SchemaResolver.resolve(io.vidocq.champollion.protobuf.codegen.ProtoAst.ProtoFile) — semantic resolution 
+* io.vidocq.champollion.protobuf.codegen.JavaEmitter.emit(io.vidocq.champollion.protobuf.Descriptors.FileDescriptor) — Java source emission 
+* Write to outputDirectory under the tree rooted at javaPackage (per-file override option in M2.5). </description>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <phase>generate-sources</phase>
+      <implementation>io.vidocq.champollion.protobuf.maven.GenerateProtoMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-session</executionStrategy>
+      <threadSafe>true</threadSafe>
+      <parameters>
+        <parameter>
+          <name>javaPackage</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>Target Java package for generated classes. If empty, uses the file proto package (typically io.example for package io.example;). The per-file multi-package mode will come in M2.5.</description>
+        </parameter>
+        <parameter>
+          <name>outputDirectory</name>
+          <type>java.io.File</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+        <parameter>
+          <name>project</name>
+          <type>org.apache.maven.project.MavenProject</type>
+          <required>false</required>
+          <editable>false</editable>
+          <description></description>
+        </parameter>
+        <parameter>
+          <name>sourceDirectory</name>
+          <type>java.io.File</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+        <parameter>
+          <name>staticParser</name>
+          <type>boolean</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>If true, emitted records are annotated @ProtobufStatic — the ProtobufStaticProcessor APT (M3.1) will produce a zero-reflection, ServiceLoader-discoverable parser. AOT-friendly.</description>
+        </parameter>
+      </parameters>
+      <configuration>
+        <outputDirectory implementation="java.io.File" default-value="${project.build.directory}/generated-sources/protobuf"/>
+        <project implementation="org.apache.maven.project.MavenProject" default-value="${project}"/>
+        <sourceDirectory implementation="java.io.File" default-value="${project.basedir}/src/main/proto"/>
+        <staticParser implementation="boolean" default-value="false"/>
+      </configuration>
+    </mojo>
+  </mojos>
+</plugin>
