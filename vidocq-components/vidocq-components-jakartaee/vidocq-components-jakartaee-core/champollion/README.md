@@ -37,7 +37,7 @@ hieroglyphics — Champollion reads arbitrary structures and translates them int
 | `champollion-jsonb-cdi` | The CDI side of JSON-B, container-neutral (CDI and JSON-B APIs only): a build compatible extension that validates the adapters, serializers and deserializers JSON-B annotations name, and a registry that hands their CDI instances to the bindings. |
 | `champollion-jsonb-cdi-vauban` | The Vauban engine adapter of `champollion-jsonb-cdi`: lets Vauban create the registry without reflection and without an `opens`. The Vidocq REST extension brings it. |
 | `champollion-codegen-apt` | Pure JDK annotation processor. Generates one `JsonbBinding<T>` per record annotated `@JsonbStatic` + ServiceLoader file. Automatic static vs runtime differential. |
-| `champollion-codegen-maven-plugin` | `generate` mojo that scans the compile classpath and delegates to APT for non-annotable classes (third-party POJOs). `maven-plugin-plugin 4.0.0-beta-2`, Java 25. |
+| `champollion-codegen-maven-plugin` | `generate` mojo that scans the compile classpath and delegates to APT for non-annotable classes (third-party POJOs). Hand-written plugin descriptor (`META-INF/maven/plugin.xml`, checked against the mojo by `PluginDescriptorTest`), Java 25. |
 | `champollion-tck` | In-reactor behind the `tck` Maven profile. Profiles `-Pjsonp-tck` (JUnit 5) and `-Pjsonb-tck` (TestNG). Clean skip (exit 78) if official TCK is absent. |
 | `champollion-bench` | JMH benchmarks; figures in `BENCH.md`. |
 | `champollion-examples` | Usage examples — to be written. |
