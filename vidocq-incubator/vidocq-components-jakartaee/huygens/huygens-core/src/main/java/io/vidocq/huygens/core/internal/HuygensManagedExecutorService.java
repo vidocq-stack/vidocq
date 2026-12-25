@@ -63,7 +63,11 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
         this(Executors.newVirtualThreadPerTaskExecutor(), ContextCapture.discover());
     }
 
-    HuygensManagedExecutorService(ContextCapture contextCapture) {
+    /**
+     * An executor with an explicit provider list, for containers that assemble their own
+     * providers instead of relying on {@link java.util.ServiceLoader} discovery.
+     */
+    public HuygensManagedExecutorService(ContextCapture contextCapture) {
         this(Executors.newVirtualThreadPerTaskExecutor(), contextCapture);
     }
 

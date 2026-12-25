@@ -8,9 +8,11 @@ Instructions for coding agents (Codex, Claude Code, ...) working on the Huygens 
 > **Jakarta Concurrency 3.1**: execution is managed and scheduled by the container, and the
 > context of the submitting thread travels with the task.
 
-**Status: milestone H1 done (2026-12-25) — `HuygensManagedExecutorService` runs the
-`ManagedExecutorService` contract on virtual threads, 16 tests green; H2 (ContextService +
-context SPI) is next.** Read [PLAN.md](PLAN.md) before any
+**Status: milestone H2 done (2026-12-25) — context propagation around the spec SPI +
+`huygens-cdi-vauban` (CDI request/session propagation on Vauban, with the Vauban-side
+`RequestContext.captureRequest()`/`bindRequest()` API added on this branch); 41 tests green.
+Next: `createContextualProxy` (Class-File API first, JDK proxy as documented fallback),
+then H3 (scheduling).** Read [PLAN.md](PLAN.md) before any
 change — it is the design of record (spec scope, structuring questions Q1–Q4, Java Modules
 layout, TCK plan, milestones H0–H7). Structural decisions marked "to validate" there need the
 maintainer's sign-off first; decisions D1–D6 were signed off on 2026-12-25.

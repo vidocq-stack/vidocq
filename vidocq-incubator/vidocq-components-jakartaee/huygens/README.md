@@ -9,10 +9,11 @@ third-party dependency.
 > the same idea to the platform: execution is managed and scheduled by the container, and the
 > context of the submitting thread travels with the task.
 
-**Status: incubator, milestone H1 (2026-12-25) — the `ManagedExecutorService` contract runs on
-virtual threads (16 tests green); context propagation and `ContextService` are H2.** Built and
-tested, never released, not in the BOM. The design of record is [PLAN.md](PLAN.md);
-agent rules are in [AGENTS.md](AGENTS.md). Tracked in
+**Status: incubator, milestone H2 (2026-12-25) — the `ManagedExecutorService` contract runs on
+virtual threads, thread context propagates around the spec SPI, and the Vauban engine adapter
+(`huygens-cdi-vauban`) propagates the CDI request and session contexts (41 tests green across
+the brick).** Built and tested, never released, not in the BOM. The design of record is
+[PLAN.md](PLAN.md); agent rules are in [AGENTS.md](AGENTS.md). Tracked in
 [vidocq#72](https://codefloe.com/Vidocq/vidocq/issues/72), target release 1.1.0 (Web Profile
 part 1) per `vidocq-runtime/ROADMAP.md`.
 
@@ -21,7 +22,7 @@ part 1) per `vidocq-runtime/ROADMAP.md`.
 | Module | Content |
 |---|---|
 | `huygens-core` | The implementation: `ManagedExecutorService`, `ManagedScheduledExecutorService`, `ManagedThreadFactory`, `ContextService`, triggers, and the snapshot/restorer machinery around the spec SPI `jakarta.enterprise.concurrent.spi` (milestones H1–H6) |
-| `huygens-cdi-vauban` | (planned, H2) a `ThreadContextProvider` for the CDI contexts on Vauban + the build compatible extension |
+| `huygens-cdi-vauban` | The Vauban engine adapter: a `ThreadContextProvider` propagating the CDI request and session contexts (H2) |
 | `huygens-tck` | (planned, H7) the official TCK runner, behind the `tck` profile |
 
 The spec API `jakarta.enterprise.concurrent:jakarta.enterprise.concurrent-api` (module

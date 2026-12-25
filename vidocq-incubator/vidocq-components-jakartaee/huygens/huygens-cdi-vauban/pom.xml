@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.vidocq.huygens</groupId>
+        <artifactId>huygens-parent</artifactId>
+        <version>0.6.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>huygens-cdi-vauban</artifactId>
+    <name>Huygens :: CDI (Vauban)</name>
+    <description>Engine adapter (documented exception): a jakarta.enterprise.concurrent.spi.ThreadContextProvider
+        propagating the CDI request and session contexts on Vauban. Discovered through ServiceLoader
+        (module-info provides + META-INF/services).</description>
+
+    <dependencies>
+        <!-- The spec SPI. Provided: huygens-core brings it at run time. -->
+        <dependency>
+            <groupId>jakarta.enterprise.concurrent</groupId>
+            <artifactId>jakarta.enterprise.concurrent-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- The container this adapter integrates with. Provided: the assembled runtime
+             brings Vauban; this adapter only ever runs inside one. -->
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-core</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-webcontexts</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.enterprise</groupId>
+            <artifactId>jakarta.enterprise.cdi-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- Tests: the end-to-end test runs the Huygens executor with this provider. -->
+        <dependency>
+            <groupId>io.vidocq.huygens</groupId>
+            <artifactId>huygens-core</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- Tests run on the class path, like vauban-webcontexts': the adapter's
+                         module-path wiring (the provides directive) is verified by the
+                         module-path integration tests, and the class path is where
+                         ServiceLoader reads META-INF/services. -->
+                    <useModulePath>false</useModulePath>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

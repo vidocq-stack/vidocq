@@ -80,6 +80,7 @@
     -->
     <modules>
         <module>huygens-core</module>
+        <module>huygens-cdi-vauban</module>
     </modules>
 
     <dependencyManagement>
@@ -127,6 +128,19 @@
                 <groupId>jakarta.transaction</groupId>
                 <artifactId>jakarta.transaction-api</artifactId>
                 <version>${jakarta.transaction.version}</version>
+            </dependency>
+
+            <!-- Vauban, for the huygens-cdi-vauban engine adapter (provided: the container
+                 brings it; same version as the whole monorepo) -->
+            <dependency>
+                <groupId>io.vidocq.vauban</groupId>
+                <artifactId>vauban-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.vidocq.vauban</groupId>
+                <artifactId>vauban-webcontexts</artifactId>
+                <version>${project.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

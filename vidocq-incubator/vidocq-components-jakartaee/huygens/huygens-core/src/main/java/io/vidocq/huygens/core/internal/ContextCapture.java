@@ -64,8 +64,11 @@ public final class ContextCapture {
         return new ContextCapture(providers);
     }
 
-    /** Explicit provider list — tests and container adapters. */
-    static ContextCapture of(List<ThreadContextProvider> providers) {
+    /**
+     * Explicit provider list — for tests, and for containers that assemble their own
+     * providers instead of relying on {@link ServiceLoader} discovery.
+     */
+    public static ContextCapture of(List<ThreadContextProvider> providers) {
         return new ContextCapture(providers);
     }
 
