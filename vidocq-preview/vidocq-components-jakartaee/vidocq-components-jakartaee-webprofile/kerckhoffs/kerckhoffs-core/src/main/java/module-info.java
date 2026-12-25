@@ -27,6 +27,8 @@
  * implementation of them.
  */
 module io.vidocq.kerckhoffs.core {
+    // The public SPI (CallerContext), re-exported so the consumers of core read it.
+    requires transitive io.vidocq.kerckhoffs.api;
     // Module jakarta.security (artifact jakarta.security.enterprise-api): it requires
     // transitive jakarta.security.auth.message, jakarta.servlet and jakarta.json, and
     // requires jakarta.cdi and jakarta.el.

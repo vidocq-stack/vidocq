@@ -19,6 +19,7 @@
  */
 package io.vidocq.kerckhoffs.core.internal.context;
 
+import io.vidocq.kerckhoffs.api.CallerContext;
 import io.vidocq.kerckhoffs.core.internal.mechanism.DefaultHttpMessageContext;
 import jakarta.security.enterprise.AuthenticationStatus;
 import jakarta.security.enterprise.authentication.mechanism.http.AuthenticationParameters;
@@ -185,5 +186,21 @@ class DefaultSecurityContextTest {
 
         assertEquals(AuthenticationStatus.SEND_FAILURE,
                 contextOf(request).authenticate(request, response(true, 401), parameters));
+    }
+
+    @Test
+    void aBoundOverlayWinsOverTheRequestAndRoleChecksFailClosed() {
+        var request = request(new Named("alice"), Set.of("admin"));
+        var context = contextOf(request);
+        CallerContext.Restorer restorer = CallerContext.bind(Optional.of(new Named("bob")));
+        try {
+            assertEquals("bob", context.getCallerPrincipal().getName(), "the overlay wins over the request");
+            assertFalse(context.isCallerInRole("admin"), "role checks fail closed under an overlay (K3)");
+        } finally {
+            restorer.endContext();
+        }
+
+        assertEquals("alice", context.getCallerPrincipal().getName(), "the request answers again");
+        assertTrue(context.isCallerInRole("admin"));
     }
 }

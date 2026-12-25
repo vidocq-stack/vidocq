@@ -15,6 +15,11 @@
     <description>Jakarta Security 4.0 implementation — identity stores, HTTP authentication mechanisms and SecurityContext (see PLAN.md)</description>
 
     <dependencies>
+        <!-- The public SPI (CallerContext), re-exported to the consumers of core. -->
+        <dependency>
+            <groupId>io.vidocq.kerckhoffs</groupId>
+            <artifactId>kerckhoffs-api</artifactId>
+        </dependency>
         <!-- The implemented spec: compile scope, reaches applications transitively. -->
         <dependency>
             <groupId>jakarta.security.enterprise</groupId>

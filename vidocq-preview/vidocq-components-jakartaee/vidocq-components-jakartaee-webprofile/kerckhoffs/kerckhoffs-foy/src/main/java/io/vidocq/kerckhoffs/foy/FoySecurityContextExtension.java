@@ -20,6 +20,7 @@
 package io.vidocq.kerckhoffs.foy;
 
 import jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension;
+import jakarta.enterprise.event.Startup;
 import jakarta.enterprise.inject.build.compatible.spi.Synthesis;
 import jakarta.enterprise.inject.build.compatible.spi.SyntheticComponents;
 import jakarta.enterprise.context.Dependent;
@@ -46,5 +47,8 @@ public class FoySecurityContextExtension implements BuildCompatibleExtension {
                 .type(Principal.class)
                 .scope(Dependent.class)
                 .createWith(CallerPrincipalCreator.class);
+        // The request-derived caller as the CallerContext fallback, registered at
+        // start so a capture on a request thread reads the request's principal.
+        components.addObserver(Startup.class).observeWith(CallerFallbackRegistration.class);
     }
 }
