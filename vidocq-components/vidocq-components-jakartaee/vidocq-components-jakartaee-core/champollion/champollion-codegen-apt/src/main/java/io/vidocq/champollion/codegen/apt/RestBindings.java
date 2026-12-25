@@ -80,7 +80,7 @@ final class RestBindings {
     /** The types {@code @JsonbDateFormat} formats (JSON-B 3.0 §3.5; durations and periods stay ISO 8601). */
     private static final Set<String> FORMATTED_DATES = Set.of("java.time.Instant", "java.time.LocalDate",
             "java.time.LocalTime", "java.time.LocalDateTime", "java.time.OffsetDateTime", "java.time.OffsetTime",
-            "java.time.ZonedDateTime");
+            "java.time.ZonedDateTime", "java.util.Date", "java.util.Calendar", "java.util.GregorianCalendar");
     /** The types {@code @JsonbNumberFormat} formats, primitives aside. */
     private static final Set<String> FORMATTED_NUMBERS = Set.of("java.lang.Integer", "java.lang.Long",
             "java.lang.Double", "java.lang.Float", "java.lang.Short", "java.lang.Byte", "java.math.BigDecimal",
@@ -107,7 +107,8 @@ final class RestBindings {
             "java.math.BigDecimal", "java.math.BigInteger", "java.util.UUID", "java.net.URI",
             "java.time.Instant", "java.time.LocalDate", "java.time.LocalTime", "java.time.LocalDateTime",
             "java.time.OffsetDateTime", "java.time.OffsetTime", "java.time.ZonedDateTime", "java.time.Duration",
-            "java.time.Period", "java.time.MonthDay", "java.time.YearMonth", "java.time.Year");
+            "java.time.Period", "java.time.MonthDay", "java.time.YearMonth", "java.time.Year",
+            "java.util.Date", "java.util.Calendar", "java.util.GregorianCalendar");
     /** Collections a property may hold, read back as an {@code ArrayList} or a {@code LinkedHashSet}. */
     static final Set<String> COLLECTIONS = Set.of("java.util.List", "java.util.Collection", "java.util.Set");
     static final String OPTIONAL = "java.util.Optional";
@@ -1095,10 +1096,10 @@ final class RestBindings {
 
     /** Adds the property {@code m} describes, if JSON-B sees one; {@code null}, or why it cannot be mapped. */
     private String classProperty(TypeElement owner, Members m, List<Property> properties) {
-        boolean transientField = m.field() != null && m.field().getModifiers().contains(Modifier.TRANSIENT);
-        if (transientField && (m.getter() != null || m.setter() != null || m.publicField())) {
-            return "field " + m.name() + " is transient; JSON-B leaves its meaning to the implementation";
-        }
+        // A transient field hides its property, accessors and public field alike, on read and on write (JSON-B 3.0
+        // §3.7.1, as the runtime applies it). A class of the hierarchy that declares the property too is refused
+        // before, by hiddenAcrossHierarchy.
+        if (m.field() != null && m.field().getModifiers().contains(Modifier.TRANSIENT)) return null;
         if (m.read() == Access.NONE && m.write() == Access.NONE) return null;   // a private field: no JSON-B property
         TypeMirror t = m.type();
         if (!sameTypes(t, m)) return PROPERTY + m.name() + " has different types on its field and accessors";
