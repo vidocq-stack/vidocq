@@ -49,7 +49,7 @@ class RestEntitiesTest {
 
     @Test
     void theEntitiesHaveAGeneratedBinding() throws Exception {
-        for (Class<?> entity : new Class<?>[] {Book.class, Note.class}) {
+        for (Class<?> entity : new Class<?>[] {Book.class, Note.class, Visit.class}) {
             assertNotNull(Class.forName(entity.getName() + "$$Binding", false, entity.getClassLoader()), entity.getName());
         }
     }
@@ -94,5 +94,20 @@ class RestEntitiesTest {
         VidocqResponse list = application.get("/api/notes");
         assertEquals(200, list.status(), () -> list.body() + application.log());
         assertTrue(list.body().contains("remember"), list.body());
+    }
+
+    @Test
+    void anEntityWithALegacyDateAndATransientFieldIsAcceptedAndReturnedAsItIs(VidocqApplication application) {
+        VidocqResponse created = application.post("/api/visits", JSON,
+                "{\"visitor\":\"Hugo\",\"arrived\":\"2026-03-04T10:15:30Z\",\"cache\":\"from the client\"}");
+
+        assertEquals(200, created.status(), () -> created.body() + application.log());
+        assertTrue(created.body().contains("\"visitor\":\"Hugo\""), created.body());
+        assertTrue(created.body().contains("\"arrived\":\"2026-03-04T10:15:30Z[UTC]\""), created.body());
+        assertTrue(!created.body().contains("cache"), "the transient field is not a property: " + created.body());
+
+        VidocqResponse list = application.get("/api/visits");
+        assertEquals(200, list.status(), () -> list.body() + application.log());
+        assertTrue(list.body().contains("Hugo"), list.body());
     }
 }
