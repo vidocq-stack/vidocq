@@ -201,6 +201,37 @@ jobs:
           -Dgib.logImpactedTo=${{ runner.temp }}/gib-impacted.txt
           ${{ steps.liberty.outputs.exclude != '' && format('-pl ''{0}''', steps.liberty.outputs.exclude) || '' }}
 
+      # The configuration keys and the plugin goals and parameters, frozen within 1.x like the Java API (#288,
+      # vidocq-runtime/docs/api-inventory-design.md): only when the change set can change their inventory (the key
+      # descriptions, the plugin descriptors, a pom, the generator, api-inventory-excludes.txt; api-inventory-compare.py
+      # --touches). The inventory is regenerated alone, the build root and what it needs (the plugin, the tooling and
+      # their parents, sixteen modules: 7 s from a clean tree on a laptop, 2026-12-25), then compared with the one of the baseline on Maven Central.
+      # The report, target/api-inventory/compatibility.json, is read by the analysis below for its API compatibility
+      # comment. Report mode while japicmp.fail-on-incompatible is false; with true an incompatible change that
+      # api-inventory-excludes.txt does not let through fails the job, in the last step, after the comment.
+      - name: Can the pull request change the API inventory
+        id: inventory-scope
+        if: steps.changes.outputs.docs-only != 'true'
+        run: |
+          set -euo pipefail
+          git diff --name-only "$(git merge-base "refs/remotes/origin/$BASE" HEAD)" HEAD \
+            | python3 -I -B .forgejo/scripts/api-inventory-compare.py --touches >> "$GITHUB_OUTPUT"
+
+      - name: Compare the API inventory with the last release
+        id: inventory
+        if: steps.changes.outputs.docs-only != 'true' && steps.inventory-scope.outputs.touches == 'true'
+        run: |
+          set -euo pipefail
+          mvn -B -ntp -Dgib.disable=true -Dvidocq.build-info.dirty=^none -P 'api-inventory,!incubator' \
+            -pl . -am package -DskipTests
+          status=0
+          python3 -I -B .forgejo/scripts/api-inventory-compare.py || status=$?
+          if [ "$status" = 1 ]; then
+            echo "gate=failed" >> "$GITHUB_OUTPUT"
+          elif [ "$status" != 0 ]; then
+            exit "$status"
+          fi
+
       # The SonarQube analysis of the pull request reads what the build above left in target/: the modules holding a
       # changed file (except a leaf module without sources), and every aggregator above them up to the root (the scanner refuses a reactor without them;
       # MONOREPO.md §4, GIB spike). A pull request analysis reports new code only, which lives in those modules.
@@ -281,6 +312,13 @@ jobs:
           # INFO until the cleanup of #832, as in the nightly analysis: Error Prone's findings on new code show in
           # SonarQube and in the pull request's issues without failing the gate.
           errorprone-severity: INFO
+
+      # Last, so that the analysis and its API compatibility comment are there whatever the verdict.
+      - name: API inventory gate
+        if: always() && steps.inventory.outputs.gate == 'failed'
+        run: |
+          echo "::error title=API inventory::incompatible changes of a configuration key or a plugin parameter, see the step 'Compare the API inventory with the last release': keep the key or the parameter, or list it with its reason in api-inventory-excludes.txt"
+          exit 1
 
   impacted:
     needs: [governance-checks, pr-state]

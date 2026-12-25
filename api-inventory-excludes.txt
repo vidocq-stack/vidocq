@@ -1,0 +1,9 @@
+# The reviewed exceptions of the API inventory comparison (Vidocq/vidocq#288; vidocq-runtime/docs/api-inventory-design.md,
+# "Exceptions"; vidocq-parent/API-COMPATIBILITY.md): the incompatible changes of a configuration key or of a Maven plugin
+# goal or parameter that the 1.x promise lets through. Read by .forgejo/scripts/api-inventory-compare.py.
+#
+# One line per element, the format of the japicmp-excludes.txt files: a line without a reason or with a bad date stops
+# the comparison. The element is key:<name>, goal:<groupId>:<artifactId>:<goal> (the goal and all its parameters) or
+# goal:<groupId>:<artifactId>:<goal>#<parameter>, as the report names it; no wildcard.
+#
+# element | reason | date (yyyy-MM-dd)

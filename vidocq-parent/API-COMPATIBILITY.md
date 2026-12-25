@@ -4,7 +4,8 @@ The 1.x promise (Vidocq/vidocq#288): the public APIs, the extension SPI, the con
 goals stay compatible within 1.x. This page is the gate on the Java part of it: what it compares, how to make it fail
 the build at 1.0.0-RC1, and how to let a change through. The configuration keys and the plugin parameters are another
 design, `vidocq-runtime/docs/api-inventory-design.md`: their inventory, `api-inventory.txt`, is written by the
-`api-inventory` goal of `vidocq-build-info-maven-plugin` on the build root (below); their comparison is to come.
+`api-inventory` goal of `vidocq-build-info-maven-plugin` on the build root (below), and compared with the one of the
+baseline in pull requests ([below](#the-inventory-in-pull-requests)), under the same flag as japicmp.
 
 ## The api-inventory goal
 
@@ -21,6 +22,30 @@ plugin as a dependency. No third-party dependency: the plugin stays plain JDK co
 | `skip` (`vidocq.api-inventory.skip`) | `false` | Write nothing |
 | `bom` | `io.vidocq.runtime:vidocq-runtime-bom` | The BOM whose managed modules are the published jars |
 | `unreadPlugins` | empty | The published plugins whose descriptor is generated at their own build, left out with a warning |
+
+## The inventory in pull requests
+
+A pull request that can change the inventory (a `pom.xml`, a `config-user-keys.properties`, a plugin descriptor, the
+generator, `api-inventory-excludes.txt`) regenerates it in the `producer` job of `pr.yml` and compares it with the one
+of the baseline, the version this gate compares with (`japicmp.baseline`, else the latest release), fetched from
+Maven Central: `.forgejo/scripts/api-inventory-compare.py`. It writes `target/api-inventory/compatibility.json` in the
+build root, and the Sonar analysis adds its incompatible changes to the same pull-request comment. Every release
+before 1.0.0-RC1 has no inventory: until then the comparison says "no inventory in <version>: nothing to compare".
+
+- **Mode**: `japicmp.fail-on-incompatible`, one flag for the Java API and the inventory. `true` fails the job, after
+  the comment, on an incompatible change of a key or a parameter (a key removed or renamed, a type narrowed, a value
+  or a default changed, a parameter removed or made required, its user property renamed; the full table is in
+  `vidocq-runtime/docs/api-inventory-design.md`).
+- **Letting a change through**: `api-inventory-excludes.txt` at the root of the monorepo, the format of
+  `japicmp-excludes.txt` and its refusals, with an element `key:<name>`, `goal:<groupId>:<artifactId>:<goal>` or
+  `goal:<groupId>:<artifactId>:<goal>#<parameter>`:
+
+  ```
+  # element | reason | date (yyyy-MM-dd)
+  key:vidocq.dev.port | renamed vidocq.devconsole.port, deprecated forRemoval since 1.2.0 (#1234), 2.0 | 2027-03-01
+  ```
+- **Locally**: `./mvnw -P api-inventory,'!incubator' -pl . -am package -DskipTests`, then
+  `python3 .forgejo/scripts/api-inventory-compare.py` (or `--baseline-file <an older api-inventory.txt>`).
 
 ## What it does
 
@@ -63,8 +88,8 @@ All in `vidocq-parent/pom.xml`, overridable with `-D` on the command line.
 
 | Property | Default | Meaning |
 |---|---|---|
-| `japicmp.fail-on-incompatible` | `false` | `false`: report mode. `true`: failing mode, for every module: a binary or a source incompatibility in an exported package fails the build |
-| `japicmp.baseline` | empty | The version to compare with. Empty: the latest release `x.y.Z` on Central (a release candidate is not one). `1.0.0-RC1`: that version |
+| `japicmp.fail-on-incompatible` | `false` | `false`: report mode. `true`: failing mode, for every module: a binary or a source incompatibility in an exported package fails the build; and an incompatible change of the API inventory fails the pull request |
+| `japicmp.baseline` | empty | The version to compare with, for the API inventory too. Empty: the latest release `x.y.Z` on Central (a release candidate is not one). `1.0.0-RC1`: that version |
 | `japicmp.skip` | `${maven.deploy.skip}` | `true` turns the comparison off for a module. The `api-scope` goal sets it for the modules above |
 | `japicmp.out-of-scope` | `vauban-core,vidocq-runtime-h2-repackaged` | The artifactIds outside the promise, separated by commas |
 | `japicmp.version` | `0.26.3` | The plugin |
