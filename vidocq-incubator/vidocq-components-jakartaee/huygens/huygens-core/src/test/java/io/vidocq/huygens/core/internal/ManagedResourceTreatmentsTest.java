@@ -21,6 +21,7 @@ package io.vidocq.huygens.core.internal;
 
 import io.vidocq.huygens.core.Huygens;
 import jakarta.enterprise.concurrent.ContextServiceDefinition;
+import jakarta.enterprise.concurrent.spi.ThreadContextProvider;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -189,7 +190,11 @@ class ManagedResourceTreatmentsTest {
     void aContextTypeInSeveralListsIsRefused() {
         List<String> events = new ArrayList<>();
         RecordingThreadContextProvider provider = provider(events);
-        assertThrows(IllegalArgumentException.class, () -> Huygens.managedExecutorService(List.of(provider),
-                Set.of(TYPE), Set.of(TYPE), Set.of()));
+        var providers = List.<ThreadContextProvider>of(provider);
+        var propagated = Set.of(TYPE);
+        var cleared = Set.of(TYPE);
+        var unchanged = Set.<String>of();
+        assertThrows(IllegalArgumentException.class,
+                () -> Huygens.managedExecutorService(providers, propagated, cleared, unchanged));
     }
 }

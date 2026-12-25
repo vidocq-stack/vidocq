@@ -50,7 +50,7 @@ public class NamedExecutorBean {
     private String requestState() {
         try {
             return "active:" + probe.id();
-        } catch (ContextNotActiveException e) {
+        } catch (ContextNotActiveException _) {
             return "none";
         }
     }

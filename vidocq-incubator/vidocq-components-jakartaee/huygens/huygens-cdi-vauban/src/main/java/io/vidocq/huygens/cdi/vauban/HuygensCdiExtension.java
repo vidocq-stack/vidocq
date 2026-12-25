@@ -106,6 +106,9 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
     private static final String DEFAULT_CONTEXT = "java:comp/DefaultContextService";
     private static final String VIRTUAL = "virtual";
     private static final String PRIORITY = "priority";
+    private static final String PROPAGATED = "propagated";
+    private static final String CLEARED = "cleared";
+    private static final String UNCHANGED = "unchanged";
 
     private final List<Declared> executorDefinitions = new ArrayList<>();
     private final List<Declared> scheduledDefinitions = new ArrayList<>();
@@ -230,10 +233,10 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
                 throw new DeploymentException("@ContextServiceDefinition without a name, defined on "
                         + declared.origin());
             }
-            Set<String> propagated = stringSet(definition, "propagated",
+            Set<String> propagated = stringSet(definition, PROPAGATED,
                     Set.of(ContextServiceDefinition.ALL_REMAINING));
-            Set<String> cleared = stringSet(definition, "cleared", Set.of(ContextServiceDefinition.TRANSACTION));
-            Set<String> unchanged = stringSet(definition, "unchanged", Set.of());
+            Set<String> cleared = stringSet(definition, CLEARED, Set.of(ContextServiceDefinition.TRANSACTION));
+            Set<String> unchanged = stringSet(definition, UNCHANGED, Set.of());
             refuseOverlap(propagated, cleared, unchanged, declared.origin());
             byName.put(definition.member("name").asString(), new ContextLists(propagated, cleared, unchanged));
         }
@@ -270,9 +273,9 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
             var builder = components.addBean(ManagedExecutorService.class)
                     .type(ManagedExecutorService.class)
                     .scope(ApplicationScoped.class)
-                    .withParam("propagated", context.propagated().toArray(String[]::new))
-                    .withParam("cleared", context.cleared().toArray(String[]::new))
-                    .withParam("unchanged", context.unchanged().toArray(String[]::new))
+                    .withParam(PROPAGATED, context.propagated().toArray(String[]::new))
+                    .withParam(CLEARED, context.cleared().toArray(String[]::new))
+                    .withParam(UNCHANGED, context.unchanged().toArray(String[]::new))
                     .createWith(DefinedManagedExecutorServiceCreator.class)
                     .disposeWith(ManagedExecutorServiceDisposer.class);
             qualify(builder, declared, name, qualifiers);
@@ -289,9 +292,9 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
             var builder = components.addBean(ManagedScheduledExecutorService.class)
                     .type(ManagedScheduledExecutorService.class)
                     .scope(ApplicationScoped.class)
-                    .withParam("propagated", context.propagated().toArray(String[]::new))
-                    .withParam("cleared", context.cleared().toArray(String[]::new))
-                    .withParam("unchanged", context.unchanged().toArray(String[]::new))
+                    .withParam(PROPAGATED, context.propagated().toArray(String[]::new))
+                    .withParam(CLEARED, context.cleared().toArray(String[]::new))
+                    .withParam(UNCHANGED, context.unchanged().toArray(String[]::new))
                     .createWith(DefinedManagedScheduledExecutorServiceCreator.class)
                     .disposeWith(ManagedScheduledExecutorServiceDisposer.class);
             qualify(builder, declared, name, qualifiers);
@@ -310,9 +313,9 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
             var builder = components.addBean(ContextService.class)
                     .type(ContextService.class)
                     .scope(ApplicationScoped.class)
-                    .withParam("propagated", propagated.toArray(String[]::new))
-                    .withParam("cleared", cleared.toArray(String[]::new))
-                    .withParam("unchanged", unchanged.toArray(String[]::new))
+                    .withParam(PROPAGATED, propagated.toArray(String[]::new))
+                    .withParam(CLEARED, cleared.toArray(String[]::new))
+                    .withParam(UNCHANGED, unchanged.toArray(String[]::new))
                     .createWith(DefinedContextServiceCreator.class);
             qualify(builder, declared, name, qualifiers);
             defined.add(new Defined(name, HuygensDefinitionsCreator.CONTEXT, qualifiers));
@@ -335,9 +338,9 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
                     .scope(ApplicationScoped.class)
                     .withParam(VIRTUAL, Boolean.toString(virtual))
                     .withParam(PRIORITY, Integer.toString(priority))
-                    .withParam("propagated", context.propagated().toArray(String[]::new))
-                    .withParam("cleared", context.cleared().toArray(String[]::new))
-                    .withParam("unchanged", context.unchanged().toArray(String[]::new))
+                    .withParam(PROPAGATED, context.propagated().toArray(String[]::new))
+                    .withParam(CLEARED, context.cleared().toArray(String[]::new))
+                    .withParam(UNCHANGED, context.unchanged().toArray(String[]::new))
                     .createWith(DefinedManagedThreadFactoryCreator.class)
                     .disposeWith(ManagedThreadFactoryDisposer.class);
             qualify(builder, declared, name, qualifiers);
