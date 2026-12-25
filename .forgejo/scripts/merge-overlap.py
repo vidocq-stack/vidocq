@@ -11,7 +11,7 @@ The rule: both sides changed a file of the same module (a file belongs to the ne
 root's for a file outside every module). A pom.xml that other modules name as their <parent> counts as a change of
 every module that inherits from it, down the whole chain: the root pom or vidocq-parent changed on one side meets any
 module on the other. The files gitflow-incremental-builder ignores (gib.excludePathsMatching in .mvn/maven.config:
-documentation and .forgejo/) count for neither side.
+documentation, .forgejo/ and api-inventory-excludes.txt) count for neither side.
 
 Why not every module downstream of each side: the runtime's integration tests and the coverage modules depend on
 nearly everything, so two pull requests nearly always meet there. On the 36 pull requests merged from 2026-12-03 to
@@ -27,7 +27,7 @@ import sys
 from collections import defaultdict, deque
 from pathlib import Path
 
-IGNORED = re.compile(r"(.*\.md|.*\.adoc|.*/docs/.*|\.forgejo/.*)")
+IGNORED = re.compile(r"(.*\.md|.*\.adoc|.*/docs/.*|\.forgejo/.*|api-inventory-excludes\.txt)")
 ARTIFACT = re.compile(r"<artifactId>\s*([^<\s]+)\s*</artifactId>")
 SHOWN = 8
 
