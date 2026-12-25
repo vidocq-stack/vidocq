@@ -27,6 +27,7 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 
 /** HTTP access to the Maven repositories for {@code vidocq update}. */
@@ -78,6 +79,29 @@ public final class HttpDownloads implements AutoCloseable {
         download(url, file);
         try {
             PublishedDigest.verify(file, url, this::fetch);
+        } catch (IOException e) {
+            Files.deleteIfExists(file);
+            throw e;
+        }
+    }
+
+    /**
+     * Saves the release file {@code url} to {@code file} as {@link #downloadVerified} does, then checks the OpenPGP
+     * signature published next to it ({@code <url>.asc}) against the release key this CLI pins
+     * ({@link ReleaseSignature}); on a missing or a wrong signature, {@code file} is deleted.
+     *
+     * @throws IOException when the download fails, or the file is not signed by the release key
+     */
+    public void downloadSigned(String url, Path file) throws IOException {
+        downloadSigned(url, file, ReleaseSignature.RELEASE_KEYS);
+    }
+
+    void downloadSigned(String url, Path file, List<ReleaseSignature.TrustedKey> keys) throws IOException {
+        downloadVerified(url, file);
+        try {
+            String signature = fetch(url + ".asc").orElseThrow(() -> new IOException(
+                    "There is no signature published at " + url + ".asc: the download is refused."));
+            ReleaseSignature.verify(file, signature, keys);
         } catch (IOException e) {
             Files.deleteIfExists(file);
             throw e;

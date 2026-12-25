@@ -11,3 +11,6 @@ BUG.md merge=union
 
 # Fuzz inputs are raw bytes
 **/*Inputs/** binary
+
+# A released file and its signature, checked byte for byte by the CLI's update tests
+vidocq-runtime/vidocq-runtime-cli/src/test/resources/io/vidocq/runtime/cli/update/** binary

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd" xmlns="http://maven.apache.org/POM/4.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>io.vidocq.runtime</groupId>
+  <artifactId>vidocq-runtime-cli</artifactId>
+  <version>0.5.0</version>
+  <name>Vidocq :: CLI</name>
+  <description>Vidocq command-line interface — create, run, dev, and manage extensions</description>
+  <url>https://codefloe.com/Vidocq/vidocq/vidocq-runtime-cli</url>
+  <licenses>
+    <license>
+      <name>EPL-2.0</name>
+      <url>https://www.eclipse.org/legal/epl-2.0/</url>
+      <distribution>repo</distribution>
+    </license>
+    <license>
+      <name>EUPL-1.2</name>
+      <url>https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12</url>
+      <distribution>repo</distribution>
+    </license>
+    <license>
+      <name>GPL-2.0-or-later</name>
+      <url>https://www.gnu.org/licenses/old-licenses/gpl-2.0.html</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+  <developers>
+    <developer>
+      <name>Yann Blazart</name>
+      <email>yann.blazart@gmail.com</email>
+    </developer>
+    <developer>
+      <name>Antoine Sabot Durand</name>
+      <email>antoine@sabot-durand.net</email>
+    </developer>
+  </developers>
+  <scm>
+    <connection>scm:git:https://codefloe.com/Vidocq/vidocq.git/vidocq-runtime-cli</connection>
+    <developerConnection>scm:git:ssh://git@codefloe.com/Vidocq/vidocq.git/vidocq-runtime-cli</developerConnection>
+    <url>https://codefloe.com/Vidocq/vidocq/vidocq-runtime-cli</url>
+  </scm>
+  <dependencies>
+    <dependency>
+      <groupId>io.vidocq.runtime</groupId>
+      <artifactId>vidocq-runtime-core</artifactId>
+      <version>0.5.0</version>
+      <scope>compile</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.vidocq.runtime</groupId>
+      <artifactId>vidocq-runtime-tooling</artifactId>
+      <version>0.5.0</version>
+      <scope>compile</scope>
+    </dependency>
+  </dependencies>
+</project>

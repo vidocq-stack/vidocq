@@ -669,7 +669,12 @@ public final class CommandRunner {
                     Path zip = TempFiles.createFile("vidocq-cli", ".zip");
                     Path target;
                     try {
-                        http.downloadVerified(zipUrl, zip);
+                        // A release carries the signature of the release key; a SNAPSHOT build is not signed.
+                        if (build.isPresent()) {
+                            http.downloadVerified(zipUrl, zip);
+                        } else {
+                            http.downloadSigned(zipUrl, zip);
+                        }
                         target = CliInstaller.install(zip, installed.getParent(), version, build);
                     } finally {
                         Files.deleteIfExists(zip);
