@@ -92,7 +92,6 @@
                 <parameter><name>attach</name><type>boolean</type><required>false</required><editable>true</editable><description>Attach the file to the project, classifier api-inventory, type txt</description></parameter>
                 <parameter><name>skip</name><type>boolean</type><required>false</required><editable>true</editable><description>Write nothing</description></parameter>
                 <parameter><name>bom</name><type>java.lang.String</type><required>true</required><editable>true</editable><description>The BOM whose managed modules are the published jars, as groupId:artifactId</description></parameter>
-                <parameter><name>unreadPlugins</name><type>java.lang.String</type><required>false</required><editable>true</editable><description>The published plugins, as groupId:artifactId separated by commas, whose descriptor is generated at their own build, after the build root: named in the log and left out. Any other published plugin without a descriptor in its sources stops the goal.</description></parameter>
             </parameters>
             <configuration>
                 <project implementation="org.apache.maven.project.MavenProject" default-value="${project}"/>
@@ -101,7 +100,6 @@
                 <attach implementation="boolean" default-value="true">${vidocq.api-inventory.attach}</attach>
                 <skip implementation="boolean" default-value="false">${vidocq.api-inventory.skip}</skip>
                 <bom implementation="java.lang.String" default-value="io.vidocq.runtime:vidocq-runtime-bom"/>
-                <unreadPlugins implementation="java.lang.String" default-value=""/>
             </configuration>
             <requirements>
                 <requirement>

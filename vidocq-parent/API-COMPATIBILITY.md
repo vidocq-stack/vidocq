@@ -21,7 +21,8 @@ plugin as a dependency. No third-party dependency: the plugin stays plain JDK co
 | `attach` (`vidocq.api-inventory.attach`) | `true` | Attach the file to the project |
 | `skip` (`vidocq.api-inventory.skip`) | `false` | Write nothing |
 | `bom` | `io.vidocq.runtime:vidocq-runtime-bom` | The BOM whose managed modules are the published jars |
-| `unreadPlugins` | empty | The published plugins whose descriptor is generated at their own build, left out with a warning |
+
+Every published plugin has its descriptor written by hand, in its sources: one without stops the goal.
 
 ## The inventory in pull requests
 

@@ -62,13 +62,12 @@ The inventory, as above, with these precisions (Vidocq/vidocq#288, step 1):
   - the `META-INF/vidocq/config-user-keys.properties` of each module `vidocq-runtime-bom` manages, in a resource
     directory without a target path (13 modules today);
   - the `META-INF/maven/plugin.xml` of each module of packaging `maven-plugin` that is deployed (`maven.deploy.skip` is
-    not `true`). Four plugins have it written by hand: `vidocq-runtime-maven-plugin`, `vidocq-build-info-maven-plugin`,
-    `vauban-maven-plugin`, `mansart-data-maven-plugin`. Five more are published with a descriptor that
-    `maven-plugin-plugin` generates at their own build, after the root: `cassini-maven-plugin`,
+    not `true`). The nine published plugins have it written by hand, as `maven-plugin-plugin` would generate it only
+    at their own build, after the root: `vidocq-runtime-maven-plugin`, `vidocq-build-info-maven-plugin`,
+    `vauban-maven-plugin`, `mansart-data-maven-plugin`, and since the first baseline `cassini-maven-plugin`,
     `champollion-codegen-maven-plugin`, `champollion-protobuf-maven-plugin`, `chappe-static-index-maven-plugin`,
-    `ibarra-maven-plugin`. The root names them in `unreadPlugins`: the goal logs a warning for each and leaves them
-    out. A published plugin in neither case stops the goal. Whether they get a hand-written descriptor (and a
-    `PluginDescriptor*Test`), or the inventory reads them another way, is open.
+    `ibarra-maven-plugin`, whose `PluginDescriptorTest` compares the descriptor with the mojo annotations, fact by
+    fact, through `PluginDescriptors` of `vidocq-archrules`. A published plugin without one stops the goal.
 - **Where the file lands.** `target/api-inventory.txt` of the build root, next to the aggregate SBOM, attached to
   `io.vidocq:vidocq-build`, classifier `api-inventory`, type `txt`: the `release` profile of the root runs the goal at
   `package`, after `makeAggregateBom`, so that `maven-gpg-plugin` signs it and `central-publishing-maven-plugin`

@@ -105,24 +105,9 @@ class ApiInventoryMojoTest {
                 () -> mojo(root).run(List.of(root, bom, plugin)));
 
         assertTrue(failure.getMessage().contains("io.vidocq:generated-maven-plugin"), failure.getMessage());
+        assertTrue(failure.getMessage().contains("write its descriptor by hand and check it with PluginDescriptors"
+                + " of vidocq-archrules"), failure.getMessage());
         assertTrue(RecordingInventoryTool.calls.isEmpty());
-    }
-
-    @Test
-    void aPublishedPluginNamedAsUnreadIsLeftOutAndTheOthersAreRead() throws Exception {
-        MavenProject root = project("io.vidocq", "vidocq-build", "pom");
-        MavenProject bom = project("io.vidocq.runtime", "vidocq-runtime-bom", "pom");
-        MavenProject generated = project("io.vidocq", "generated-maven-plugin", "maven-plugin");
-        resources(generated, "META-INF/other.txt");
-        MavenProject written = project("io.vidocq", "written-maven-plugin", "maven-plugin");
-        Path writtenResources = resources(written, DESCRIPTOR);
-        ApiInventoryMojo mojo = mojo(root);
-        mojo.unreadPlugins = " io.vidocq:generated-maven-plugin , io.vidocq:gone-maven-plugin";
-
-        mojo.run(List.of(root, bom, generated, written));
-
-        assertEquals(List.of(List.of("--output", mojo.outputFile.getPath(),
-                "--plugin", writtenResources.resolve(DESCRIPTOR).toString())), RecordingInventoryTool.recorded());
     }
 
     @Test
@@ -176,7 +161,6 @@ class ApiInventoryMojoTest {
         mojo.outputFile = dir.resolve("target/api-inventory.txt").toFile();
         mojo.attach = true;
         mojo.bom = "io.vidocq.runtime:vidocq-runtime-bom";
-        mojo.unreadPlugins = "";
         mojo.projectHelper = new RecordingHelper(attached);
         return mojo;
     }

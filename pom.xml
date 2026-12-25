@@ -150,18 +150,6 @@
                     <groupId>io.vidocq</groupId>
                     <artifactId>vidocq-build-info-maven-plugin</artifactId>
                     <version>${project.version}</version>
-                    <configuration>
-                        <!-- Published plugins whose descriptor maven-plugin-plugin generates at their own build, after
-                             this POM: not in the inventory until their descriptor is written by hand, as for the four
-                             others (Vidocq/vidocq#288). A published plugin that is in neither case stops the goal. -->
-                        <unreadPlugins>
-                            io.vidocq.cassini:cassini-maven-plugin,
-                            io.vidocq.champollion:champollion-codegen-maven-plugin,
-                            io.vidocq.champollion:champollion-protobuf-maven-plugin,
-                            io.vidocq.chappe:chappe-static-index-maven-plugin,
-                            io.vidocq.ibarra:ibarra-maven-plugin
-                        </unreadPlugins>
-                    </configuration>
                     <dependencies>
                         <dependency>
                             <groupId>io.vidocq.runtime</groupId>
