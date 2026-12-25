@@ -22,6 +22,7 @@ package io.vidocq.kerckhoffs.api;
 import java.security.Principal;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 /**
@@ -44,10 +45,15 @@ import java.util.function.Supplier;
 public final class CallerContext {
 
     /** The overlay bound on the current thread; {@code null} when none is bound. */
-    private static final ThreadLocal<Optional<Principal>> OVERLAY = new ThreadLocal<>();
+    private static final ThreadLocal<Binding> OVERLAY = new ThreadLocal<>();
 
     /** Where the request-derived caller comes from; empty until the web layer registers it. */
-    private static volatile Supplier<Optional<Principal>> fallback = Optional::empty;
+    private static final AtomicReference<Supplier<Optional<Principal>>> FALLBACK =
+            new AtomicReference<>(Optional::empty);
+
+    /** A bound caller; the overlay holds one per thread, {@code null} meaning no overlay. */
+    private record Binding(Optional<Principal> caller) {
+    }
 
     private CallerContext() {
     }
@@ -58,8 +64,8 @@ public final class CallerContext {
      * being served on the web path — else empty.
      */
     public static Optional<Principal> currentCaller() {
-        Optional<Principal> overlay = OVERLAY.get();
-        return overlay != null ? overlay : fallback.get();
+        Binding binding = OVERLAY.get();
+        return binding != null ? binding.caller() : FALLBACK.get().get();
     }
 
     /**
@@ -78,7 +84,7 @@ public final class CallerContext {
      * @param source the request-derived caller of the current thread
      */
     public static void fallback(Supplier<Optional<Principal>> source) {
-        fallback = Objects.requireNonNull(source, "source");
+        FALLBACK.set(Objects.requireNonNull(source, "source"));
     }
 
     /**
@@ -91,8 +97,8 @@ public final class CallerContext {
      */
     public static Restorer bind(Optional<Principal> caller) {
         Objects.requireNonNull(caller, "caller");
-        Optional<Principal> previous = OVERLAY.get();
-        OVERLAY.set(caller);
+        Binding previous = OVERLAY.get();
+        OVERLAY.set(new Binding(caller));
         return () -> {
             if (previous == null) {
                 OVERLAY.remove();

@@ -25,7 +25,6 @@ import jakarta.enterprise.concurrent.spi.ThreadContextSnapshot;
 import jakarta.enterprise.inject.UnsatisfiedResolutionException;
 import jakarta.enterprise.inject.spi.CDI;
 import jakarta.transaction.SystemException;
-import jakarta.transaction.Transaction;
 import jakarta.transaction.TransactionManager;
 import java.util.Map;
 
@@ -92,7 +91,7 @@ public final class TransactionThreadContextProvider implements ThreadContextProv
     private static TransactionManager transactionManager() {
         try {
             return CDI.current().select(TransactionManager.class).get();
-        } catch (IllegalStateException | UnsatisfiedResolutionException e) {
+        } catch (IllegalStateException | UnsatisfiedResolutionException _) {
             return null;
         }
     }

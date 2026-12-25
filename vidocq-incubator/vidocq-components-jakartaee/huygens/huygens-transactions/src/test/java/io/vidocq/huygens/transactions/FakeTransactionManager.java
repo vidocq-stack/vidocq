@@ -44,6 +44,7 @@ public final class FakeTransactionManager implements TransactionManager {
     private final ThreadLocal<FakeTransaction> active = new ThreadLocal<>();
 
     public FakeTransactionManager() {
+        // No state to initialize: the association thread-local starts empty.
     }
 
     @Override
@@ -93,6 +94,7 @@ public final class FakeTransactionManager implements TransactionManager {
 
     @Override
     public void setRollbackOnly() throws IllegalStateException, SystemException {
+        // No-op: the fake never rolls back, the provider tests never read the mark.
     }
 
     @Override
@@ -104,6 +106,7 @@ public final class FakeTransactionManager implements TransactionManager {
 
     @Override
     public void setTransactionTimeout(int seconds) throws SystemException {
+        // No-op: the fake has no timeout to configure.
     }
 
     /** A named fake transaction. */
@@ -117,16 +120,19 @@ public final class FakeTransactionManager implements TransactionManager {
         @Override
         public void commit() throws RollbackException, HeuristicMixedException,
                 HeuristicRollbackException, SecurityException, IllegalStateException, SystemException {
+            // No-op: the fake transaction has no resource to commit.
         }
 
         @Override
         public boolean delistResource(XAResource resource, int flag) throws IllegalStateException, SystemException {
+            // No resource is ever enlisted, so there is nothing to delist.
             return false;
         }
 
         @Override
         public boolean enlistResource(XAResource resource) throws RollbackException, IllegalStateException,
                 SystemException {
+            // No-op: the provider tests never enlist a resource.
             return false;
         }
 
@@ -138,14 +144,17 @@ public final class FakeTransactionManager implements TransactionManager {
         @Override
         public void registerSynchronization(jakarta.transaction.Synchronization synchronization)
                 throws RollbackException, IllegalStateException, SystemException {
+            // No-op: the provider tests register no synchronization.
         }
 
         @Override
         public void rollback() throws IllegalStateException, SystemException {
+            // No-op: the fake transaction has no resource to roll back.
         }
 
         @Override
         public void setRollbackOnly() throws IllegalStateException, SystemException {
+            // No-op: the fake never rolls back, the provider tests never read the mark.
         }
 
         @Override
