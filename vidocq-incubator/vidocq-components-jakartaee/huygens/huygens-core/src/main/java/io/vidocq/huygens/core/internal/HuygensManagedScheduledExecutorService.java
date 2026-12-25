@@ -1,0 +1,329 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.huygens.core.internal;
+
+import jakarta.enterprise.concurrent.ContextService;
+import jakarta.enterprise.concurrent.ManagedExecutorService;
+import jakarta.enterprise.concurrent.ManagedScheduledExecutorService;
+import jakarta.enterprise.concurrent.ManagedTask;
+import jakarta.enterprise.concurrent.ManagedTaskListener;
+import jakarta.enterprise.concurrent.Trigger;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.DelayQueue;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
+
+/**
+ * H3 (PLAN.md): the {@link ManagedScheduledExecutorService}. The whole
+ * {@link ExecutorService} and {@link ManagedExecutorService} contract delegates to an
+ * internal {@link HuygensManagedExecutorService} (virtual threads, context capture);
+ * the scheduling itself runs on a single daemon virtual thread pulling a
+ * {@link DelayQueue} and submitting due tasks to that executor. Each task captures the
+ * thread context once, at {@code schedule()} time, and carries it to every run.
+ *
+ * <p>Shutdown follows the JDK default policy: {@link #shutdown()} stops new schedules
+ * and cancels periodic tasks, and already-scheduled one-shot tasks still run before the
+ * scheduler thread exits; {@link #shutdownNow()} cancels everything and interrupts.
+ * Sub-millisecond periods are rounded to milliseconds (wall-clock scheduling, since
+ * {@link Trigger} works with {@link Date}).
+ */
+public final class HuygensManagedScheduledExecutorService implements ManagedScheduledExecutorService {
+
+    private final HuygensManagedExecutorService core;
+    private final ContextCapture contextCapture;
+    private final DelayQueue<HuygensScheduledFuture<?>> queue = new DelayQueue<>();
+    private final Thread scheduler;
+    private volatile boolean accepting = true;
+
+    public HuygensManagedScheduledExecutorService() {
+        this(ContextCapture.discover());
+    }
+
+    public HuygensManagedScheduledExecutorService(ContextCapture contextCapture) {
+        this.contextCapture = contextCapture;
+        this.core = new HuygensManagedExecutorService(contextCapture);
+        this.scheduler = Thread.ofVirtual().name("huygens-scheduler").unstarted(this::schedulerLoop);
+        this.scheduler.start();
+    }
+
+    boolean isAccepting() {
+        return accepting;
+    }
+
+    void enqueue(HuygensScheduledFuture<?> task) {
+        queue.offer(task);
+    }
+
+    void remove(HuygensScheduledFuture<?> task) {
+        queue.remove(task);
+    }
+
+    private void schedulerLoop() {
+        try {
+            while (true) {
+                HuygensScheduledFuture<?> task = queue.poll(50, TimeUnit.MILLISECONDS);
+                if (task == null) {
+                    if (!accepting && queue.isEmpty()) {
+                        core.shutdown();
+                        return;
+                    }
+                    continue;
+                }
+                if (task.isCancelled() || task.isDone()) {
+                    continue;
+                }
+                try {
+                    core.execute(task);
+                } catch (RejectedExecutionException e) {
+                    task.cancel(false);
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            core.shutdownNow();
+        }
+    }
+
+    // --- scheduling ------------------------------------------------------------------
+
+    @Override
+    public ScheduledFuture<?> schedule(Runnable command, long delay, TimeUnit unit) {
+        return scheduleInternal(command, null, null, unit.toMillis(delay), 0, false);
+    }
+
+    @Override
+    public <V> ScheduledFuture<V> schedule(Callable<V> callable, long delay, TimeUnit unit) {
+        return scheduleInternal(null, callable, null, unit.toMillis(delay), 0, false);
+    }
+
+    @Override
+    public ScheduledFuture<?> scheduleAtFixedRate(Runnable command, long initialDelay, long period,
+            TimeUnit unit) {
+        return scheduleInternal(command, null, null, unit.toMillis(initialDelay), unit.toMillis(period), true);
+    }
+
+    @Override
+    public ScheduledFuture<?> scheduleWithFixedDelay(Runnable command, long initialDelay, long delay,
+            TimeUnit unit) {
+        return scheduleInternal(command, null, null, unit.toMillis(initialDelay), unit.toMillis(delay), false);
+    }
+
+    @Override
+    public ScheduledFuture<?> schedule(Runnable command, Trigger trigger) {
+        return scheduleInternal(command, null, Objects.requireNonNull(trigger, "trigger"), 0, 0, false);
+    }
+
+    @Override
+    public <V> ScheduledFuture<V> schedule(Callable<V> callable, Trigger trigger) {
+        return scheduleInternal(null, callable, Objects.requireNonNull(trigger, "trigger"), 0, 0, false);
+    }
+
+    private <V> HuygensScheduledFuture<V> scheduleInternal(Runnable runnable, Callable<V> callable,
+            Trigger trigger, long initialDelayMillis, long periodMillis, boolean fixedRate) {
+        if (!accepting) {
+            throw new RejectedExecutionException("scheduler is shut down");
+        }
+        Object task = callable != null ? callable : runnable;
+        Objects.requireNonNull(task, "task");
+        if (trigger == null && periodMillis < 0) {
+            throw new IllegalArgumentException("period must not be negative");
+        }
+        ManagedTaskListener listener = null;
+        String identityName = null;
+        Map<String, String> props = Map.of();
+        if (task instanceof ManagedTask managedTask) {
+            listener = managedTask.getManagedTaskListener();
+            var executionProperties = managedTask.getExecutionProperties();
+            if (executionProperties != null) {
+                props = executionProperties;
+                identityName = props.get(ManagedTask.IDENTITY_NAME);
+            }
+        }
+        var captured = contextCapture.capture(props);
+        var repeating = trigger != null || periodMillis > 0;
+        if (repeating && trigger == null && periodMillis <= 0) {
+            throw new IllegalArgumentException("period must be greater than zero");
+        }
+        var future = new HuygensScheduledFuture<V>(this, runnable, callable, captured, listener, identityName,
+                trigger, periodMillis, fixedRate, new Date());
+        future.scheduleFirst(initialDelayMillis);
+        if (listener != null) {
+            listener.taskSubmitted(future, this, task);
+        }
+        return future;
+    }
+
+    // --- ExecutorService, delegated to the core -------------------------------------------------
+
+    @Override
+    public void execute(Runnable command) {
+        core.execute(command);
+    }
+
+    @Override
+    public void shutdown() {
+        accepting = false;
+        for (HuygensScheduledFuture<?> task : queue) {
+            if (task.isRepeating()) {
+                task.cancel(false);
+            }
+        }
+    }
+
+    @Override
+    public List<Runnable> shutdownNow() {
+        accepting = false;
+        List<Runnable> drained = new ArrayList<>();
+        HuygensScheduledFuture<?> task;
+        while ((task = queue.poll()) != null) {
+            task.cancel(false);
+            drained.add(task);
+        }
+        scheduler.interrupt();
+        var running = core.shutdownNow();
+        drained.addAll(running);
+        return drained;
+    }
+
+    @Override
+    public boolean isShutdown() {
+        return !accepting;
+    }
+
+    @Override
+    public boolean isTerminated() {
+        return !accepting && queue.isEmpty() && !scheduler.isAlive() && core.isTerminated();
+    }
+
+    @Override
+    public boolean awaitTermination(long timeout, TimeUnit unit) throws InterruptedException {
+        long nanos = unit.toNanos(timeout);
+        long deadline = System.nanoTime() + nanos;
+        scheduler.join(Math.max(1, nanos / 1_000_000));
+        long remaining = deadline - System.nanoTime();
+        if (remaining <= 0) {
+            return isTerminated();
+        }
+        return core.awaitTermination(remaining, TimeUnit.NANOSECONDS) && !scheduler.isAlive();
+    }
+
+    @Override
+    public <T> Future<T> submit(Callable<T> task) {
+        return core.submit(task);
+    }
+
+    @Override
+    public <T> Future<T> submit(Runnable task, T result) {
+        return core.submit(task, result);
+    }
+
+    @Override
+    public Future<?> submit(Runnable task) {
+        return core.submit(task);
+    }
+
+    @Override
+    public <T> List<Future<T>> invokeAll(Collection<? extends Callable<T>> tasks) throws InterruptedException {
+        return core.invokeAll(tasks);
+    }
+
+    @Override
+    public <T> List<Future<T>> invokeAll(Collection<? extends Callable<T>> tasks, long timeout, TimeUnit unit)
+            throws InterruptedException {
+        return core.invokeAll(tasks, timeout, unit);
+    }
+
+    @Override
+    public <T> T invokeAny(Collection<? extends Callable<T>> tasks) throws InterruptedException, ExecutionException {
+        return core.invokeAny(tasks);
+    }
+
+    @Override
+    public <T> T invokeAny(Collection<? extends Callable<T>> tasks, long timeout, TimeUnit unit)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        return core.invokeAny(tasks, timeout, unit);
+    }
+
+    // --- ManagedExecutorService, delegated to the core ------------------------------------------------
+
+    @Override
+    public <U> CompletableFuture<U> completedFuture(U value) {
+        return core.completedFuture(value);
+    }
+
+    @Override
+    public <U> CompletionStage<U> completedStage(U value) {
+        return core.completedStage(value);
+    }
+
+    @Override
+    public <U> CompletableFuture<U> failedFuture(Throwable ex) {
+        return core.failedFuture(ex);
+    }
+
+    @Override
+    public <U> CompletionStage<U> failedStage(Throwable ex) {
+        return core.failedStage(ex);
+    }
+
+    @Override
+    public <T> CompletableFuture<T> copy(CompletableFuture<T> stage) {
+        return core.copy(stage);
+    }
+
+    @Override
+    public <T> CompletionStage<T> copy(CompletionStage<T> stage) {
+        return core.copy(stage);
+    }
+
+    @Override
+    public <U> CompletableFuture<U> newIncompleteFuture() {
+        return core.newIncompleteFuture();
+    }
+
+    @Override
+    public CompletableFuture<Void> runAsync(Runnable runnable) {
+        return core.runAsync(runnable);
+    }
+
+    @Override
+    public <U> CompletableFuture<U> supplyAsync(Supplier<U> supplier) {
+        return core.supplyAsync(supplier);
+    }
+
+    @Override
+    public ContextService getContextService() {
+        return core.getContextService();
+    }
+}

@@ -1,0 +1,248 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.huygens.core.internal;
+
+import jakarta.enterprise.concurrent.ManagedTaskListener;
+import jakarta.enterprise.concurrent.Trigger;
+import java.util.Date;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Delayed;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
+/**
+ * H3 (PLAN.md): a scheduled task — both the {@link ScheduledFuture} the caller holds and
+ * the {@link Runnable} the scheduler submits to the managed executor. The thread context
+ * is captured once, at {@code schedule()} time, and applied around every run; the
+ * {@link ContextualTask} marker keeps the executor from capturing again. Repeating tasks
+ * re-enqueue themselves after each run (fixed rate, fixed delay, or {@link Trigger}).
+ */
+final class HuygensScheduledFuture<V> implements ScheduledFuture<V>, Runnable, ContextualTask, Delayed {
+
+    private final HuygensManagedScheduledExecutorService owner;
+    private final Object task;
+    private final Runnable runnable;
+    private final Callable<V> callable;
+    private final ContextCapture.CapturedContext captured;
+    private final ManagedTaskListener listener;
+    private final String identityName;
+    private final Trigger trigger;
+    private final long periodMillis;
+    private final boolean fixedRate;
+    private final boolean repeating;
+    private final Date taskScheduledTime;
+
+    private volatile long nextRunMillis;
+    private volatile long scheduledStartMillis;
+    private volatile boolean cancelled;
+    private volatile boolean done;
+    private V result;
+    private Throwable failure;
+    private final CountDownLatch completion = new CountDownLatch(1);
+    private HuygensLastExecution lastExecution;
+
+    HuygensScheduledFuture(HuygensManagedScheduledExecutorService owner, Runnable runnable, Callable<V> callable,
+            ContextCapture.CapturedContext captured, ManagedTaskListener listener, String identityName,
+            Trigger trigger, long periodMillis, boolean fixedRate, Date taskScheduledTime) {
+        this.owner = owner;
+        this.task = callable != null ? callable : runnable;
+        this.runnable = runnable;
+        this.callable = callable;
+        this.captured = captured;
+        this.listener = listener;
+        this.identityName = identityName;
+        this.trigger = trigger;
+        this.periodMillis = periodMillis;
+        this.fixedRate = fixedRate;
+        this.repeating = trigger != null || periodMillis > 0;
+        this.taskScheduledTime = taskScheduledTime;
+    }
+
+    boolean isRepeating() {
+        return repeating;
+    }
+
+    /** Computes the first run time and enqueues the task. */
+    void scheduleFirst(long initialDelayMillis) {
+        if (trigger != null) {
+            Date first = trigger.getNextRunTime(null, taskScheduledTime);
+            if (first == null) {
+                done = true;
+                completion.countDown();
+                return;
+            }
+            scheduledStartMillis = first.getTime();
+        } else {
+            scheduledStartMillis = System.currentTimeMillis() + initialDelayMillis;
+        }
+        nextRunMillis = scheduledStartMillis;
+        owner.enqueue(this);
+    }
+
+    @Override
+    public void run() {
+        if (cancelled || done) {
+            return;
+        }
+        if (trigger != null && lastExecution != null
+                && trigger.skipRun(lastExecution, new Date(nextRunMillis))) {
+            scheduleNextTriggerRun();
+            return;
+        }
+        long runStartMillis = System.currentTimeMillis();
+        if (listener != null) {
+            listener.taskStarting(this, owner, task);
+        }
+        var restorer = captured.begin();
+        try {
+            if (callable != null) {
+                result = callable.call();
+            } else {
+                runnable.run();
+            }
+        } catch (Throwable t) {
+            failure = t;
+        } finally {
+            restorer.endContext();
+        }
+        long runEndMillis = System.currentTimeMillis();
+        if (failure != null) {
+            // One-shot: completes exceptionally. Repeating: subsequent runs are suppressed.
+            if (listener != null) {
+                listener.taskAborted(this, owner, task, failure);
+            }
+            done = true;
+            completion.countDown();
+            return;
+        }
+        if (listener != null) {
+            listener.taskDone(this, owner, task, null);
+        }
+        if (!repeating) {
+            done = true;
+            completion.countDown();
+            return;
+        }
+        lastExecution = new HuygensLastExecution(identityName, result, scheduledStartMillis,
+                runStartMillis, runEndMillis);
+        scheduleNext();
+    }
+
+    private void scheduleNext() {
+        if (cancelled || done || !owner.isAccepting()) {
+            done = true;
+            completion.countDown();
+            return;
+        }
+        if (trigger != null) {
+            scheduleNextTriggerRun();
+            return;
+        }
+        scheduledStartMillis = fixedRate
+                ? scheduledStartMillis + periodMillis
+                : System.currentTimeMillis() + periodMillis;
+        nextRunMillis = scheduledStartMillis;
+        owner.enqueue(this);
+    }
+
+    private void scheduleNextTriggerRun() {
+        if (cancelled || done || !owner.isAccepting()) {
+            done = true;
+            completion.countDown();
+            return;
+        }
+        Date next = trigger.getNextRunTime(lastExecution, taskScheduledTime);
+        if (next == null) {
+            done = true;
+            completion.countDown();
+            return;
+        }
+        scheduledStartMillis = next.getTime();
+        nextRunMillis = scheduledStartMillis;
+        owner.enqueue(this);
+    }
+
+    // --- Delayed --------------------------------------------------------------------
+
+    @Override
+    public long getDelay(TimeUnit unit) {
+        return unit.convert(nextRunMillis - System.currentTimeMillis(), TimeUnit.MILLISECONDS);
+    }
+
+    @Override
+    public int compareTo(Delayed other) {
+        return Long.compare(getDelay(TimeUnit.NANOSECONDS), other.getDelay(TimeUnit.NANOSECONDS));
+    }
+
+    // --- Future ---------------------------------------------------------------------
+
+    @Override
+    public boolean cancel(boolean mayInterruptIfRunning) {
+        if (done || cancelled) {
+            return false;
+        }
+        cancelled = true;
+        owner.remove(this);
+        if (listener != null) {
+            listener.taskAborted(this, owner, task, new CancellationException("cancelled"));
+        }
+        completion.countDown();
+        return true;
+    }
+
+    @Override
+    public boolean isCancelled() {
+        return cancelled;
+    }
+
+    @Override
+    public boolean isDone() {
+        return done || cancelled;
+    }
+
+    @Override
+    public V get() throws InterruptedException, ExecutionException {
+        completion.await();
+        return outcome();
+    }
+
+    @Override
+    public V get(long timeout, TimeUnit unit)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        if (!completion.await(timeout, unit)) {
+            throw new TimeoutException();
+        }
+        return outcome();
+    }
+
+    private V outcome() throws ExecutionException {
+        if (cancelled) {
+            throw new CancellationException();
+        }
+        if (failure != null) {
+            throw new ExecutionException(failure);
+        }
+        return result;
+    }
+}
