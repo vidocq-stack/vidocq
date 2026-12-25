@@ -49,11 +49,21 @@ public final class HuygensManagedThreadFactory implements ManagedThreadFactory {
     private volatile boolean shutdown;
 
     public HuygensManagedThreadFactory(ContextCapture capture, boolean virtual, int priority) {
+        this(capture, Map.of(), virtual, priority);
+    }
+
+    /**
+     * A factory whose single capture honors per-type treatments (PLAN.md point 2): the
+     * {@code context} attribute of a {@code @ManagedThreadFactoryDefinition} names the
+     * {@code ContextService} whose propagated/cleared/unchanged lists apply.
+     */
+    public HuygensManagedThreadFactory(ContextCapture capture, Map<String, ContextTreatment> treatments,
+            boolean virtual, int priority) {
         if (priority < Thread.MIN_PRIORITY || priority > Thread.MAX_PRIORITY) {
             throw new IllegalArgumentException("priority " + priority + " outside ["
                     + Thread.MIN_PRIORITY + ", " + Thread.MAX_PRIORITY + "]");
         }
-        this.captured = capture.capture(Map.of());
+        this.captured = capture.capture(Map.of(), treatments);
         this.virtual = virtual;
         this.priority = priority;
     }

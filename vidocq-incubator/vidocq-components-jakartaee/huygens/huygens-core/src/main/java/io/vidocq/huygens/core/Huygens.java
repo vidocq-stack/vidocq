@@ -159,4 +159,87 @@ public final class Huygens {
         ContextCapture capture = ContextCapture.of(providers);
         return new HuygensContextService(new HuygensManagedExecutorService(capture), capture, treatments);
     }
+
+    // --- resources of a definition whose context attribute names a ContextService ---
+
+    /**
+     * A {@link ManagedExecutorService} whose tasks capture with the per-type treatments
+     * of a {@code @ContextServiceDefinition} (PLAN.md point 2): the {@code context}
+     * attribute of a {@code @ManagedExecutorDefinition} names the context service whose
+     * {@code propagated}/{@code cleared}/{@code unchanged} lists apply. The providers
+     * are discovered through {@link ServiceLoader}.
+     *
+     * @throws IllegalArgumentException when a context type appears in several lists
+     */
+    public static ManagedExecutorService managedExecutorService(Set<String> propagated, Set<String> cleared,
+            Set<String> unchanged) {
+        List<ThreadContextProvider> providers = new ArrayList<>();
+        ServiceLoader.load(ThreadContextProvider.class).forEach(providers::add);
+        return managedExecutorService(providers, propagated, cleared, unchanged);
+    }
+
+    /**
+     * A {@link ManagedExecutorService} with the given treatments over an explicit
+     * provider list — for a container that assembles its own providers.
+     *
+     * @throws IllegalArgumentException when a context type appears in several lists
+     */
+    public static ManagedExecutorService managedExecutorService(List<ThreadContextProvider> providers,
+            Set<String> propagated, Set<String> cleared, Set<String> unchanged) {
+        return new HuygensManagedExecutorService(ContextCapture.of(providers),
+                ContextTreatments.resolve(providers, propagated, cleared, unchanged));
+    }
+
+    /**
+     * A {@link ManagedScheduledExecutorService} whose tasks capture with the per-type
+     * treatments of a {@code @ContextServiceDefinition} (PLAN.md point 2), over the
+     * providers discovered through {@link ServiceLoader}.
+     *
+     * @throws IllegalArgumentException when a context type appears in several lists
+     */
+    public static ManagedScheduledExecutorService managedScheduledExecutorService(Set<String> propagated,
+            Set<String> cleared, Set<String> unchanged) {
+        List<ThreadContextProvider> providers = new ArrayList<>();
+        ServiceLoader.load(ThreadContextProvider.class).forEach(providers::add);
+        return managedScheduledExecutorService(providers, propagated, cleared, unchanged);
+    }
+
+    /**
+     * A {@link ManagedScheduledExecutorService} with the given treatments over an
+     * explicit provider list.
+     *
+     * @throws IllegalArgumentException when a context type appears in several lists
+     */
+    public static ManagedScheduledExecutorService managedScheduledExecutorService(
+            List<ThreadContextProvider> providers, Set<String> propagated, Set<String> cleared,
+            Set<String> unchanged) {
+        return new HuygensManagedScheduledExecutorService(ContextCapture.of(providers),
+                ContextTreatments.resolve(providers, propagated, cleared, unchanged));
+    }
+
+    /**
+     * A {@link ManagedThreadFactory} whose single capture honors the per-type treatments
+     * of a {@code @ContextServiceDefinition} (PLAN.md point 2), over the providers
+     * discovered through {@link ServiceLoader}.
+     *
+     * @throws IllegalArgumentException when a context type appears in several lists
+     */
+    public static ManagedThreadFactory managedThreadFactory(Set<String> propagated, Set<String> cleared,
+            Set<String> unchanged, boolean virtual, int priority) {
+        List<ThreadContextProvider> providers = new ArrayList<>();
+        ServiceLoader.load(ThreadContextProvider.class).forEach(providers::add);
+        return managedThreadFactory(providers, propagated, cleared, unchanged, virtual, priority);
+    }
+
+    /**
+     * A {@link ManagedThreadFactory} with the given treatments over an explicit provider
+     * list.
+     *
+     * @throws IllegalArgumentException when a context type appears in several lists
+     */
+    public static ManagedThreadFactory managedThreadFactory(List<ThreadContextProvider> providers,
+            Set<String> propagated, Set<String> cleared, Set<String> unchanged, boolean virtual, int priority) {
+        return new HuygensManagedThreadFactory(ContextCapture.of(providers),
+                ContextTreatments.resolve(providers, propagated, cleared, unchanged), virtual, priority);
+    }
 }

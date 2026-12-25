@@ -24,6 +24,7 @@ import jakarta.enterprise.concurrent.ManagedExecutorService;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -58,6 +59,7 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
 
     private final ExecutorService delegate;
     private final ContextCapture contextCapture;
+    private final Map<String, ContextTreatment> treatments;
 
     public HuygensManagedExecutorService() {
         this(Executors.newVirtualThreadPerTaskExecutor(), ContextCapture.discover());
@@ -68,18 +70,33 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
      * providers instead of relying on {@link java.util.ServiceLoader} discovery.
      */
     public HuygensManagedExecutorService(ContextCapture contextCapture) {
-        this(Executors.newVirtualThreadPerTaskExecutor(), contextCapture);
+        this(contextCapture, Map.of());
+    }
+
+    /**
+     * An executor whose captures honor per-type treatments (PLAN.md point 2): the
+     * {@code context} attribute of a definition names the {@code ContextService} whose
+     * propagated/cleared/unchanged lists apply to the tasks of this executor.
+     */
+    public HuygensManagedExecutorService(ContextCapture contextCapture, Map<String, ContextTreatment> treatments) {
+        this(Executors.newVirtualThreadPerTaskExecutor(), contextCapture, treatments);
     }
 
     private HuygensManagedExecutorService(ExecutorService delegate, ContextCapture contextCapture) {
+        this(delegate, contextCapture, Map.of());
+    }
+
+    private HuygensManagedExecutorService(ExecutorService delegate, ContextCapture contextCapture,
+            Map<String, ContextTreatment> treatments) {
         this.delegate = delegate;
         this.contextCapture = contextCapture;
+        this.treatments = Map.copyOf(treatments);
     }
 
     // --- context capture -----------------------------------------------------------
 
     ContextCapture.CapturedContext captureContext() {
-        return contextCapture.capture();
+        return contextCapture.capture(Map.of(), treatments);
     }
 
     /**
@@ -290,7 +307,7 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
 
     @Override
     public ContextService getContextService() {
-        return new HuygensContextService(this, contextCapture);
+        return new HuygensContextService(this, contextCapture, treatments);
     }
 
     /**

@@ -62,6 +62,7 @@ public final class HuygensManagedScheduledExecutorService implements ManagedSche
 
     private final HuygensManagedExecutorService core;
     private final ContextCapture contextCapture;
+    private final Map<String, ContextTreatment> treatments;
     private final DelayQueue<HuygensScheduledFuture<?>> queue = new DelayQueue<>();
     private final Thread scheduler;
     private volatile boolean accepting = true;
@@ -71,8 +72,19 @@ public final class HuygensManagedScheduledExecutorService implements ManagedSche
     }
 
     public HuygensManagedScheduledExecutorService(ContextCapture contextCapture) {
+        this(contextCapture, Map.of());
+    }
+
+    /**
+     * A scheduled executor whose captures honor per-type treatments (PLAN.md point 2):
+     * the {@code context} attribute of a definition names the {@code ContextService}
+     * whose propagated/cleared/unchanged lists apply to its tasks.
+     */
+    public HuygensManagedScheduledExecutorService(ContextCapture contextCapture,
+            Map<String, ContextTreatment> treatments) {
         this.contextCapture = contextCapture;
-        this.core = new HuygensManagedExecutorService(contextCapture);
+        this.treatments = Map.copyOf(treatments);
+        this.core = new HuygensManagedExecutorService(contextCapture, treatments);
         this.scheduler = Thread.ofVirtual().name("huygens-scheduler").unstarted(this::schedulerLoop);
         this.scheduler.start();
     }
@@ -174,7 +186,7 @@ public final class HuygensManagedScheduledExecutorService implements ManagedSche
                 identityName = props.get(ManagedTask.IDENTITY_NAME);
             }
         }
-        var captured = contextCapture.capture(props);
+        var captured = contextCapture.capture(props, treatments);
         var repeating = trigger != null || periodMillis > 0;
         if (repeating && trigger == null && periodMillis <= 0) {
             throw new IllegalArgumentException("period must be greater than zero");
