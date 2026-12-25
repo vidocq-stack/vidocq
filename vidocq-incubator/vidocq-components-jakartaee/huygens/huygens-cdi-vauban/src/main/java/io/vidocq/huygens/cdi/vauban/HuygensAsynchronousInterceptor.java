@@ -22,13 +22,20 @@ package io.vidocq.huygens.cdi.vauban;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.concurrent.Asynchronous;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
+import jakarta.enterprise.concurrent.ManagedScheduledExecutorService;
+import jakarta.enterprise.concurrent.Schedule;
+import jakarta.enterprise.concurrent.Trigger;
 import jakarta.inject.Inject;
 import jakarta.interceptor.AroundInvoke;
 import jakarta.interceptor.Interceptor;
 import jakarta.interceptor.InvocationContext;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * H4 (PLAN.md): the {@link Asynchronous} interceptor. The method call is submitted to
@@ -38,7 +45,10 @@ import java.util.concurrent.Future;
  *
  * <p>The {@code executor} attribute of {@code @Asynchronous} (a JNDI name) is not
  * resolved yet: the default executor is injected; named executors arrive with the
- * definition annotations and JNDI binding (PLAN.md H4/H5).
+ * JNDI binding (PLAN.md H5). The {@code runAt} schedules are honored: the method
+ * runs at the scheduled times on the default managed scheduled executor, until
+ * its future is completed, it returns a non-null result, or it raises an
+ * exception (spec javadoc of {@code @Asynchronous#runAt()}).
  */
 @Interceptor
 @Asynchronous
@@ -47,6 +57,9 @@ public class HuygensAsynchronousInterceptor {
 
     @Inject
     ManagedExecutorService executor;
+
+    @Inject
+    ManagedScheduledExecutorService scheduledExecutor;
 
     public HuygensAsynchronousInterceptor() {
     }
@@ -61,32 +74,106 @@ public class HuygensAsynchronousInterceptor {
                     + " must return void, Future or CompletionStage");
         }
         CompletableFuture<Object> future = executor.newIncompleteFuture();
-        executor.execute(() -> {
-            // The body completes this very future through Asynchronous.Result.complete(...),
-            // per the spec; the ThreadLocal carries it on the execution thread.
+        Schedule[] schedules = schedulesOf(ctx);
+        if (schedules.length == 0) {
+            executor.execute(() -> invokeOnce(ctx, future));
+        } else {
+            scheduleRepeatedly(ctx, future, schedules);
+        }
+        return voidReturn ? null : future;
+    }
+
+    /** The {@code runAt} schedules of the method, or of its class when the method carries none. */
+    private static Schedule[] schedulesOf(InvocationContext ctx) {
+        Asynchronous annotation = ctx.getMethod().getAnnotation(Asynchronous.class);
+        if (annotation == null && ctx.getTarget() != null) {
+            annotation = ctx.getTarget().getClass().getAnnotation(Asynchronous.class);
+        }
+        return annotation == null ? new Schedule[0] : annotation.runAt();
+    }
+
+    /**
+     * One execution, without a schedule: the body completes the future through
+     * {@code Asynchronous.Result.complete(...)}, per the spec, or its return value does.
+     */
+    private void invokeOnce(InvocationContext ctx, CompletableFuture<Object> future) {
+        // The ThreadLocal carries the future on the execution thread.
+        Asynchronous.Result.setFuture(future);
+        try {
+            Object bodyResult = ctx.proceed();
+            if (!future.isDone()) {
+                complete(future, bodyResult);
+            }
+        } catch (Throwable t) {
+            future.completeExceptionally(t);
+        } finally {
+            Asynchronous.Result.setFuture(null);
+        }
+    }
+
+    /**
+     * Scheduled executions ({@code runAt}): the method runs at the scheduled times
+     * until its future is completed, it returns a non-null result, or it raises an
+     * exception — a single future represents all the executions (spec javadoc of
+     * {@code @Asynchronous#runAt()}). A null return with the future not done continues
+     * at the next scheduled time; the next run time is computed after each execution,
+     * so executions never overlap.
+     */
+    private void scheduleRepeatedly(InvocationContext ctx, CompletableFuture<Object> future, Schedule[] schedules) {
+        List<Trigger> triggers = new ArrayList<>();
+        for (Schedule schedule : schedules) {
+            triggers.add(ScheduleTriggers.toTrigger(schedule));
+        }
+        Trigger trigger = triggers.size() == 1 ? triggers.get(0) : ScheduleTriggers.composite(triggers);
+        AtomicReference<ScheduledFuture<?>> holder = new AtomicReference<>();
+        Runnable task = () -> {
+            if (future.isDone()) {
+                cancel(holder);
+                return;
+            }
             Asynchronous.Result.setFuture(future);
             try {
                 Object bodyResult = ctx.proceed();
-                if (!future.isDone()) {
-                    if (bodyResult instanceof CompletableFuture<?> inner) {
-                        inner.whenComplete((value, error) -> {
-                            if (error != null) {
-                                future.completeExceptionally(unwrap(error));
-                            } else {
-                                future.complete(value);
-                            }
-                        });
-                    } else {
-                        future.complete(bodyResult);
-                    }
+                if (future.isDone()) {
+                    cancel(holder); // the body completed the future through Asynchronous.Result
+                } else if (bodyResult != null) {
+                    complete(future, bodyResult); // a non-null return stops the schedule
+                    cancel(holder);
                 }
+                // a null return with the future not done: continue at the next scheduled time
             } catch (Throwable t) {
                 future.completeExceptionally(t);
+                cancel(holder);
             } finally {
                 Asynchronous.Result.setFuture(null);
             }
-        });
-        return voidReturn ? null : future;
+        };
+        holder.set(scheduledExecutor.schedule(task, trigger));
+        if (future.isDone()) {
+            cancel(holder); // the first run may have raced ahead of the holder
+        }
+    }
+
+    private static void cancel(AtomicReference<ScheduledFuture<?>> holder) {
+        ScheduledFuture<?> scheduled = holder.get();
+        if (scheduled != null) {
+            scheduled.cancel(false);
+        }
+    }
+
+    /** Completes the future with the body's return value, unwrapping a returned future. */
+    private static void complete(CompletableFuture<Object> future, Object bodyResult) {
+        if (bodyResult instanceof CompletableFuture<?> inner) {
+            inner.whenComplete((value, error) -> {
+                if (error != null) {
+                    future.completeExceptionally(unwrap(error));
+                } else {
+                    future.complete(value);
+                }
+            });
+        } else {
+            future.complete(bodyResult);
+        }
     }
 
     private static Throwable unwrap(Throwable error) {
