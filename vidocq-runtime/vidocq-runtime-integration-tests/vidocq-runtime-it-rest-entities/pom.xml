@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    The entities a REST resource returns and accepts, under Java modules, with no `opens` (Vidocq/vidocq#684): an
+    application (Cassini REST, Mansart Data on H2) whose module-info opens and exports nothing, started in the test
+    JVM in its application layer. JSON-B maps the entities through the bindings Champollion's processor generated at
+    build time; without them, the first request fails with the package named in the error.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.vidocq.runtime</groupId>
+        <artifactId>vidocq-runtime-integration-tests</artifactId>
+        <version>0.6.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>vidocq-runtime-it-rest-entities</artifactId>
+    <name>Vidocq Runtime :: IT :: REST entities, no opens</name>
+
+    <properties>
+        <maven.deploy.skip>true</maven.deploy.skip>
+        <maven.javadoc.skip>true</maven.javadoc.skip>
+        <maven.source.skip>true</maven.source.skip>
+        <gpg.skip>true</gpg.skip>
+        <!-- SonarQube: test vehicle, its main code only exists for its own tests (Vidocq/vidocq#284). -->
+        <sonar.skip>true</sonar.skip>
+        <!-- As vidocq-runtime-parent sets it: the tests on the class path, the libraries on the module path that
+             vidocq:test-path adds to argLine (BUG-20261219-60). -->
+        <surefire.useModulePath>false</surefire.useModulePath>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.vidocq.runtime</groupId>
+            <artifactId>vidocq-runtime-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+            <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+            <artifactId>vidocq-runtime-ravel-config-extension</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <artifactId>vidocq-runtime-mansart-pool-extension</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <artifactId>vidocq-runtime-mansart-data-extension</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <artifactId>vidocq-runtime-mansart-transactions-extension</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <version>2.3.232</version>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.persistence</groupId>
+            <artifactId>jakarta.persistence-api</artifactId>
+            <version>3.2.0</version>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.ws.rs</groupId>
+            <artifactId>jakarta.ws.rs-api</artifactId>
+            <version>4.0.0</version>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.runtime</groupId>
+            <artifactId>vidocq-runtime-junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths combine.children="append">
+                        <path>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                            <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
+                            <version>${project.version}</version>
+                        </path>
+                        <path>
+                            <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+                            <artifactId>vidocq-runtime-ravel-config-extension-codegen</artifactId>
+                            <version>${project.version}</version>
+                        </path>
+                        <path>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                            <artifactId>vidocq-runtime-mansart-data-extension-codegen</artifactId>
+                            <version>${project.version}</version>
+                        </path>
+                        <path>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                            <artifactId>vidocq-runtime-mansart-transactions-extension-codegen</artifactId>
+                            <version>${project.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+                <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
+                <dependencies>
+                    <dependency>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                        <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
+                        <version>${project.version}</version>
+                        <type>pom</type>
+                        <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+                    </dependency>
+                    <dependency>
+                        <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+                        <artifactId>vidocq-runtime-ravel-config-extension-codegen</artifactId>
+                        <version>${project.version}</version>
+                        <type>pom</type>
+                        <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+                    </dependency>
+                    <dependency>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                        <artifactId>vidocq-runtime-mansart-data-extension-codegen</artifactId>
+                        <version>${project.version}</version>
+                        <type>pom</type>
+                        <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+                    </dependency>
+                    <dependency>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                        <artifactId>vidocq-runtime-mansart-transactions-extension-codegen</artifactId>
+                        <version>${project.version}</version>
+                        <type>pom</type>
+                        <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+                    </dependency>
+                </dependencies>
+            </plugin>
+            <!-- As vidocq-runtime-parent binds them: the dependency codegen, the test-path of
+                 @VidocqIntegrationTest, and the freeze over the test deployment. -->
+            <plugin>
+                <groupId>io.vidocq.runtime</groupId>
+                <artifactId>vidocq-runtime-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>generate</id>
+                        <goals>
+                            <goal>generate</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>vidocq-test-path</id>
+                        <phase>process-test-classes</phase>
+                        <goals>
+                            <goal>test-path</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>vidocq-generate-tests</id>
+                        <phase>process-test-classes</phase>
+                        <goals>
+                            <goal>generate-tests</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.sonatype.central</groupId>
+                <artifactId>central-publishing-maven-plugin</artifactId>
+                <configuration>
+                    <skipPublishing>true</skipPublishing>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

@@ -80,6 +80,7 @@
         <module>vidocq-runtime-it-noether-mansart-data</module>
         <module>vidocq-runtime-it-ravel-config</module>
         <module>vidocq-runtime-it-inprocess-test</module>
+        <module>vidocq-runtime-it-rest-entities</module>
     </modules>
 
     <profiles>
