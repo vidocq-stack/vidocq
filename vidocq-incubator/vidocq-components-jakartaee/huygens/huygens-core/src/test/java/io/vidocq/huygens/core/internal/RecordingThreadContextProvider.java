@@ -41,6 +41,8 @@ public final class RecordingThreadContextProvider implements ThreadContextProvid
     private final String type;
     public final ThreadLocal<String> state = new ThreadLocal<>();
     public final List<String> events;
+    /** The execution properties of the last capture, for the proxy tests. */
+    public volatile Map<String, String> lastProps;
 
     /** ServiceLoader constructor. */
     public RecordingThreadContextProvider() {
@@ -59,6 +61,7 @@ public final class RecordingThreadContextProvider implements ThreadContextProvid
 
     @Override
     public ThreadContextSnapshot currentContext(Map<String, String> props) {
+        lastProps = props;
         String captured = state.get();
         events.add("capture=" + captured);
         return () -> {

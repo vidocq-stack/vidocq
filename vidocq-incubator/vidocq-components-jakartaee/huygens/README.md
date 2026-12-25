@@ -9,10 +9,12 @@ third-party dependency.
 > the same idea to the platform: execution is managed and scheduled by the container, and the
 > context of the submitting thread travels with the task.
 
-**Status: incubator, milestone H2 (2026-12-25) — the `ManagedExecutorService` contract runs on
-virtual threads, thread context propagates around the spec SPI, and the Vauban engine adapter
-(`huygens-cdi-vauban`) propagates the CDI request and session contexts (41 tests green across
-the brick).** Built and tested, never released, not in the BOM. The design of record is
+**Status: incubator, milestone H2 complete (2026-12-25) — the `ManagedExecutorService`
+contract runs on virtual threads, thread context propagates around the spec SPI, the
+Vauban engine adapter (`huygens-cdi-vauban`) propagates the CDI request and session
+contexts, and `createContextualProxy` generates its proxies with the Class-File API
+(JDK dynamic proxy as documented fallback). 48 tests green in `huygens-core`.** Built
+and tested, never released, not in the BOM. The design of record is
 [PLAN.md](PLAN.md); agent rules are in [AGENTS.md](AGENTS.md). Tracked in
 [vidocq#72](https://codefloe.com/Vidocq/vidocq/issues/72), target release 1.1.0 (Web Profile
 part 1) per `vidocq-runtime/ROADMAP.md`.

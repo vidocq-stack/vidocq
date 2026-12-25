@@ -38,24 +38,20 @@ import java.util.function.Supplier;
  * previous context afterwards. {@link #currentContextExecutor()} captures once and runs
  * tasks on the calling thread under that capture.
  *
- * <p>{@link #createContextualProxy} is deliberately not implemented yet: it needs
- * runtime proxies for arbitrary application interfaces, and the ecosystem rule is "no
- * dynamic proxies". The open decision (Class-File API runtime generation vs a
- * documented exception) is recorded in PLAN.md.
+ * <p>Contextual proxies ({@link #createContextualProxy}) are created by the
+ * {@link ContextualProxyFactory}: Class-File API generation first, JDK dynamic proxy as
+ * the documented fallback (maintainer decision, 2026-12-25).
  */
 public final class HuygensContextService implements ContextService {
 
-    private static final String PROXY_NOT_IMPLEMENTED =
-            "createContextualProxy is not implemented yet: runtime proxies for arbitrary "
-                    + "application interfaces conflict with the ecosystem 'no dynamic proxies' rule — "
-                    + "see the open decision in PLAN.md";
-
     private final HuygensManagedExecutorService executor;
     private final ContextCapture contextCapture;
+    private final ContextualProxyFactory proxyFactory;
 
     HuygensContextService(HuygensManagedExecutorService executor, ContextCapture contextCapture) {
         this.executor = executor;
         this.contextCapture = contextCapture;
+        this.proxyFactory = new ContextualProxyFactory(contextCapture);
     }
 
     private ContextCapture.CapturedContext capture() {
@@ -67,7 +63,7 @@ public final class HuygensContextService implements ContextService {
         try {
             action.run();
         } finally {
-            restorer.end();
+            restorer.endContext();
         }
     }
 
@@ -76,7 +72,7 @@ public final class HuygensContextService implements ContextService {
         try {
             return action.get();
         } finally {
-            restorer.end();
+            restorer.endContext();
         }
     }
 
@@ -85,7 +81,7 @@ public final class HuygensContextService implements ContextService {
         try {
             return action.call();
         } finally {
-            restorer.end();
+            restorer.endContext();
         }
     }
 
@@ -172,30 +168,34 @@ public final class HuygensContextService implements ContextService {
 
     @Override
     public Map<String, String> getExecutionProperties(Object contextualProxy) {
-        // No proxy is created by this service yet (see class javadoc), so no object is
-        // a valid contextual proxy — the javadoc mandates IllegalArgumentException.
+        if (contextualProxy instanceof ContextualProxy proxy) {
+            var props = proxy.executionProperties();
+            return props == null ? null : Map.copyOf(props);
+        }
         throw new IllegalArgumentException("not a contextual proxy created by this ContextService");
     }
 
     @Override
+    @SuppressWarnings("unchecked")
     public <T> T createContextualProxy(T instance, Class<T> intf) {
-        throw new UnsupportedOperationException(PROXY_NOT_IMPLEMENTED);
+        return (T) proxyFactory.create(instance, null, intf);
     }
 
     @Override
     public Object createContextualProxy(Object instance, Class<?>... interfaces) {
-        throw new UnsupportedOperationException(PROXY_NOT_IMPLEMENTED);
+        return proxyFactory.create(instance, null, interfaces);
     }
 
     @Override
+    @SuppressWarnings("unchecked")
     public <T> T createContextualProxy(T instance, Map<String, String> executionProperties, Class<T> intf) {
-        throw new UnsupportedOperationException(PROXY_NOT_IMPLEMENTED);
+        return (T) proxyFactory.create(instance, executionProperties, intf);
     }
 
     @Override
     public Object createContextualProxy(Object instance, Map<String, String> executionProperties,
             Class<?>... interfaces) {
-        throw new UnsupportedOperationException(PROXY_NOT_IMPLEMENTED);
+        return proxyFactory.create(instance, executionProperties, interfaces);
     }
 
     private static final class ContextualSubscriberImpl<T> implements ContextualSubscriber<T> {

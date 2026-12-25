@@ -99,7 +99,7 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
             try {
                 command.run();
             } finally {
-                restorer.end();
+                restorer.endContext();
             }
         });
     }
@@ -114,7 +114,7 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
             try {
                 command.run();
             } finally {
-                restorer.end();
+                restorer.endContext();
             }
         };
     }
@@ -129,7 +129,7 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
             try {
                 return task.call();
             } finally {
-                restorer.end();
+                restorer.endContext();
             }
         };
     }

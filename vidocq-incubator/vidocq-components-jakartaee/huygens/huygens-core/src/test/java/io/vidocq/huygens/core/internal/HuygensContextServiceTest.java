@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Flow;
@@ -215,6 +216,32 @@ class HuygensContextServiceTest {
         try (var executor = executorWith(provider)) {
             var service = executor.getContextService();
             assertThrows(IllegalArgumentException.class, () -> service.getExecutionProperties(new Object()));
+        }
+    }
+
+    @Test
+    void createContextualProxyDelegatesWithContextAndReportsProperties() {
+        var provider = new RecordingThreadContextProvider();
+        try (var executor = executorWith(provider)) {
+            var service = executor.getContextService();
+            provider.state.set("alice");
+            var proxy = service.createContextualProxy(new ContextualProxyTest.GreeterImpl(provider),
+                    Map.of("k", "v"), ContextualProxyTest.Greeter.class);
+            provider.state.set("bob");
+            assertEquals("alice:bob", proxy.greet("bob"));
+            assertEquals("bob", provider.state.get());
+            assertEquals(Map.of("k", "v"), service.getExecutionProperties(proxy));
+        }
+    }
+
+    @Test
+    void createContextualProxyWithoutPropertiesReadsNull() {
+        var provider = new RecordingThreadContextProvider();
+        try (var executor = executorWith(provider)) {
+            var service = executor.getContextService();
+            var proxy = service.createContextualProxy(new ContextualProxyTest.GreeterImpl(provider),
+                    ContextualProxyTest.Greeter.class);
+            assertNull(service.getExecutionProperties(proxy));
         }
     }
 }

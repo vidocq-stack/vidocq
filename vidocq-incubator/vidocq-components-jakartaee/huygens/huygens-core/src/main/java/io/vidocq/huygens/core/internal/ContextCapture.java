@@ -79,13 +79,20 @@ public final class ContextCapture {
 
     /**
      * Captures the current thread's context. Must be called on the submitting thread.
-     * Execution properties are empty for now; they arrive with the definition
-     * annotations (milestone H4).
      */
     public CapturedContext capture() {
+        return capture(Map.of());
+    }
+
+    /**
+     * Captures the current thread's context with the given execution properties, passed
+     * to each provider's {@code currentContext(props)} — contextual proxies created with
+     * properties (PLAN.md H2).
+     */
+    public CapturedContext capture(Map<String, String> props) {
         List<ThreadContextSnapshot> snapshots = new ArrayList<>(providers.size());
         for (ThreadContextProvider provider : providers) {
-            snapshots.add(provider.currentContext(Map.of()));
+            snapshots.add(provider.currentContext(props));
         }
         return new CapturedContext(snapshots);
     }
@@ -108,13 +115,14 @@ public final class ContextCapture {
     }
 
     /** Undoes a {@link CapturedContext#begin()}, in reverse order, exactly once each. */
-    public record Restorer(List<ThreadContextRestorer> restorers) {
+    public record Restorer(List<ThreadContextRestorer> restorers) implements ThreadContextRestorer {
 
         public Restorer {
             restorers = List.copyOf(restorers);
         }
 
-        public void end() {
+        @Override
+        public void endContext() {
             for (int i = restorers.size() - 1; i >= 0; i--) {
                 restorers.get(i).endContext();
             }
