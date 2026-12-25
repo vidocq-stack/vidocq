@@ -21,6 +21,7 @@ package io.vidocq.vauban.maven.generate;
 
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -59,10 +60,14 @@ import java.util.List;
       threadSafe = true)
 public class GenerateMojo extends AbstractMojo {
 
+    /** A parameter and a requirement of the hand-written descriptor: {@code @Component} says the second. */
+    @SuppressWarnings("java:S1874") // deprecated for @Inject, whose runtime retention could change the injection
     @Parameter(defaultValue = "${project}", readonly = true, required = true)
+    @Component
     private MavenProject project;
 
-    @Parameter(defaultValue = "${project.build.outputDirectory}", required = true)
+    /** Not required, as the descriptor says: its default value always gives it one. */
+    @Parameter(defaultValue = "${project.build.outputDirectory}")
     private File outputDirectory;
 
     /**

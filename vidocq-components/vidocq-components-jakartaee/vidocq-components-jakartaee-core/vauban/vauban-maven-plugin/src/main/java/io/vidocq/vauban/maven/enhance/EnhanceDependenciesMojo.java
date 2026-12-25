@@ -21,6 +21,7 @@ package io.vidocq.vauban.maven.enhance;
 
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -56,7 +57,10 @@ import java.util.jar.JarFile;
         threadSafe = true)
 public class EnhanceDependenciesMojo extends AbstractMojo {
 
+    /** A parameter and a requirement of the hand-written descriptor: {@code @Component} says the second. */
+    @SuppressWarnings("java:S1874") // deprecated for @Inject, whose runtime retention could change the injection
     @Parameter(defaultValue = "${project}", readonly = true, required = true)
+    @Component
     private MavenProject project;
 
     @Parameter(defaultValue = "${project.build.directory}/vauban-enhanced-deps", required = true)

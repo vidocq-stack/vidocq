@@ -5,6 +5,27 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261225-52 — The mojo annotations of `vauban-maven-plugin` disagree with its hand-written descriptor
+
+- **Date**: 2026-12-25
+- **Status**: FIXED (`test/vauban-plugin-descriptor-shared-checker`): the annotations say what the descriptor says;
+  `PluginDescriptorTest`, new, checks the descriptor with the shared `PluginDescriptors` of `vidocq-archrules` (red on
+  the differences below, then green). The packaged `META-INF/maven/plugin.xml` is byte for byte the same.
+- **Module**: `vauban-maven-plugin` (`DistMojo`, `EncryptMojo`, `EnhanceDependenciesMojo`, `GenerateMojo`,
+  `ModularizeMojo`).
+- **Symptom**: none for a user: Maven reads only the hand-written descriptor, and the annotations have class
+  retention. Checked against the annotations, the descriptor differs in eight places, over five goals: `outputDirectory`
+  of `generate` is not required in the descriptor, `required = true` in its `@Parameter`; the requirements
+  `projectHelper` (`dist`), `settingsDecrypter` (`encrypt`) and `projectBuilder` (`modularize`) are fields without an
+  annotation; and `dist`, `encrypt`, `enhance-dependencies` and `generate` list `project` as a requirement as well as
+  a parameter, the field having only `@Parameter`.
+- **Minimal repro**: `PluginDescriptors.differences(Path.of("target/classes"), ...)` on the plugin's classes before the
+  fix.
+- **Cause**: no test compared the descriptor with the mojos since the descriptor was written by hand.
+- **Fix**: `outputDirectory` is no longer `required` in its `@Parameter` (its default value always gives it one), and
+  `@Component` on the requirement fields, `project` included (class retention: it describes the descriptor's
+  requirements and changes nothing for Maven).
+
 ## BUG-20261223-23 — A bean with a private constructor, alone in its package, fails at first use on the module path
 
 - **Date**: 2026-12-23

@@ -25,6 +25,7 @@ import org.apache.maven.model.License;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
+import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -76,7 +77,12 @@ public class ModularizeMojo extends AbstractMojo {
     @Parameter(defaultValue = "${session}", readonly = true, required = true)
     private MavenSession session;
 
-    /** Injected through the requirement the hand-written {@code plugin.xml} declares. */
+    /**
+     * Injected through the requirement the hand-written {@code plugin.xml} declares; {@code @Component} has class
+     * retention and says the same, for the descriptor's check.
+     */
+    @SuppressWarnings("java:S1874") // deprecated for @Inject, whose runtime retention could change the injection
+    @Component
     private ProjectBuilder projectBuilder;
 
     @Parameter(defaultValue = "${project.build.directory}", readonly = true, required = true)

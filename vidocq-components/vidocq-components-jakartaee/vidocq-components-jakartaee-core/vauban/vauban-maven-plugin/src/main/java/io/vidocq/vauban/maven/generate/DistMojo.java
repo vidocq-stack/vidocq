@@ -22,6 +22,7 @@ package io.vidocq.vauban.maven.generate;
 import io.vidocq.vauban.sjar.SjarHeader;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -70,13 +71,19 @@ public class DistMojo extends AbstractMojo {
     /** The module and the class that run an application in a Vauban layer. */
     private static final String LAUNCHER = "io.vidocq.vauban.classloader/io.vidocq.vauban.classloader.Launch";
 
+    /** A parameter and a requirement of the hand-written descriptor: {@code @Component} says the second. */
+    @SuppressWarnings("java:S1874") // deprecated for @Inject, whose runtime retention could change the injection
     @Parameter(defaultValue = "${project}", readonly = true, required = true)
+    @Component
     private MavenProject project;
 
     /**
      * Attaches the distribution ZIP to the project. Injected by the {@code requirement} the hand-written
-     * {@code META-INF/maven/plugin.xml} declares for this goal (no descriptor is generated from annotations).
+     * {@code META-INF/maven/plugin.xml} declares for this goal (no descriptor is generated from annotations);
+     * {@code @Component} has class retention and says the same, for the descriptor's check.
      */
+    @SuppressWarnings("java:S1874") // deprecated for @Inject, whose runtime retention could change the injection
+    @Component
     private MavenProjectHelper projectHelper;
 
     /**

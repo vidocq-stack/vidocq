@@ -24,6 +24,7 @@ import io.vidocq.vauban.sjar.SjarKeyProvider;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -76,7 +77,10 @@ public class EncryptMojo extends AbstractMojo {
     /** The property that once was the documented way to pass the key. */
     static final String KEY_PROPERTY = "vauban.sjar.key";
 
+    /** A parameter and a requirement of the hand-written descriptor: {@code @Component} says the second. */
+    @SuppressWarnings("java:S1874") // deprecated for @Inject, whose runtime retention could change the injection
     @Parameter(defaultValue = "${project}", readonly = true, required = true)
+    @Component
     private MavenProject project;
 
     /** Read for {@value #KEY_PROPERTY} here, not bound to a field, so that Maven's -X dump never prints it. */
@@ -88,8 +92,11 @@ public class EncryptMojo extends AbstractMojo {
 
     /**
      * Decrypts the password of {@code <sjarKeyServerId>}. Injected by the {@code requirement} the hand-written
-     * {@code META-INF/maven/plugin.xml} declares for this goal (no descriptor is generated from annotations).
+     * {@code META-INF/maven/plugin.xml} declares for this goal (no descriptor is generated from annotations);
+     * {@code @Component} has class retention and says the same, for the descriptor's check.
      */
+    @SuppressWarnings("java:S1874") // deprecated for @Inject, whose runtime retention could change the injection
+    @Component
     private SettingsDecrypter settingsDecrypter;
 
     @Parameter(property = "vauban.sjar.keyAlias", defaultValue = "default")
