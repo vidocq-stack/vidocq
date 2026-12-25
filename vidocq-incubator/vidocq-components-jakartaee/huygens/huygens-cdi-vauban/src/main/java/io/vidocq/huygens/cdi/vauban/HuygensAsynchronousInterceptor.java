@@ -31,11 +31,15 @@ import jakarta.interceptor.Interceptor;
 import jakarta.interceptor.InvocationContext;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.naming.InitialContext;
+import javax.naming.NamingException;
 
 /**
  * H4 (PLAN.md): the {@link Asynchronous} interceptor. The method call is submitted to
@@ -43,9 +47,13 @@ import java.util.concurrent.atomic.AtomicReference;
  * context at submission and runs the call on a virtual thread — and the returned
  * {@link CompletableFuture} completes with the method's result or exception.
  *
- * <p>The {@code executor} attribute of {@code @Asynchronous} (a JNDI name) is not
- * resolved yet: the default executor is injected; named executors arrive with the
- * JNDI binding (PLAN.md H5). The {@code runAt} schedules are honored: the method
+ * <p>The {@code executor} attribute of {@code @Asynchronous} (a JNDI name) is
+ * resolved against the naming of the container (PLAN.md point 2): the default
+ * reference ({@code java:comp/DefaultManagedExecutorService}) is served by the
+ * injected default bean, with or without naming; any other name is looked up once
+ * and cached, and must name a {@link ManagedExecutorService} — a
+ * {@link ManagedScheduledExecutorService} qualifies, and repeated calls
+ * ({@code runAt}) then schedule on it. The {@code runAt} schedules are honored: the method
  * runs at the scheduled times on the default managed scheduled executor, until
  * its future is completed, it returns a non-null result, or it raises an
  * exception (spec javadoc of {@code @Asynchronous#runAt()}).
@@ -55,11 +63,17 @@ import java.util.concurrent.atomic.AtomicReference;
 @Priority(Interceptor.Priority.PLATFORM_BEFORE + 200)
 public class HuygensAsynchronousInterceptor {
 
+    /** The default executor reference, served by the injected bean (spec javadoc of {@code executor()}). */
+    private static final String DEFAULT_EXECUTOR = "java:comp/DefaultManagedExecutorService";
+
     @Inject
     ManagedExecutorService executor;
 
     @Inject
     ManagedScheduledExecutorService scheduledExecutor;
+
+    /** The executors resolved by name, each looked up once (PLAN.md point 2). */
+    private final Map<String, ManagedExecutorService> resolved = new ConcurrentHashMap<>();
 
     public HuygensAsynchronousInterceptor() {
         // No state of its own: the container injects the executors.
@@ -74,23 +88,62 @@ public class HuygensAsynchronousInterceptor {
             throw new IllegalStateException("@Asynchronous method " + ctx.getMethod()
                     + " must return void, Future or CompletionStage");
         }
-        CompletableFuture<Object> future = executor.newIncompleteFuture();
-        Schedule[] schedules = schedulesOf(ctx);
+        Asynchronous annotation = annotationOf(ctx);
+        ManagedExecutorService selected = executorFor(annotation);
+        CompletableFuture<Object> future = selected.newIncompleteFuture();
+        Schedule[] schedules = annotation == null ? new Schedule[0] : annotation.runAt();
         if (schedules.length == 0) {
-            executor.execute(() -> invokeOnce(ctx, future));
+            selected.execute(() -> invokeOnce(ctx, future));
         } else {
-            scheduleRepeatedly(ctx, future, schedules);
+            scheduleRepeatedly(ctx, future, schedules, scheduledExecutorFor(selected));
         }
         return voidReturn ? null : future;
     }
 
-    /** The {@code runAt} schedules of the method, or of its class when the method carries none. */
-    private static Schedule[] schedulesOf(InvocationContext ctx) {
+    /** The {@code @Asynchronous} annotation of the method, or of its class when the method carries none. */
+    private static Asynchronous annotationOf(InvocationContext ctx) {
         Asynchronous annotation = ctx.getMethod().getAnnotation(Asynchronous.class);
         if (annotation == null && ctx.getTarget() != null) {
             annotation = ctx.getTarget().getClass().getAnnotation(Asynchronous.class);
         }
-        return annotation == null ? new Schedule[0] : annotation.runAt();
+        return annotation;
+    }
+
+    /**
+     * The executor of the call (PLAN.md point 2): the injected default bean for the
+     * default reference, otherwise the {@link ManagedExecutorService} the
+     * {@code executor} attribute names, looked up once and cached.
+     */
+    private ManagedExecutorService executorFor(Asynchronous annotation) {
+        String name = annotation == null ? DEFAULT_EXECUTOR : annotation.executor();
+        if (DEFAULT_EXECUTOR.equals(name)) {
+            return executor;
+        }
+        return resolved.computeIfAbsent(name, this::lookup);
+    }
+
+    /**
+     * The scheduled executor of a repeated call: the named resource when it is a
+     * {@link ManagedScheduledExecutorService}, the injected default otherwise.
+     */
+    private ManagedScheduledExecutorService scheduledExecutorFor(ManagedExecutorService selected) {
+        return selected instanceof ManagedScheduledExecutorService scheduled ? scheduled : scheduledExecutor;
+    }
+
+    /** The executor a name refers to, or a clear failure when the naming cannot resolve it. */
+    private ManagedExecutorService lookup(String name) {
+        Object lookedUp;
+        try {
+            lookedUp = new InitialContext().lookup(name);
+        } catch (NamingException e) {
+            throw new IllegalStateException("@Asynchronous executor '" + name + "' cannot be resolved: "
+                    + e.getMessage(), e);
+        }
+        if (lookedUp instanceof ManagedExecutorService service) {
+            return service;
+        }
+        throw new IllegalStateException("@Asynchronous executor '" + name + "' does not name a ManagedExecutorService: "
+                + lookedUp);
     }
 
     /**
@@ -122,7 +175,8 @@ public class HuygensAsynchronousInterceptor {
      * so executions never overlap.
      */
     @SuppressWarnings("java:S1181") // Throwable is deliberate: an Error from the method body must complete the future exceptionally and stop the schedule
-    private void scheduleRepeatedly(InvocationContext ctx, CompletableFuture<Object> future, Schedule[] schedules) {
+    private void scheduleRepeatedly(InvocationContext ctx, CompletableFuture<Object> future, Schedule[] schedules,
+            ManagedScheduledExecutorService scheduledExecutor) {
         List<Trigger> triggers = new ArrayList<>();
         for (Schedule schedule : schedules) {
             triggers.add(ScheduleTriggers.toTrigger(schedule));

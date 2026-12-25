@@ -44,6 +44,9 @@ module io.vidocq.huygens.cdi.vauban {
     requires static jakarta.inject;
     requires static jakarta.interceptor;
     requires static jakarta.annotation;
+    // The @Asynchronous interceptor resolves a named executor through JNDI (point 2):
+    // optional at run time, a clear IllegalStateException when no naming is present.
+    requires static java.naming;
     // Compile-only: the @ClientProxies annotation and the service type of the generated
     // provider below. Without Vauban at run time the provides clause is inert.
     requires static io.vidocq.vauban.api;

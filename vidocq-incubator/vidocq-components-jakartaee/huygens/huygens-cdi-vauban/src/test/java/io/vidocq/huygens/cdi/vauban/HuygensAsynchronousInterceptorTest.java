@@ -68,6 +68,11 @@ class HuygensAsynchronousInterceptorTest {
         public int number() {
             return 42;
         }
+
+        @jakarta.enterprise.concurrent.Asynchronous(executor = "java:module/concurrent/NoSuchExecutor")
+        public CompletableFuture<String> named() {
+            return CompletableFuture.completedFuture("named");
+        }
     }
 
     /** Minimal {@link InvocationContext}: proceed() invokes the method on the target. */
@@ -187,5 +192,18 @@ class HuygensAsynchronousInterceptorTest {
         var ctx = new TestInvocationContext(new Target(provider), "number", new Class<?>[0]);
 
         assertThrows(IllegalStateException.class, () -> interceptor.asynchronous(ctx));
+    }
+
+    @Test
+    void anExecutorNameTheNamingCannotResolveFailsClearly() {
+        // No InitialContextFactory is installed in this test runtime: the named
+        // executor cannot be looked up, and the failure must name the reference.
+        var provider = new RecordingProvider();
+        var interceptor = interceptorWith(provider);
+        var ctx = new TestInvocationContext(new Target(provider), "named", new Class<?>[0]);
+
+        var failure = assertThrows(IllegalStateException.class, () -> interceptor.asynchronous(ctx));
+        assertTrue(failure.getMessage().contains("java:module/concurrent/NoSuchExecutor"),
+                "the message names the unresolvable reference: " + failure.getMessage());
     }
 }
