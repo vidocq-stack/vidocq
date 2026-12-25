@@ -69,6 +69,16 @@ it sits. `ReflectionExceptions.none()` is a brick with no adapter.
 Reflection on the JDK or on the brick's own types cannot be told apart from reflection on user code by reading the
 bytecode (`Class` is the receiver in both cases), so such a call is declared as an adapter like any other.
 
+## Hand-written plugin descriptors
+
+A Maven plugin whose `META-INF/maven/plugin.xml` is written by hand (so that the API inventory of the build root reads
+it from the sources, Vidocq/vidocq#288) checks it with `PluginDescriptors.assertDescribesTheMojos(Path.of("target",
+"classes"))` in a `PluginDescriptorTest`. It reads the `@Mojo`, `@Parameter` and `@Component` annotations of the
+class files (class retention, read with the Class-File API) and compares them with the descriptor goal by goal and
+parameter by parameter: the mojo attributes, each parameter's type, `required`, `editable` and alias, its user
+property and default value, and the injected components. A fact the descriptor leaves out takes the default Maven
+gives it; descriptions are not compared. It reports what `maven-plugin-plugin` would have written differently.
+
 ## Use
 
 ```xml

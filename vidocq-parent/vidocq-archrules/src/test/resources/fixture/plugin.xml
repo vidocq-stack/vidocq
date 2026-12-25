@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The descriptor of the fixture mojos of io.vidocq.archrules.fixture.plugin, as maven-plugin-plugin writes it. -->
+<plugin>
+  <name>Fixture</name>
+  <groupId>io.vidocq</groupId>
+  <artifactId>fixture-maven-plugin</artifactId>
+  <version>@project.version@</version>
+  <goalPrefix>fixture</goalPrefix>
+  <mojos>
+    <mojo>
+      <goal>fixture</goal>
+      <description>The fixture.</description>
+      <requiresDependencyResolution>compile+runtime</requiresDependencyResolution>
+      <requiresDirectInvocation>false</requiresDirectInvocation>
+      <requiresProject>true</requiresProject>
+      <requiresReports>false</requiresReports>
+      <aggregator>false</aggregator>
+      <requiresOnline>false</requiresOnline>
+      <inheritedByDefault>true</inheritedByDefault>
+      <phase>process-classes</phase>
+      <implementation>io.vidocq.archrules.fixture.plugin.FixtureMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-session</executionStrategy>
+      <threadSafe>true</threadSafe>
+      <parameters>
+        <parameter>
+          <name>empty</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+        <parameter>
+          <name>includes</name>
+          <type>java.util.List</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+        <parameter>
+          <name>outputDirectory</name>
+          <alias>dir</alias>
+          <type>java.io.File</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+        <parameter>
+          <name>project</name>
+          <type>java.lang.Object</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description></description>
+        </parameter>
+        <parameter>
+          <name>scope</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+        <parameter>
+          <name>sizes</name>
+          <type>int[]</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+        <parameter>
+          <name>skip</name>
+          <type>boolean</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description></description>
+        </parameter>
+      </parameters>
+      <configuration>
+        <outputDirectory implementation="java.io.File" default-value="${project.build.outputDirectory}"/>
+        <project implementation="java.lang.Object" default-value="${project}"/>
+        <scope implementation="java.lang.String" default-value="project">${fixture.scope}</scope>
+        <sizes implementation="int[]">${fixture.sizes}</sizes>
+        <skip implementation="boolean" default-value="false">${fixture.skip}</skip>
+      </configuration>
+      <requirements>
+        <requirement>
+          <role>java.lang.Runnable</role>
+          <role-hint>fixture</role-hint>
+          <field-name>helper</field-name>
+        </requirement>
+      </requirements>
+    </mojo>
+    <mojo>
+      <goal>bare</goal>
+      <description>No parameter.</description>
+      <implementation>io.vidocq.archrules.fixture.plugin.BareMojo</implementation>
+      <instantiationStrategy>singleton</instantiationStrategy>
+    </mojo>
+  </mojos>
+</plugin>

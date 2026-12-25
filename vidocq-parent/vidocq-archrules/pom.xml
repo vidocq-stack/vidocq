@@ -33,6 +33,13 @@
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- The annotations of the fixture mojos that PluginDescriptorsTest reads (Apache-2.0, no dependency). -->
+        <dependency>
+            <groupId>org.apache.maven.plugin-tools</groupId>
+            <artifactId>maven-plugin-annotations</artifactId>
+            <version>3.15.1</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
