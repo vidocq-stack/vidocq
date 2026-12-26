@@ -43,6 +43,10 @@ module io.vidocq.vauban.core {
     // providers, so application modules need not open their packages to the container.
     uses io.vidocq.vauban.api.VaubanComponentProvider;
 
+    // Additional member injection on bean instances (the EE layer, vauban-ee, injects
+    // @Resource fields and methods through it; vauban-core stays CDI Lite).
+    uses io.vidocq.vauban.api.InjectionContributor;
+
     exports io.vidocq.vauban.core;
     exports io.vidocq.vauban.core.container;
     exports io.vidocq.vauban.core.langmodel;

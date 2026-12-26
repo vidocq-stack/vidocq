@@ -441,7 +441,7 @@ final class BeanInjector {
 
     // ---- Hierarchy / override resolution (JSR-330 §Injectable methods) ----
 
-    private static Class<?> unwrapInterceptedSubclass(Class<?> clazz) {
+    static Class<?> unwrapInterceptedSubclass(Class<?> clazz) {
         return clazz.getName().contains("$$Intercepted") ? clazz.getSuperclass() : clazz;
     }
 

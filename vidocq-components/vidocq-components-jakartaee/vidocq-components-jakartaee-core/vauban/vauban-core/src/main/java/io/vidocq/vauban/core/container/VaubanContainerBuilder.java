@@ -168,6 +168,19 @@ public final class VaubanContainerBuilder {
         return this;
     }
 
+    private final List<io.vidocq.vauban.api.InjectionContributor> injectionContributorList = new ArrayList<>();
+
+    /**
+     * Registers an {@link io.vidocq.vauban.api.InjectionContributor} programmatically. It runs
+     * on every created bean instance, after the {@code @Inject} members and before
+     * {@code @PostConstruct}. Mainly for tests and the EE layer (vauban-ee); application modules
+     * normally declare their contributor via {@code provides … with} in module-info.
+     */
+    public VaubanContainerBuilder addInjectionContributor(io.vidocq.vauban.api.InjectionContributor contributor) {
+        injectionContributorList.add(contributor);
+        return this;
+    }
+
     public VaubanContainerBuilder beanArchive(boolean isBeanArchive) {
         this.isBeanArchive = isBeanArchive;
         return this;
@@ -1346,6 +1359,17 @@ public final class VaubanContainerBuilder {
         // read this field at creation time, preferring generated instantiation over reflection.
         componentProviders = ComponentProviders.load(discoveryClassLoader, componentProviderList, listedProviders);
 
+        // The EE-layer injection contributors (vauban-ee's @Resource processing), discovered the
+        // same way; a misconfigured service declaration is non-fatal, like the component providers.
+        var injectionContributors = new ArrayList<>(injectionContributorList);
+        try {
+            for (var contributor : java.util.ServiceLoader.load(io.vidocq.vauban.api.InjectionContributor.class, discoveryClassLoader)) {
+                injectionContributors.add(contributor);
+            }
+        } catch (java.util.ServiceConfigurationError | LinkageError | RuntimeException _) {
+            // misconfigured/absent services — keep the explicit contributors
+        }
+
         // vauban#98: the build-compatible extension phase resolves a bean class the way the
         // container already knows it — a deployment spans several loaders (vidocq:dev defines
         // the application's classes in the layer while its libraries stay on the module path),
@@ -1519,7 +1543,7 @@ public final class VaubanContainerBuilder {
             var beanClassLoader = discoveryClassLoader;
             var vaubanLookup = getBuilderLookup();
             var container = new VaubanContainer(index, descriptors, observers, interceptors, disposers, factories, syntheticDisposers, beanClassLoader, classDefiner, vaubanLookup, componentProviders, qualifierMatcher,
-                    frozen != null ? frozen.synthetic() : null, instanceOverrides);
+                    frozen != null ? frozen.synthetic() : null, instanceOverrides, injectionContributors);
             container.suppliedFactories(suppliedFactories);
 
             installContexts(container, contextRegistrations(discoveryResult,
