@@ -122,25 +122,25 @@ class HuygensManagedExecutorServiceTest {
     }
 
     @Test
-    void shutdownRejectsNewTasks() {
+    void containerShutdownRejectsNewTasks() {
         var executor = new HuygensManagedExecutorService();
-        executor.shutdown();
-        assertTrue(executor.isShutdown());
+        executor.shutdownContainer();
+        assertTrue(executor.isShutdownContainer());
         assertThrows(RejectedExecutionException.class, () -> executor.execute(() -> {
         }));
         assertThrows(RejectedExecutionException.class, () -> executor.submit(() -> 1));
     }
 
     @Test
-    void awaitTerminationCompletesAfterShutdown() throws Exception {
+    void awaitTerminationCompletesAfterContainerShutdown() throws Exception {
         try (var executor = new HuygensManagedExecutorService()) {
             executor.submit(() -> {
                 LockSupport.parkNanos(Duration.ofMillis(50).toNanos());
                 return "done";
             }).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            executor.shutdown();
-            assertTrue(executor.awaitTermination(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-            assertTrue(executor.isTerminated());
+            executor.shutdownContainer();
+            assertTrue(executor.awaitTerminationContainer(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertTrue(executor.isTerminatedContainer());
         }
     }
 
@@ -232,6 +232,18 @@ class HuygensManagedExecutorServiceTest {
             var thrown = assertThrows(ExecutionException.class,
                     () -> copy.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
             assertTrue(thrown.getCause() instanceof IllegalStateException);
+        }
+    }
+
+    @Test
+    void lifecycleMethodsThrowIllegalStateExceptionToApplications() {
+        try (var executor = new HuygensManagedExecutorService()) {
+            assertThrows(IllegalStateException.class, executor::shutdown,
+                    "the application server manages the lifecycle (Concurrency 3.1, MES provider requirements)");
+            assertThrows(IllegalStateException.class, executor::shutdownNow);
+            assertThrows(IllegalStateException.class, executor::isShutdown);
+            assertThrows(IllegalStateException.class, executor::isTerminated);
+            assertThrows(IllegalStateException.class, () -> executor.awaitTermination(1, TimeUnit.SECONDS));
         }
     }
 }

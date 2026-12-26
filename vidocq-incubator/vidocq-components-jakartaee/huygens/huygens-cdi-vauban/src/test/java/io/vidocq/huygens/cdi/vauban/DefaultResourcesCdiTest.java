@@ -30,12 +30,14 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -118,11 +120,13 @@ class DefaultResourcesCdiTest {
     @Test
     void the_default_executor_is_shut_down_by_its_disposer() {
         var executor = new DefaultManagedExecutorServiceCreator().create(null, null);
-        assertFalse(executor.isShutdown());
 
         new ManagedExecutorServiceDisposer().dispose(executor, null, null);
 
-        assertTrue(executor.isShutdown(), "the container close shuts the default executor down");
+        // the lifecycle methods themselves throw IllegalStateException (spec): the shut
+        // down is observed through the rejection of new tasks
+        assertThrows(RejectedExecutionException.class, () -> executor.execute(() -> { }),
+                "the container close shuts the default executor down");
     }
 
     /** An application bean that injects the three default resources. */

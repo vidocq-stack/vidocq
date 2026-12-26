@@ -52,9 +52,13 @@ import java.util.function.Supplier;
  * {@link DelayQueue} and submitting due tasks to that executor. Each task captures the
  * thread context once, at {@code schedule()} time, and carries it to every run.
  *
- * <p>Shutdown follows the JDK default policy: {@link #shutdown()} stops new schedules
- * and cancels periodic tasks, and already-scheduled one-shot tasks still run before the
- * scheduler thread exits; {@link #shutdownNow()} cancels everything and interrupts.
+ * <p>Lifecycle: the application server manages it (Jakarta Concurrency 3.1, provider
+ * requirements), so the {@link ExecutorService} lifecycle methods throw
+ * {@link IllegalStateException}; the container-internal path is the {@code *Container}
+ * methods, reached by the CDI disposer. Container shutdown follows the JDK default
+ * policy: {@link #shutdownContainer()} stops new schedules and cancels periodic tasks,
+ * and already-scheduled one-shot tasks still run before the scheduler thread exits;
+ * {@link #shutdownNowContainer()} cancels everything and interrupts.
  * Sub-millisecond periods are rounded to milliseconds (wall-clock scheduling, since
  * {@link Trigger} works with {@link Date}).
  */
@@ -119,7 +123,7 @@ public final class HuygensManagedScheduledExecutorService implements ManagedSche
                 HuygensScheduledFuture<?> task = queue.poll(50, TimeUnit.MILLISECONDS);
                 if (task == null) {
                     if (!accepting && queue.isEmpty()) {
-                        core.shutdown();
+                        core.shutdownContainer();
                         return;
                     }
                 } else if (!task.isCancelled() && !task.isDone()) {
@@ -128,7 +132,7 @@ public final class HuygensManagedScheduledExecutorService implements ManagedSche
             }
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
-            core.shutdownNow();
+            core.shutdownNowContainer();
         }
     }
 
@@ -216,8 +220,48 @@ public final class HuygensManagedScheduledExecutorService implements ManagedSche
         core.execute(command);
     }
 
+    // --- ExecutorService lifecycle: forbidden to applications -------------------------
+    //
+    // Jakarta Concurrency 3.1, "Jakarta EE Product Provider Requirements" for
+    // ManagedScheduledExecutorService: the lifecycle is managed by the application
+    // server, so every lifecycle operation throws IllegalStateException. The
+    // container-internal shutdown path is the *Container methods below, reached by the
+    // CDI disposer through Huygens.shutdownManagedScheduledExecutorService.
+
+    private static final String LIFECYCLE_MANAGED =
+            "the lifecycle of a ManagedScheduledExecutorService is managed by the application server"
+                    + " (Jakarta Concurrency 3.1)";
+
     @Override
     public void shutdown() {
+        throw new IllegalStateException(LIFECYCLE_MANAGED);
+    }
+
+    @Override
+    public List<Runnable> shutdownNow() {
+        throw new IllegalStateException(LIFECYCLE_MANAGED);
+    }
+
+    @Override
+    public boolean isShutdown() {
+        throw new IllegalStateException(LIFECYCLE_MANAGED);
+    }
+
+    @Override
+    public boolean isTerminated() {
+        throw new IllegalStateException(LIFECYCLE_MANAGED);
+    }
+
+    @Override
+    public boolean awaitTermination(long timeout, TimeUnit unit) throws InterruptedException {
+        throw new IllegalStateException(LIFECYCLE_MANAGED);
+    }
+
+    /**
+     * Container-internal orderly shutdown: stops new schedules, cancels periodic tasks;
+     * already-scheduled one-shot tasks still run before the scheduler thread exits.
+     */
+    public void shutdownContainer() {
         accepting = false;
         for (HuygensScheduledFuture<?> task : queue) {
             if (task.isRepeating()) {
@@ -226,8 +270,8 @@ public final class HuygensManagedScheduledExecutorService implements ManagedSche
         }
     }
 
-    @Override
-    public List<Runnable> shutdownNow() {
+    /** Container-internal immediate shutdown: cancels everything and interrupts. */
+    public List<Runnable> shutdownNowContainer() {
         accepting = false;
         List<Runnable> drained = new ArrayList<>();
         // DelayQueue.poll() only returns expired elements: snapshot the whole queue so the tasks
@@ -239,31 +283,54 @@ public final class HuygensManagedScheduledExecutorService implements ManagedSche
         }
         queue.clear();
         scheduler.interrupt();
-        var running = core.shutdownNow();
+        var running = core.shutdownNowContainer();
         drained.addAll(running);
         return drained;
     }
 
-    @Override
-    public boolean isShutdown() {
+    /** Container-internal state probe — the CDI disposer path. */
+    public boolean isShutdownContainer() {
         return !accepting;
     }
 
-    @Override
-    public boolean isTerminated() {
-        return !accepting && queue.isEmpty() && !scheduler.isAlive() && core.isTerminated();
+    /** Container-internal state probe — the CDI disposer path. */
+    public boolean isTerminatedContainer() {
+        return !accepting && queue.isEmpty() && !scheduler.isAlive() && core.isTerminatedContainer();
     }
 
-    @Override
-    public boolean awaitTermination(long timeout, TimeUnit unit) throws InterruptedException {
+    /** Container-internal termination wait — the CDI disposer path. */
+    public boolean awaitTerminationContainer(long timeout, TimeUnit unit) throws InterruptedException {
         long nanos = unit.toNanos(timeout);
         long deadline = System.nanoTime() + nanos;
         scheduler.join(Math.max(1, nanos / 1_000_000));
         long remaining = deadline - System.nanoTime();
         if (remaining <= 0) {
-            return isTerminated();
+            return isTerminatedContainer();
         }
-        return core.awaitTermination(remaining, TimeUnit.NANOSECONDS) && !scheduler.isAlive();
+        return core.awaitTerminationContainer(remaining, TimeUnit.NANOSECONDS) && !scheduler.isAlive();
+    }
+
+    /**
+     * Container-internal close: the JDK {@link ExecutorService#close()} default would call
+     * the lifecycle methods above, which now throw — this override runs the same orderly
+     * shutdown through the container path instead. Like the JDK default, it stops waiting
+     * when the current thread is interrupted, after restoring the interrupt status.
+     */
+    @Override
+    public void close() {
+        if (isTerminatedContainer()) {
+            return;
+        }
+        shutdownContainer();
+        try {
+            while (!isTerminatedContainer()) {
+                if (awaitTerminationContainer(1, TimeUnit.DAYS)) {
+                    break;
+                }
+            }
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     @Override

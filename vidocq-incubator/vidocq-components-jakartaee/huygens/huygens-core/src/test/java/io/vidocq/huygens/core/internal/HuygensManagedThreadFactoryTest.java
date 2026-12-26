@@ -21,6 +21,7 @@ package io.vidocq.huygens.core.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.vidocq.huygens.core.Huygens;
@@ -110,5 +111,15 @@ class HuygensManagedThreadFactoryTest {
 
         assertEquals("alice", seen.get(),
                 "the ForkJoinWorkerThread runs with the context of the factory's creator, not the submitter's");
+    }
+
+    @Test
+    void newThreadAfterStopThrowsIllegalStateException() {
+        var factory = Huygens.defaultManagedThreadFactory();
+        Huygens.shutdownManagedThreadFactory(factory);
+        Runnable task = () -> { };
+
+        assertThrows(IllegalStateException.class, () -> factory.newThread(task),
+                "a stopped factory refuses new threads (Concurrency 3.1, ManagedThreadFactory provider requirements)");
     }
 }

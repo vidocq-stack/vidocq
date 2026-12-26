@@ -19,6 +19,7 @@
  */
 package io.vidocq.huygens.cdi.vauban;
 
+import io.vidocq.huygens.core.Huygens;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.build.compatible.spi.Parameters;
@@ -29,6 +30,8 @@ public final class ManagedExecutorServiceDisposer implements SyntheticBeanDispos
 
     @Override
     public void dispose(ManagedExecutorService instance, Instance<Object> lookup, Parameters params) {
-        instance.shutdown();
+        // the application-facing lifecycle methods throw IllegalStateException (spec):
+        // the container shuts the executor down through the facade's internal path
+        Huygens.shutdownManagedExecutorService(instance);
     }
 }

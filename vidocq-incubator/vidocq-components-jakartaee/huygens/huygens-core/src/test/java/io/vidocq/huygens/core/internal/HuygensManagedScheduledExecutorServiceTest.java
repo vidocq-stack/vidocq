@@ -242,12 +242,12 @@ class HuygensManagedScheduledExecutorServiceTest {
     void shutdownRejectsNewSchedules() throws Exception {
         var provider = new RecordingThreadContextProvider();
         var scheduler = newScheduler(provider);
-        scheduler.shutdown();
-        assertTrue(scheduler.isShutdown());
+        scheduler.shutdownContainer();
+        assertTrue(scheduler.isShutdownContainer());
         assertThrows(RejectedExecutionException.class,
                 () -> scheduler.schedule(() -> {
                 }, 10, TimeUnit.MILLISECONDS));
-        assertTrue(scheduler.awaitTermination(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        assertTrue(scheduler.awaitTerminationContainer(TIMEOUT_SECONDS, TimeUnit.SECONDS));
         scheduler.close();
     }
 
@@ -406,11 +406,11 @@ class HuygensManagedScheduledExecutorServiceTest {
         var provider = new RecordingThreadContextProvider();
         try (var scheduler = newScheduler(provider)) {
             var future = scheduler.scheduleAtFixedRate(() -> { }, 10, 10, TimeUnit.SECONDS);
-            scheduler.shutdown();
-            assertTrue(scheduler.isShutdown());
+            scheduler.shutdownContainer();
+            assertTrue(scheduler.isShutdownContainer());
             assertTrue(future.isCancelled(), "a graceful shutdown cancels the repeating tasks still queued");
-            assertTrue(scheduler.awaitTermination(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-            assertTrue(scheduler.isTerminated());
+            assertTrue(scheduler.awaitTerminationContainer(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertTrue(scheduler.isTerminatedContainer());
         }
     }
 
@@ -421,14 +421,14 @@ class HuygensManagedScheduledExecutorServiceTest {
             var runs = new AtomicInteger();
             var oneShot = scheduler.schedule(runs::incrementAndGet, 10, TimeUnit.SECONDS);
             var repeating = scheduler.scheduleAtFixedRate(runs::incrementAndGet, 10, 10, TimeUnit.SECONDS);
-            var drained = scheduler.shutdownNow();
+            var drained = scheduler.shutdownNowContainer();
             assertEquals(2, drained.size(), "the queued tasks are returned");
             assertTrue(oneShot.isCancelled());
             assertTrue(repeating.isCancelled());
-            assertTrue(scheduler.isShutdown());
+            assertTrue(scheduler.isShutdownContainer());
             assertEquals(0, runs.get(), "no task ever ran");
-            assertTrue(scheduler.awaitTermination(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-            assertTrue(scheduler.isTerminated());
+            assertTrue(scheduler.awaitTerminationContainer(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertTrue(scheduler.isTerminatedContainer());
         }
     }
 
@@ -524,7 +524,7 @@ class HuygensManagedScheduledExecutorServiceTest {
                 }
             }, 10, 50, TimeUnit.MILLISECONDS);
             assertTrue(started.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-            scheduler.shutdown();
+            scheduler.shutdownContainer();
             release.countDown();
             LockSupport.parkNanos(Duration.ofMillis(150).toNanos());
             assertTrue(future.isDone(), "the run in flight is not rescheduled after shutdown");
@@ -546,7 +546,7 @@ class HuygensManagedScheduledExecutorServiceTest {
                 }
             }, new FixedTrigger(50));
             assertTrue(started.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-            scheduler.shutdown();
+            scheduler.shutdownContainer();
             release.countDown();
             LockSupport.parkNanos(Duration.ofMillis(150).toNanos());
             assertTrue(future.isDone(), "the trigger task in flight is not rescheduled after shutdown");
@@ -629,6 +629,19 @@ class HuygensManagedScheduledExecutorServiceTest {
     }
 
     /** A {@link ManagedTask} that only carries a listener, without execution properties. */
+    @Test
+    void lifecycleMethodsThrowIllegalStateExceptionToApplications() {
+        var provider = new RecordingThreadContextProvider();
+        try (var scheduler = newScheduler(provider)) {
+            assertThrows(IllegalStateException.class, scheduler::shutdown,
+                    "the application server manages the lifecycle (Concurrency 3.1, MSES provider requirements)");
+            assertThrows(IllegalStateException.class, scheduler::shutdownNow);
+            assertThrows(IllegalStateException.class, scheduler::isShutdown);
+            assertThrows(IllegalStateException.class, scheduler::isTerminated);
+            assertThrows(IllegalStateException.class, () -> scheduler.awaitTermination(1, TimeUnit.SECONDS));
+        }
+    }
+
     static final class ListenerTask implements ManagedTask {
         private final ManagedTaskListener listener;
 

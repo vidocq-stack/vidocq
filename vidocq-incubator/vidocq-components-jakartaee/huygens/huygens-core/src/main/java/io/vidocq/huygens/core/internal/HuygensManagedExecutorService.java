@@ -51,9 +51,12 @@ import java.util.function.Supplier;
  * the spec's own SPI, {@code jakarta.enterprise.concurrent.spi}, discovered through
  * {@link java.util.ServiceLoader}).
  *
- * <p>The {@link ExecutorService} contract is delegated to the JDK executor, which keeps
- * the lifecycle semantics (shutdown, awaitTermination, invokeAll/invokeAny timeouts,
- * rejection after shutdown) exactly those of the JDK. Every submitted task is wrapped:
+ * <p>The {@link ExecutorService} contract is delegated to the JDK executor, except the
+ * lifecycle methods: the application server manages the lifecycle, so {@code shutdown},
+ * {@code shutdownNow}, {@code isShutdown}, {@code isTerminated} and {@code awaitTermination}
+ * throw {@link IllegalStateException} (Jakarta Concurrency 3.1, provider requirements);
+ * the container-internal path is the {@code *Container} methods, reached by the CDI
+ * disposer. Every submitted task is wrapped:
  * the context is captured on the submitting thread, applied on the execution thread and
  * restored afterwards. Pre-contextualized actions (created by {@link ContextService})
  * are not wrapped again — they keep their own captured context.
@@ -203,28 +206,65 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
         delegate.execute(tuning.tuned(wrap(command), identity(command, Map.of())));
     }
 
+    // --- ExecutorService lifecycle: forbidden to applications -------------------------
+    //
+    // Jakarta Concurrency 3.1, "Jakarta EE Product Provider Requirements" for
+    // ManagedExecutorService: the lifecycle is managed by the application server, so
+    // every lifecycle operation throws IllegalStateException. The container-internal
+    // shutdown path is exposed as the *Container methods below, reached by the CDI
+    // disposer through Huygens.shutdownManagedExecutorService.
+
+    private static final String LIFECYCLE_MANAGED =
+            "the lifecycle of a ManagedExecutorService is managed by the application server"
+                    + " (Jakarta Concurrency 3.1)";
+
     @Override
     public void shutdown() {
-        delegate.shutdown();
+        throw new IllegalStateException(LIFECYCLE_MANAGED);
     }
 
     @Override
     public List<Runnable> shutdownNow() {
-        return delegate.shutdownNow();
+        throw new IllegalStateException(LIFECYCLE_MANAGED);
     }
 
     @Override
     public boolean isShutdown() {
-        return delegate.isShutdown();
+        throw new IllegalStateException(LIFECYCLE_MANAGED);
     }
 
     @Override
     public boolean isTerminated() {
-        return delegate.isTerminated();
+        throw new IllegalStateException(LIFECYCLE_MANAGED);
     }
 
     @Override
     public boolean awaitTermination(long timeout, TimeUnit unit) throws InterruptedException {
+        throw new IllegalStateException(LIFECYCLE_MANAGED);
+    }
+
+    /** Container-internal shutdown — the CDI disposer path; applications get {@link IllegalStateException}. */
+    public void shutdownContainer() {
+        delegate.shutdown();
+    }
+
+    /** Container-internal immediate shutdown — the CDI disposer path. */
+    public List<Runnable> shutdownNowContainer() {
+        return delegate.shutdownNow();
+    }
+
+    /** Container-internal state probe — the CDI disposer path. */
+    public boolean isShutdownContainer() {
+        return delegate.isShutdown();
+    }
+
+    /** Container-internal state probe — the CDI disposer path. */
+    public boolean isTerminatedContainer() {
+        return delegate.isTerminated();
+    }
+
+    /** Container-internal termination wait — the CDI disposer path. */
+    public boolean awaitTerminationContainer(long timeout, TimeUnit unit) throws InterruptedException {
         return delegate.awaitTermination(timeout, unit);
     }
 

@@ -184,6 +184,32 @@ public final class Huygens {
     }
 
     /**
+     * Shuts a managed executor created by this facade down — the job of the CDI disposer,
+     * the application-facing lifecycle methods throwing {@link IllegalStateException}
+     * (Jakarta Concurrency 3.1, provider requirements). A
+     * {@link ManagedScheduledExecutorService} is also a {@link ManagedExecutorService}:
+     * both Huygens types are recognized.
+     */
+    public static void shutdownManagedExecutorService(ManagedExecutorService executor) {
+        if (executor instanceof HuygensManagedScheduledExecutorService scheduled) {
+            scheduled.shutdownContainer();
+        } else if (executor instanceof HuygensManagedExecutorService huygens) {
+            huygens.shutdownContainer();
+        }
+    }
+
+    /**
+     * Shuts a managed scheduled executor created by this facade down — the job of the CDI
+     * disposer, the application-facing lifecycle methods throwing
+     * {@link IllegalStateException} (Jakarta Concurrency 3.1, provider requirements).
+     */
+    public static void shutdownManagedScheduledExecutorService(ManagedScheduledExecutorService executor) {
+        if (executor instanceof HuygensManagedScheduledExecutorService scheduled) {
+            scheduled.shutdownContainer();
+        }
+    }
+
+    /**
      * A {@link ContextService} whose captures honor the {@code propagated}/{@code cleared}/{@code unchanged}
      * lists of a {@code @ContextServiceDefinition} (PLAN.md H4), over the providers
      * discovered through {@link ServiceLoader}. The lists hold context type names;

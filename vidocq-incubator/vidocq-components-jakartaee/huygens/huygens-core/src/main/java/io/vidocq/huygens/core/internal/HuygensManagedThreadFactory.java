@@ -73,6 +73,11 @@ public final class HuygensManagedThreadFactory implements ManagedThreadFactory {
 
     @Override
     public Thread newThread(Runnable task) {
+        if (shutdown) {
+            // Concurrency 3.1, ManagedThreadFactory provider requirements: a stopped
+            // instance refuses every subsequent call.
+            throw new IllegalStateException("the ManagedThreadFactory instance is stopped");
+        }
         Objects.requireNonNull(task, "task");
         Runnable contextual = () -> runWithContext(task);
         String name = "huygens-thread-" + counter.incrementAndGet();
@@ -87,6 +92,9 @@ public final class HuygensManagedThreadFactory implements ManagedThreadFactory {
 
     @Override
     public ForkJoinWorkerThread newThread(ForkJoinPool pool) {
+        if (shutdown) {
+            throw new IllegalStateException("the ManagedThreadFactory instance is stopped");
+        }
         // A ForkJoinWorkerThread is always a platform thread; the context is established
         // once per thread (onStart) and restored on termination, per the spec javadoc.
         return new HuygensForkJoinWorkerThread(pool, captured);
