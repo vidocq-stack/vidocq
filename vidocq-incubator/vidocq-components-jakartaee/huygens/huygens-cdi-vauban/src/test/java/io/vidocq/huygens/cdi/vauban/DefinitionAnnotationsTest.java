@@ -93,9 +93,11 @@ class DefinitionAnnotationsTest {
     }
 
     @Test
-    void a_tuning_attribute_the_engine_does_not_implement_stops_the_deployment() {
-        assertThrows(DeploymentException.class,
-                () -> start(TunedExecutorDefinitionApplication.class),
-                "maxAsync is not implemented yet: refuse loudly rather than ignore");
+    void a_tuning_attribute_is_honored_by_the_engine() {
+        try (var container = start(TunedExecutorDefinitionApplication.class)) {
+            assertEquals(1, container.getBeanManager()
+                    .getBeans(ManagedExecutorService.class, new AnnotationLiteral<MyQualifier>() {}).size(),
+                    "maxAsync no longer stops the deployment: the tuned definition produces its bean");
+        }
     }
 }

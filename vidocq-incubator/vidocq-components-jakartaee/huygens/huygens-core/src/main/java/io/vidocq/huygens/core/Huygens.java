@@ -53,6 +53,29 @@ public final class Huygens {
     }
 
     /**
+     * The tuning attributes of a {@code @ManagedExecutorDefinition} /
+     * {@code @ManagedScheduledExecutorDefinition}: {@code maxAsync} bounds the number of
+     * tasks running concurrently ({@code -1}: unbounded, the annotation default), and
+     * {@code hungTaskThresholdMillis} is the delay after which a still-running task is
+     * reported as hung ({@code -1}: no report, the annotation default).
+     */
+    public record Tuning(int maxAsync, long hungTaskThresholdMillis) {
+
+        /** The annotation defaults: unbounded concurrency, no hung-task report. */
+        public static final Tuning NONE = new Tuning(-1, -1);
+
+        public Tuning {
+            if (maxAsync == 0 || maxAsync < -1) {
+                throw new IllegalArgumentException("maxAsync must be -1 (unbounded) or positive: " + maxAsync);
+            }
+            if (hungTaskThresholdMillis == 0 || hungTaskThresholdMillis < -1) {
+                throw new IllegalArgumentException(
+                        "hungTaskThreshold must be -1 (no report) or positive: " + hungTaskThresholdMillis);
+            }
+        }
+    }
+
+    /**
      * The default {@link ManagedExecutorService}: virtual threads, context captured
      * at submission from every discovered {@code ThreadContextProvider}.
      */
@@ -176,9 +199,20 @@ public final class Huygens {
      */
     public static ManagedExecutorService managedExecutorService(Set<String> propagated, Set<String> cleared,
             Set<String> unchanged) {
+        return managedExecutorService(propagated, cleared, unchanged, Tuning.NONE);
+    }
+
+    /**
+     * A {@link ManagedExecutorService} with the given treatments and tuning, over the
+     * providers discovered through {@link ServiceLoader}.
+     *
+     * @throws IllegalArgumentException when a context type appears in several lists
+     */
+    public static ManagedExecutorService managedExecutorService(Set<String> propagated, Set<String> cleared,
+            Set<String> unchanged, Tuning tuning) {
         List<ThreadContextProvider> providers = new ArrayList<>();
         ServiceLoader.load(ThreadContextProvider.class).forEach(providers::add);
-        return managedExecutorService(providers, propagated, cleared, unchanged);
+        return managedExecutorService(providers, propagated, cleared, unchanged, tuning);
     }
 
     /**
@@ -189,8 +223,19 @@ public final class Huygens {
      */
     public static ManagedExecutorService managedExecutorService(List<ThreadContextProvider> providers,
             Set<String> propagated, Set<String> cleared, Set<String> unchanged) {
+        return managedExecutorService(providers, propagated, cleared, unchanged, Tuning.NONE);
+    }
+
+    /**
+     * A {@link ManagedExecutorService} with the given treatments and tuning over an
+     * explicit provider list — for a container that assembles its own providers.
+     *
+     * @throws IllegalArgumentException when a context type appears in several lists
+     */
+    public static ManagedExecutorService managedExecutorService(List<ThreadContextProvider> providers,
+            Set<String> propagated, Set<String> cleared, Set<String> unchanged, Tuning tuning) {
         return new HuygensManagedExecutorService(ContextCapture.of(providers),
-                ContextTreatments.resolve(providers, propagated, cleared, unchanged));
+                ContextTreatments.resolve(providers, propagated, cleared, unchanged), tuning);
     }
 
     /**
@@ -202,9 +247,20 @@ public final class Huygens {
      */
     public static ManagedScheduledExecutorService managedScheduledExecutorService(Set<String> propagated,
             Set<String> cleared, Set<String> unchanged) {
+        return managedScheduledExecutorService(propagated, cleared, unchanged, Tuning.NONE);
+    }
+
+    /**
+     * A {@link ManagedScheduledExecutorService} with the given treatments and tuning,
+     * over the providers discovered through {@link ServiceLoader}.
+     *
+     * @throws IllegalArgumentException when a context type appears in several lists
+     */
+    public static ManagedScheduledExecutorService managedScheduledExecutorService(Set<String> propagated,
+            Set<String> cleared, Set<String> unchanged, Tuning tuning) {
         List<ThreadContextProvider> providers = new ArrayList<>();
         ServiceLoader.load(ThreadContextProvider.class).forEach(providers::add);
-        return managedScheduledExecutorService(providers, propagated, cleared, unchanged);
+        return managedScheduledExecutorService(providers, propagated, cleared, unchanged, tuning);
     }
 
     /**
@@ -216,8 +272,20 @@ public final class Huygens {
     public static ManagedScheduledExecutorService managedScheduledExecutorService(
             List<ThreadContextProvider> providers, Set<String> propagated, Set<String> cleared,
             Set<String> unchanged) {
+        return managedScheduledExecutorService(providers, propagated, cleared, unchanged, Tuning.NONE);
+    }
+
+    /**
+     * A {@link ManagedScheduledExecutorService} with the given treatments and tuning over
+     * an explicit provider list.
+     *
+     * @throws IllegalArgumentException when a context type appears in several lists
+     */
+    public static ManagedScheduledExecutorService managedScheduledExecutorService(
+            List<ThreadContextProvider> providers, Set<String> propagated, Set<String> cleared,
+            Set<String> unchanged, Tuning tuning) {
         return new HuygensManagedScheduledExecutorService(ContextCapture.of(providers),
-                ContextTreatments.resolve(providers, propagated, cleared, unchanged));
+                ContextTreatments.resolve(providers, propagated, cleared, unchanged), tuning);
     }
 
     /**

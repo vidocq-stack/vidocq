@@ -19,6 +19,7 @@
  */
 package io.vidocq.huygens.core.internal;
 
+import io.vidocq.huygens.core.MaxAsyncExempt;
 import jakarta.enterprise.concurrent.ManagedTaskListener;
 import jakarta.enterprise.concurrent.Trigger;
 import java.util.Date;
@@ -51,6 +52,7 @@ final class HuygensScheduledFuture<V> implements ScheduledFuture<V>, Runnable, C
     private final long periodMillis;
     private final boolean fixedRate;
     private final boolean repeating;
+    private final boolean maxAsyncExempt;
     private final Date taskScheduledTime;
 
     private volatile long nextRunMillis;
@@ -81,11 +83,22 @@ final class HuygensScheduledFuture<V> implements ScheduledFuture<V>, Runnable, C
         this.periodMillis = spec.periodMillis();
         this.fixedRate = spec.fixedRate();
         this.repeating = spec.trigger() != null || spec.periodMillis() > 0;
+        this.maxAsyncExempt = runnable instanceof MaxAsyncExempt;
         this.taskScheduledTime = spec.taskScheduledTime();
     }
 
     boolean isRepeating() {
         return repeating;
+    }
+
+    // The name a hung-task report names: the IDENTITY_NAME property, else the task class.
+    String identity() {
+        return identityName != null ? identityName : task.getClass().getName();
+    }
+
+    /** Whether the wrapped task is exempt from the maxAsync bound (scheduled via Asynchronous#runAt). */
+    boolean maxAsyncExempt() {
+        return maxAsyncExempt;
     }
 
     /** Computes the first run time and enqueues the task. */

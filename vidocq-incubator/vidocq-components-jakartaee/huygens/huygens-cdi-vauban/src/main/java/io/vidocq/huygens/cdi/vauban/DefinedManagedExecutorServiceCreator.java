@@ -41,6 +41,8 @@ public final class DefinedManagedExecutorServiceCreator implements SyntheticBean
         Set<String> propagated = Set.of(params.get("propagated", String[].class));
         Set<String> cleared = Set.of(params.get("cleared", String[].class));
         Set<String> unchanged = Set.of(params.get("unchanged", String[].class));
-        return Huygens.managedExecutorService(propagated, cleared, unchanged);
+        var tuning = new Huygens.Tuning(Integer.parseInt(params.get("maxAsync", String.class)),
+                Long.parseLong(params.get("hungTaskThreshold", String.class)));
+        return Huygens.managedExecutorService(propagated, cleared, unchanged, tuning);
     }
 }

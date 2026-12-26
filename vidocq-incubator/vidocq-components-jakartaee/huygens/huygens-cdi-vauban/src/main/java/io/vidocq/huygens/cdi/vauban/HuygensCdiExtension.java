@@ -70,8 +70,10 @@ import java.util.Set;
  * runtime {@code java.lang.reflect.Proxy}.
  *
  * <p>What the engine does not implement yet is refused loudly at build rather than
- * ignored: executor tuning attributes ({@code maxAsync}, {@code hungTaskThreshold}),
- * and a context type present in several of {@code propagated}/{@code cleared}/{@code unchanged}.
+ * ignored: a context type present in several of {@code propagated}/{@code cleared}/
+ * {@code unchanged}. The executor tuning attributes ({@code maxAsync},
+ * {@code hungTaskThreshold}) are honored by the engine (decision of 2026-12-26, the
+ * Concurrency TCK uses them).
  * A {@code context} attribute that names another {@code @ContextServiceDefinition} of
  * the deployment is resolved at build: the resource captures with that definition's
  * lists (PLAN.md point 2); a name no definition has stops the deployment. A definition
@@ -266,7 +268,6 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
 
     private void synthesizeExecutorDefinitions(SyntheticComponents components, Map<String, ContextLists> contexts) {
         for (Declared declared : executorDefinitions) {
-            refuseUnsupportedExecutorAttributes(declared, "ManagedExecutorDefinition");
             ContextLists context = resolveContext(declared, contexts);
             String name = definitionName(declared, "ManagedExecutorDefinition");
             List<String> qualifiers = qualifierNames(declared.definition());
@@ -276,6 +277,8 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
                     .withParam(PROPAGATED, context.propagated().toArray(String[]::new))
                     .withParam(CLEARED, context.cleared().toArray(String[]::new))
                     .withParam(UNCHANGED, context.unchanged().toArray(String[]::new))
+                    .withParam(MAX_ASYNC, Integer.toString(intMember(declared.definition(), MAX_ASYNC)))
+                    .withParam(HUNG_TASK_THRESHOLD, Long.toString(longMember(declared.definition(), HUNG_TASK_THRESHOLD)))
                     .createWith(DefinedManagedExecutorServiceCreator.class)
                     .disposeWith(ManagedExecutorServiceDisposer.class);
             qualify(builder, declared, name, qualifiers);
@@ -285,7 +288,6 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
 
     private void synthesizeScheduledDefinitions(SyntheticComponents components, Map<String, ContextLists> contexts) {
         for (Declared declared : scheduledDefinitions) {
-            refuseUnsupportedExecutorAttributes(declared, "ManagedScheduledExecutorDefinition");
             ContextLists context = resolveContext(declared, contexts);
             String name = definitionName(declared, "ManagedScheduledExecutorDefinition");
             List<String> qualifiers = qualifierNames(declared.definition());
@@ -295,6 +297,8 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
                     .withParam(PROPAGATED, context.propagated().toArray(String[]::new))
                     .withParam(CLEARED, context.cleared().toArray(String[]::new))
                     .withParam(UNCHANGED, context.unchanged().toArray(String[]::new))
+                    .withParam(MAX_ASYNC, Integer.toString(intMember(declared.definition(), MAX_ASYNC)))
+                    .withParam(HUNG_TASK_THRESHOLD, Long.toString(longMember(declared.definition(), HUNG_TASK_THRESHOLD)))
                     .createWith(DefinedManagedScheduledExecutorServiceCreator.class)
                     .disposeWith(ManagedScheduledExecutorServiceDisposer.class);
             qualify(builder, declared, name, qualifiers);
@@ -417,29 +421,16 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
     }
 
     /**
-     * Fails the deployment of a definition asking for what the engine does not
-     * implement yet: ignoring the attribute would run the resource with the wrong
-     * semantics and nothing would say why (pattern: KerckhoffsExtension).
+     * An int member of a definition annotation, {@code -1} when absent (the annotation
+     * default of {@code maxAsync} and {@code hungTaskThreshold}).
      */
-    private static void refuseUnsupportedExecutorAttributes(Declared declared, String kind) {
-        AnnotationInfo definition = declared.definition();
-        List<String> problems = new ArrayList<>();
-        if (definition.hasMember(MAX_ASYNC)) {
-            int maxAsync = definition.member(MAX_ASYNC).asInt();
-            if (maxAsync != -1) {
-                problems.add(MAX_ASYNC + "=" + maxAsync);
-            }
-        }
-        if (definition.hasMember(HUNG_TASK_THRESHOLD)) {
-            long hungTaskThreshold = definition.member(HUNG_TASK_THRESHOLD).asLong();
-            if (hungTaskThreshold != -1) {
-                problems.add(HUNG_TASK_THRESHOLD + "=" + hungTaskThreshold);
-            }
-        }
-        if (!problems.isEmpty()) {
-            throw new DeploymentException("Huygens does not implement these @" + kind + " attributes yet, remove them: "
-                    + String.join(", ", problems) + " (defined on " + declared.origin() + ")");
-        }
+    private static int intMember(AnnotationInfo definition, String member) {
+        return definition.hasMember(member) ? definition.member(member).asInt() : -1;
+    }
+
+    /** A long member of a definition annotation, {@code -1} when absent. */
+    private static long longMember(AnnotationInfo definition, String member) {
+        return definition.hasMember(member) ? definition.member(member).asLong() : -1;
     }
 
     /** A context type in several lists is an error that prevents the creation (spec javadoc). */

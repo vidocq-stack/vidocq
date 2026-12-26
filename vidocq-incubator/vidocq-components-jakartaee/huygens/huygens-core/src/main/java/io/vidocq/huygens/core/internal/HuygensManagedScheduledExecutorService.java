@@ -82,9 +82,18 @@ public final class HuygensManagedScheduledExecutorService implements ManagedSche
      */
     public HuygensManagedScheduledExecutorService(ContextCapture contextCapture,
             Map<String, ContextTreatment> treatments) {
+        this(contextCapture, treatments, io.vidocq.huygens.core.Huygens.Tuning.NONE);
+    }
+
+    /**
+     * A scheduled executor with the tuning attributes of a definition ({@code maxAsync},
+     * {@code hungTaskThresholdMillis}), applied by the core executor every task runs through.
+     */
+    public HuygensManagedScheduledExecutorService(ContextCapture contextCapture,
+            Map<String, ContextTreatment> treatments, io.vidocq.huygens.core.Huygens.Tuning tuning) {
         this.contextCapture = contextCapture;
         this.treatments = Map.copyOf(treatments);
-        this.core = new HuygensManagedExecutorService(contextCapture, treatments);
+        this.core = new HuygensManagedExecutorService(contextCapture, treatments, tuning);
         this.scheduler = Thread.ofVirtual().name("huygens-scheduler").unstarted(this::schedulerLoop);
         this.scheduler.start();
     }

@@ -71,6 +71,7 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
     private final ExecutorService delegate;
     private final ContextCapture contextCapture;
     private final Map<String, ContextTreatment> treatments;
+    private final ExecutorTuning tuning;
 
     public HuygensManagedExecutorService() {
         this(Executors.newVirtualThreadPerTaskExecutor(), ContextCapture.discover());
@@ -90,7 +91,16 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
      * propagated/cleared/unchanged lists apply to the tasks of this executor.
      */
     public HuygensManagedExecutorService(ContextCapture contextCapture, Map<String, ContextTreatment> treatments) {
-        this(Executors.newVirtualThreadPerTaskExecutor(), contextCapture, treatments);
+        this(contextCapture, treatments, io.vidocq.huygens.core.Huygens.Tuning.NONE);
+    }
+
+    /**
+     * An executor with the tuning attributes of a definition ({@code maxAsync} bounding
+     * the concurrently running tasks, {@code hungTaskThresholdMillis} reporting hung tasks).
+     */
+    public HuygensManagedExecutorService(ContextCapture contextCapture, Map<String, ContextTreatment> treatments,
+            io.vidocq.huygens.core.Huygens.Tuning tuning) {
+        this(Executors.newVirtualThreadPerTaskExecutor(), contextCapture, treatments, tuning);
     }
 
     private HuygensManagedExecutorService(ExecutorService delegate, ContextCapture contextCapture) {
@@ -99,9 +109,15 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
 
     private HuygensManagedExecutorService(ExecutorService delegate, ContextCapture contextCapture,
             Map<String, ContextTreatment> treatments) {
+        this(delegate, contextCapture, treatments, io.vidocq.huygens.core.Huygens.Tuning.NONE);
+    }
+
+    private HuygensManagedExecutorService(ExecutorService delegate, ContextCapture contextCapture,
+            Map<String, ContextTreatment> treatments, io.vidocq.huygens.core.Huygens.Tuning tuning) {
         this.delegate = delegate;
         this.contextCapture = contextCapture;
         this.treatments = Map.copyOf(treatments);
+        this.tuning = new ExecutorTuning(tuning);
     }
 
     // --- context capture -----------------------------------------------------------
@@ -122,14 +138,14 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
     }
 
     void executeWithCaptured(ContextCapture.CapturedContext captured, Runnable command) {
-        delegate.execute(() -> {
+        delegate.execute(tuning.tuned(() -> {
             ContextCapture.Restorer restorer = captured.begin();
             try {
                 command.run();
             } finally {
                 restorer.endContext();
             }
-        });
+        }, identity(command, Map.of())));
     }
 
     private Runnable wrap(Runnable command) {
@@ -180,7 +196,7 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
 
     @Override
     public void execute(Runnable command) {
-        delegate.execute(wrap(command));
+        delegate.execute(tuning.tuned(wrap(command), identity(command, Map.of())));
     }
 
     @Override
@@ -245,16 +261,17 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
             }
         }
         ManagedFutureTask<T> future;
+        String identity = identity(task, props);
         if (task instanceof ContextualTask) {
             // pre-contextualized: run as-is, keep its own context, capture nothing
             future = callable != null
-                    ? new ManagedFutureTask<>(callable, this, task, listener)
-                    : new ManagedFutureTask<>(runnable, result, this, task, listener);
+                    ? new ManagedFutureTask<>(tuning.tuned(callable, identity), this, task, listener)
+                    : new ManagedFutureTask<>(tuning.tuned(runnable, identity), result, this, task, listener);
         } else {
             ContextCapture.CapturedContext captured = contextCapture.capture(props, treatments);
             future = callable != null
-                    ? new ManagedFutureTask<>(contextual(callable, captured), this, task, listener)
-                    : new ManagedFutureTask<>(contextual(runnable, captured), result, this, task, listener);
+                    ? new ManagedFutureTask<>(tuning.tuned(contextual(callable, captured), identity), this, task, listener)
+                    : new ManagedFutureTask<>(tuning.tuned(contextual(runnable, captured), identity), result, this, task, listener);
         }
         if (listener != null) {
             listener.taskSubmitted(future, this, task);
@@ -296,6 +313,15 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
     @Override
     public void close() {
         delegate.close();
+        tuning.close();
+    }
+
+    /** The name a hung-task report names: the IDENTITY_NAME property, else the task class. */
+    private static String identity(Object task, Map<String, String> props) {
+        if (task instanceof HuygensScheduledFuture<?> scheduled) {
+            return scheduled.identity();
+        }
+        return props.getOrDefault(jakarta.enterprise.concurrent.ManagedTask.IDENTITY_NAME, task.getClass().getName());
     }
 
     // --- ManagedExecutorService: completion-stage factory methods -------------------

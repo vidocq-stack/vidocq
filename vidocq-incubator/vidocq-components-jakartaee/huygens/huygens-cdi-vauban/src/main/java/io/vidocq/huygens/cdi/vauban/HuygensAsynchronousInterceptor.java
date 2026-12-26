@@ -19,6 +19,7 @@
  */
 package io.vidocq.huygens.cdi.vauban;
 
+import io.vidocq.huygens.core.MaxAsyncExempt;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.concurrent.Asynchronous;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
@@ -183,7 +184,8 @@ public class HuygensAsynchronousInterceptor {
         }
         Trigger trigger = triggers.size() == 1 ? triggers.get(0) : ScheduleTriggers.composite(triggers);
         AtomicReference<ScheduledFuture<?>> holder = new AtomicReference<>();
-        Runnable task = () -> {
+        // Spec javadoc of maxAsync: the bound does not apply to tasks scheduled via runAt.
+        MaxAsyncExempt task = () -> {
             if (future.isDone()) {
                 cancel(holder);
                 return;
