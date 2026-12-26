@@ -1,5 +1,13 @@
 # BUG.md — foy
 
+## BUG-20261226-90 — every servlet request resolved `RequestContextController` again
+- **Date**: 2026-12-26
+- **Symptom**: under load Vidocq used 49 % more CPU than Tomcat on a servlet writing four bytes (BENCH-20261225-04 of `Vidocq/vidocq-benchmarks`). In the flight recordings of that run, 44 to 46 % of the Java CPU samples and 48 to 49 % of the sampled allocation on `GET /ping` at 80 000 req/s (three passes) went through `CdiRequestScopeListener.requestInitialized`; on a JSP page at 30 000 req/s, 14 % and 10 %.
+- **Repro**: `CdiRequestScopeListenerTest#theBeanIsResolvedOnceAndEachRequestHasItsOwnController` (3 requests, 3 lookups before the fix).
+- **Cause**: the listener did `beanManager.createInstance().select(RequestContextController.class)`, `isResolvable()` and `get()` on every request, so the container ran two typesafe resolutions per request. Vauban does not cache the resolution of an `Instance` lookup (`InstanceImpl` calls `getBeans` each time), which belongs to Vauban and is not changed here.
+- **Fix**: the bean is resolved once; each request still gets its own `@Dependent` controller, through `getReference`.
+- **Status**: FIXED (foy-request-controller-lookup).
+
 ## BUG-20261225-60 — `writerPrintWhenNotReadyThrowsIseAndSendsNothing` hung 30 s when the client read as fast as the servlet wrote
 - **Date**: 2026-12-25
 - **Symptom**: `ServletNonBlockingIoEndToEndTest.writerPrintWhenNotReadyThrowsIseAndSendsNothing` failed in the `producer` job of #1409 (no Foy change) with `SocketTimeoutException: Read timed out` after 30.05 s (`Client.readAll`, line 545), with `async timeout after the response was committed; connection aborted` logged by `ChappeServletBridge` at the same second. 67 ms and green locally, also with every core busy.
