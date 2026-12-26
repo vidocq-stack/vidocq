@@ -33,7 +33,6 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
@@ -50,11 +49,6 @@ class DatabaseGoneTest {
 
     @Inject
     DataSource dataSource;
-
-    @BeforeEach
-    void warmUp(@VidocqUrl URI application) {
-        Client.warmUp(application);
-    }
 
     @AfterEach
     void letEveryRequestGo() {

@@ -30,7 +30,6 @@ import java.net.URI;
 import java.sql.SQLException;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -42,11 +41,6 @@ class PoolWaiterTest {
 
     @Inject
     DataSource dataSource;
-
-    @BeforeEach
-    void warmUp(@VidocqUrl URI application) {
-        Client.warmUp(application);
-    }
 
     @AfterEach
     void letEveryRequestGo() {

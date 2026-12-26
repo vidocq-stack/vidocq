@@ -27,7 +27,6 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -37,16 +36,12 @@ import org.junit.jupiter.api.Test;
 @VidocqTest
 class BlockedRequestsTest {
 
-    @BeforeEach
-    void warmUp(@VidocqUrl URI application) {
-        Client.warmUp(application);
-    }
-
     @AfterEach
     void letEveryRequestGo() {
         Gate.arm().open();
     }
 
+    /** No warm-up: the concurrent requests may be the first ones of their resource class (BUG-20261226-62). */
     @Test
     void moreBlockedRequestsThanProcessorsAreAllRunning(@VidocqUrl URI application) throws Exception {
         int requests = Math.max(256, 16 * Runtime.getRuntime().availableProcessors());

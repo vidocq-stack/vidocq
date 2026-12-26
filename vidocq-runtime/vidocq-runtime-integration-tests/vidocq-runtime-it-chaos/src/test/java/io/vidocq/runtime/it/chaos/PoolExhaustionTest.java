@@ -36,7 +36,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -51,11 +50,6 @@ class PoolExhaustionTest {
 
     @Inject
     DataSource dataSource;
-
-    @BeforeEach
-    void warmUp(@VidocqUrl URI application) {
-        Client.warmUp(application);
-    }
 
     @AfterEach
     void letEveryRequestGo() {

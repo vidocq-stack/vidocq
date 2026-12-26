@@ -65,19 +65,6 @@ final class Client implements AutoCloseable {
         return client;
     }
 
-    /**
-     * One request of each resource, alone. Concurrent first requests of a resource class can get a 500 while Cassini
-     * prepares its adapter, which is not what these tests are about.
-     */
-    static void warmUp(URI application) {
-        for (String path : new String[] {"/api/ping", "/api/items/warm-up"}) {
-            Response response = get(application, path);
-            if (response.status() != 200) {
-                throw new AssertionError(path + " answered " + response);
-            }
-        }
-    }
-
     void write(String method, String path) {
         try {
             socket.getOutputStream().write((method + " " + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\n"
