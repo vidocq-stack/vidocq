@@ -22,6 +22,9 @@ package io.vidocq.runtime.soak.app;
 import io.vidocq.mansart.pool.core.MansartDataSource;
 import io.vidocq.mansart.pool.PoolMetrics;
 
+import com.sun.management.GarbageCollectorMXBean;
+import com.sun.management.GcInfo;
+
 import jakarta.inject.Inject;
 import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.HttpServlet;
@@ -34,11 +37,15 @@ import java.io.PrintWriter;
 import java.lang.management.BufferPoolMXBean;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryPoolMXBean;
+import java.lang.management.MemoryType;
 import java.lang.management.MemoryUsage;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
 
 /**
  * The measures of this process, one {@code name=value} line each. With {@code ?gc=true} it collects first and adds
@@ -71,6 +78,7 @@ public class MetricsServlet extends HttpServlet {
                 line(out, "old_after_gc", pool.getCollectionUsage().getUsed());
             }
         }
+        afterLastCollection(out);
         line(out, "classes", ManagementFactory.getClassLoadingMXBean().getLoadedClassCount());
         line(out, "direct_bytes", ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class).stream()
                 .mapToLong(BufferPoolMXBean::getMemoryUsed).sum());
@@ -78,6 +86,22 @@ public class MetricsServlet extends HttpServlet {
                 .mapToLong(b -> Math.max(0, b.getCollectionCount())).sum());
         process(out);
         pool(out);
+    }
+
+    /** What the heap held after the most recent collection of any collector: no collection is asked for. */
+    private static void afterLastCollection(PrintWriter out) {
+        List<String> heapPools = ManagementFactory.getMemoryPoolMXBeans().stream()
+                .filter(p -> p.getType() == MemoryType.HEAP)
+                .map(MemoryPoolMXBean::getName)
+                .toList();
+        ManagementFactory.getPlatformMXBeans(GarbageCollectorMXBean.class).stream()
+                .map(GarbageCollectorMXBean::getLastGcInfo)
+                .filter(Objects::nonNull)
+                .max(Comparator.comparingLong(GcInfo::getEndTime))
+                .ifPresent(last -> line(out, "heap_after_gc", last.getMemoryUsageAfterGc().entrySet().stream()
+                        .filter(e -> heapPools.contains(e.getKey()))
+                        .mapToLong(e -> e.getValue().getUsed())
+                        .sum()));
     }
 
     private static void process(PrintWriter out) throws IOException {

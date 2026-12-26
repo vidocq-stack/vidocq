@@ -23,7 +23,9 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.IntToDoubleFunction;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -142,6 +144,34 @@ class VerdictTest {
     void aRunTooShortToJudgeIsNotAPass() {
         Verdict verdict = judge(run(null, null).subList(0, 40));
         assertEquals(Verdict.Outcome.INCONCLUSIVE, verdict.outcome(), verdict.report());
+    }
+
+    /** A run without forced collections: no live heap, and a heap after collection that goes up and down. */
+    private static List<Sample> natural(IntToDoubleFunction afterGc) {
+        return run(null, null).stream()
+                .map(s -> new Sample(s.seconds(), s.values().entrySet().stream()
+                        .filter(e -> !e.getKey().equals("live_heap"))
+                        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue)))
+                        .with("heap_after_gc", afterGc.applyAsDouble((int) (s.seconds() / 10))))
+                .collect(Collectors.toCollection(ArrayList::new));
+    }
+
+    @Test
+    void theSawToothOfAnUnforcedHeapPasses() {
+        Verdict verdict = judge(natural(i -> 40e6 + (i % 40) * 2e6));
+        assertEquals(Verdict.Outcome.PASSED, verdict.outcome(), verdict.report());
+        assertTrue(verdict.report().contains("no forced collection"), verdict.report());
+    }
+
+    @Test
+    void anUnforcedHeapWhoseFloorRisesFails() {
+        assertFailsOn("heap_after_gc", judge(natural(i -> 40e6 + i * 0.4e6 + (i % 40) * 2e6)));
+    }
+
+    @Test
+    void theReportSaysThatCollectionsWereForced() {
+        Verdict verdict = judge(run(null, null));
+        assertTrue(verdict.report().contains("full collections forced"), verdict.report());
     }
 
     @Test

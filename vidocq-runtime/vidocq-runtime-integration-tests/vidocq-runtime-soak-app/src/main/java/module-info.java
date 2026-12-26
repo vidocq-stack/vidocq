@@ -21,6 +21,8 @@
 module io.vidocq.runtime.soak.app {
     requires java.sql;
     requires java.management;
+    // What the heap held after the last collection.
+    requires jdk.management;
 
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;

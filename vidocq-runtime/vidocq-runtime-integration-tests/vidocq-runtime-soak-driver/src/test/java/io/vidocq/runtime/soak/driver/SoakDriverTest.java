@@ -41,6 +41,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -84,6 +85,8 @@ class SoakDriverTest {
         assertEquals(Path.of("/results/tls/cert.pem"), day.certificate());
 
         assertEquals(Duration.ofMinutes(1), SoakDriver.settings(Map.of("SOAK_WARMUP", "PT1M")).warmUp());
+        assertTrue(defaults.forcedCollections());
+        assertFalse(SoakDriver.settings(Map.of("SOAK_FORCED_GC", "false")).forcedCollections());
     }
 
     @Test

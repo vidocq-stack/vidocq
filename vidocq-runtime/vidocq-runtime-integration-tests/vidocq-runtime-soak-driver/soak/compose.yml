@@ -8,8 +8,10 @@ services:
       JAVA_TOOL_OPTIONS: >-
         -Xms256m -Xmx256m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError
         -Dvidocq.tls.cert=/tls/cert.pem -Dvidocq.tls.key=/tls/key.pem
+        -Xlog:gc*:file=/gc/gc.log:time,uptime:filecount=10,filesize=50M
     volumes:
       - ${RESULTS}/tls:/tls:ro
+      - ${RESULTS}/gc:/gc
     logging:
       driver: json-file
       options: { max-size: "200m", max-file: "5" }
@@ -25,5 +27,6 @@ services:
       SOAK_USERS: ${SOAK_USERS:-32}
       SOAK_THINK: ${SOAK_THINK:-PT0.05S}
       SOAK_RESULTS: /results
+      SOAK_FORCED_GC: ${SOAK_FORCED_GC:-true}
     volumes:
       - ${RESULTS}:/results

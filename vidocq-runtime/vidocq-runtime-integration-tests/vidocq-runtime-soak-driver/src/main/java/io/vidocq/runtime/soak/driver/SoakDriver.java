@@ -47,7 +47,7 @@ import java.util.Map;
  *
  * <p>From the environment: {@code SOAK_TARGET}, {@code SOAK_DURATION} (ISO-8601, {@code PT24H}), {@code SOAK_PERIOD},
  * {@code SOAK_WARMUP}, {@code SOAK_USERS}, {@code SOAK_THINK}, {@code SOAK_RESULTS}, {@code SOAK_SECURE_TARGET},
- * {@code SOAK_CERTIFICATE}. The exit status is 0 when the
+ * {@code SOAK_CERTIFICATE}, {@code SOAK_FORCED_GC} ({@code false} leaves the collector alone during the load). The exit status is 0 when the
  * run passed, 1 when it failed, 2 when it was too short to judge.</p>
  */
 public final class SoakDriver {
@@ -88,7 +88,21 @@ public final class SoakDriver {
                 Path.of(environment.getOrDefault("SOAK_RESULTS", "soak-results")),
                 environment.containsKey("SOAK_SECURE_TARGET")
                         ? URI.create(environment.get("SOAK_SECURE_TARGET")) : null,
-                environment.containsKey("SOAK_CERTIFICATE") ? Path.of(environment.get("SOAK_CERTIFICATE")) : null);
+                environment.containsKey("SOAK_CERTIFICATE") ? Path.of(environment.get("SOAK_CERTIFICATE")) : null,
+                Boolean.parseBoolean(environment.getOrDefault("SOAK_FORCED_GC", "true")));
+    }
+
+    /** One virtual thread per user: in clear, over TLS with HTTP/1.1, over TLS with HTTP/2, in turn. */
+    private List<Thread> startUsers(SSLContext tls, long end) {
+        List<Thread> users = new ArrayList<>();
+        for (int i = 0; i < settings.users(); i++) {
+            int kind = tls == null ? 0 : i % 3;
+            users.add(Thread.ofVirtual().name("soak-user-" + i).start(new User(
+                    kind == 0 ? settings.target() : settings.secureTarget(),
+                    kind == 2 ? HttpClient.Version.HTTP_2 : HttpClient.Version.HTTP_1_1,
+                    kind == 0 ? null : tls, settings.think(), window, end)));
+        }
+        return users;
     }
 
     /** A twentieth of the run, at least 5 minutes, at most 30. */
@@ -104,21 +118,15 @@ public final class SoakDriver {
             SSLContext tls = settings.secureTarget() == null ? null : trusting(settings.certificate());
             long start = System.nanoTime();
             long end = start + settings.duration().toNanos();
-            List<Thread> users = new ArrayList<>();
-            for (int i = 0; i < settings.users(); i++) {
-                int kind = tls == null ? 0 : i % 3;
-                users.add(Thread.ofVirtual().name("soak-user-" + i).start(new User(
-                        kind == 0 ? settings.target() : settings.secureTarget(),
-                        kind == 2 ? HttpClient.Version.HTTP_2 : HttpClient.Version.HTTP_1_1,
-                        kind == 0 ? null : tls, settings.think(), window, end)));
-            }
+            List<Thread> users = startUsers(tls, end);
             long next = start + settings.period().toNanos();
             int taken = 0;
             while (next <= end) {
                 Thread.sleep(Duration.ofNanos(Math.max(0, next - System.nanoTime())));
                 taken++;
                 Sample sample = new Sample(Duration.ofNanos(next - start).toSeconds());
-                keep(measured(sampler, window.drainInto(sample), taken % SAMPLES_PER_COLLECTION == 1));
+                keep(measured(sampler, window.drainInto(sample),
+                        settings.forcedCollections() && taken % SAMPLES_PER_COLLECTION == 1));
                 next += settings.period().toNanos();
             }
             for (Thread user : users) {

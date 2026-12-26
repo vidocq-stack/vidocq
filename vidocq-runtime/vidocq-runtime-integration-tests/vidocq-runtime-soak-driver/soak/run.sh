@@ -2,13 +2,16 @@
 # Runs one soak and leaves its raw series in <results>: samples.csv, errors.log, app.log, verdict.txt, run.txt.
 # Needs compose.yml beside it and the two images vidocq/soak-{app,driver}:<tag>.
 #   run.sh <tag> <duration, ISO-8601: PT30M, PT24H> <results directory>
+# SOAK_FORCED_GC=false leaves the collector alone during the load; its log is <results>/gc/gc.log either way.
 # Exit status: 0 passed, 1 failed, 2 too short to judge.
 set -euo pipefail
 tag=${1:?tag}
 duration=${2:?duration}
 results=${3:?results directory}
 here=$(cd "$(dirname "$0")" && pwd)
-mkdir -p "$results/tls"
+mkdir -p "$results/tls" "$results/gc"
+# The application image runs unprivileged and writes its GC log there.
+chmod 777 "$results/gc"
 results=$(cd "$results" && pwd)
 # A throwaway certificate for this run, readable by the unprivileged user of the application image.
 openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj /CN=app -addext subjectAltName=DNS:app \
@@ -18,7 +21,7 @@ export TAG=$tag DURATION=$duration RESULTS=$results
 compose=(docker compose -p "soak-$tag" -f "$here/compose.yml")
 trap '"${compose[@]}" down -t 30 >/dev/null 2>&1' EXIT
 
-{ echo "tag $tag"; echo "duration $duration"; echo "start $(date -u +%FT%TZ)"; docker version -f 'docker {{.Server.Version}} {{.Server.Arch}}'; } > "$results/run.txt"
+{ echo "tag $tag"; echo "duration $duration"; echo "forced GC ${SOAK_FORCED_GC:-true}"; echo "start $(date -u +%FT%TZ)"; docker version -f 'docker {{.Server.Version}} {{.Server.Arch}}'; } > "$results/run.txt"
 "${compose[@]}" up -d
 driver=$("${compose[@]}" ps -aq driver)
 app=$("${compose[@]}" ps -aq app)

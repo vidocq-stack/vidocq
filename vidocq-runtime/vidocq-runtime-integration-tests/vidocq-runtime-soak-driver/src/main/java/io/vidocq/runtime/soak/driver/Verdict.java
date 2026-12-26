@@ -40,6 +40,7 @@ public record Verdict(Outcome outcome, List<String> failures, List<String> measu
     private static final double KIB = 1024;
     private static final double MIB = KIB * KIB;
     private static final String SOCKETS = "sockets";
+    private static final String AFTER_GC = "heap_after_gc";
 
     /** The listeners and the connection of the sampler; a run at rest holds 3 to 4. */
     private static final int MAX_IDLE_SOCKETS = 12;
@@ -86,6 +87,14 @@ public record Verdict(Outcome outcome, List<String> failures, List<String> measu
         });
 
         List<Sample> judged = loaded.stream().filter(s -> s.seconds() >= warmUpSeconds).toList();
+        if (judged.stream().anyMatch(s -> s.has("live_heap"))) {
+            measures.add("full collections forced during the load: live_heap is what the application keeps, the "
+                    + "series does not show how the collector behaves on its own");
+        } else {
+            measures.add("no forced collection during the load: the memory kept is judged on the floor of "
+                    + AFTER_GC);
+            floor(judged, failures, measures);
+        }
         for (Bound bound : BOUNDS) {
             growth(judged, bound, failures, measures);
         }
@@ -99,6 +108,31 @@ public record Verdict(Outcome outcome, List<String> failures, List<String> measu
             outcome = Outcome.PASSED;
         }
         return new Verdict(outcome, List.copyOf(failures), List.copyOf(measures));
+    }
+
+    /**
+     * The heap after a collection goes up and down with the age of the old generation: its lowest tenth is compared
+     * between the two ends of the run, not its middle.
+     */
+    private static void floor(List<Sample> samples, List<String> failures, List<String> measures) {
+        List<Sample> points = samples.stream().filter(s -> s.has(AFTER_GC)).toList();
+        if (points.size() < MIN_POINTS) {
+            measures.add(AFTER_GC + ": " + points.size() + " points, not judged");
+            return;
+        }
+        int third = points.size() / 3;
+        double start = low(points.subList(0, third));
+        double end = low(points.subList(points.size() - third, points.size()));
+        String line = String.format(Locale.ROOT, "%s floor: first third %.0f, last third %.0f", AFTER_GC, start, end);
+        measures.add(line);
+        if (end > start * 1.15 + 8 * MIB) {
+            failures.add(line);
+        }
+    }
+
+    private static double low(List<Sample> points) {
+        double[] sorted = points.stream().mapToDouble(s -> s.get(AFTER_GC)).sorted().toArray();
+        return sorted[sorted.length / 10];
     }
 
     private static void count(List<Sample> samples, String name, List<String> failures) {

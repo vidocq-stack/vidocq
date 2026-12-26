@@ -27,14 +27,16 @@ import java.time.Duration;
  * What one run does: {@code users} virtual users send requests to {@code target} for {@code duration}, each waiting
  * {@code think} between two; a sample is taken every {@code period}; the first {@code warmUp} is not judged for
  * growth. The series and the verdict go to {@code results}. With a {@code secureTarget}, two users in three reach it
- * over TLS, one over HTTP/1.1 and one over HTTP/2, trusting the certificate {@code certificate}.
+ * over TLS, one over HTTP/1.1 and one over HTTP/2, trusting the certificate {@code certificate}. With
+ * {@code forcedCollections} the application is asked for a full collection now and then, which measures what it keeps
+ * but hides how its collector behaves on its own.
  */
 public record Settings(URI target, Duration duration, Duration period, Duration warmUp, int users, Duration think,
-                       Path results, URI secureTarget, Path certificate) {
+                       Path results, URI secureTarget, Path certificate, boolean forcedCollections) {
 
     /** Every user in clear text over HTTP/1.1. */
     public Settings(URI target, Duration duration, Duration period, Duration warmUp, int users, Duration think,
                     Path results) {
-        this(target, duration, period, warmUp, users, think, results, null, null);
+        this(target, duration, period, warmUp, users, think, results, null, null, true);
     }
 }
