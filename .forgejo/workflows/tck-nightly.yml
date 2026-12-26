@@ -6,8 +6,9 @@
 #   - workflow_call      another workflow, same input.
 # The release (release.yml) requires a successful run of every component on the commit it publishes.
 #
-# A component's TCK is what its root pom declares (ci.tck.modules, each run with -Ptck; ci.tck.command, run in
-# its folder). The runtime adds four slow runners (humboldt-telemetry ~256 s, heisenberg-faulttolerance and
+# A component's TCK is what its root pom declares (ci.tck.projects, each run with -Ptck; ci.tck.command, run in
+# its folder). The old name of ci.tck.projects, ci.tck.modules, is still read, with a warning (#764,
+# .forgejo/scripts/tck_projects.py). The runtime adds four slow runners (humboldt-telemetry ~256 s, heisenberg-faulttolerance and
 # cyrano-restclient ~183 s each, foy-servlet ~15 min) and the Core Profile 11 composite runner, coreprofile, whose TCK
 # is not on Maven Central (it was left out while it was red on JDK 25 in the TCK's own code with TCK 11.0.0,
 # GestionProjet#9; 11.0.1 fixed it). Left out, as before the monorepo: vidocq-runtime-tck-annotations (its TCK is not
@@ -57,8 +58,10 @@ jobs:
         env:
           COMPONENTS: ${{ inputs.components }}
         run: |
-          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          python3 - <<'PY'
           import json, os, sys, xml.etree.ElementTree as ET
+          sys.path.insert(0, ".forgejo/scripts")
+          import tck_projects
           wanted = {t.strip().strip("[]").upper() for t in os.environ.get("COMPONENTS", "").split(",") if t.strip()}
           known = {c["tag"] for c in json.load(open("components.json"))["components"]}
           if wanted - known:
@@ -114,19 +117,23 @@ jobs:
               def get(n):
                   e = props.find("{%s}%s" % (ns, n)) if props is not None else None
                   return (e.text or "").strip() if e is not None else ""
-              modules = [m.strip() for m in get("ci.tck.modules").split(",") if m.strip()]
+              # ci.tck.projects, else the old name ci.tck.modules, with a warning (#764).
+              projects, warning = tck_projects.read(os.path.join(c["path"], "pom.xml"))
+              if warning:
+                  print("::warning title=TCK projects::" + warning)
               if c["tag"] == "RUNTIME":
-                  modules += SLOW_RUNTIME
-              commands = ["mvn -B -ntp -pl " + m + " -Ptck test" for m in modules]
+                  projects += SLOW_RUNTIME
+              commands = ["mvn -B -ntp -pl " + m + " -Ptck test" for m in projects]
               if get("ci.tck.command"):
                   commands.append(get("ci.tck.command"))
               if commands:
                   include.append({"tag": c["tag"], "path": c["path"], "commands": " && ".join(commands),
                                   "prepare": PREPARE.get(c["tag"], ""),
                                   "modules": ",".join(dict.fromkeys(reactor(c["path"])))})
-          print("matrix=" + json.dumps({"include": include}))
-          print("report-matrix=" + json.dumps({"include": report}))
-          print("has-report=" + ("true" if report else "false"))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write("matrix=" + json.dumps({"include": include}) + "\n")
+              out.write("report-matrix=" + json.dumps({"include": report}) + "\n")
+              out.write("has-report=" + ("true" if report else "false") + "\n")
           PY
 
   tck:
