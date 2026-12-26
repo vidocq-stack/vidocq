@@ -37,6 +37,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.naming.InitialContext;
@@ -86,13 +87,20 @@ public class HuygensAsynchronousInterceptor {
         boolean voidReturn = returnType == void.class || returnType == Void.class;
         if (!voidReturn && !Future.class.isAssignableFrom(returnType)
                 && !CompletionStage.class.isAssignableFrom(returnType)) {
-            throw new IllegalStateException("@Asynchronous method " + ctx.getMethod()
+            // Spec javadoc of @Asynchronous: UnsupportedOperationException for other return types.
+            throw new UnsupportedOperationException("@Asynchronous method " + ctx.getMethod()
                     + " must return void, Future or CompletionStage");
         }
-        Asynchronous annotation = annotationOf(ctx);
+        Asynchronous annotation = ctx.getMethod().getAnnotation(Asynchronous.class);
+        if (annotation == null) {
+            // Spec javadoc of @Asynchronous: UnsupportedOperationException when the annotation
+            // is placed at the class level; applications must use method level only.
+            throw new UnsupportedOperationException("@Asynchronous must annotate the method "
+                    + ctx.getMethod() + ", not its class");
+        }
         ManagedExecutorService selected = executorFor(annotation);
         CompletableFuture<Object> future = selected.newIncompleteFuture();
-        Schedule[] schedules = annotation == null ? new Schedule[0] : annotation.runAt();
+        Schedule[] schedules = annotation.runAt();
         if (schedules.length == 0) {
             selected.execute(() -> invokeOnce(ctx, future));
         } else {
@@ -101,22 +109,13 @@ public class HuygensAsynchronousInterceptor {
         return voidReturn ? null : future;
     }
 
-    /** The {@code @Asynchronous} annotation of the method, or of its class when the method carries none. */
-    private static Asynchronous annotationOf(InvocationContext ctx) {
-        Asynchronous annotation = ctx.getMethod().getAnnotation(Asynchronous.class);
-        if (annotation == null && ctx.getTarget() != null) {
-            annotation = ctx.getTarget().getClass().getAnnotation(Asynchronous.class);
-        }
-        return annotation;
-    }
-
     /**
      * The executor of the call (PLAN.md point 2): the injected default bean for the
      * default reference, otherwise the {@link ManagedExecutorService} the
      * {@code executor} attribute names, looked up once and cached.
      */
     private ManagedExecutorService executorFor(Asynchronous annotation) {
-        String name = annotation == null ? DEFAULT_EXECUTOR : annotation.executor();
+        String name = annotation.executor();
         if (DEFAULT_EXECUTOR.equals(name)) {
             return executor;
         }
@@ -131,20 +130,22 @@ public class HuygensAsynchronousInterceptor {
         return selected instanceof ManagedScheduledExecutorService scheduled ? scheduled : scheduledExecutor;
     }
 
-    /** The executor a name refers to, or a clear failure when the naming cannot resolve it. */
+    /** The executor a name refers to, or the rejection the spec mandates when it cannot run the call. */
     private ManagedExecutorService lookup(String name) {
         Object lookedUp;
         try {
             lookedUp = new InitialContext().lookup(name);
         } catch (NamingException e) {
-            throw new IllegalStateException("@Asynchronous executor '" + name + "' cannot be resolved: "
+            // Spec javadoc of @Asynchronous: RejectedExecutionException when it is evident
+            // upfront that the call cannot be accepted, e.g. an invalid JNDI name.
+            throw new RejectedExecutionException("@Asynchronous executor '" + name + "' cannot be resolved: "
                     + e.getMessage(), e);
         }
         if (lookedUp instanceof ManagedExecutorService service) {
             return service;
         }
-        throw new IllegalStateException("@Asynchronous executor '" + name + "' does not name a ManagedExecutorService: "
-                + lookedUp);
+        throw new RejectedExecutionException("@Asynchronous executor '" + name
+                + "' does not name a ManagedExecutorService: " + lookedUp);
     }
 
     /**

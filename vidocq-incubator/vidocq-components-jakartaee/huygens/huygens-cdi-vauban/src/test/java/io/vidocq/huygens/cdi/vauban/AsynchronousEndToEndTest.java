@@ -76,7 +76,7 @@ class AsynchronousEndToEndTest {
         try (var container = start()) {
             var bean = container.select(AsyncBean.class);
 
-            assertThrows(IllegalStateException.class, bean::number,
+            assertThrows(UnsupportedOperationException.class, bean::number,
                     "@Asynchronous only supports void, Future and CompletionStage returns");
         }
     }

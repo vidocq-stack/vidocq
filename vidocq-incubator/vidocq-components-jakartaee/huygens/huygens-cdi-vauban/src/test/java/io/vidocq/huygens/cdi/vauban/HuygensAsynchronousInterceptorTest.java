@@ -52,19 +52,23 @@ class HuygensAsynchronousInterceptorTest {
         }
 
         /** The body completes the container-supplied future, per the spec javadoc. */
+        @jakarta.enterprise.concurrent.Asynchronous
         public CompletableFuture<String> greet(String name) {
             return jakarta.enterprise.concurrent.Asynchronous.Result.complete(
                     provider.state.get() + ":" + name + ":" + Thread.currentThread().isVirtual());
         }
 
+        @jakarta.enterprise.concurrent.Asynchronous
         public void touch() {
             touched.countDown();
         }
 
+        @jakarta.enterprise.concurrent.Asynchronous
         public CompletableFuture<String> boom() {
             throw new IllegalStateException("boom");
         }
 
+        @jakarta.enterprise.concurrent.Asynchronous
         public int number() {
             return 42;
         }
@@ -72,6 +76,14 @@ class HuygensAsynchronousInterceptorTest {
         @jakarta.enterprise.concurrent.Asynchronous(executor = "java:module/concurrent/NoSuchExecutor")
         public CompletableFuture<String> named() {
             return CompletableFuture.completedFuture("named");
+        }
+    }
+
+    /** A bean carrying the annotation at class level, which the spec refuses. */
+    @jakarta.enterprise.concurrent.Asynchronous
+    public static class ClassLevelTarget {
+        public void touch() {
+            // Empty on purpose: the interceptor must refuse the call before the body runs.
         }
     }
 
@@ -191,18 +203,33 @@ class HuygensAsynchronousInterceptorTest {
         var interceptor = interceptorWith(provider);
         var ctx = new TestInvocationContext(new Target(provider), "number", new Class<?>[0]);
 
-        assertThrows(IllegalStateException.class, () -> interceptor.asynchronous(ctx));
+        // Spec javadoc of @Asynchronous: UnsupportedOperationException for other return types.
+        assertThrows(UnsupportedOperationException.class, () -> interceptor.asynchronous(ctx));
     }
 
     @Test
-    void anExecutorNameTheNamingCannotResolveFailsClearly() {
+    void aClassLevelAnnotationIsRefused() {
+        var provider = new RecordingProvider();
+        var interceptor = interceptorWith(provider);
+        var ctx = new TestInvocationContext(new ClassLevelTarget(), "touch", new Class<?>[0]);
+
+        // Spec javadoc of @Asynchronous: UnsupportedOperationException when the annotation
+        // is placed at the class level; applications must use method level only.
+        assertThrows(UnsupportedOperationException.class, () -> interceptor.asynchronous(ctx));
+    }
+
+    @Test
+    void anExecutorNameTheNamingCannotResolveIsRejected() {
         // No InitialContextFactory is installed in this test runtime: the named
-        // executor cannot be looked up, and the failure must name the reference.
+        // executor cannot be looked up. Spec javadoc of @Asynchronous: the product
+        // raises RejectedExecutionException when it is evident upfront that the call
+        // cannot be accepted, for example if the JNDI name is not valid.
         var provider = new RecordingProvider();
         var interceptor = interceptorWith(provider);
         var ctx = new TestInvocationContext(new Target(provider), "named", new Class<?>[0]);
 
-        var failure = assertThrows(IllegalStateException.class, () -> interceptor.asynchronous(ctx));
+        var failure = assertThrows(java.util.concurrent.RejectedExecutionException.class,
+                () -> interceptor.asynchronous(ctx));
         assertTrue(failure.getMessage().contains("java:module/concurrent/NoSuchExecutor"),
                 "the message names the unresolvable reference: " + failure.getMessage());
     }
