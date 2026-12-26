@@ -62,7 +62,10 @@ import javax.naming.NamingException;
  */
 @Interceptor
 @Asynchronous
-@Priority(Interceptor.Priority.PLATFORM_BEFORE + 200)
+// Spec javadoc of @Asynchronous: the product assigns this interceptor the priority
+// PLATFORM_BEFORE + 5, so that lower-priority interceptors such as @Transactional run
+// on the thread where the asynchronous method executes, not on the submitting thread.
+@Priority(Interceptor.Priority.PLATFORM_BEFORE + 5)
 public class HuygensAsynchronousInterceptor {
 
     /** The default executor reference, served by the injected bean (spec javadoc of {@code executor()}). */
