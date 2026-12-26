@@ -195,8 +195,11 @@
                     <includes>
                         <include>**/*Tests.class</include>
                     </includes>
-                    <!-- EJB vehicles and known-not-yet-passing tests, with the reason for each line. -->
-                    <excludesFile>${project.basedir}/tck-excludes.txt</excludesFile>
+                    <!-- EJB vehicles and known-not-yet-passing tests, with the reason for each line.
+                         Whole-class lines are enforced by surefire; the Class#method lines are
+                         enforced by the TckMethodExcludes JUnit condition (surefire only matches
+                         whole classes when it scans the TCK jar). -->
+                    <excludesFile>${project.build.testOutputDirectory}/tck-excludes.txt</excludesFile>
                     <workingDirectory>${project.build.directory}/tck-workdir</workingDirectory>
                     <trimStackTrace>false</trimStackTrace>
                     <systemPropertyVariables>

@@ -1,5 +1,8 @@
-# Tests of the Jakarta Concurrency 3.1 TCK this runner does not run (surefire excludesFile).
-# Results and the reason behind each line: vidocq-incubator/vidocq-components-jakartaee/huygens/TCK.md.
+# Tests of the Jakarta Concurrency 3.1 TCK this runner does not run.
+# Whole-class patterns are enforced by surefire (excludesFile); the com.example.Class#method
+# lines are enforced by the TckMethodExcludes JUnit condition, because surefire only matches
+# whole classes when it scans the TCK jar. Results and the reason behind each line:
+# vidocq-incubator/vidocq-components-jakartaee/huygens/TCK.md.
 
 # Surefire's default exclusion, which an excludesFile replaces: nested classes.
 **/*$*
@@ -34,3 +37,11 @@
 # The TCK 3.1.1 jar carries no signature file for Java 25 ("No signature file exists for name:
 # jakarta.enterprise.concurrent.sig_25"), so the signature test cannot run against this JDK.
 **/signature/SignatureTests.class
+
+# --- EJB injection inside a web-vehicle method ---
+# These methods drive a "...OnEJBServlet" servlet that injects its beans through @EJB fields.
+# The Vidocq runtime has no EJB container (maintainer decision), so the fields stay null and the
+# servlet fails with a NullPointerException before any assertion runs. The web-vehicle method of
+# the same test (same class, without the EJB suffix) carries the same assertion.
+ee.jakarta.tck.concurrent.spec.ManagedExecutorService.resourcedef.ManagedExecutorDefinitionWebTests#testCopyCompletableFutureEJB
+ee.jakarta.tck.concurrent.spec.ManagedScheduledExecutorService.resourcedef.ManagedScheduledExecutorDefinitionWebTests#testManagedScheduledExecutorDefinitionDefaultsEJB
