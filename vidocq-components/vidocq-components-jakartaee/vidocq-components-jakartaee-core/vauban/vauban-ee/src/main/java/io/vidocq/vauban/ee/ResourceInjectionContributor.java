@@ -84,6 +84,8 @@ public final class ResourceInjectionContributor implements InjectionContributor 
     }
 
     @Override
+    @SuppressWarnings("java:S3011") // the EE layer must set fields on application classes; the
+    // generated-injector follow-up (the APT writing the plan next to the bean) removes this reflection
     public void contribute(Object instance, Class<?> beanClass) {
         for (Member member : MEMBERS.get(beanClass)) {
             Object value = resolve(member.resource(), member.type());
@@ -150,11 +152,11 @@ public final class ResourceInjectionContributor implements InjectionContributor 
         return value;
     }
 
-    /** A JNDI lookup that may fail: {@code null} when the name is unbound or no factory is installed. */
+    // A JNDI lookup that may fail: {@code null} when the name is unbound or no factory is installed.
     private static Object tryJndiLookup(String name) {
         try {
             return new InitialContext().lookup(name);
-        } catch (NamingException | RuntimeException e) {
+        } catch (NamingException | RuntimeException _) {
             return null;
         }
     }
@@ -169,7 +171,7 @@ public final class ResourceInjectionContributor implements InjectionContributor 
             }
             var bean = cdi.getBeanManager().resolve(beans);
             return cdi.getBeanManager().getReference(bean, type, cdi.getBeanManager().createCreationalContext(bean));
-        } catch (RuntimeException e) {
+        } catch (RuntimeException _) {
             // no running container (plain unit test): nothing to resolve against
             return null;
         }

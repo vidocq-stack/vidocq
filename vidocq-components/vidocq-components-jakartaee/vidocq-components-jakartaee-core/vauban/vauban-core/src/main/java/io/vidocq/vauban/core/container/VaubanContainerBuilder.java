@@ -181,6 +181,25 @@ public final class VaubanContainerBuilder {
         return this;
     }
 
+    /**
+     * The {@link io.vidocq.vauban.api.InjectionContributor}s of this deployment: the explicitly
+     * registered ones, then every contributor discovered via {@link java.util.ServiceLoader} from
+     * {@code cl}. A misconfigured service declaration is non-fatal — the explicit contributors
+     * are kept, like {@link ComponentProviders#load(ClassLoader, List)} does for providers.
+     */
+    private static List<io.vidocq.vauban.api.InjectionContributor> loadInjectionContributors(ClassLoader cl,
+            List<io.vidocq.vauban.api.InjectionContributor> extra) {
+        var all = new ArrayList<>(extra);
+        try {
+            for (var contributor : java.util.ServiceLoader.load(io.vidocq.vauban.api.InjectionContributor.class, cl)) {
+                all.add(contributor);
+            }
+        } catch (java.util.ServiceConfigurationError | LinkageError | RuntimeException _) {
+            // misconfigured/absent services — keep the explicit contributors
+        }
+        return all;
+    }
+
     public VaubanContainerBuilder beanArchive(boolean isBeanArchive) {
         this.isBeanArchive = isBeanArchive;
         return this;
@@ -1359,16 +1378,8 @@ public final class VaubanContainerBuilder {
         // read this field at creation time, preferring generated instantiation over reflection.
         componentProviders = ComponentProviders.load(discoveryClassLoader, componentProviderList, listedProviders);
 
-        // The EE-layer injection contributors (vauban-ee's @Resource processing), discovered the
-        // same way; a misconfigured service declaration is non-fatal, like the component providers.
-        var injectionContributors = new ArrayList<>(injectionContributorList);
-        try {
-            for (var contributor : java.util.ServiceLoader.load(io.vidocq.vauban.api.InjectionContributor.class, discoveryClassLoader)) {
-                injectionContributors.add(contributor);
-            }
-        } catch (java.util.ServiceConfigurationError | LinkageError | RuntimeException _) {
-            // misconfigured/absent services — keep the explicit contributors
-        }
+        // The EE-layer injection contributors (vauban-ee's @Resource processing), discovered the same way.
+        var injectionContributors = loadInjectionContributors(discoveryClassLoader, injectionContributorList);
 
         // vauban#98: the build-compatible extension phase resolves a bean class the way the
         // container already knows it — a deployment spans several loaders (vidocq:dev defines
