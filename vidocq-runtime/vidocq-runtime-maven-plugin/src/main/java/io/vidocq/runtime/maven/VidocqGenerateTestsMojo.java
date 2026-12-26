@@ -77,7 +77,7 @@ public class VidocqGenerateTestsMojo extends AbstractMojo {
 
     @Override
     public void execute() {
-        if (PomModule.skipped(project, "generate-tests", getLog())) {
+        if (PomProject.skipped(project, "generate-tests", getLog())) {
             return;
         }
         if (skipTests) {

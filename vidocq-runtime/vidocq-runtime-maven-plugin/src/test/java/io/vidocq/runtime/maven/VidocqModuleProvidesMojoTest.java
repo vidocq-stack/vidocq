@@ -78,7 +78,7 @@ class VidocqModuleProvidesMojoTest {
     }
 
     @Test
-    void aPomModuleIsSkipped() throws Exception {
+    void aPomProjectIsSkipped() throws Exception {
         compiled();
 
         mojo("pom", false).execute();

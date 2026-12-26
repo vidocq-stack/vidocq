@@ -235,7 +235,7 @@ public class VidocqRunMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException {
-        if (PomModule.skipped(project, "run", getLog())) {
+        if (PomProject.skipped(project, "run", getLog())) {
             return;
         }
         if (skip) {
@@ -244,7 +244,7 @@ public class VidocqRunMojo extends AbstractMojo {
         }
         checkDebugPort();
         LayerSplit.Mode mode = ApplicationLaunch.effectiveMode(appLayer, true, "", message -> getLog().warn(PREFIX + message));
-        PomModule.requireMainModule(mainModule, "run");
+        PomProject.requireMainModule(mainModule, "run");
         Path projectDir = baseDir.toPath();
         Path build = buildDirPath();
         Path classes = classesDir.toPath();

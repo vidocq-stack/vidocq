@@ -101,7 +101,7 @@ class DevConsoleJarsTest {
 
     /**
      * The 4-arg overload records which keys it added (Vidocq/vidocq#143, spec §5.3 "never twice"): the caller
-     * threads this set into {@link DevModules#collect}, so a companion's own dependency on the SPI is not added
+     * threads this set into {@link DevCompanions#collect}, so a companion's own dependency on the SPI is not added
      * again.
      */
     @Test

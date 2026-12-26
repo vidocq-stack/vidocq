@@ -55,7 +55,7 @@ public class VidocqModuleProvidesMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException {
-        if (skip || PomModule.skipped(project, "module-provides", getLog())) {
+        if (skip || PomProject.skipped(project, "module-provides", getLog())) {
             return;
         }
         List<String> added;

@@ -94,7 +94,7 @@ class VidocqBuildInfoMojoTest {
     }
 
     @Test
-    void aPomModuleAndASkipWriteNothing() throws Exception {
+    void aPomProjectAndASkipWriteNothing() throws Exception {
         repository(dir);
         mojo(project("aggregator", "1.0", "pom"), null).execute();
         VidocqBuildInfoMojo skipped = mojo(project("todo", "1.0", "jar"), null);

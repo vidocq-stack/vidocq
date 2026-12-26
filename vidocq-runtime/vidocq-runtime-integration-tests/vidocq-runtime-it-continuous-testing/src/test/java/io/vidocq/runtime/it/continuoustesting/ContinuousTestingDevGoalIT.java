@@ -66,8 +66,8 @@ class ContinuousTestingDevGoalIT {
             Fixture.awaitLog(mvn, log, STARTED);
             // Vidocq/vidocq#143: the fixture no longer declares the console — this proves vidocq:dev added it by
             // itself, because the application has Chappe. Asserting the log for "Dev tools: ..." would not work
-            // here: DevModules only logs that line when a runtime extension's own -dev companion is added
-            // (DevModules.collect, non-empty `names`), which this fixture has none of — it depends on Chappe and
+            // here: DevCompanions only logs that line when a runtime extension's own -dev companion is added
+            // (DevCompanions.collect, non-empty `names`), which this fixture has none of — it depends on Chappe and
             // vidocq-runtime-core only. DevConsoleJars, which adds the console itself, logs nothing on success
             // (only "Dev tools: no dev console, ..." when Chappe is absent). The console actually starting is
             // what proves the point, so this asserts its own boot line instead.

@@ -24,26 +24,26 @@ import org.apache.maven.plugin.logging.Log;
 import org.apache.maven.project.MavenProject;
 
 /**
- * A module of packaging {@code pom}, a parent or an aggregator. It has no classes and no jar, so a goal that works on an
- * application skips it, as Maven's own plugins do: the plugin may be declared in the {@code <build>} of a parent, or a
- * goal run from the root of a build (BUG-20261205-81).
+ * A Maven project of packaging {@code pom}, a parent or an aggregator. It has no classes and no jar, so a goal that
+ * works on an application skips it, as Maven's own plugins do: the plugin may be declared in the {@code <build>} of a
+ * parent, or a goal run from the root of a build (BUG-20261205-81).
  */
-public final class PomModule {
+public final class PomProject {
 
-    private PomModule() {}
+    private PomProject() {}
 
     /** Whether {@code goal} has nothing to do in {@code project}, which {@code log} is then told in one line. */
     public static boolean skipped(MavenProject project, String goal, Log log) {
         if (project == null || !"pom".equals(project.getPackaging())) {
             return false;
         }
-        log.info("Vidocq " + goal + ": skipped, " + project.getArtifactId() + " is a pom module");
+        log.info("Vidocq " + goal + ": skipped, " + project.getArtifactId() + " is a pom project");
         return true;
     }
 
     /**
      * Fails {@code goal} without {@code mainModule}. No {@code required} parameter: Maven checks those before the goal
-     * runs, so a pom module, which has no main module, would fail instead of being skipped.
+     * runs, so a pom project, which has no main module, would fail instead of being skipped.
      */
     public static void requireMainModule(String mainModule, String goal) throws MojoExecutionException {
         if (mainModule == null || mainModule.isBlank()) {

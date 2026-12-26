@@ -72,7 +72,7 @@ public class VidocqAnalyzeDepsMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException {
-        if (PomModule.skipped(project, "analyze-deps", getLog())) {
+        if (PomProject.skipped(project, "analyze-deps", getLog())) {
             return;
         }
         try {

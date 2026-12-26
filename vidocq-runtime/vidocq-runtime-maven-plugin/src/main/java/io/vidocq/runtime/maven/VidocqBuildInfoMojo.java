@@ -82,7 +82,7 @@ public class VidocqBuildInfoMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException {
-        if (PomModule.skipped(project, "build-info", getLog())) {
+        if (PomProject.skipped(project, "build-info", getLog())) {
             return;
         }
         if (skip) {

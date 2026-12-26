@@ -145,7 +145,7 @@ public class VidocqDockerMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException {
-        if (PomModule.skipped(project, "docker", getLog())) {
+        if (PomProject.skipped(project, "docker", getLog())) {
             return;
         }
         Path target = buildDir.toPath();

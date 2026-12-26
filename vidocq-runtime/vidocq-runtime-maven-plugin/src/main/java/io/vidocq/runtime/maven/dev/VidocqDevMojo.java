@@ -34,7 +34,7 @@ import io.vidocq.runtime.maven.ConsoleColors;
 import io.vidocq.runtime.maven.JdwpAgent;
 import io.vidocq.runtime.maven.VidocqRunMojo;
 import io.vidocq.runtime.maven.dev.TestResults.Trigger;
-import io.vidocq.runtime.maven.PomModule;
+import io.vidocq.runtime.maven.PomProject;
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.artifact.handler.DefaultArtifactHandler;
 import org.apache.maven.execution.MavenSession;
@@ -419,7 +419,7 @@ public class VidocqDevMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException {
-        if (PomModule.skipped(project, "dev", getLog())) {
+        if (PomProject.skipped(project, "dev", getLog())) {
             return;
         }
         checkDebugPort();
@@ -449,7 +449,7 @@ public class VidocqDevMojo extends AbstractMojo {
         pendingStamp = OptionalLong.empty();
         restart = null;
         LayerSplit.Mode mode = layerSplitMode();
-        PomModule.requireMainModule(mainModule, "dev");
+        PomProject.requireMainModule(mainModule, "dev");
         Path projectDir = baseDir.toPath();
         List<Path> watch = parseDirs(projectDir, watchDirs);
         if (first) {
@@ -1287,13 +1287,13 @@ public class VidocqDevMojo extends AbstractMojo {
      * whose transitive dependencies include the SPI never adds it again (spec §5.3 "never twice").
      */
     static List<Path> devTools(Collection<Artifact> artifacts, Function<Set<String>, List<Path>> console,
-            DevModules.Resolver resolver, Consumer<String> warn, Consumer<String> info, Set<String> onPath) {
+            DevCompanions.Resolver resolver, Consumer<String> warn, Consumer<String> info, Set<String> onPath) {
         if (!DevConsoleJars.needsConsole(artifacts)) {
             info.accept("Dev tools: no dev console, it needs vidocq-runtime-chappe-webserver-extension");
             return List.of();
         }
         List<Path> jars = new ArrayList<>(console.apply(onPath));
-        jars.addAll(DevModules.collect(artifacts, resolver, warn, info, onPath));
+        jars.addAll(DevCompanions.collect(artifacts, resolver, warn, info, onPath));
         return jars;
     }
 
@@ -1306,7 +1306,7 @@ public class VidocqDevMojo extends AbstractMojo {
      */
     static void addDevTools(List<Path> devTools, boolean layerMode, List<Path> modulePath, List<Path> appPath) {
         for (Path jar : devTools) {
-            (layerMode && DevModules.ridesInTheApplicationLayer(jar) ? appPath : modulePath).add(jar);
+            (layerMode && DevCompanions.ridesInTheApplicationLayer(jar) ? appPath : modulePath).add(jar);
         }
     }
 
@@ -1320,11 +1320,11 @@ public class VidocqDevMojo extends AbstractMojo {
      *
      * <p>A jar that cannot be resolved (offline, or the local repository was never populated with this plugin's
      * own release) costs the console only: a warning is logged and {@code vidocq:dev} continues without it, the
-     * same graceful degradation {@link DevModules#collect} gives an unresolvable companion. It never fails the
+     * same graceful degradation {@link DevCompanions#collect} gives an unresolvable companion. It never fails the
      * goal.</p>
      *
      * @param addedKeys collects the {@code groupId:artifactId} of every jar actually added, so the caller can seed
-     *                  {@link DevModules#collect} with them (spec §5.3 "never twice")
+     *                  {@link DevCompanions#collect} with them (spec §5.3 "never twice")
      */
     private List<Path> resolveDevConsole(Set<String> addedKeys) {
         // The console follows the application's Vidocq runtime, not this plugin (#148).
@@ -1446,18 +1446,18 @@ public class VidocqDevMojo extends AbstractMojo {
 
     /**
      * {@code coordinates} and the runtime dependencies it needs, through Maven's own resolution and repositories: not
-     * its optional ones ({@link DevModules#WITHOUT_OPTIONAL}).
+     * its optional ones ({@link DevCompanions#WITHOUT_OPTIONAL}).
      */
-    private List<DevModules.Resolved> resolveRuntime(String coordinates) throws DependencyResolutionException {
+    private List<DevCompanions.Resolved> resolveRuntime(String coordinates) throws DependencyResolutionException {
         Dependency root = new Dependency(new DefaultArtifact(coordinates), RUNTIME_SCOPE);
         CollectRequest collect = new CollectRequest(root, remoteRepos);
         DependencyRequest request = new DependencyRequest(collect, DependencyFilterUtils.andFilter(
-                DependencyFilterUtils.classpathFilter(RUNTIME_SCOPE), DevModules.WITHOUT_OPTIONAL));
-        List<DevModules.Resolved> jars = new ArrayList<>();
+                DependencyFilterUtils.classpathFilter(RUNTIME_SCOPE), DevCompanions.WITHOUT_OPTIONAL));
+        List<DevCompanions.Resolved> jars = new ArrayList<>();
         DependencyResult result = repoSystem.resolveDependencies(repoSession, request);
         for (ArtifactResult artifactResult : result.getArtifactResults()) {
             org.eclipse.aether.artifact.Artifact artifact = artifactResult.getArtifact();
-            jars.add(new DevModules.Resolved(artifact.getGroupId() + ":" + artifact.getArtifactId(),
+            jars.add(new DevCompanions.Resolved(artifact.getGroupId() + ":" + artifact.getArtifactId(),
                     artifact.getFile().toPath()));
         }
         return jars;

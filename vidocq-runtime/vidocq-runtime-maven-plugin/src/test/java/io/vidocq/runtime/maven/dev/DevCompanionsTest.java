@@ -48,22 +48,22 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link DevModules#companionOf} reads a jar's {@code META-INF/vidocq/dev-module} descriptor, and {@link
- * DevModules#collect} resolves and adds each project artifact's companion, skipping what is already on the path and
+ * {@link DevCompanions#companionOf} reads a jar's {@code META-INF/vidocq/dev-module} descriptor, and {@link
+ * DevCompanions#collect} resolves and adds each project artifact's companion, skipping what is already on the path and
  * never bringing in runtime code the application lacks (Vidocq/vidocq#143).
  */
-class DevModulesTest {
+class DevCompanionsTest {
 
     @Test
     void theDescriptorNamesOneCompanion(@TempDir Path dir) throws Exception {
         Path a = withDescriptor(dir, "a.jar", "# comment\n\nvidocq-runtime-knock-health-extension-dev\n");
-        assertEquals(Optional.of("vidocq-runtime-knock-health-extension-dev"), DevModules.companionOf(a, w -> {}));
-        assertEquals(Optional.empty(), DevModules.companionOf(plainJar(dir, "b.jar"), w -> {}));
+        assertEquals(Optional.of("vidocq-runtime-knock-health-extension-dev"), DevCompanions.companionOf(a, w -> {}));
+        assertEquals(Optional.empty(), DevCompanions.companionOf(plainJar(dir, "b.jar"), w -> {}));
         List<String> warnings = new ArrayList<>();
         Path c = withDescriptor(dir, "c.jar", "one\ntwo\n");
-        assertEquals(Optional.empty(), DevModules.companionOf(c, warnings::add));
+        assertEquals(Optional.empty(), DevCompanions.companionOf(c, warnings::add));
         Path d = withDescriptor(dir, "d.jar", "bad id!");
-        assertEquals(Optional.empty(), DevModules.companionOf(d, warnings::add));
+        assertEquals(Optional.empty(), DevCompanions.companionOf(d, warnings::add));
         assertEquals(2, warnings.size(), warnings.toString());
     }
 
@@ -74,12 +74,12 @@ class DevModulesTest {
         Artifact knock = artifact(group, knockAid, withDescriptor(dir, "knock.jar", knockAid + "-dev"));
         Path dev = markedJar(dir, "knock-dev.jar");
         Path spi = markedJar(dir, "spi.jar");
-        DevModules.Resolver resolver = coords -> List.of(
-                new DevModules.Resolved(group + ":" + knockAid + "-dev", dev),
-                new DevModules.Resolved(group + ":" + knockAid, knock.getFile().toPath()),
-                new DevModules.Resolved("io.vidocq.runtime:vidocq-runtime-devconsole-spi", spi));
+        DevCompanions.Resolver resolver = coords -> List.of(
+                new DevCompanions.Resolved(group + ":" + knockAid + "-dev", dev),
+                new DevCompanions.Resolved(group + ":" + knockAid, knock.getFile().toPath()),
+                new DevCompanions.Resolved("io.vidocq.runtime:vidocq-runtime-devconsole-spi", spi));
 
-        List<Path> added = DevModules.collect(List.of(knock), resolver, w -> {}, i -> {});
+        List<Path> added = DevCompanions.collect(List.of(knock), resolver, w -> {}, i -> {});
 
         assertEquals(List.of(dev, spi), added, "the extension itself is already on the path");
     }
@@ -91,8 +91,8 @@ class DevModulesTest {
         Path runtimeLib = plainJar(dir, "lib.jar");
         List<String> warnings = new ArrayList<>();
 
-        List<Path> added = DevModules.collect(List.of(knock), coords -> List.of(
-                new DevModules.Resolved("g:ext-dev", dev), new DevModules.Resolved("g:lib", runtimeLib)),
+        List<Path> added = DevCompanions.collect(List.of(knock), coords -> List.of(
+                new DevCompanions.Resolved("g:ext-dev", dev), new DevCompanions.Resolved("g:lib", runtimeLib)),
                 warnings::add, i -> {});
 
         assertEquals(List.of(), added);
@@ -104,7 +104,7 @@ class DevModulesTest {
         Artifact knock = artifact("g", "ext", withDescriptor(dir, "ext.jar", "ext-dev"));
         List<String> warnings = new ArrayList<>();
 
-        List<Path> added = DevModules.collect(List.of(knock), coords -> {
+        List<Path> added = DevCompanions.collect(List.of(knock), coords -> {
             throw new IllegalStateException("offline");
         }, warnings::add, i -> {});
 
@@ -123,9 +123,9 @@ class DevModulesTest {
         Path spi = markedJar(dir, "spi.jar");
         Set<String> alreadyOnPath = new HashSet<>(Set.of("io.vidocq.runtime:vidocq-runtime-devconsole-spi"));
 
-        List<Path> added = DevModules.collect(List.of(knock), coords -> List.of(
-                new DevModules.Resolved("g:ext-dev", dev),
-                new DevModules.Resolved("io.vidocq.runtime:vidocq-runtime-devconsole-spi", spi)),
+        List<Path> added = DevCompanions.collect(List.of(knock), coords -> List.of(
+                new DevCompanions.Resolved("g:ext-dev", dev),
+                new DevCompanions.Resolved("io.vidocq.runtime:vidocq-runtime-devconsole-spi", spi)),
                 w -> {}, i -> {}, alreadyOnPath);
 
         assertEquals(List.of(dev), added, "the SPI jar the console step already added must not be added twice");
@@ -142,9 +142,9 @@ class DevModulesTest {
         Path spi = plainJar(dir, "spi.jar");
         List<String> warnings = new ArrayList<>();
 
-        List<Path> added = DevModules.collect(List.of(knock), coords -> List.of(
-                new DevModules.Resolved("g:ext-dev", dev),
-                new DevModules.Resolved(DevConsoleJars.SPI_KEY, spi)),
+        List<Path> added = DevCompanions.collect(List.of(knock), coords -> List.of(
+                new DevCompanions.Resolved("g:ext-dev", dev),
+                new DevCompanions.Resolved(DevConsoleJars.SPI_KEY, spi)),
                 warnings::add, i -> {});
 
         assertEquals(List.of(dev, spi), added);
@@ -160,9 +160,9 @@ class DevModulesTest {
         Path dev = markedJar(dir, "ext-dev.jar");
         List<String> asked = new ArrayList<>();
 
-        DevModules.collect(List.of(knock), coords -> {
+        DevCompanions.collect(List.of(knock), coords -> {
             asked.add(coords);
-            return List.of(new DevModules.Resolved("g:ext-dev", dev));
+            return List.of(new DevCompanions.Resolved("g:ext-dev", dev));
         }, w -> {}, i -> {});
 
         assertEquals(List.of("g:ext-dev:0.4.0-SNAPSHOT"), asked);
@@ -182,10 +182,10 @@ class DevModulesTest {
         DependencyNode jta = node("jakarta.transaction:jakarta.transaction-api:2.0.1", true);
         DependencyNode underJta = node("g:needed-by-jta:1.0", false);
 
-        assertTrue(DevModules.WITHOUT_OPTIONAL.accept(companion, List.of()), "the companion itself");
-        assertTrue(DevModules.WITHOUT_OPTIONAL.accept(spi, List.of(companion)), "a dependency it needs");
-        assertFalse(DevModules.WITHOUT_OPTIONAL.accept(jta, List.of(companion)), "an optional dependency");
-        assertFalse(DevModules.WITHOUT_OPTIONAL.accept(underJta, List.of(jta, companion)),
+        assertTrue(DevCompanions.WITHOUT_OPTIONAL.accept(companion, List.of()), "the companion itself");
+        assertTrue(DevCompanions.WITHOUT_OPTIONAL.accept(spi, List.of(companion)), "a dependency it needs");
+        assertFalse(DevCompanions.WITHOUT_OPTIONAL.accept(jta, List.of(companion)), "an optional dependency");
+        assertFalse(DevCompanions.WITHOUT_OPTIONAL.accept(underJta, List.of(jta, companion)),
                 "a dependency of an optional one");
     }
 
@@ -201,7 +201,7 @@ class DevModulesTest {
         manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
         try (OutputStream out = Files.newOutputStream(jar);
                 JarOutputStream jarOut = new JarOutputStream(out, manifest)) {
-            jarOut.putNextEntry(new ZipEntry(DevModules.DESCRIPTOR));
+            jarOut.putNextEntry(new ZipEntry(DevCompanions.DESCRIPTOR));
             jarOut.write(content.getBytes(StandardCharsets.UTF_8));
             jarOut.closeEntry();
         }

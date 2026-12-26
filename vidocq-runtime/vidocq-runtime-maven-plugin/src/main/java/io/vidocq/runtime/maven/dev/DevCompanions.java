@@ -47,12 +47,12 @@ import java.util.zip.ZipEntry;
 /**
  * The {@code -dev} companions of the project's extensions (Vidocq/vidocq#143): each runtime extension with a live
  * panel names its companion in {@value #DESCRIPTOR}, same groupId and version. {@code vidocq:dev} adds each companion
- * with its dev-only runtime dependencies, never a module already on the path, and never a companion that would bring
+ * with its dev-only runtime dependencies, never a jar already on the path, and never a companion that would bring
  * runtime code the application does not have. The console SPI is the one exception: an ordinary API jar, not marked
  * dev-only, that every companion needs and that comes with the console anyway. A companion that cannot be resolved
  * costs its live panel only.
  */
-final class DevModules {
+final class DevCompanions {
 
     static final String DESCRIPTOR = "META-INF/vidocq/dev-module";
     static final Pattern ARTIFACT_ID = Pattern.compile("\\w[\\w.-]*");
@@ -67,7 +67,7 @@ final class DevModules {
      * lacks (BUG-20261106-04). When the application has it, it is on the module path already.
      */
     static final DependencyFilter WITHOUT_OPTIONAL =
-            (node, parents) -> required(node) && parents.stream().allMatch(DevModules::required);
+            (node, parents) -> required(node) && parents.stream().allMatch(DevCompanions::required);
 
     private static boolean required(DependencyNode node) {
         return node.getDependency() == null || !node.getDependency().isOptional();
@@ -82,7 +82,7 @@ final class DevModules {
         List<Resolved> resolve(String coordinates) throws DependencyResolutionException;
     }
 
-    private DevModules() {}
+    private DevCompanions() {}
 
     /** The companion artifactId {@code jar} names, if it has a readable descriptor. */
     static Optional<String> companionOf(Path jar, Consumer<String> warn) {
@@ -106,12 +106,12 @@ final class DevModules {
             }
             if (ids.size() != 1 || !ARTIFACT_ID.matcher(ids.getFirst()).matches()) {
                 warn.accept(DEV_TOOLS + DESCRIPTOR + " of " + jar.getFileName()
-                        + " must hold one artifactId; that extension gets no dev module");
+                        + " must hold one artifactId; that extension gets no dev companion");
                 return Optional.empty();
             }
             return Optional.of(ids.getFirst());
         } catch (IOException | SecurityException _) {
-            warn.accept(DEV_TOOLS + jar.getFileName() + " cannot be read; that extension gets no dev module");
+            warn.accept(DEV_TOOLS + jar.getFileName() + " cannot be read; that extension gets no dev companion");
             return Optional.empty();
         }
     }

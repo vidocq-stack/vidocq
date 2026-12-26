@@ -118,7 +118,7 @@ public class VidocqJpackageMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException {
-        if (PomModule.skipped(project, "jpackage", getLog())) {
+        if (PomProject.skipped(project, "jpackage", getLog())) {
             return;
         }
         if (!runtimeImage.isDirectory()) {

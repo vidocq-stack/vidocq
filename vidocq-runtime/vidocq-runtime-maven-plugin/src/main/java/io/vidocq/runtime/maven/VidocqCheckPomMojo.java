@@ -257,7 +257,7 @@ public class VidocqCheckPomMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoFailureException {
-        if (PomModule.skipped(project, "checkpom", getLog())) {
+        if (PomProject.skipped(project, "checkpom", getLog())) {
             return;
         }
         if (skip) {

@@ -101,7 +101,7 @@ public class VidocqTestPathMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException {
-        if (PomModule.skipped(project, "test-path", getLog())) {
+        if (PomProject.skipped(project, "test-path", getLog())) {
             return;
         }
         String path = runtimePath(project.getArtifacts(), buildDirectory.toPath());

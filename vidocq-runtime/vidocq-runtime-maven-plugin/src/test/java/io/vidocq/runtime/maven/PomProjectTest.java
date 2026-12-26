@@ -42,7 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 /** A parent that declares the plugin has no application: each goal that works on one skips it (BUG-20261205-81). */
-class PomModuleTest {
+class PomProjectTest {
 
     static Stream<Arguments> goals() {
         return Stream.of(
@@ -67,7 +67,7 @@ class PomModuleTest {
     /** Nothing but the project is set: a goal that went on would fail. */
     @ParameterizedTest(name = "{0}")
     @MethodSource("goals")
-    void aPomModuleIsSkippedWithOneLine(String goal, AbstractMojo mojo) throws Exception {
+    void aPomProjectIsSkippedWithOneLine(String goal, AbstractMojo mojo) throws Exception {
         List<String> lines = new ArrayList<>();
         mojo.setLog(new Lines(lines));
         Field project = mojo.getClass().getDeclaredField("project");
@@ -76,18 +76,18 @@ class PomModuleTest {
 
         mojo.execute();
 
-        assertEquals(List.of("Vidocq " + goal + ": skipped, shop-parent is a pom module"), lines);
+        assertEquals(List.of("Vidocq " + goal + ": skipped, shop-parent is a pom project"), lines);
     }
 
     @Test
     void anotherPackagingIsNotSkipped() {
         List<String> lines = new ArrayList<>();
 
-        assertFalse(PomModule.skipped(project("jar"), "package", new Lines(lines)));
+        assertFalse(PomProject.skipped(project("jar"), "package", new Lines(lines)));
         assertEquals(List.of(), lines);
     }
 
-    /** Maven would check a required parameter before the goal can skip a pom module. */
+    /** Maven would check a required parameter before the goal can skip a pom project. */
     @Test
     void anApplicationWithoutAMainModuleIsTold() {
         var run = new VidocqRunMojo();

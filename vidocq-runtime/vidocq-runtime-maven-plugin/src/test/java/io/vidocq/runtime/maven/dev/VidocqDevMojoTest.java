@@ -996,7 +996,7 @@ class VidocqDevMojoTest {
     /** Without Chappe there is no console, so vidocq:dev adds no dev tool at all, not even a companion. */
     @Test
     void withoutChappeNoDevToolIsAdded(@TempDir Path dir) throws Exception {
-        Artifact ext = DevModulesTest.artifact("g", "ext", DevModulesTest.withDescriptor(dir, "ext.jar", "ext-dev"));
+        Artifact ext = DevCompanionsTest.artifact("g", "ext", DevCompanionsTest.withDescriptor(dir, "ext.jar", "ext-dev"));
         List<String> lines = new ArrayList<>();
         AtomicBoolean asked = new AtomicBoolean();
 
@@ -1016,19 +1016,19 @@ class VidocqDevMojoTest {
     /** With Chappe, the console first, then each companion, sharing what is already on the path. */
     @Test
     void withChappeTheConsoleThenTheCompanionsAreAdded(@TempDir Path dir) throws Exception {
-        Artifact chappe = DevModulesTest.artifact("io.vidocq.runtime.extensions.essentials",
-                "vidocq-runtime-chappe-webserver-extension", DevModulesTest.plainJar(dir, "chappe.jar"));
-        Artifact ext = DevModulesTest.artifact("g", "ext", DevModulesTest.withDescriptor(dir, "ext.jar", "ext-dev"));
+        Artifact chappe = DevCompanionsTest.artifact("io.vidocq.runtime.extensions.essentials",
+                "vidocq-runtime-chappe-webserver-extension", DevCompanionsTest.plainJar(dir, "chappe.jar"));
+        Artifact ext = DevCompanionsTest.artifact("g", "ext", DevCompanionsTest.withDescriptor(dir, "ext.jar", "ext-dev"));
         Path console = dir.resolve("console.jar");
-        Path spi = DevModulesTest.plainJar(dir, "spi.jar");
-        Path dev = DevModulesTest.markedJar(dir, "ext-dev.jar");
+        Path spi = DevCompanionsTest.plainJar(dir, "spi.jar");
+        Path dev = DevCompanionsTest.markedJar(dir, "ext-dev.jar");
 
         List<Path> added = VidocqDevMojo.devTools(List.of(chappe, ext), keys -> {
             keys.add(DevConsoleJars.CONSOLE_KEY);
             keys.add(DevConsoleJars.SPI_KEY);
             return List.of(console, spi);
-        }, coords -> List.of(new DevModules.Resolved("g:ext-dev", dev),
-                new DevModules.Resolved(DevConsoleJars.SPI_KEY, spi)), w -> {}, i -> {}, new HashSet<>());
+        }, coords -> List.of(new DevCompanions.Resolved("g:ext-dev", dev),
+                new DevCompanions.Resolved(DevConsoleJars.SPI_KEY, spi)), w -> {}, i -> {}, new HashSet<>());
 
         assertEquals(List.of(console, spi, dev), added);
     }

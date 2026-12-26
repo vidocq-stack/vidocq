@@ -186,7 +186,7 @@ final class DevConsoleJars {
      * is left out when {@code pluginArtifacts} lacks it and the console does not {@linkplain #requiresKeyReader
      * require} it. {@code addedKeys} holds, on entry, the keys an earlier step already put on the path (the dev
      * services bring the SPI too), which are not added again; it collects the {@code groupId:artifactId} of every jar actually added, so the caller can seed
-     * {@link DevModules#collect} with them: a companion whose own transitive dependencies include the SPI must not
+     * {@link DevCompanions#collect} with them: a companion whose own transitive dependencies include the SPI must not
      * add it a second time (Vidocq/vidocq#143, spec §5.3 "never twice").
      */
     static List<Path> resolve(Map<String, Artifact> pluginArtifacts, Collection<Artifact> projectArtifacts,

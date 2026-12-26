@@ -137,7 +137,7 @@ are left alone. `vidocq:checkpom` then finds every bundle in place.
 [#plugin-in-a-parent]
 [.tag-new]#NEW# The plugin may be declared in the `<build><plugins>` of a parent, a module of packaging `pom`. Each
 module then inherits it, and each goal that works on an application skips the parent with one line instead of
-failing there: `Vidocq package: skipped, shop is a pom module`. So do `generate`, `checkpom`, `check-module-info`,
+failing there: `Vidocq package: skipped, shop is a pom project`. So do `generate`, `checkpom`, `check-module-info`,
 `module-provides`, `complete-module-info`, `build-info`, `analyze-deps`, `test-path`, `run`, `dev`, `test`, `jlink`, `jpackage` and
 `docker`. `vidocq:run` and `vidocq:dev` in a module without a main module fail with `vidocq:run needs the
 application's module: set vidocq.mainModule (or <mainModule>) to the name its module-info.java declares.`, no longer
