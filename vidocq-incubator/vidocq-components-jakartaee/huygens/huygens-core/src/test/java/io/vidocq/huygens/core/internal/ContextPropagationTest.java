@@ -23,11 +23,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import jakarta.enterprise.concurrent.ManagedTask;
+import jakarta.enterprise.concurrent.ManagedTaskListener;
 import jakarta.enterprise.concurrent.spi.ThreadContextProvider;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -97,8 +101,85 @@ class ContextPropagationTest {
     }
 
     @Test
-    void preContextualizedTasksAreNotWrappedAgain() throws Exception {
+    void inlineDependentStagesRunUnderTheContextOfTheirCreation() throws Exception {
         var provider = new RecordingThreadContextProvider();
+        try (var executor = executorWith(provider)) {
+            CompletableFuture<String> source = executor.newIncompleteFuture();
+            provider.state.set("alice");
+            // The stage is created now, while the context is "alice"…
+            var dependent = source.thenApply(s -> provider.state.get() + ":" + s);
+            // …and completed later, after the context has changed
+            provider.state.set("bob");
+            source.complete("x");
+            assertEquals("alice:x", dependent.get(TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "an inline stage runs under the context of the code that creates it, not of the completer");
+        }
+    }
+
+    @Test
+    void inlineDependentStagesApplyTheDefinitionsTreatments() throws Exception {
+        var provider = new RecordingThreadContextProvider();
+        var treatments = Map.of(RecordingThreadContextProvider.TYPE, ContextTreatment.CLEARED);
+        try (var executor = new HuygensManagedExecutorService(ContextCapture.of(List.of(provider)), treatments)) {
+            CompletableFuture<String> source = executor.newIncompleteFuture();
+            provider.state.set("alice");
+            var dependent = source.thenApply(s -> provider.state.get() + ":" + s);
+            provider.state.set("bob");
+            source.complete("x");
+            assertEquals("null:x", dependent.get(TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "a context type the definition clears runs cleared, whatever the creation context was");
+        }
+    }
+
+    @Test
+    void preContextualizedStageActionsKeepTheirOwnContext() throws Exception {
+        var provider = new RecordingThreadContextProvider();
+        try (var executor = executorWith(provider)) {
+            provider.state.set("ctx");
+            var function = executor.getContextService().contextualFunction((String s) -> provider.state.get() + ":" + s);
+            provider.state.set("alice");
+            CompletableFuture<String> source = executor.newIncompleteFuture();
+            var dependent = source.thenApply(function);
+            provider.state.set("bob");
+            source.complete("x");
+            assertEquals("ctx:x", dependent.get(TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "a pre-contextualized action runs with its own captured context");
+        }
+    }
+
+    @Test
+    void completionStageActionsRejectManagedTasks() {
+        var provider = new RecordingThreadContextProvider();
+        try (var executor = executorWith(provider)) {
+            CompletableFuture<String> source = executor.newIncompleteFuture();
+            Function<String, String> managedTask = new ManagedFunction();
+            // Spec javadoc of ManagedExecutorService: completion stages backed by a managed
+            // executor raise IllegalArgumentException for an action that implements ManagedTask.
+            assertThrows(IllegalArgumentException.class, () -> source.thenApply(managedTask));
+            assertThrows(IllegalArgumentException.class, () -> source.thenApplyAsync(managedTask));
+        }
+    }
+
+    /** A stage action that is also a {@link ManagedTask}: the spec refuses it. */
+    private static final class ManagedFunction implements Function<String, String>, ManagedTask {
+        @Override
+        public String apply(String s) {
+            return s;
+        }
+
+        @Override
+        public ManagedTaskListener getManagedTaskListener() {
+            return null;
+        }
+
+        @Override
+        public Map<String, String> getExecutionProperties() {
+            return Map.of();
+        }
+    }
+
+    @Test
+    void preContextualizedTasksAreNotWrappedAgain() throws Exception {        var provider = new RecordingThreadContextProvider();
         try (var executor = executorWith(provider)) {
             var service = executor.getContextService();
             provider.state.set("alice");

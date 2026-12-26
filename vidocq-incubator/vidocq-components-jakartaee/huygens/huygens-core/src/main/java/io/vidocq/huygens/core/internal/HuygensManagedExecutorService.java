@@ -38,6 +38,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -405,6 +409,13 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
      * executor that captures the context of the code creating each dependent stage and
      * runs it on this managed executor (spec javadoc of
      * {@link ManagedExecutorService#completedFuture(Object)}).
+     *
+     * <p>Each dependent stage action runs under the thread context of the code that
+     * creates the stage, every context type propagated or cleared per this executor's
+     * definition (spec javadoc of {@link ManagedExecutorService}). The async variants
+     * capture at creation through {@link #defaultExecutor()}; the inline variants wrap
+     * their action here. An action that already carries a context keeps it, and an action
+     * implementing {@link ManagedTask} is refused with {@link IllegalArgumentException}.
      */
     private static final class ManagedCompletableFuture<T> extends CompletableFuture<T> {
 
@@ -422,6 +433,251 @@ public final class HuygensManagedExecutorService implements ManagedExecutorServi
         @Override
         public <U> CompletableFuture<U> newIncompleteFuture() {
             return new ManagedCompletableFuture<>(executor);
+        }
+
+        // --- inline dependent stages: the action is wrapped with the creation context ---
+
+        @Override
+        public <U> CompletableFuture<U> thenApply(Function<? super T, ? extends U> fn) {
+            return super.thenApply(wrapFunction(fn));
+        }
+
+        @Override
+        public CompletableFuture<Void> thenAccept(Consumer<? super T> action) {
+            return super.thenAccept(wrapConsumer(action));
+        }
+
+        @Override
+        public CompletableFuture<Void> thenRun(Runnable action) {
+            return super.thenRun(wrapRunnable(action));
+        }
+
+        @Override
+        public <U, V> CompletableFuture<V> thenCombine(CompletionStage<? extends U> other,
+                BiFunction<? super T, ? super U, ? extends V> fn) {
+            return super.thenCombine(other, wrapBiFunction(fn));
+        }
+
+        @Override
+        public <U> CompletableFuture<Void> thenAcceptBoth(CompletionStage<? extends U> other,
+                BiConsumer<? super T, ? super U> action) {
+            return super.thenAcceptBoth(other, wrapBiConsumer(action));
+        }
+
+        @Override
+        public CompletableFuture<Void> runAfterBoth(CompletionStage<?> other, Runnable action) {
+            return super.runAfterBoth(other, wrapRunnable(action));
+        }
+
+        @Override
+        public <U> CompletableFuture<U> applyToEither(CompletionStage<? extends T> other, Function<? super T, U> fn) {
+            return super.applyToEither(other, wrapFunction(fn));
+        }
+
+        @Override
+        public CompletableFuture<Void> acceptEither(CompletionStage<? extends T> other, Consumer<? super T> action) {
+            return super.acceptEither(other, wrapConsumer(action));
+        }
+
+        @Override
+        public CompletableFuture<Void> runAfterEither(CompletionStage<?> other, Runnable action) {
+            return super.runAfterEither(other, wrapRunnable(action));
+        }
+
+        @Override
+        public <U> CompletableFuture<U> thenCompose(Function<? super T, ? extends CompletionStage<U>> fn) {
+            return super.thenCompose(wrapFunction(fn));
+        }
+
+        @Override
+        public CompletableFuture<T> exceptionally(Function<Throwable, ? extends T> fn) {
+            return super.exceptionally(wrapFunction(fn));
+        }
+
+        @Override
+        public <U> CompletableFuture<U> handle(BiFunction<? super T, Throwable, ? extends U> fn) {
+            return super.handle(wrapBiFunction(fn));
+        }
+
+        @Override
+        public CompletableFuture<T> whenComplete(BiConsumer<? super T, ? super Throwable> action) {
+            return super.whenComplete(wrapBiConsumer(action));
+        }
+
+        @Override
+        public CompletableFuture<T> exceptionallyCompose(Function<Throwable, ? extends CompletionStage<T>> fn) {
+            return super.exceptionallyCompose(wrapFunction(fn));
+        }
+
+        // --- async dependent stages: the creation-time capture already happens through
+        // the default executor; only the ManagedTask rejection is added here ---
+
+        @Override
+        public <U> CompletableFuture<U> thenApplyAsync(Function<? super T, ? extends U> fn) {
+            return super.thenApplyAsync(rejectManagedTask(fn));
+        }
+
+        @Override
+        public CompletableFuture<Void> thenAcceptAsync(Consumer<? super T> action) {
+            return super.thenAcceptAsync(rejectManagedTask(action));
+        }
+
+        @Override
+        public CompletableFuture<Void> thenRunAsync(Runnable action) {
+            return super.thenRunAsync(rejectManagedTask(action));
+        }
+
+        @Override
+        public <U, V> CompletableFuture<V> thenCombineAsync(CompletionStage<? extends U> other,
+                BiFunction<? super T, ? super U, ? extends V> fn) {
+            return super.thenCombineAsync(other, rejectManagedTask(fn));
+        }
+
+        @Override
+        public <U> CompletableFuture<Void> thenAcceptBothAsync(CompletionStage<? extends U> other,
+                BiConsumer<? super T, ? super U> action) {
+            return super.thenAcceptBothAsync(other, rejectManagedTask(action));
+        }
+
+        @Override
+        public CompletableFuture<Void> runAfterBothAsync(CompletionStage<?> other, Runnable action) {
+            return super.runAfterBothAsync(other, rejectManagedTask(action));
+        }
+
+        @Override
+        public <U> CompletableFuture<U> applyToEitherAsync(CompletionStage<? extends T> other, Function<? super T, U> fn) {
+            return super.applyToEitherAsync(other, rejectManagedTask(fn));
+        }
+
+        @Override
+        public CompletableFuture<Void> acceptEitherAsync(CompletionStage<? extends T> other, Consumer<? super T> action) {
+            return super.acceptEitherAsync(other, rejectManagedTask(action));
+        }
+
+        @Override
+        public CompletableFuture<Void> runAfterEitherAsync(CompletionStage<?> other, Runnable action) {
+            return super.runAfterEitherAsync(other, rejectManagedTask(action));
+        }
+
+        @Override
+        public <U> CompletableFuture<U> thenComposeAsync(Function<? super T, ? extends CompletionStage<U>> fn) {
+            return super.thenComposeAsync(rejectManagedTask(fn));
+        }
+
+        @Override
+        public CompletableFuture<T> exceptionallyAsync(Function<Throwable, ? extends T> fn) {
+            return super.exceptionallyAsync(rejectManagedTask(fn));
+        }
+
+        @Override
+        public <U> CompletableFuture<U> handleAsync(BiFunction<? super T, Throwable, ? extends U> fn) {
+            return super.handleAsync(rejectManagedTask(fn));
+        }
+
+        @Override
+        public CompletableFuture<T> whenCompleteAsync(BiConsumer<? super T, ? super Throwable> action) {
+            return super.whenCompleteAsync(rejectManagedTask(action));
+        }
+
+        @Override
+        public CompletableFuture<T> exceptionallyComposeAsync(Function<Throwable, ? extends CompletionStage<T>> fn) {
+            return super.exceptionallyComposeAsync(rejectManagedTask(fn));
+        }
+
+        // --- action wrapping ---
+
+        /** The spec refusal: a completion stage action must not implement {@link ManagedTask}. */
+        private static <A> A rejectManagedTask(A action) {
+            if (action instanceof ManagedTask) {
+                throw new IllegalArgumentException(
+                        "a completion stage action must not implement ManagedTask: " + action);
+            }
+            return action;
+        }
+
+        /** An action that already carries a captured context keeps it (spec javadoc). */
+        private static boolean preContextualized(Object action) {
+            return action instanceof ContextualTask || action instanceof ContextualProxy;
+        }
+
+        private <A, R> Function<A, R> wrapFunction(Function<? super A, ? extends R> fn) {
+            rejectManagedTask(fn);
+            if (preContextualized(fn)) {
+                return fn::apply;
+            }
+            ContextCapture.CapturedContext captured = executor.captureContext();
+            return value -> {
+                ContextCapture.Restorer restorer = captured.begin();
+                try {
+                    return fn.apply(value);
+                } finally {
+                    restorer.endContext();
+                }
+            };
+        }
+
+        private <A> Consumer<A> wrapConsumer(Consumer<? super A> action) {
+            rejectManagedTask(action);
+            if (preContextualized(action)) {
+                return action::accept;
+            }
+            ContextCapture.CapturedContext captured = executor.captureContext();
+            return value -> {
+                ContextCapture.Restorer restorer = captured.begin();
+                try {
+                    action.accept(value);
+                } finally {
+                    restorer.endContext();
+                }
+            };
+        }
+
+        private Runnable wrapRunnable(Runnable action) {
+            rejectManagedTask(action);
+            if (preContextualized(action)) {
+                return action;
+            }
+            ContextCapture.CapturedContext captured = executor.captureContext();
+            return () -> {
+                ContextCapture.Restorer restorer = captured.begin();
+                try {
+                    action.run();
+                } finally {
+                    restorer.endContext();
+                }
+            };
+        }
+
+        private <A, B, R> BiFunction<A, B, R> wrapBiFunction(BiFunction<? super A, ? super B, ? extends R> fn) {
+            rejectManagedTask(fn);
+            if (preContextualized(fn)) {
+                return fn::apply;
+            }
+            ContextCapture.CapturedContext captured = executor.captureContext();
+            return (a, b) -> {
+                ContextCapture.Restorer restorer = captured.begin();
+                try {
+                    return fn.apply(a, b);
+                } finally {
+                    restorer.endContext();
+                }
+            };
+        }
+
+        private <A, B> BiConsumer<A, B> wrapBiConsumer(BiConsumer<? super A, ? super B> action) {
+            rejectManagedTask(action);
+            if (preContextualized(action)) {
+                return action::accept;
+            }
+            ContextCapture.CapturedContext captured = executor.captureContext();
+            return (a, b) -> {
+                ContextCapture.Restorer restorer = captured.begin();
+                try {
+                    action.accept(a, b);
+                } finally {
+                    restorer.endContext();
+                }
+            };
         }
     }
 }
