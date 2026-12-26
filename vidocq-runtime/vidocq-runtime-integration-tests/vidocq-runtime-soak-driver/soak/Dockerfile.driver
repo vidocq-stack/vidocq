@@ -1,0 +1,4 @@
+# The load driver and sampler of the soak test. Build context: the driver module.
+FROM eclipse-temurin:25-jdk
+COPY target/vidocq-runtime-soak-driver-*.jar /opt/soak/driver.jar
+ENTRYPOINT ["java", "-Xms128m", "-Xmx512m", "-p", "/opt/soak/driver.jar", "-m", "io.vidocq.runtime.soak.driver/io.vidocq.runtime.soak.driver.SoakDriver"]

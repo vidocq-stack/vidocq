@@ -1,0 +1,130 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.runtime.soak.driver;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.IntToDoubleFunction;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class VerdictTest {
+
+    private static final int SAMPLES = 180;
+
+    /** One sample every 10 s; the column {@code name} follows {@code values}, the rest is flat and healthy. */
+    private static List<Sample> run(String name, IntToDoubleFunction values) {
+        List<Sample> samples = new ArrayList<>();
+        for (int i = 0; i < SAMPLES; i++) {
+            Sample sample = new Sample(i * 10L)
+                    .with("requests", 5_000)
+                    .with("errors", 0)
+                    .with("p99_us", 4_000)
+                    .with("rss_kb", 400_000)
+                    .with("threads", 40)
+                    .with("fds", 90)
+                    .with("sockets", 40)
+                    .with("classes", 9_000)
+                    .with("direct_bytes", 1_000_000);
+            if (i % 6 == 0) {
+                sample = sample.with("live_heap", 60_000_000);
+            }
+            if (name != null && (!name.equals("live_heap") || i % 6 == 0)) {
+                sample = sample.with(name, values.applyAsDouble(i));
+            }
+            samples.add(sample);
+        }
+        return samples;
+    }
+
+    private static Verdict judge(List<Sample> samples) {
+        return Verdict.of(samples, 300);
+    }
+
+    private static void assertFailsOn(String word, Verdict verdict) {
+        assertEquals(Verdict.Outcome.FAILED, verdict.outcome(), verdict.report());
+        assertTrue(verdict.failures().stream().anyMatch(f -> f.contains(word)), verdict.report());
+    }
+
+    @Test
+    void aFlatRunWithoutErrorPasses() {
+        Verdict verdict = judge(run(null, null));
+        assertEquals(Verdict.Outcome.PASSED, verdict.outcome(), verdict.report());
+    }
+
+    @Test
+    void aLiveHeapThatKeepsGrowingFails() {
+        assertFailsOn("live_heap", judge(run("live_heap", i -> 60_000_000 + i * 200_000.0)));
+    }
+
+    @Test
+    void descriptorsThatKeepGrowingFail() {
+        assertFailsOn("fds", judge(run("fds", i -> 90 + i)));
+    }
+
+    @Test
+    void growthDuringTheWarmUpOnlyIsIgnored() {
+        Verdict verdict = judge(run("rss_kb", i -> i < 30 ? 100_000 + i * 10_000.0 : 400_000));
+        assertEquals(Verdict.Outcome.PASSED, verdict.outcome(), verdict.report());
+    }
+
+    @Test
+    void oneErrorFailsEvenDuringTheWarmUp() {
+        assertFailsOn("errors", judge(run("errors", i -> i == 2 ? 1 : 0)));
+    }
+
+    @Test
+    void aWindowWithoutAnyRequestFails() {
+        assertFailsOn("requests", judge(run("requests", i -> i == 100 ? 0 : 5_000)));
+    }
+
+    @Test
+    void aSampleThatCouldNotBeTakenFails() {
+        assertFailsOn("sample", judge(run("sample_failed", i -> i == 100 ? 1 : 0)));
+    }
+
+    @Test
+    void latencyThatDegradesFails() {
+        assertFailsOn("p99_us", judge(run("p99_us", i -> i < 100 ? 4_000 : 40_000)));
+    }
+
+    @Test
+    void aConnectionStillBorrowedOnceTheLoadStoppedFails() {
+        List<Sample> samples = run(null, null);
+        samples.add(new Sample(SAMPLES * 10L).with("drained", 1).with("pool_active", 1));
+        assertFailsOn("pool_active", judge(samples));
+    }
+
+    @Test
+    void aRunTooShortToJudgeIsNotAPass() {
+        Verdict verdict = judge(run(null, null).subList(0, 40));
+        assertEquals(Verdict.Outcome.INCONCLUSIVE, verdict.outcome(), verdict.report());
+    }
+
+    @Test
+    void theSeriesReadsBackFromItsCsv() {
+        List<Sample> samples = run(null, null);
+        List<Sample> read = Sample.parseCsv(Sample.toCsv(samples));
+        assertEquals(samples, read);
+    }
+}

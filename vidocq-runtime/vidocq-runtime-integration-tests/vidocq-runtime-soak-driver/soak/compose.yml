@@ -1,0 +1,29 @@
+# The soak test (#272): the reference application and its driver, on a network of their own, no published port.
+# Started by run.sh, which gives TAG, DURATION and RESULTS.
+services:
+  app:
+    image: vidocq/soak-app:${TAG}
+    mem_limit: 768m
+    environment:
+      JAVA_TOOL_OPTIONS: >-
+        -Xms256m -Xmx256m -XX:+ExitOnOutOfMemoryError
+        -Dvidocq.tls.cert=/tls/cert.pem -Dvidocq.tls.key=/tls/key.pem
+    volumes:
+      - ${RESULTS}/tls:/tls:ro
+    logging:
+      driver: json-file
+      options: { max-size: "200m", max-file: "5" }
+  driver:
+    image: vidocq/soak-driver:${TAG}
+    depends_on: [app]
+    mem_limit: 1g
+    environment:
+      SOAK_TARGET: http://app:8080
+      SOAK_SECURE_TARGET: https://app:8443
+      SOAK_CERTIFICATE: /results/tls/cert.pem
+      SOAK_DURATION: ${DURATION}
+      SOAK_USERS: ${SOAK_USERS:-32}
+      SOAK_THINK: ${SOAK_THINK:-PT0.05S}
+      SOAK_RESULTS: /results
+    volumes:
+      - ${RESULTS}:/results

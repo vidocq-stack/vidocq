@@ -63,6 +63,8 @@
 
     <modules>
         <module>vidocq-runtime-arquillian</module>
+                <module>vidocq-runtime-soak-driver</module>
+                <module>vidocq-runtime-soak-app</module>
         <module>vidocq-runtime-it-cassini-rest</module>
         <module>vidocq-runtime-it-humboldt-cassini</module>
         <module>vidocq-runtime-it-cervantes-jwt</module>
