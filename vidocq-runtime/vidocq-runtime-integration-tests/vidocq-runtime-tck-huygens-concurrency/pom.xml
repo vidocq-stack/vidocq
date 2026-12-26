@@ -47,6 +47,13 @@
             <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
             <artifactId>vidocq-runtime-naming-extension</artifactId>
         </dependency>
+        <!-- D11 (maintainer decision 2026-12-26): the Concurrency TCK tx tests need a real
+             UserTransaction. mansart-transactions-cdi produces the bean, and PlatformNames
+             (naming extension above) binds java:comp/UserTransaction when the bean exists. -->
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <artifactId>vidocq-runtime-mansart-transactions-extension</artifactId>
+        </dependency>
         <dependency>
             <groupId>io.vidocq.vauban</groupId>
             <artifactId>vauban-core</artifactId>
@@ -144,6 +151,11 @@
                             <artifactId>vidocq-runtime-ravel-config-extension-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
+                        <path>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                            <artifactId>vidocq-runtime-mansart-transactions-extension-codegen</artifactId>
+                            <version>${project.version}</version>
+                        </path>
                     </annotationProcessorPaths>
                 </configuration>
                 <dependencies>
@@ -157,6 +169,13 @@
                     <dependency>
                         <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
                         <artifactId>vidocq-runtime-ravel-config-extension-codegen</artifactId>
+                        <version>${project.version}</version>
+                        <type>pom</type>
+                        <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+                    </dependency>
+                    <dependency>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                        <artifactId>vidocq-runtime-mansart-transactions-extension-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
