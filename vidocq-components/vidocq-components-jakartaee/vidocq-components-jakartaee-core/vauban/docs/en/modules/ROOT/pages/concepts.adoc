@@ -217,7 +217,7 @@ Such a key is applied by an extension that runs again at each start, on purpose:
 . *At start, apply the key; without the key, change nothing.* The deployment then behaves exactly as the record says.
 . *Guard the call.* On another container the class `ExtensionPhase` is absent: catch `NoClassDefFoundError` and answer `false`, as the two extensions above do, so that the extension applies the key the way any CDI Lite container runs it.
 
-The build prints a line naming each such extension, and `extensionsAtStart().ranAtStart()` names it at start, alone. The cost is that extension's cycle at each start; every other extension keeps the gain of the freeze (<<frozen-extensions>>).
+The build prints a line naming each such extension, and `extensionsAtStart().ranAtStart()` names it at start, alone. The cost is that extension's cycle at each start; every other extension keeps the gain of the freeze (<<frozen-extensions>>). Measured on a 150-bean deployment, one extension run again costs 45 to 68 ms in a cold JVM and 2 to 4 ms in a warm one; a packaged application with its record and Cyrano's extension at start still starts 23 ms faster than with no record at all (BENCH-20261226-01).
 
 Test it four ways, since an in-process test alone does not show the frozen case (Cyrano BUG-20261205-60: green in the tests, the key ignored by the packaged application):
 
