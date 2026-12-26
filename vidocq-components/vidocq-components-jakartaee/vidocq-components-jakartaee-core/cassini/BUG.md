@@ -2232,3 +2232,16 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   file before a compilation (`createdFiles.lst`), so a full build writes the same file as before. A compilation with
   no `@Path`, `@Provider` or `@ApplicationPath` element does not call the processor (javac and JDT), so an entry of a
   removed resource stays until the next compilation that holds one; the registry then finds no class and skips it.
+
+## BUG-20261226-62 — Concurrent first requests to a resource class could answer 500
+
+- **Date**: 2026-12-26
+- **Status**: FIXED (fix/cassini-adapter-publication)
+- **Severity**: medium (transient, at the start of an application that does not export its resource package)
+- **Symptom**: while the first request to a resource class was resolving its adapter, another request to that class
+  could answer `500`, with an `IllegalAccessException` from `Invoker`.
+- **Minimal repro**: `AdapterRegistryPublicationTest.anAdapterSeenDuringAnotherThreadsAdoptionHasItsMethodIds`.
+- **Cause**: `AdapterRegistry.adopt` published the adapter in its cache before filling the method id map. A request
+  in between got the adapter and the method id `-1`, so it took the reflective dispatch, which a closed package
+  refuses.
+- **Fix**: an adapter and its method ids are published together, in one cache entry.

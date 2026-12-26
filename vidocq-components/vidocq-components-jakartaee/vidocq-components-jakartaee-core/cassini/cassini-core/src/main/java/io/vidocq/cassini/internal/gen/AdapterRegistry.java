@@ -59,7 +59,8 @@ import java.util.logging.Logger;
  *
  * <p><b>Thread safety:</b> the cache is a {@link ConcurrentHashMap}; multiple threads may
  * attempt generation concurrently for the same class — this is benign since adapters are
- * stateless and identical. The last writer wins.</p>
+ * stateless and identical. The first writer wins. An adapter is published together with its
+ * method ids, in one entry, so no thread sees one without the other (BUG-20261226-62).</p>
  */
 public final class AdapterRegistry {
 
@@ -82,9 +83,12 @@ public final class AdapterRegistry {
         @Override public String toString() { return "AdapterRegistry.SENTINEL"; }
     };
 
-    /** Per-class cache: real adapter or SENTINEL for failed generation. */
-    private static final ConcurrentHashMap<Class<?>, ResourceAdapter> CACHE =
-            new ConcurrentHashMap<>();
+    /**
+     * Per-class cache: real adapter or SENTINEL for failed generation, with the method ids of that adapter. The ids
+     * are read from the adapter's own {@link ResourceAdapter#methodKeys() key table}, so they always match its
+     * {@code invoke} switch.
+     */
+    private static final ConcurrentHashMap<Class<?>, Adopted> CACHE = new ConcurrentHashMap<>();
 
     /**
      * Lazily built map of {@code resourceClass → ServiceLoader-registered adapter}. Populated once,
@@ -115,12 +119,6 @@ public final class AdapterRegistry {
         RUNTIME_GENERATED_HITS.set(0);
     }
 
-    /**
-     * Per-class method ids: (beanClass → the ids of its adapter). Read from the adapter's own
-     * {@link ResourceAdapter#methodKeys() key table}, so they always match its {@code invoke} switch.
-     */
-    private static final ConcurrentHashMap<Class<?>, MethodIds> METHOD_IDS = new ConcurrentHashMap<>();
-
     private AdapterRegistry() {}
 
     /**
@@ -133,9 +131,9 @@ public final class AdapterRegistry {
      */
     @SuppressWarnings("ReferenceEquality") // SENTINEL caches a miss: identity
     public static Optional<ResourceAdapter> lookup(Class<?> beanClass) {
-        ResourceAdapter cached = CACHE.get(beanClass);
+        Adopted cached = CACHE.get(beanClass);
         if (cached != null) {
-            return cached == SENTINEL ? Optional.empty() : Optional.of(cached);
+            return cached.adapter() == SENTINEL ? Optional.empty() : Optional.of(cached.adapter());
         }
 
         // 1. ServiceLoader-registered adapter (module-path `provides` / classpath META-INF/services).
@@ -194,7 +192,7 @@ public final class AdapterRegistry {
                     + " — using reflective fallback: " + rootMessage(e));
             LOG.log(Level.FINE, e, () -> "Runtime adapter generation failure details for "
                     + beanClass.getName());
-            CACHE.putIfAbsent(beanClass, SENTINEL);
+            CACHE.putIfAbsent(beanClass, new Adopted(SENTINEL, null));
             return Optional.empty();
         }
     }
@@ -238,15 +236,18 @@ public final class AdapterRegistry {
      * the methods here when {@code numberWithoutKeys}, else leaves every method to the reflective dispatch.
      */
     private static ResourceAdapter adopt(Class<?> beanClass, ResourceAdapter adapter, boolean numberWithoutKeys) {
-        ResourceAdapter existing = CACHE.putIfAbsent(beanClass, adapter);
-        ResourceAdapter adopted = existing != null ? existing : adapter;
-        String[] keys = adopted.methodKeys();
+        // The ids first: once the entry is in the cache, another thread dispatches with it
+        var candidate = new Adopted(adapter, methodIds(beanClass, adapter, numberWithoutKeys));
+        Adopted existing = CACHE.putIfAbsent(beanClass, candidate);
+        return existing != null ? existing.adapter() : adapter;
+    }
+
+    private static MethodIds methodIds(Class<?> beanClass, ResourceAdapter adapter, boolean numberWithoutKeys) {
+        String[] keys = adapter.methodKeys();
         if (keys.length > 0) {
-            METHOD_IDS.computeIfAbsent(beanClass, c -> MethodIds.of(c, keys));
-        } else if (numberWithoutKeys) {
-            METHOD_IDS.computeIfAbsent(beanClass, c -> new MethodIds(RuntimeAdapterGenerator.collectMethods(c)));
+            return MethodIds.of(beanClass, keys);
         }
-        return adopted;
+        return numberWithoutKeys ? new MethodIds(RuntimeAdapterGenerator.collectMethods(beanClass)) : null;
     }
 
     /** Deepest non-blank message of the cause chain, falling back to the exception's toString. */
@@ -278,8 +279,8 @@ public final class AdapterRegistry {
      * @return the method id, or -1 if not found
      */
     public static int methodId(Class<?> beanClass, Method method) {
-        MethodIds ids = METHOD_IDS.get(beanClass);
-        return ids == null ? -1 : ids.of(method);
+        Adopted adopted = CACHE.get(beanClass);
+        return adopted == null || adopted.ids() == null ? -1 : adopted.ids().of(method);
     }
 
     /**
@@ -290,7 +291,7 @@ public final class AdapterRegistry {
      * @param adapter   the adapter to register
      */
     static void register(Class<?> beanClass, ResourceAdapter adapter) {
-        CACHE.put(beanClass, adapter);
+        CACHE.put(beanClass, new Adopted(adapter, null));
     }
 
     /**
@@ -299,7 +300,6 @@ public final class AdapterRegistry {
      */
     static void deregister(Class<?> beanClass) {
         CACHE.remove(beanClass);
-        METHOD_IDS.remove(beanClass);
     }
 
     /**
@@ -382,8 +382,11 @@ public final class AdapterRegistry {
      */
     public static void resetAll() {
         CACHE.clear();
-        METHOD_IDS.clear();
         SERVICE_ADAPTERS.set(null);
+    }
+
+    /** One cache entry: an adapter and its method ids, {@code null} when every method is dispatched reflectively. */
+    private record Adopted(ResourceAdapter adapter, MethodIds ids) {
     }
 
     /**
