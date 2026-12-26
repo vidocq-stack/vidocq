@@ -180,6 +180,7 @@ class ExtensionsAtStartIT {
         try {
             String out = launch.untilEnd();
             Files.writeString(logs().resolve("extensions-at-start-no-record.log"), out);
+            assertTrue(launch.process.waitFor(30, TimeUnit.SECONDS), "the launch must end:\n" + out);
             assertNotEquals(0, launch.process.exitValue(), "the launch must fail:\n" + out);
             assertTrue(out.contains(GENERATE_ANOMALY.concat("003]")) && out.contains("require-frozen-extensions is true"),
                     "the start is refused for the missing record:\n" + out);
