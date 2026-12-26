@@ -82,6 +82,7 @@
         <module>vidocq-runtime-it-inprocess-test</module>
         <module>vidocq-runtime-it-rest-entities</module>
         <module>vidocq-runtime-it-extensions-at-start</module>
+        <module>vidocq-runtime-it-chaos</module>
     </modules>
 
     <profiles>
