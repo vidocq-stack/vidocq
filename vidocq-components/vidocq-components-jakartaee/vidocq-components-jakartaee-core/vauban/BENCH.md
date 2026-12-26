@@ -6,6 +6,159 @@ Every published number (README, commit, post) must point to an entry here.
 
 ---
 
+## BENCH-20261226-01 — Cost of a build compatible extension that runs again at start (Vidocq/vidocq#763)
+
+- **Date**: 2026-12-26 for the warm series, the packaged series and cold run 2; 2026-12-25 for cold run 1 (same
+  machine, same jars, same harness)
+- **Commit**: `a33b7a2247` (the `origin/main` of 2026-12-25, in a scratch worktree). Vauban, Heisenberg, Ravel and
+  Vidocq runtime jars from the `0.6.0-SNAPSHOT` artifacts of `~/.m2` (built 2026-12-22, unchanged between the runs).
+  No code of the repository changes: this entry records a study.
+- **JVM**: Temurin 25+36-LTS, default flags
+- **Hardware**: AMD Ryzen 7 5800H / 16 threads / 28 GB RAM, shared with other sessions (a development machine, not
+  isolated)
+- **OS**: Linux 6.8.0 (x86_64)
+- **Load average** (1 minute, read in `/proc/loadavg` before then after each campaign): cold run 2 2.44 then 3.12;
+  warm JVMs 1, 2, 3: 2.29 then 2.59, 2.59 then 2.70, 2.70 then 2.89; packaged 2.40 then 2.21. Cold run 1
+  (2026-12-25) was taken while other sessions were building (about 4 by the study's notes); its load was not recorded
+  next to its file, which is why the series was repeated as run 2.
+- **What is measured**: the cost of a build compatible extension that asks `ExtensionPhase.isBuildTime()` and so runs
+  again at every start of a frozen deployment: Heisenberg's `InterceptorPriorityExtension` (it reads
+  `mp.fault.tolerance.interceptor.priority`) in the container-only series, Cyrano's extension in the packaged one.
+  Three modes in the container-only series:
+  - **A**: no record, both extensions run at start (`HeisenbergExtension` and `InterceptorPriorityExtension`,
+    `ranAtStart=2`).
+  - **B**: record written by `freezeExtensions`, the asker runs at start (`ranAtStart=1`).
+  - **C**: record written, the same deployment without the asking extension (`ranAtStart=0`).
+- **Harness** (a scratch program, not in the repository; the sources are in the study's scratch folder):
+  `FrozenPriorityProbe`, `ColdProbe` and `WarmProbe`, in the package of `InterceptorPriorityConfigTest`
+  (`heisenberg-cdi-vauban`, its test classes on the class path). They build a container with `VaubanContainer.builder()`,
+  the Heisenberg classes (`HeisenbergExtension`, `InterceptorPriorityExtension`, `FaultToleranceInterceptor`, two
+  registry beans, three test beans) and 150 generated `@ApplicationScoped` beans (`gen.Filler0` to `gen.Filler149`, each
+  injecting the previous one). `ColdProbe` times one `builder.build()` in a fresh JVM (`System.nanoTime`);
+  `WarmProbe` times 60 builds in one JVM after 15 warm-up builds, closing each container. Modes B and C read a record
+  written beforehand by `freezeExtensions` into a directory that the builder puts on its class loader.
+- **Exact commands**. `$CP` is the harness classes, `heisenberg-cdi-vauban/target/test-classes` and `target/classes`,
+  then the jars of the study's `cp-heis.txt` (Heisenberg, Ravel, Dirac, Vauban APIs and core, Jakarta APIs,
+  OpenTelemetry API, JUnit):
+  ```bash
+  # cold: 25 rounds, the three modes interleaved, one fresh JVM per sample (<dir> holds the record of B or of C)
+  for i in $(seq 25); do for m in A B C; do
+    java -Dfillers=150 -cp "$CP" io.vidocq.heisenberg.cdi.internal.ColdProbe $m <dir>; done; done
+  # warm: three JVMs, one after the other
+  java -Dfillers=150 -Druns=60 -cp "$CP" io.vidocq.heisenberg.cdi.internal.WarmProbe
+  # packaged: vidocq-runtime-cyrano-rest-client-example after vidocq:generate (record in target/classes: 3 extensions
+  # frozen, Cyrano's at start). 'No record' is a copy of target/classes without the three
+  # META-INF/vauban-frozen-*.properties (4 extensions at start). The command is the one vidocq:run launches, plus
+  # -Dvidocq.launch.mode=prod, started and killed 12 times per mode, the modes alternating, 'Started in' read:
+  java -Dvidocq.launch.mode=prod \
+      -Djava.util.concurrent.ForkJoinPool.common.threadFactory=io.vidocq.runtime.core.commonpool.CommonPoolThreadFactory \
+      -Dvidocq.app.path=<target/classes | copy without the record> \
+      -Dvidocq.app.module=io.vidocq.runtime.examples.restclient -Dvidocq.startup.report=detailed -Dvidocq.http.port=18493 \
+      --module-path <the module path of vidocq:run, jars of ~/.m2> --add-modules ALL-MODULE-PATH \
+      --module io.vidocq.runtime.core/io.vidocq.runtime.core.Vidocq
+  ```
+- **Results**, ms, median / min / max:
+
+  | Series | A, all at start | B, one asker at start | C, nothing asks | B − C | A − C |
+  |---|---|---|---|---|---|
+  | Cold, run 1 (25 JVMs) | 558.7 / 533.1 / 917.7 | 519.9 / 500.0 / 910.6 | 474.8 / 449.6 / 967.3 | 45.1 | 83.9 |
+  | Cold, run 2 (25 JVMs) | 564.6 / 544.9 / 649.1 | 531.0 / 506.2 / 644.2 | 462.9 / 448.9 / 516.6 | 68.1 | 101.7 |
+  | Warm, JVM 1 (60 builds) | 22.6 / 16.0 / 40.7 | 16.4 / 14.9 / 20.4 | 14.1 / 13.5 / 16.7 | 2.3 | 8.6 |
+  | Warm, JVM 2 (60 builds) | 22.4 / 15.8 / 56.7 | 16.4 / 13.7 / 19.8 | 13.5 / 12.0 / 16.3 | 2.9 | 8.9 |
+  | Warm, JVM 3 (60 builds) | 21.9 / 16.3 / 53.0 | 17.6 / 15.3 / 20.5 | 13.9 / 12.8 / 17.4 | 3.7 | 7.9 |
+
+  | Packaged, `Started in` (12 starts) | No record, 4 at start | Record, Cyrano at start | Difference |
+  |---|---|---|---|
+  | median / min / max | 439.1 / 416.5 / 463.9 | 415.9 / 399.9 / 494.6 | 23.2 |
+
+  Raw series, ms, in the order taken (every figure above comes from these lines):
+  ```
+  cold run 1, 2026-12-25
+  A 776.7 774.4 641.3 559.3 547.3 562.6 556.0 548.1 533.1 558.7 571.8 548.6 549.0 557.2 578.4 556.3
+      557.8 560.0 552.2 917.7 722.8 778.8 619.1 555.3 558.1
+  B 910.6 677.4 516.0 514.9 500.0 507.4 512.9 521.5 504.4 550.7 526.1 511.2 533.8 519.9 548.1 541.9
+      507.2 519.6 720.9 879.2 841.7 645.4 511.8 516.0 516.7
+  C 967.3 804.6 460.6 456.3 461.5 460.4 457.3 476.2 463.4 517.5 489.3 456.9 471.6 478.5 476.1 449.6
+      460.8 474.8 595.3 829.3 880.2 726.2 450.0 460.5 491.8
+  cold run 2, 2026-12-26
+  A 562.1 564.9 544.9 560.8 590.5 568.5 649.1 558.7 562.8 567.2 585.3 583.3 592.8 561.5 576.3 548.9
+      565.8 564.7 562.8 558.4 556.2 557.4 555.0 564.6 585.8
+  B 506.2 526.1 536.6 511.7 532.7 596.7 605.3 531.9 529.3 532.0 525.1 546.7 572.6 514.1 531.0 536.9
+      540.7 524.0 644.2 506.4 519.2 523.5 507.4 532.2 508.7
+  C 475.7 470.3 462.9 483.7 474.9 486.6 462.7 494.1 462.7 473.4 472.5 488.0 460.4 454.1 516.6 459.3
+      485.6 457.6 448.9 458.4 454.6 462.0 460.2 462.9 456.9
+  warm, JVM 1, 60 builds after 15 warm-ups
+  A 39.0 40.4 40.7 35.1 33.8 29.1 31.5 32.9 28.7 24.2 24.6 24.0 23.3 25.2 23.3 25.1 26.1 27.5 24.0 26.9
+      25.5 24.1 23.6 26.1 24.2 24.3 21.3 26.2 24.6 21.9 21.3 29.4 24.5 21.1 17.0 17.3 17.7 17.7 20.7
+      16.8 16.4 16.8 16.1 17.0 16.9 16.7 20.7 17.8 17.8 16.8 16.0 16.4 17.7 21.4 17.7 17.5 17.4 18.1
+      17.6 17.5
+  B 18.2 18.5 19.2 18.0 17.3 17.2 20.4 16.1 16.7 17.3 17.4 17.2 16.4 15.6 16.2 17.2 17.6 19.8 16.4 15.7
+      16.4 16.4 17.2 17.7 17.1 17.2 16.2 14.9 17.2 16.2 16.8 16.9 17.4 17.2 16.4 17.7 15.7 15.9 19.0
+      15.5 15.0 15.1 15.1 15.5 16.1 15.6 15.0 15.4 15.4 16.9 15.1 15.0 15.2 15.5 17.1 16.6 15.4 15.0
+      15.1 17.2
+  C 13.5 14.1 13.9 13.9 14.5 13.7 13.7 15.5 13.9 13.9 13.7 13.6 13.8 14.4 13.7 13.6 13.5 13.9 15.7 13.7
+      14.1 13.8 13.7 14.2 15.0 14.9 14.6 14.5 14.4 16.7 14.6 14.6 15.0 15.0 14.9 15.2 14.4 14.3 14.1
+      14.0 16.5 14.8 14.6 14.6 14.6 14.0 13.6 13.8 13.9 13.7 13.5 15.9 13.7 13.6 13.7 13.7 13.9 13.7
+      14.5 14.9
+  warm, JVM 2, 60 builds after 15 warm-ups
+  A 38.1 38.1 56.7 51.7 34.3 28.5 28.1 37.1 28.1 24.1 24.2 23.9 22.1 28.3 24.4 24.2 38.9 37.7 27.0 26.3
+      24.7 22.8 31.1 25.5 25.9 24.7 22.4 25.5 22.6 20.1 18.6 26.8 24.1 22.4 17.0 17.7 18.5 18.0 20.6
+      17.1 16.6 16.7 16.0 18.7 17.7 16.6 20.3 17.8 17.8 16.6 16.2 18.4 16.0 20.8 16.4 15.8 15.8 17.8
+      15.9 16.3
+  B 16.5 16.0 16.7 16.2 16.4 16.0 15.4 19.1 16.6 17.6 17.9 16.6 16.2 16.0 15.9 16.7 16.8 19.1 16.6 16.4
+      15.6 16.2 16.3 18.6 17.3 16.7 16.2 14.8 17.4 17.1 17.3 17.2 17.6 17.5 17.9 19.8 17.2 17.6 16.8
+      17.1 14.7 15.3 14.9 14.8 15.9 15.0 15.4 16.8 17.3 18.1 14.8 13.9 14.1 14.5 15.7 15.5 14.2 13.9
+      13.7 14.5
+  C 13.0 12.3 12.5 12.3 13.0 13.0 13.2 12.8 15.2 13.5 13.0 13.0 12.5 12.9 12.6 12.4 12.0 12.8 13.0 15.0
+      12.8 12.6 13.2 13.6 14.2 13.9 13.8 13.5 13.5 13.7 16.3 13.9 14.3 14.4 14.9 14.6 13.5 13.3 12.8
+      12.8 13.1 15.6 13.8 14.8 14.0 14.5 16.3 14.0 13.8 14.3 14.4 13.7 15.9 15.0 14.7 13.7 13.4 13.1
+      13.5 14.0
+  warm, JVM 3, 60 builds after 15 warm-ups
+  A 45.3 51.8 53.0 36.6 35.0 29.0 33.5 37.3 29.3 24.2 24.0 23.8 25.6 22.1 23.3 25.0 27.0 29.1 25.3 31.1
+      35.7 27.1 34.8 38.2 22.7 25.7 25.6 24.9 19.8 21.3 17.6 27.0 23.5 21.7 17.5 17.3 17.4 17.8 21.1
+      17.4 17.1 18.2 17.0 19.6 16.5 16.3 21.6 17.9 18.3 17.4 16.6 18.4 16.6 21.0 16.6 16.6 17.2 20.7
+      17.1 16.5
+  B 17.7 16.9 17.5 16.7 16.3 15.8 19.2 15.5 16.3 16.6 17.6 16.9 16.8 15.5 16.3 18.0 18.5 20.5 17.4 17.9
+      17.2 17.8 18.4 18.5 17.6 17.8 16.8 15.7 17.2 16.6 16.8 17.0 17.6 17.5 16.0 18.5 18.0 20.1 20.3
+      15.9 15.3 16.0 15.6 16.1 19.3 19.0 17.6 18.3 18.0 20.4 17.8 17.7 18.1 18.6 19.6 18.9 17.6 17.9
+      17.9 19.9
+  C 15.4 15.5 15.4 15.8 15.8 14.1 13.2 15.0 13.9 13.0 13.4 13.3 12.9 13.3 12.9 13.1 12.8 13.2 15.3 13.2
+      13.1 13.1 13.5 14.2 14.2 14.2 14.1 14.1 14.0 17.4 14.5 14.0 14.3 14.2 14.4 14.7 14.2 14.0 13.6
+      13.5 15.8 14.2 13.8 14.3 14.0 14.1 13.8 13.7 13.7 12.9 13.1 15.3 12.8 12.8 13.0 12.9 13.2 13.0
+      13.9 14.3
+  packaged, round 1 to 12, each round no record then record
+  no record 416.5 447.3 423.1 422.5 419.7 448.8 428.1 463.9 448.8 449.5 459.4 430.8
+  record    405.6 416.9 494.6 412.2 416.9 399.9 415.6 411.7 416.2 419.9 414.7 425.5
+  ```
+- **Delta vs the previous run**: BENCH-20261113-01 is the closest earlier entry. It ran on another machine (Apple
+  M5 Max, 18 cores, macOS), on another application (ten extensions, 52 bean classes) and compared all at start with
+  all frozen, so the figures do not line up and neither is a regression or an improvement of the other. There, all
+  ten at start 422 to 431 ms against all frozen 389 to 400 ms, 30 to 40 ms gained. Here, in a packaged application
+  with four extensions, the record with one asker still at start gives 415.9 ms against 439.1 ms with no record: 23 ms
+  gained. That packaged figure is the gain of the record with one asker left; the cost of the asker alone is not
+  measured on the packaged application (no series with the record and no asker), only in the container-only series.
+- **Notes**:
+  - Container only, cold JVM, 150 beans: the asker costs 45 ms (run 1) and 68 ms (run 2) over a record where nothing
+    asks; both extensions at start cost 84 and 102 ms. By the code (not measured separately), the first asker pays the
+    fixed part of the extension cycle (language model, index lookup, class loading of the extension machinery) and a
+    second asker adds its own phases only.
+  - Container only, warm JVM: the asker costs 2 to 4 ms (B − C 2.3, 2.9 and 3.7 ms in the three JVMs), both
+    extensions at start 8 to 9 ms. The cost is class loading and first execution, not the extension's own work. Mode
+    A is still falling in the first builds (40 ms, then about 17 ms after thirty builds): 15 warm-ups are not enough
+    for it, so its median over 60 builds is about 5 ms above its steady state; B and C are flat.
+  - Limits. The machine was shared and not quiet (load average 2.2 to 4). Cold runs 1 and 2 agree on the order and on
+    the size to about 20 ms, not better; run 1 has two slow stretches (rounds 1 to 3 and 20 to 23) that run 2 does not.
+    The harness is a scratch program: it times `build()` only, on the class path (not the module path), with 150
+    trivial beans. The packaged application is a small example (two resources, one REST client interface) started from
+    `target/classes`, and the Vidocq extension jars it runs on (Ravel, Cassini, Chappe, Champollion, Cyrano, Vauban)
+    are `0.6.0-SNAPSHOT` artifacts from `~/.m2`, not built from this commit. `Started in` is the startup report's
+    figure, not the wall time of the process.
+  - The study of 2026-12-25 quoted a packaged series (437 ms with the record, 452 ms without) and a warm series
+    (21.6 / 15.1 / 12.8 ms) whose raw samples were not kept. Both were measured again on 2026-12-26 and only the
+    figures with the raw series above stand; cold run 1 is the study's series, copied from its raw file.
+
+---
+
 ## BENCH-20261212-01 — Client proxy call with instance overrides off (`@InjectMock`, Vauban part)
 
 - **Date**: 2026-12-12
