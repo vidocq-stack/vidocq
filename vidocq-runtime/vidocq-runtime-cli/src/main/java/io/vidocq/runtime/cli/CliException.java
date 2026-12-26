@@ -19,9 +19,33 @@
  */
 package io.vidocq.runtime.cli;
 
+/**
+ * A command line the CLI cannot follow, or a refusal it explains: the message goes to stderr, and the process exits
+ * with {@link #exitCode()}.
+ */
 public final class CliException extends RuntimeException {
 
+    /** The exit status of a failure, the default. */
+    public static final int FAILURE = 1;
+    /**
+     * The exit status of a command whose own answer is {@value #FAILURE} (a check that found something): a command line
+     * it cannot follow is told apart by it ({@code vidocq migrate analyze}, Vidocq/vidocq#1402).
+     */
+    public static final int USAGE = 2;
+
+    private final int exitCode;
+
     public CliException(String message) {
+        this(message, FAILURE);
+    }
+
+    public CliException(String message, int exitCode) {
         super(message);
+        this.exitCode = exitCode;
+    }
+
+    /** The exit status of the process. */
+    public int exitCode() {
+        return exitCode;
     }
 }

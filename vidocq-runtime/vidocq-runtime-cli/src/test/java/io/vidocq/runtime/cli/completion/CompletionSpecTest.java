@@ -111,6 +111,17 @@ class CompletionSpecTest {
         assertEquals(List.of("--once", "--maven-profile"), after("test"));
     }
 
+    /** Vidocq/vidocq#1402. */
+    @Test
+    void migrateOffersAnalyzeThenTheDirectoryTheOptionsAndTheSources() {
+        assertTrue(after().contains("migrate"));
+        assertEquals(List.of("analyze"), after("migrate"));
+        assertEquals(List.of(CompletionSpec.FILES, "--from", "--fail-on-blockers"), after("migrate", "analyze"));
+        assertEquals(List.of("--from", "--fail-on-blockers"), after("migrate", "analyze", "legacy"));
+        assertEquals(io.vidocq.runtime.tooling.MigrationTable.sources(), after("migrate", "analyze", "--from"));
+        assertTrue(after("migrate", "analyze", "--from", "quarkus").containsAll(List.of("--fail-on-blockers")));
+    }
+
     @Test
     void updateOffersItsChannelOptions() {
         assertEquals(List.of("--check", "--release", "--snapshot"), after("update"));

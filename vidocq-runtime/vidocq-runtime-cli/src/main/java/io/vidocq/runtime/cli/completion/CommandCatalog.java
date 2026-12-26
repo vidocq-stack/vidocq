@@ -47,6 +47,7 @@ public final class CommandCatalog {
             "clean",
             "extension",
             "pom",
+            "migrate",
             "config",
             "completion",
             "update",

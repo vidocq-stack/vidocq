@@ -104,6 +104,9 @@
 
 | `vidocq:create`
 | Scaffolds a new project, as `vidocq create` does; needs no project. See <<create-goal>>.
+
+| `vidocq:migrate-analyze`
+| Reports what moves to Vidocq from another runtime, as `vidocq migrate analyze` does; read only, needs no project. See <<migrate-analyze-goal>>.
 |===
 
 [NOTE]
@@ -367,6 +370,38 @@ mvn io.vidocq.runtime:vidocq-runtime-maven-plugin:{project-version}:create \
 
 The project is created in the current directory, which must not hold a directory of that name yet. See
 xref:modules/vidocq-runtime-cli.adoc#create[`vidocq create`] for what each file holds.
+
+[#migrate-analyze-goal]
+== `vidocq:migrate-analyze` goal
+
+Reports what moves to Vidocq from Spring Boot, Quarkus, Open Liberty, GlassFish or WildFly, as
+xref:modules/vidocq-runtime-cli.adoc#migrate-analyze[`vidocq migrate analyze`] does: both print the report of
+`MigrationAnalyzer` (`vidocq-runtime-tooling`), which reads the sources of the project and changes nothing
+(Vidocq/vidocq#1402). The layout of the report and what it reads are in
+xref:migration.adoc#analysis-report[The analysis of a project]. The goal has no phase and needs neither a project nor
+its dependencies, and it runs once, for the tree Maven is started in, not once per module. A project that comes from
+another runtime does not declare this plugin, so name it in full:
+
+[source,bash,subs=attributes+]
+----
+mvn io.vidocq.runtime:vidocq-runtime-maven-plugin:{project-version}:migrate-analyze
+mvn io.vidocq.runtime:vidocq-runtime-maven-plugin:{project-version}:migrate-analyze \
+    -Dvidocq.migrate.directory=../legacy -Dvidocq.migrate.from=open-liberty -Dvidocq.migrate.failOnBlockers
+----
+
+[cols="2,1,3"]
+|===
+| Property | Default | Description
+
+| `vidocq.migrate.directory` | the directory Maven runs in | The project to analyse (`<dir>` of the command).
+| `vidocq.migrate.from` | found in the project | `spring-boot`, `quarkus`, `jakarta-ee-server`, `open-liberty`, `glassfish` or `wildfly` (`--from`).
+| `vidocq.migrate.failOnBlockers` | `false` | Fail the build when the report has a blocker (`--fail-on-blockers`).
+|===
+
+The report goes to the build log, line by line. The build fails only when `vidocq.migrate.failOnBlockers` is set and
+the report has a blocker (`vidocq:migrate-analyze: 2 blockers`), after the report is printed, or when the analysis
+cannot be done as asked: an unknown source, a project that is ambiguous or that nothing identifies (name the source with
+`vidocq.migrate.from`), a directory that is not one. What the analysis did not read never fails the build.
 
 [#generate]
 == `vidocq:generate` goal

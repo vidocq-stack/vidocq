@@ -53,7 +53,7 @@ public final class VidocqCli {
             System.exit(exit);
         } catch (CliException e) {
             CliOutput.error(e.getMessage());
-            System.exit(1);
+            System.exit(e.exitCode());
         }
     }
 }

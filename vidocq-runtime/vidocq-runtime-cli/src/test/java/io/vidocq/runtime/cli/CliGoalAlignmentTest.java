@@ -100,6 +100,10 @@ class CliGoalAlignmentTest {
             new Row("doctor", "doctor", false, options(
                     "--verbose", "vidocq.doctor.verbose",
                     "--fix", "vidocq.doctor.fix")),
+            new Row("migrate analyze", "migrate-analyze", false, options(
+                    "legacy-app", "vidocq.migrate.directory",
+                    valued("--from", "quarkus"), "vidocq.migrate.from",
+                    "--fail-on-blockers", "vidocq.migrate.failOnBlockers")),
             new Row("create", "create", false, options(
                     valued("--name", "demo"), "name",
                     valued("--group-id", "com.acme"), "groupId",

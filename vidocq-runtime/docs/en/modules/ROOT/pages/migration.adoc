@@ -81,9 +81,10 @@ servers. A test keeps each guide and its file in step.
 === The analysis of a project
 
 The same tables drive an analysis of a project that comes from another runtime. It lives in the tooling library
-(`MigrationAnalyzer`, in `vidocq-runtime-tooling`); a command and a Maven goal that run it are planned, and until
-they land the library is the only way to run it. The analysis is read only: it changes nothing in the project, works
-from the sources, and needs no build.
+(`MigrationAnalyzer`, in `vidocq-runtime-tooling`) and runs as
+xref:modules/vidocq-runtime-cli.adoc#migrate-analyze[`vidocq migrate analyze`] or as
+xref:modules/vidocq-runtime-maven-plugin.adoc#migrate-analyze-goal[`mvn vidocq:migrate-analyze`], which print the same
+report. The analysis is read only: it changes nothing in the project, works from the sources, and needs no build.
 
 *What it reads.*
 

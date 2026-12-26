@@ -3,7 +3,7 @@
 // a row starts with | `vidocq <command>`, and names the goal, each option and each -D property.
 A command has the name of its goal: `vidocq run` runs `vidocq:run`. The extension commands are the exception, on
 purpose: `vidocq extension add` is a sub-command of `vidocq extension`, where Maven has the flat goal
-`vidocq:add-extension`. The commands that edit or check the project (`create`, `extension`, `doctor`) run in the CLI's
+`vidocq:add-extension`. The commands that edit or check the project (`create`, `extension`, `doctor`, `migrate analyze`) run in the CLI's
 own process the same code of `vidocq-runtime-tooling` as their goal: the same project, the same edit, the same
 diagnosis. The commands that build or run the application run their goal through Maven (`./mvnw` when the project has
 one), and hand it each option as the property of the third column.
@@ -54,6 +54,12 @@ comma-separated) ↔ `-Dextensions` (comma-separated), `--vidocq-version` ↔ `-
 `-DparentVersion` (the names up to 0.4.0), `--with-parent` ↔ `-DwithParent`, `--main` ↔ `-Dmain`, `--open-module` ↔
 `-DopenModule`. Without `--name`, on a console, the CLI asks for the name, the group id and the extensions; the goal
 needs `-Dname`.
+
+| `vidocq migrate analyze [<dir>]`
+| `vidocq:migrate-analyze`, without a project
+| `<dir>` ↔ `-Dvidocq.migrate.directory`, `--from` ↔ `-Dvidocq.migrate.from`, `--fail-on-blockers` ↔
+`-Dvidocq.migrate.failOnBlockers`. The same report, read only. The command exits with 1 on a blocker under
+`--fail-on-blockers`, with 2 when it cannot follow the command line; the goal fails the build in both cases.
 
 | `vidocq extension add <id>...`
 | `vidocq:add-extension`

@@ -48,6 +48,8 @@ import io.vidocq.runtime.tooling.DoctorReport;
 import io.vidocq.runtime.tooling.ExtensionEditor;
 import io.vidocq.runtime.tooling.ExtensionJars;
 import io.vidocq.runtime.tooling.KnownExtensions;
+import io.vidocq.runtime.tooling.MigrationAnalyzer;
+import io.vidocq.runtime.tooling.MigrationReport;
 import io.vidocq.runtime.tooling.ProjectFiles;
 import io.vidocq.runtime.tooling.PropertiesText;
 import io.vidocq.runtime.tooling.ProjectDoctor;
@@ -66,6 +68,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 /**
  * Dispatches a parsed {@link Command} to its implementation.
  * Uses pattern-matching switch so the compiler enforces exhaustiveness
@@ -101,6 +104,9 @@ public final class CommandRunner {
             case Command.CreateInteractively c -> runCreateInteractively(c);
             case Command.PomConvert p          -> runPomConvert(p, Path.of(""));
             case Command.PomUpgrade p          -> runPomUpgrade(p, Path.of(""));
+            case Command.Migrate m             -> switch (m) {
+                case Command.Migrate.Analyze a  -> runMigrateAnalyze(a, Path.of("").toAbsolutePath());
+            };
             case Command.Build b               -> runBuild(b);
             case Command.Clean cl              -> runClean(cl);
             case Command.Config cfg            -> switch (cfg) {
@@ -413,6 +419,26 @@ public final class CommandRunner {
         }
         CliOutput.success(POM_XML + " converted to the " + style + " style.");
         return 0;
+    }
+
+    /**
+     * {@code vidocq migrate analyze}: prints the report of the project in {@code command.directory()}, or of
+     * {@code cwd} when none is given, and writes nothing. Exits with 0 when the analysis is done, with 1 when
+     * {@code --fail-on-blockers} is given and the report has a blocker, and with 2 when it cannot be done as asked: the
+     * reason is on stderr and nothing is on stdout (Vidocq/vidocq#1402). What the analysis did not read is no failure.
+     */
+    static int runMigrateAnalyze(Command.Migrate.Analyze command, Path cwd) {
+        Path directory = command.directory() == null ? cwd : cwd.resolve(command.directory());
+        MigrationReport report;
+        try {
+            report = MigrationAnalyzer.analyze(directory, command.from());
+        } catch (IllegalArgumentException e) {
+            CliOutput.error(e.getMessage());
+            return CliException.USAGE;
+        }
+        // The text names files and keys of the project: a control character of theirs is shown, never obeyed.
+        CliOutput.print(report.toText().lines().map(CliOutput::text).collect(Collectors.joining("\n", "", "\n")));
+        return command.failOnBlockers() && report.summary().noneYet() > 0 ? 1 : 0;
     }
 
     private static int runPomUpgrade(Command.PomUpgrade upgrade, Path dir) {

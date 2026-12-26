@@ -180,6 +180,19 @@ public sealed interface Command {
         record Listing() implements Config {}
     }
 
+    sealed interface Migrate extends Command {
+        /**
+         * {@code vidocq migrate analyze}: what moves to Vidocq from another runtime, read from the project's sources
+         * (Vidocq/vidocq#1402). It writes nothing.
+         *
+         * @param directory      the project, {@code null} for the current directory
+         * @param from           one of {@link io.vidocq.runtime.tooling.MigrationTable#sources()}, {@code null} to find
+         *                       it in the project
+         * @param failOnBlockers exit with 1 when the report has a blocker
+         */
+        record Analyze(Path directory, String from, boolean failOnBlockers) implements Migrate {}
+    }
+
     record Completion(Shell shell) implements Command {}
 
     /** {@code update [--check]}: install the latest CLI of the running one's channel. */

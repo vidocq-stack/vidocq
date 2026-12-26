@@ -57,6 +57,7 @@ public final class CliOutput {
     public static void error(String msg)   { System.err.println(styled(RED,    "✘ ") + msg); }
     public static void println(String msg) { System.out.println(msg); }
     public static void println()           { System.out.println(); }
+    public static void print(String msg)   { System.out.print(msg); }
 
     /**
      * {@code text} from the project, safe to show on a terminal: each control or formatting character

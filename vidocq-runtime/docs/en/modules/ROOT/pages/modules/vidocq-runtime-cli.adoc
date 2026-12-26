@@ -268,6 +268,9 @@ Run `vidocq help` for the command list, or `vidocq help <command>` for per-comma
 | `vidocq pom upgrade [--to <version>\|--release\|--snapshot] [--check]`
 | Move the pom to another Vidocq version, in either pom style; `--check` reports only (see <<pom-upgrade>>).
 
+| `vidocq migrate analyze [<dir>] [--from <source>] [--fail-on-blockers]`
+| Report what moves to Vidocq from Spring Boot, Quarkus, Open Liberty, GlassFish or WildFly, from the project's sources; read only (see <<migrate-analyze>>).
+
 | `vidocq help [command]`
 | Show the command list or detailed help for one command.
 |===
@@ -413,6 +416,47 @@ with repositories of its own is told to add them.
 |===
 
 `--to`, `--release` and `--snapshot` exclude each other.
+
+[#migrate-analyze]
+=== `vidocq migrate analyze`
+
+Reads a project that comes from another runtime and reports what moves to Vidocq (Vidocq/vidocq#1402): what moves as
+it is (`SAME`), what changes shape (`CHANGE`) and what Vidocq has no equivalent for yet (`NONE_YET`, the blockers),
+each with its file and line and the page of the guides that explains it, then what the analysis could not read and
+what the mapping table does not cover. It works from the sources, so before any build, and it changes nothing: no
+file is written, Maven is not run. What it reads, how a row of the table is chosen and the layout of the report are in
+xref:migration.adoc#analysis-report[The analysis of a project]. Without the CLI,
+xref:modules/vidocq-runtime-maven-plugin.adoc#migrate-analyze-goal[`mvn vidocq:migrate-analyze`] prints the same
+report.
+
+[source,bash]
+----
+vidocq migrate analyze                                # the current directory, the source found in the project
+vidocq migrate analyze ../legacy --from open-liberty  # another directory, the source given
+vidocq migrate analyze --fail-on-blockers             # exit 1 when something has no counterpart yet
+----
+
+The report goes to stdout, the same text on every run for the same project, so it can be kept or compared. Its paths
+are relative to the analysed directory. A control character in the name of a file or a key is shown as `\uXXXX`, never
+sent to the terminal.
+
+[cols="1,2"]
+|===
+| Argument or option | Description
+
+| `<dir>` | The project to analyse. Default: the current directory. `-Dvidocq.migrate.directory` for the goal.
+| `--from <source>` | Where the project comes from: `spring-boot`, `quarkus`, `jakarta-ee-server` (what the three servers share), `open-liberty`, `glassfish` or `wildfly`. Default: found in the project (coordinates in a pom, the descriptors of a server, the imports). `-Dvidocq.migrate.from` for the goal.
+| `--fail-on-blockers` | Exit with 1 when the report has a blocker. Without it a blocker is a line of the report and the exit status stays 0. `-Dvidocq.migrate.failOnBlockers` for the goal.
+|===
+
+[cols="1,3"]
+|===
+| Exit status | Meaning
+
+| `0` | The analysis is done, blockers or not. What the analysis did not read (a note) never changes the status.
+| `1` | A blocker was found and `--fail-on-blockers` was given. The report is printed first.
+| `2` | The command line cannot be followed: an unknown option, an unknown source, a project that is ambiguous (it looks like several runtimes) or that nothing identifies, a directory that is not one. The reason is on stderr and nothing is on stdout; name the source with `--from` when the project is ambiguous or unrecognised.
+|===
 
 [#dev]
 === `vidocq dev`
@@ -1009,7 +1053,7 @@ Without the CLI, name the plugin in full the first time, as the prefix `vidocq:`
 === `vidocq completion`
 
 Prints a self-contained completion script to stdout. It completes commands, sub-commands
-(`extension list|add|remove`, `config get|set|list`, …), each command's options, build types,
+(`extension list|add|remove`, `config get|set|list`, `migrate analyze`, …), each command's options, build types,
 and values: the catalog's extension ids after `extension add` and `create -x`, less those the `pom.xml` already declares, the extensions
 the current `pom.xml` declares after `extension remove`, the keys of the project's
 `vidocq.properties` after `config get|set`. These values are read by the script itself, so

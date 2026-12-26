@@ -21,6 +21,7 @@ package io.vidocq.runtime.cli.completion;
 
 import io.vidocq.runtime.cli.build.BuildType;
 import io.vidocq.runtime.tooling.KnownExtensions;
+import io.vidocq.runtime.tooling.MigrationTable;
 import io.vidocq.runtime.tooling.RegistryEntry;
 
 import java.util.ArrayList;
@@ -68,6 +69,7 @@ public final class CompletionSpec {
     static final Map<String, List<String>> SUBCOMMANDS = ordered(
             "extension", List.of("list", "add", "remove"),
             "pom", List.of("convert", "upgrade"),
+            "migrate", List.of("analyze"),
             "config", List.of("get", "set", "list"),
             "completion", List.of("bash", "zsh", "install", "uninstall"));
 
@@ -75,12 +77,14 @@ public final class CompletionSpec {
     static final Map<String, List<String>> FIRST_ARGUMENTS = ordered(
             "build", Arrays.stream(BuildType.values()).map(BuildType::token).toList(),
             "help", CommandCatalog.COMMANDS,
+            "migrate analyze", List.of(FILES),
             "config get", List.of(CONFIG_KEYS),
             "config set", List.of(CONFIG_KEYS),
             "completion install", Shell.tokens(),
             "completion uninstall", Shell.tokens());
 
     private static final String CHECK = "--check";
+    private static final String FROM = "--from";
     private static final String PORT = "--port";
     private static final String HTTPS_PORT = "--https-port";
     private static final String TLS_CERT = "--tls-cert";
@@ -102,6 +106,7 @@ public final class CompletionSpec {
                     "--main", "--open-module"),
             "pom convert", List.of("--to", CHECK),
             "pom upgrade", List.of("--to", "--release", "--snapshot", CHECK),
+            "migrate analyze", List.of(FROM, "--fail-on-blockers"),
             "build", List.of("--offline", "--skip-tests", "--dry-run", KIND, MAVEN_PROFILE),
             "clean", List.of("--offline", "--dry-run", MAVEN_PROFILE),
             "update", List.of(CHECK, "--release", "--snapshot"),
@@ -114,6 +119,7 @@ public final class CompletionSpec {
             "create --extension", extensionIds(),
             "pom convert --to", List.of("parentless", "parent"),
             "idea --kind", List.of("maven", "application"),
+            "migrate analyze " + FROM, MigrationTable.sources(),
             "run --config", List.of(FILES),
             "run " + TLS_CERT, List.of(FILES),
             "run " + TLS_KEY, List.of(FILES),
@@ -124,7 +130,7 @@ public final class CompletionSpec {
     static final Set<String> VALUE_OPTIONS = withShortAliases(Set.of(
             PORT, "--config", "--profile", "--name", HTTPS_PORT, TLS_CERT, TLS_KEY,
             "--group-id", "--package", "--extension", "--vidocq-version", "--parent-version", KIND,
-            "--to", MAVEN_PROFILE));
+            "--to", FROM, MAVEN_PROFILE));
 
     private CompletionSpec() {}
 

@@ -44,6 +44,7 @@ class CliParserHelpTest {
             "ext,--help,extension",
             "doctor,-h,doctor",
             "update,--help,update",
+            "migrate,--help,migrate",
     })
     void theHelpOptionOfACommandShowsItsHelp(String command, String option, String topic) {
         Command.Help help = assertInstanceOf(Command.Help.class, CliParser.parse(new String[]{command, option}));

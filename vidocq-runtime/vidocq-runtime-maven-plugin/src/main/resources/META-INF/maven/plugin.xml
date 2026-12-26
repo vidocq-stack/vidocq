@@ -1011,6 +1011,29 @@
             </configuration>
         </mojo>
         <mojo>
+            <goal>migrate-analyze</goal>
+            <description>Report what moves to Vidocq from another runtime (Spring Boot, Quarkus, Open Liberty, GlassFish, WildFly), as vidocq migrate analyze does: what moves as it is, what needs a change and what has no Vidocq counterpart yet (the blockers), with the file and the line, read from the sources of the project. Changes nothing. mvn vidocq:migrate-analyze [-Dvidocq.migrate.directory=&lt;dir&gt;] [-Dvidocq.migrate.from=&lt;source&gt;] [-Dvidocq.migrate.failOnBlockers]. Needs no project and no dependency, and runs once for the tree it is started in: a project that does not declare this plugin names it in full. No default phase.</description>
+            <requiresDependencyResolution>none</requiresDependencyResolution>
+            <requiresDirectInvocation>false</requiresDirectInvocation>
+            <requiresProject>false</requiresProject>
+            <requiresOnline>false</requiresOnline>
+            <aggregator>true</aggregator>
+            <implementation>io.vidocq.runtime.maven.VidocqMigrateAnalyzeMojo</implementation>
+            <language>java</language>
+            <instantiationStrategy>per-lookup</instantiationStrategy>
+            <threadSafe>true</threadSafe>
+            <parameters>
+                <parameter><name>directory</name><type>java.io.File</type><required>false</required><editable>true</editable><description>The project to analyse: the directory Maven runs in</description></parameter>
+                <parameter><name>from</name><type>java.lang.String</type><required>false</required><editable>true</editable><description>Where the project comes from: spring-boot, quarkus, jakarta-ee-server, open-liberty, glassfish or wildfly. Found in the project by default.</description></parameter>
+                <parameter><name>failOnBlockers</name><type>boolean</type><required>false</required><editable>true</editable><description>Fail the build when the report has a blocker, a thing that has no Vidocq counterpart yet</description></parameter>
+            </parameters>
+            <configuration>
+                <directory implementation="java.io.File" default-value="${basedir}">${vidocq.migrate.directory}</directory>
+                <from implementation="java.lang.String">${vidocq.migrate.from}</from>
+                <failOnBlockers implementation="boolean" default-value="false">${vidocq.migrate.failOnBlockers}</failOnBlockers>
+            </configuration>
+        </mojo>
+        <mojo>
             <goal>module-provides</goal>
             <description>Declare in the compiled module-info.class the providers the META-INF/services files of the project list for its own classes, the ones the annotation processors generate (_VaubanComponents, Cassini's routes, Champollion's bindings, ...): a named module on the module path, as in a test or an IDE launch, is asked for its providers through its descriptor only, and each brick otherwise falls back to reflection, which needs an opens (BUG-20261221-52). Merges into an existing provides, changes nothing on a second run, does nothing without a descriptor. The source module-info.java is left alone. Eclipse's Maven integration (Eclipse, VS Code) runs it after each incremental build. Bound to process-classes by vidocq-runtime-parent.</description>
             <requiresDirectInvocation>false</requiresDirectInvocation>

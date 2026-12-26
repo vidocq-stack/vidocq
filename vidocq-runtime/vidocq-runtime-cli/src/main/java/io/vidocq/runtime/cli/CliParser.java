@@ -28,6 +28,7 @@ import io.vidocq.runtime.cli.spi.CliPlugins;
 import io.vidocq.runtime.cli.spi.VidocqCliPlugin;
 import io.vidocq.runtime.cli.update.UpdatePlan;
 import io.vidocq.runtime.tooling.KnownExtensions;
+import io.vidocq.runtime.tooling.MigrationTable;
 import io.vidocq.runtime.tooling.PomConverter;
 import io.vidocq.runtime.tooling.ProjectSpec;
 
@@ -65,11 +66,15 @@ public final class CliParser {
     private static final String CONFIG = "config";
     private static final String COMPLETION = "completion";
     private static final String POM = "pom";
+    private static final String MIGRATE = "migrate";
+    private static final String MIGRATE_ANALYZE = "migrate analyze";
+    private static final String FROM = "--from";
+    private static final String FAIL_ON_BLOCKERS = "--fail-on-blockers";
     private static final String RELEASE_OPTION = "--release";
     private static final String SNAPSHOT_OPTION = "--snapshot";
     /** The built-in commands that show their own help on {@code --help}. */
     private static final Set<String> HELP_TOPICS = Set.of(RUN, "dev", DOCTOR, "test", "idea", VSCODE, ECLIPSE, CREATE,
-            BUILD, CLEAN, CONFIG, COMPLETION, UPDATE, EXTENSION, POM);
+            BUILD, CLEAN, CONFIG, COMPLETION, UPDATE, EXTENSION, POM, MIGRATE);
     private static final String DRY_RUN = "--dry-run";
     private static final String PORT = "--port";
     private static final String HTTPS_PORT = "--https-port";
@@ -118,6 +123,7 @@ public final class CliParser {
             case CLEAN                      -> parseClean(args, 1);
             case EXTENSION, "ext"             -> parseExtension(args, 1);
             case POM                          -> parsePom(args, 1);
+            case MIGRATE                      -> parseMigrate(args, 1);
             case CONFIG                       -> parseConfig(args, 1);
             case COMPLETION                   -> parseCompletion(args, 1);
             case UPDATE                     -> parseUpdate(args, 1);
@@ -415,6 +421,51 @@ public final class CliParser {
         throw new CliException("'pom' takes a sub-command: convert or upgrade. Run 'vidocq help pom'.");
     }
 
+    /** {@code vidocq migrate analyze ...} (Vidocq/vidocq#1402); a command line it cannot follow exits with 2. */
+    private static Command parseMigrate(String[] args, int from) {
+        if (from < args.length && "analyze".equals(args[from])) {
+            return parseMigrateAnalyze(args, from + 1);
+        }
+        throw usage("'migrate' takes a sub-command: analyze. Run 'vidocq help migrate'.");
+    }
+
+    private static Command.Migrate.Analyze parseMigrateAnalyze(String[] args, int from) {
+        Path directory = null;
+        String source = null;
+        boolean failOnBlockers = false;
+        Iterator<String> it = tokens(args, from);
+        while (it.hasNext()) {
+            String arg = it.next();
+            switch (arg) {
+                case FROM -> {
+                    if (!it.hasNext()) {
+                        throw usage("Option " + FROM + " requires a value: one of "
+                                + String.join(", ", MigrationTable.sources()) + ".");
+                    }
+                    source = it.next();
+                }
+                case FAIL_ON_BLOCKERS -> failOnBlockers = true;
+                default -> {
+                    if (arg.startsWith("-")) {
+                        throw usage("Unknown option '" + arg + "' for '" + MIGRATE_ANALYZE
+                                + "'. Run 'vidocq help migrate'.");
+                    }
+                    if (directory != null) {
+                        throw usage("'" + MIGRATE_ANALYZE + "' takes one directory, got: " + directory + " and " + arg
+                                + ". Run 'vidocq help migrate'.");
+                    }
+                    directory = Path.of(arg);
+                }
+            }
+        }
+        return new Command.Migrate.Analyze(directory, source, failOnBlockers);
+    }
+
+    /** A command line that cannot be followed, for a command whose exit status 1 is its own answer. */
+    private static CliException usage(String message) {
+        return new CliException(message, CliException.USAGE);
+    }
+
     private static Command parsePomConvert(String[] args, int from) {
         PomConverter.Target target = null;
         boolean check = false;
@@ -662,6 +713,8 @@ public final class CliParser {
         cmd("pom convert --to <parentless|parent>", "Convert the pom to the style without vidocq-runtime-parent, or back.");
         cmd("pom upgrade [--to <version>|--release|--snapshot] [--check]",
                 "Move the pom to another Vidocq version (default: the latest of its channel).");
+        cmd("migrate analyze [<dir>] [--from <source>] [--fail-on-blockers]",
+                "Report what moves to Vidocq from Spring Boot, Quarkus or a Jakarta EE server.");
         cmd("config get|set|list", "Read or write keys in vidocq.properties.");
         cmd("update [--check] [--release|--snapshot]", "Update the CLI: latest release, or latest SNAPSHOT build.");
         cmd("completion bash|zsh", "Print a shell completion script.");
@@ -830,6 +883,27 @@ public final class CliParser {
                         "The conversion keeps everything else of the pom and prints the diff first.");
                 options("--to <parentless|parent>", "The style to convert to (required)",
                         CHECK,                       "Report only: exit 1 when a conversion is needed, 0 otherwise");
+            }
+            case MIGRATE -> {
+                topic(MIGRATE_ANALYZE, "What moves to Vidocq from another runtime",
+                        "Reads the project in <dir> (the current directory by default), from its sources and without",
+                        "a build, and reports what moves as it is (SAME), what needs a change (CHANGE) and what has no",
+                        "Vidocq counterpart yet (NONE_YET, the blockers), with the file and the line, then what it",
+                        "could not read and what the mapping table does not cover. It changes nothing in the project.",
+                        "'mvn vidocq:migrate-analyze' runs the same analysis (-Dvidocq.migrate.directory,",
+                        "-Dvidocq.migrate.from, -Dvidocq.migrate.failOnBlockers).");
+                options(FROM + " <source>", "Where the project comes from: " + String.join(", ", MigrationTable.sources())
+                                + " (default: found in the project)",
+                        FAIL_ON_BLOCKERS, "Exit with 1 when the report has a blocker (default: the report alone)");
+                CliOutput.println();
+                CliOutput.println("Exit status: 0 the analysis is done, 1 a blocker was found and " + FAIL_ON_BLOCKERS
+                        + " was given,");
+                CliOutput.println("             2 the command line cannot be followed (unknown option or source, a project");
+                CliOutput.println("             that is ambiguous or that nothing identifies, not a directory).");
+                CliOutput.println();
+                CliOutput.println(EXAMPLES);
+                CliOutput.println("  " + CliOutput.cyan("vidocq migrate analyze"));
+                CliOutput.println("  " + CliOutput.cyan("vidocq migrate analyze ../legacy --from open-liberty --fail-on-blockers"));
             }
             case EXTENSION -> {
                 CliOutput.println(CliOutput.bold("vidocq extension") + " — Manage extensions");
