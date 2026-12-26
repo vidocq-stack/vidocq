@@ -44,6 +44,7 @@ import io.vidocq.vauban.core.archfixture.CoreReachingIntoAnotherBrick;
 import io.vidocq.vauban.core.archfixture.CoreReachingIntoTheProcessor;
 import io.vidocq.vauban.indexer.archfixture.IndexerReachingIntoCore;
 import io.vidocq.vauban.naming.archfixture.NamingReachingIntoCore;
+import io.vidocq.vauban.resources.archfixture.ResourcesReachingIntoCore;
 import io.vidocq.vauban.processor.archfixture.ProcessorReachingIntoSjar;
 import io.vidocq.vauban.sjar.archfixture.SjarReachingIntoCore;
 import io.vidocq.vauban.weaver.archfixture.WeaverReachingIntoTheSpi;
@@ -98,7 +99,9 @@ class ArchitectureRulesSelfTest {
                         WebcontextsReachingIntoCore.class),
                 ruleWith("LAYERS", ArchitectureRules.LAYERS, WebcontextsReachingIntoCore.class),
                 ruleWith("NAMING_DEPENDENCIES", ArchitectureRules.NAMING_DEPENDENCIES, NamingReachingIntoCore.class),
-                ruleWith("LAYERS", ArchitectureRules.LAYERS, NamingReachingIntoCore.class));
+                ruleWith("LAYERS", ArchitectureRules.LAYERS, NamingReachingIntoCore.class),
+                ruleWith("RESOURCES_DEPENDENCIES", ArchitectureRules.RESOURCES_DEPENDENCIES, ResourcesReachingIntoCore.class),
+                ruleWith("LAYERS", ArchitectureRules.LAYERS, ResourcesReachingIntoCore.class));
     }
 
     @ParameterizedTest(name = "{0} catches {1}")

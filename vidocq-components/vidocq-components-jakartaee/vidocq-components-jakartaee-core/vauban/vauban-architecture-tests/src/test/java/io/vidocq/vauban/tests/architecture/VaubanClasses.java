@@ -28,8 +28,8 @@ final class VaubanClasses {
 
     /**
      * The root package of each shipped module: vauban-api, vauban-classloader-spi, vauban-weaver,
-     * vauban-classloader, vauban-indexer, vauban-core, vauban-processor, vauban-sjar, vauban-webcontexts and
-     * vauban-naming.
+     * vauban-classloader, vauban-indexer, vauban-core, vauban-processor, vauban-sjar, vauban-webcontexts,
+     * vauban-naming and vauban-resources.
      */
     private static final String[] SHIPPED_PACKAGES = {"io.vidocq.vauban"};
 

@@ -34,9 +34,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * The architecture rules on the classes Vauban ships: vauban-api, vauban-classloader-spi, vauban-weaver,
- * vauban-classloader, vauban-indexer, vauban-core, vauban-processor, vauban-sjar, vauban-webcontexts and
- * vauban-naming, test classes left out (Vidocq/vidocq#289). A failure names each class and the dependency or
- * call that breaks the rule.
+ * vauban-classloader, vauban-indexer, vauban-core, vauban-processor, vauban-sjar, vauban-webcontexts,
+ * vauban-naming and vauban-resources, test classes left out (Vidocq/vidocq#289). A failure names each class and
+ * the dependency or call that breaks the rule.
  */
 class ArchitectureRulesTest {
 
@@ -52,6 +52,7 @@ class ArchitectureRulesTest {
         assertTrue(SHIPPED.contain("io.vidocq.vauban.sjar.SjarKeyProvider"), "vauban-sjar imported");
         assertTrue(SHIPPED.contain("io.vidocq.vauban.webcontexts.SessionContext"), "vauban-webcontexts imported");
         assertTrue(SHIPPED.contain("io.vidocq.vauban.naming.BeanDeclarations"), "vauban-naming imported");
+        assertTrue(SHIPPED.contain("io.vidocq.vauban.resources.ResourcesExtension"), "vauban-resources imported");
         assertTrue(SHIPPED.contain("io.vidocq.vauban.indexer.model.ClassInfo"), "vauban-indexer imported");
     }
 
@@ -67,6 +68,7 @@ class ArchitectureRulesTest {
                 named("SJAR_DEPENDENCIES", ArchitectureRules.SJAR_DEPENDENCIES),
                 named("WEBCONTEXTS_DEPENDENCIES", ArchitectureRules.WEBCONTEXTS_DEPENDENCIES),
                 named("NAMING_DEPENDENCIES", ArchitectureRules.NAMING_DEPENDENCIES),
+                named("RESOURCES_DEPENDENCIES", ArchitectureRules.RESOURCES_DEPENDENCIES),
                 named("FOUNDATIONAL_BRICKS", ArchitectureRules.FOUNDATIONAL_BRICKS),
                 named("API_NEVER_DEPENDS_ON_CORE", ArchitectureRules.API_NEVER_DEPENDS_ON_CORE),
                 named("LAYERS", ArchitectureRules.LAYERS),

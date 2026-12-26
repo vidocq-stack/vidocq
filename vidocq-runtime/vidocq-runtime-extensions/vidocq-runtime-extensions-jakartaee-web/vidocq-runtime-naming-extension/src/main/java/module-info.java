@@ -24,6 +24,9 @@
  */
 module io.vidocq.runtime.extensions.jakartaee.web.naming {
     requires transitive io.vidocq.vauban.naming;
+    // @Resource injection into the beans of the application: the extension of vauban-resources turns the
+    // @Resource sites into @Inject points whose names this namespace answers (Vidocq/vidocq#297).
+    requires transitive io.vidocq.vauban.resources;
     requires io.vidocq.runtime.spi;
     // the generated _VaubanComponents implements VaubanComponentProvider (Vidocq/vidocq#1175)
     requires io.vidocq.vauban.api;

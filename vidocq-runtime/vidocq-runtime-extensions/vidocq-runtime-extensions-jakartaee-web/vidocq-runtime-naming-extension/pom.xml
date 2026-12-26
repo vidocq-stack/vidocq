@@ -22,6 +22,10 @@
             <artifactId>vauban-naming</artifactId>
         </dependency>
         <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-resources</artifactId>
+        </dependency>
+        <dependency>
             <groupId>io.vidocq.runtime</groupId>
             <artifactId>vidocq-runtime-spi</artifactId>
         </dependency>

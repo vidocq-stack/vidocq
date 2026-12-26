@@ -23,6 +23,8 @@
 module io.vidocq.runtime.it.naming {
     requires java.naming;
     requires java.sql;
+    // @Resource, read by the vauban-resources extension that injects the sites of this application.
+    requires jakarta.annotation;
 
     requires io.vidocq.runtime.core;
     requires io.vidocq.runtime.extensions.jakartaee.web.naming;

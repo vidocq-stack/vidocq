@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>io.vidocq.vauban</groupId>
+        <artifactId>vauban-parent</artifactId>
+        <version>0.6.0-SNAPSHOT</version>
+    </parent>
+    <artifactId>vauban-resources</artifactId>
+    <name>Vauban :: Resources</name>
+    <description>Injects jakarta.annotation.Resource into CDI beans: a build compatible extension turns each
+        @Resource field and setter into an @Inject point qualified by the java: name the annotation denotes, and
+        synthesises the beans that answer those points by looking the name up in the running naming service
+        (vauban-naming). Class-level @Resource references are bound as links of the component environment.
+        Depends on the CDI API, the Common Annotations API, vauban-naming and the JDK java.naming module only.
+    </description>
+
+    <properties>
+        <!-- Jakarta Common Annotations, the @Resource this module reads. -->
+        <jakarta.annotation.version>3.0.0</jakarta.annotation.version>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>jakarta.enterprise</groupId>
+            <artifactId>jakarta.enterprise.cdi-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.annotation</groupId>
+            <artifactId>jakarta.annotation-api</artifactId>
+            <version>${jakarta.annotation.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-naming</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <executions>
+                    <!-- The tests are patched into this module and use javax.sql: java.sql must be read. -->
+                    <execution>
+                        <id>default-testCompile</id>
+                        <configuration>
+                            <proc>none</proc>
+                            <compilerArgs>
+                                <arg>--add-modules</arg>
+                                <arg>java.sql</arg>
+                                <arg>--add-reads</arg>
+                                <arg>io.vidocq.vauban.resources=java.sql</arg>
+                            </compilerArgs>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <!-- The unit tests drive a Vauban container directly (VaubanContainer.builder()), which
+                 the module descriptor does not read: they run on a class path, where the JDK finds the
+                 factory through META-INF/services. The module path is covered by the Vidocq naming
+                 extension's tests. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <useModulePath>false</useModulePath>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

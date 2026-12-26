@@ -41,7 +41,8 @@ import com.tngtech.archunit.lang.ArchRule;
  * (vauban-weaver), {@code io.vidocq.vauban.classloader} (vauban-classloader, the package itself),
  * {@code io.vidocq.vauban.indexer} (vauban-indexer), {@code io.vidocq.vauban.core} (vauban-core),
  * {@code io.vidocq.vauban.processor} (vauban-processor), {@code io.vidocq.vauban.sjar} (vauban-sjar),
- * {@code io.vidocq.vauban.webcontexts} (vauban-webcontexts) and {@code io.vidocq.vauban.naming} (vauban-naming).
+ * {@code io.vidocq.vauban.webcontexts} (vauban-webcontexts), {@code io.vidocq.vauban.naming} (vauban-naming)
+ * and {@code io.vidocq.vauban.resources} (vauban-resources).
  */
 final class ArchitectureRules {
 
@@ -62,6 +63,7 @@ final class ArchitectureRules {
     private static final String SJAR = ROOT + "sjar..";
     private static final String WEBCONTEXTS = ROOT + "webcontexts..";
     private static final String NAMING = ROOT + "naming..";
+    private static final String RESOURCES = ROOT + "resources..";
 
     /**
      * The module descriptor of vauban-api reads the CDI API, which holds {@code jakarta.inject} and the
@@ -153,6 +155,16 @@ final class ArchitectureRules {
             ZERO_DEPENDENCY + "; module-info.java of vauban-naming");
 
     /**
+     * The module descriptor of vauban-resources reads the CDI API (which holds the lang model and, transitively,
+     * the Common Annotations whose {@code @Resource} it reads), vauban-naming and {@code java.naming}.
+     */
+    static final ArchRule RESOURCES_DEPENDENCIES = VidocqArchRules.dependOnlyOn(
+            new String[] {RESOURCES},
+            Packages.of(Jdk.RUNTIME, "javax.naming..", "jakarta.enterprise..", "jakarta.inject..",
+                    "jakarta.annotation..", NAMING, RESOURCES),
+            ZERO_DEPENDENCY + "; module-info.java of vauban-resources");
+
+    /**
      * Workspace AGENTS.md, dependency graph: "the foundational bricks (chappe + vauban + champollion) have no
      * dependencies between them". Vauban never reads Chappe or Champollion.
      */
@@ -171,7 +183,8 @@ final class ArchitectureRules {
      * on all of them; vauban-processor, a build-time tool, builds on vauban-core and nothing builds on it.
      * vauban-sjar, vauban-webcontexts and vauban-naming are leaves: the first reads the SPI, the other two
      * vauban-api. vauban-webcontexts reads it because session values written by one container are read into another
-     * (Vidocq dev swap, foy#114).
+     * (Vidocq dev swap, foy#114). vauban-resources builds on vauban-naming, whose {@code java:} names its
+     * synthetic beans look up, and nothing builds on it.
      */
     static final ArchRule LAYERS = VidocqArchRules.layers(
             "module-info.java files of the shipped modules",
@@ -187,7 +200,8 @@ final class ArchitectureRules {
             Layer.named("Processor").in(PROCESSOR).accessibleByNone(),
             Layer.named("Sjar").in(SJAR).accessibleByNone(),
             Layer.named("Webcontexts").in(WEBCONTEXTS).accessibleByNone(),
-            Layer.named("Naming").in(NAMING).accessibleByNone());
+            Layer.named("Naming").in(NAMING).accessibleOnlyBy("Resources"),
+            Layer.named("Resources").in(RESOURCES).accessibleByNone());
 
     /**
      * The documented reflective fallbacks, each with its reason. Vauban's container reads by reflection what no
