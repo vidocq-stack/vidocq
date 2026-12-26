@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs one soak and leaves its raw series in <results>: samples.csv, errors.log, app.log, verdict.txt, run.txt.
-# Needs compose.yml beside it and the two images vidocq/soak-{app,driver}:<tag>.
+# Needs compose.yml and probe.sh beside it and the two images vidocq/soak-{app,driver}:<tag>.
 #   run.sh <tag> <duration, ISO-8601: PT30M, PT24H> <results directory>
 # SOAK_FORCED_GC=false leaves the collector alone during the load; its log is <results>/gc/gc.log either way.
 # Exit status: 0 passed, 1 failed, 2 too short to judge.
@@ -19,12 +19,21 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj /CN=app -addext subjectA
 chmod 644 "$results/tls/key.pem" "$results/tls/cert.pem"
 export TAG=$tag DURATION=$duration RESULTS=$results
 compose=(docker compose -p "soak-$tag" -f "$here/compose.yml")
-trap '"${compose[@]}" down -t 30 >/dev/null 2>&1' EXIT
+probes=
+trap '[[ -n $probes ]] && kill "$probes" 2>/dev/null; "${compose[@]}" down -t 30 >/dev/null 2>&1' EXIT
 
 { echo "tag $tag"; echo "duration $duration"; echo "forced GC ${SOAK_FORCED_GC:-true}"; echo "start $(date -u +%FT%TZ)"; docker version -f 'docker {{.Server.Version}} {{.Server.Arch}}'; } > "$results/run.txt"
 "${compose[@]}" up -d
 driver=$("${compose[@]}" ps -aq driver)
 app=$("${compose[@]}" ps -aq app)
+# Once an hour, where the memory of the application's process is: results/memory/<hour>.txt.
+mkdir -p "$results/memory"
+( hour=0
+  while sleep 3600; do
+      hour=$((hour + 1))
+      bash "$here/probe.sh" "$app" "vidocq/soak-driver:$tag" > "$results/memory/$hour.txt" 2>&1 || true
+  done ) &
+probes=$!
 status=$(docker wait "$driver")
 
 state=$(docker inspect -f 'running={{.State.Running}} oomKilled={{.State.OOMKilled}} restarts={{.RestartCount}}' "$app")

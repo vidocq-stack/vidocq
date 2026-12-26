@@ -9,6 +9,7 @@ services:
         -Xms256m -Xmx256m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError
         -Dvidocq.tls.cert=/tls/cert.pem -Dvidocq.tls.key=/tls/key.pem
         -Xlog:gc*:file=/gc/gc.log:time,uptime:filecount=10,filesize=50M
+        -XX:+AlwaysPreTouch -XX:NativeMemoryTracking=summary
     volumes:
       - ${RESULTS}/tls:/tls:ro
       - ${RESULTS}/gc:/gc

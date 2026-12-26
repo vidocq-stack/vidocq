@@ -10,7 +10,7 @@ directory=soak/$tag
 
 docker save "vidocq/soak-app:$tag" "vidocq/soak-driver:$tag" | gzip -1 | ssh "$host" 'gunzip | docker load'
 ssh "$host" "mkdir -p $directory"
-scp "$here/compose.yml" "$here/run.sh" "$host:$directory/"
+scp "$here/compose.yml" "$here/run.sh" "$here/probe.sh" "$host:$directory/"
 
 echo
 echo "Launch (24 h, detached):"

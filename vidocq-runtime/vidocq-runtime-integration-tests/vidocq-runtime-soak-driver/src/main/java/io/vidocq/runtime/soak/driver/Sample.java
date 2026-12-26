@@ -76,10 +76,10 @@ public record Sample(long seconds, Map<String, Double> values) {
 
     public static List<Sample> parseCsv(String csv) {
         List<Sample> samples = new ArrayList<>();
-        String[] lines = csv.split("\n");
-        String[] names = lines[0].split(",");
-        for (int i = 1; i < lines.length; i++) {
-            String[] cells = lines[i].split(",", -1);
+        List<String> lines = csv.lines().toList();
+        String[] names = lines.getFirst().split(",", -1);
+        for (int i = 1; i < lines.size(); i++) {
+            String[] cells = lines.get(i).split(",", -1);
             Map<String, Double> values = new TreeMap<>();
             for (int c = 1; c < cells.length && c < names.length; c++) {
                 if (!cells[c].isEmpty()) {

@@ -155,7 +155,7 @@ public final class SoakDriver {
                     CertificateFactory.getInstance("X.509").generateCertificate(pem));
             TrustManagerFactory trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
             trust.init(store);
-            SSLContext context = SSLContext.getInstance("TLS");
+            SSLContext context = SSLContext.getInstance("TLSv1.3");
             context.init(null, trust.getTrustManagers(), null);
             return context;
         } catch (GeneralSecurityException e) {
@@ -200,7 +200,7 @@ public final class SoakDriver {
 
     static Sample withMetrics(Sample sample, String metrics) {
         Sample filled = sample;
-        for (String line : metrics.split("\n")) {
+        for (String line : metrics.lines().toList()) {
             int equals = line.indexOf('=');
             if (equals > 0) {
                 filled = filled.with(line.substring(0, equals), Double.parseDouble(line.substring(equals + 1).strip()));
