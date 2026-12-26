@@ -77,6 +77,87 @@ The guides below each open with a mapping table. Those tables are also kept as d
 `META-INF/vidocq/migration/`: `spring-boot.txt`, `quarkus.txt`, and `jakarta-ee-server.txt` for the three application
 servers. A test keeps each guide and its file in step.
 
+[#analysis-report]
+=== The analysis of a project
+
+The same tables drive an analysis of a project that comes from another runtime. It lives in the tooling library
+(`MigrationAnalyzer`, in `vidocq-runtime-tooling`); a command and a Maven goal that run it are planned, and until
+they land the library is the only way to run it. The analysis is read only: it changes nothing in the project, works
+from the sources, and needs no build.
+
+*What it reads.*
+
+* Every `pom.xml`: the parent, the dependencies, the dependency management (a BOM import included) and the plugins.
+  A `${property}` the same pom defines is replaced by its value. A Gradle build is not read: it is reported as an
+  unsupported file.
+* The `.java` files below `src/main/java` and `src/test/java`: the imports (a wildcard import included) and the
+  annotations, written simply or fully qualified, by a lexical scan that skips comments, strings, characters and text
+  blocks. It is not a Java parser: an annotation that no import names is not resolved.
+* The configuration files `application.properties`, `application-<profile>.properties`,
+  `META-INF/microprofile-config.properties`, `application.yml`, `application.yaml` and `application-<profile>.yml`.
+  A key is matched as the `.properties` key it is; a leading `%profile.` is left out of the match.
+* The name of every other file, matched with the descriptor rows of the table (`server.xml`, `standalone.xml`,
+  `jboss-web.xml`, `glassfish-web.xml`, `.env`, a folder such as `src/main/resources/static`): the file is not opened.
+
+It does not enter `target`, `build`, `node_modules` or `.git`, never follows a symbolic link, and does not read a file
+larger than 2 MiB or one that is not UTF-8 text; each is a note in the report.
+
+*YAML.* There is no YAML library behind the reader. It follows the indentation of the nested mappings and turns
+`server:` with `port: 8080` below it into the key `server.port`, with the line of the leaf. It reads keys written
+dotted, quoted keys (a quoted key at the top is a key written dotted; a quoted name below another key keeps its quotes,
+as `quarkus.datasource."inventory".jdbc.url` has it), comments, and the `---` that start a profile document: each is a
+finding with its line. A list of scalars is skipped. What the reader cannot be sure of is reported with its line, and
+the rest of the file is still read: anchors, aliases and merge keys, flow mappings and flow sequences of mappings, a
+tab in the indentation, a line that is no mapping entry, and a list of mappings. A YAML file is also a finding in
+itself, since it becomes `vidocq.properties`.
+
+*Which rule applies.* A thing found can fit several rows (`server.*` and `server.port`; `io.quarkus.arc` and
+`io.quarkus.arc.Arc`). The most specific row wins, whatever its place in the file: a row that names exactly what was
+found beats a row with a `*`; between two rows with a `*`, the one with more literal characters wins; between two
+imports, the longer prefix wins; two equal rows go to the first of the file. A `*` of a dependency stays on its side of
+the colon, and `quarkus.datasource."*".jdbc.url` fits a quoted data source name. Rows of kind `feature` are guide text
+and are never matched.
+
+*The report* gives one finding per thing found that a row covers, with the file, the line (0 for a whole file), the
+status, what was found, the Vidocq counterpart as the table words it, and the guide page and anchor:
+
+* `NONE_YET`: Vidocq has no equivalent today. These are the blockers, listed first.
+* `CHANGE`: the code or the configuration changes shape.
+* `SAME`: the concept moves with a mechanical change of names.
+
+A dependency or a configuration key that no row covers is not a finding: the report lists it under "Not in the
+table" and counts it. An import or an annotation that no row covers is not counted. The text layout does not change from
+one run to the next, one finding per line, the blockers, then the changes, then the same, then what could not be read,
+what is not in the table (at most 20 entries each) and a summary:
+
+----
+Migration analysis: spring-boot (detected)
+
+== Blockers: NONE_YET (1)
+pom.xml:21  NONE_YET  dependency org.springframework.boot:spring-boot-starter-validation -> None yet (Vidocq/vidocq#64)  (migrating-from-spring-boot.adoc#starters)
+
+== Changes: CHANGE (1)
+src/main/resources/application.yml:0  CHANGE  file application.yml -> Convert it to `vidocq.properties`: properties files only  (migrating-from-spring-boot.adoc#config)
+
+== Same: SAME (1)
+src/main/resources/application.yml:3  SAME  key server.port -> `vidocq.http.port`  (migrating-from-spring-boot.adoc#config-keys)
+
+== Not read (0)
+
+== Not in the table: dependencies (1)
+com.example.shared:shared-model
+
+== Not in the table: configuration keys (0)
+
+Summary: 1 blockers, 1 changes, 1 same, 0 not read, 1 not in the table; 3 files read, 0 skipped
+----
+
+Without a source, the analysis finds it in the project: Spring Boot or Quarkus coordinates in a pom, the descriptors of
+a server (`server.xml` for Open Liberty, `standalone.xml` or `jboss-web.xml` for WildFly, `glassfish-web.xml` for
+GlassFish), or a Jakarta EE API with the `provided` scope for a server in general; for a build that is not a pom, the
+imports. A project that says nothing, or says several things, is not guessed: the analysis stops and names the sources
+to pass.
+
 [#from-quarkus]
 == From Quarkus
 

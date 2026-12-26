@@ -1,0 +1,40 @@
+# The main configuration of the demo.
+server:
+  port: 8080
+  servlet:
+    context-path: /api
+spring:
+  application:
+    name: demo
+  datasource:
+    url: jdbc:postgresql://localhost/demo
+    username: demo
+    password: secret
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info
+logging:
+  level:
+    root: INFO
+demo:
+  greeting: hello
+  hosts:
+    - one
+    - two
+  clients:
+    - name: a
+      url: http://a
+---
+spring:
+  config:
+    activate:
+      on-profile: dev
+server:
+  port: 9090

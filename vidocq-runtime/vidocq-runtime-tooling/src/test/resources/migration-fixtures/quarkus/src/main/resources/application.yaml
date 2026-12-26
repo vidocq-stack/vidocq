@@ -1,0 +1,15 @@
+quarkus:
+  application:
+    name: inventory
+  http:
+    limits:
+      max-body-size: 10M
+  rest-client:
+    "prices":
+      url: http://prices
+defaults: &defaults
+  retries: 3
+inventory:
+  warehouses:
+    - code: a
+      city: Lyon

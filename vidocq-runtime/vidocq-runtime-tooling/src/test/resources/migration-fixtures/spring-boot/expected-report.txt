@@ -1,0 +1,68 @@
+Migration analysis: spring-boot (detected)
+
+== Blockers: NONE_YET (8)
+pom.xml:21  NONE_YET  dependency org.springframework.boot:spring-boot-starter-validation -> None yet (Vidocq/vidocq#64)  (migrating-from-spring-boot.adoc#starters)
+pom.xml:29  NONE_YET  dependency org.liquibase:liquibase-core -> None in 1.0.0: `migration-vdsmlt`, or a `SchemaMigrator` of your own  (migrating-from-spring-boot.adoc#starters)
+src/main/java/com/example/demo/CustomerController.java:26  NONE_YET  annotation @jakarta.validation.Valid -> None yet  (migrating-from-spring-boot.adoc#validation)
+src/main/java/com/example/demo/CustomerService.java:15  NONE_YET  annotation @org.springframework.cache.annotation.Cacheable -> None yet  (migrating-from-spring-boot.adoc#no-equivalent)
+src/main/java/com/example/demo/CustomerService.java:20  NONE_YET  annotation @org.springframework.scheduling.annotation.Scheduled -> None yet for `@Scheduled`  (migrating-from-spring-boot.adoc#scheduled)
+src/main/java/com/example/demo/DemoApplication.java:8  NONE_YET  annotation @org.springframework.scheduling.annotation.EnableScheduling -> None yet for `@Scheduled`  (migrating-from-spring-boot.adoc#scheduled)
+src/main/resources/application.yml:22  NONE_YET  key management.endpoints.web.exposure.include -> None  (migrating-from-spring-boot.adoc#operations)
+src/main/resources/application.yml:25  NONE_YET  key logging.level.root -> None  (migrating-from-spring-boot.adoc#config-keys)
+
+== Changes: CHANGE (16)
+pom.xml:4  CHANGE  parent org.springframework.boot:spring-boot-starter-parent -> `vidocq-runtime-bom`, `vidocq-runtime-maven-plugin`, no parent  (migrating-from-spring-boot.adoc#build)
+pom.xml:13  CHANGE  dependency org.springframework.boot:spring-boot-starter-web -> `rest-cassini` (and `servlet-foy` for servlets)  (migrating-from-spring-boot.adoc#starters)
+pom.xml:17  CHANGE  dependency org.springframework.boot:spring-boot-starter-data-jpa -> `data-mansart`, or `persistence-noether`  (migrating-from-spring-boot.adoc#starters)
+pom.xml:25  CHANGE  dependency org.flywaydb:flyway-core -> `migration-vdsmlt`  (migrating-from-spring-boot.adoc#starters)
+pom.xml:38  CHANGE  dependency org.springframework.boot:spring-boot-starter-test -> `@VidocqTest`  (migrating-from-spring-boot.adoc#tests)
+pom.xml:46  CHANGE  plugin org.springframework.boot:spring-boot-maven-plugin -> `vidocq-runtime-bom`, `vidocq-runtime-maven-plugin`, no parent  (migrating-from-spring-boot.adoc#build)
+src/main/java/com/example/demo/CustomerService.java:7  CHANGE  import org.springframework.web.client.RestTemplate -> MicroProfile Rest Client  (migrating-from-spring-boot.adoc#http-clients)
+src/main/resources/application-dev.properties:0  CHANGE  file application-dev.properties -> `%<profile>.` keys, `vidocq.profile`  (migrating-from-spring-boot.adoc#profiles)
+src/main/resources/application-dev.properties:2  CHANGE  key spring.profiles.active -> `vidocq.profile`  (migrating-from-spring-boot.adoc#profiles)
+src/main/resources/application.yml:0  CHANGE  file application.yml -> Convert it to `vidocq.properties`: properties files only  (migrating-from-spring-boot.adoc#config)
+src/main/resources/application.yml:5  CHANGE  key server.servlet.context-path -> `vidocq.rest.context-path`  (migrating-from-spring-boot.adoc#config-keys)
+src/main/resources/application.yml:15  CHANGE  key spring.jpa.hibernate.ddl-auto -> `vidocq.persistence.<unit>.properties.jakarta.persistence.schema-generation.database.action`  (migrating-from-spring-boot.adoc#config-keys)
+src/main/resources/application.yml:34  CHANGE  YAML document 2 -> a `%<profile>.` prefix on each key of this document, in `vidocq.properties`  (migrating-from-spring-boot.adoc#config)
+src/main/resources/static:0  CHANGE  files under src/main/resources/static (2 files) -> A static mount, `vidocq.http.mount.<name>.*`  (migrating-from-spring-boot.adoc#web)
+src/test/java/com/example/demo/DemoApplicationTests.java:7  CHANGE  annotation @org.springframework.boot.test.context.SpringBootTest -> `@VidocqTest`  (migrating-from-spring-boot.adoc#tests)
+src/test/java/com/example/demo/DemoApplicationTests.java:10  CHANGE  annotation @org.springframework.boot.test.mock.mockito.MockBean -> `@InjectMock` (`vidocq-runtime-junit-mockito`); no test slices  (migrating-from-spring-boot.adoc#tests)
+
+== Same: SAME (22)
+src/main/java/com/example/demo/CustomerController.java:6  SAME  import org.springframework.http.ResponseEntity -> `jakarta.ws.rs.core.Response`  (migrating-from-spring-boot.adoc#web)
+src/main/java/com/example/demo/CustomerController.java:10  SAME  annotation @org.springframework.web.bind.annotation.RestController -> `@Path`, `@GET`, `@POST`, ... (Jakarta REST)  (migrating-from-spring-boot.adoc#web)
+src/main/java/com/example/demo/CustomerController.java:11  SAME  annotation @org.springframework.web.bind.annotation.RequestMapping -> `@Path`, `@GET`, `@POST`, ... (Jakarta REST)  (migrating-from-spring-boot.adoc#web)
+src/main/java/com/example/demo/CustomerController.java:14  SAME  annotation @org.springframework.beans.factory.annotation.Autowired -> `@Inject`  (migrating-from-spring-boot.adoc#di)
+src/main/java/com/example/demo/CustomerController.java:17  SAME  annotation @org.springframework.beans.factory.annotation.Value -> `@Inject @ConfigProperty(name = "key", defaultValue = "default")`  (migrating-from-spring-boot.adoc#config)
+src/main/java/com/example/demo/CustomerController.java:20  SAME  annotation @org.springframework.web.bind.annotation.GetMapping -> `@Path`, `@GET`, `@POST`, ... (Jakarta REST)  (migrating-from-spring-boot.adoc#web)
+src/main/java/com/example/demo/CustomerController.java:21  SAME  annotation @org.springframework.web.bind.annotation.PathVariable -> `@PathParam`, `@QueryParam`, `@HeaderParam`, an unannotated parameter  (migrating-from-spring-boot.adoc#web)
+src/main/java/com/example/demo/CustomerController.java:25  SAME  annotation @org.springframework.web.bind.annotation.PostMapping -> `@Path`, `@GET`, `@POST`, ... (Jakarta REST)  (migrating-from-spring-boot.adoc#web)
+src/main/java/com/example/demo/CustomerController.java:26  SAME  annotation @org.springframework.web.bind.annotation.RequestBody -> `@PathParam`, `@QueryParam`, `@HeaderParam`, an unannotated parameter  (migrating-from-spring-boot.adoc#web)
+src/main/java/com/example/demo/CustomerService.java:9  SAME  annotation @org.springframework.stereotype.Service -> `@ApplicationScoped`  (migrating-from-spring-boot.adoc#di)
+src/main/java/com/example/demo/CustomerService.java:10  SAME  annotation @org.springframework.transaction.annotation.Transactional -> `@jakarta.transaction.Transactional`  (migrating-from-spring-boot.adoc#transactions)
+src/main/resources/application-dev.properties:1  SAME  key server.port -> `vidocq.http.port`  (migrating-from-spring-boot.adoc#config-keys)
+src/main/resources/application.properties:0  SAME  file application.properties -> `vidocq.properties` (`application.properties` is read too, `vidocq.properties` wins)  (migrating-from-spring-boot.adoc#config)
+src/main/resources/application.properties:2  SAME  key server.address -> `vidocq.http.host`  (migrating-from-spring-boot.adoc#config-keys)
+src/main/resources/application.properties:3  SAME  key spring.datasource.hikari.maximum-pool-size -> `vidocq.pool.maxSize`  (migrating-from-spring-boot.adoc#config-keys)
+src/main/resources/application.yml:3  SAME  key server.port -> `vidocq.http.port`  (migrating-from-spring-boot.adoc#config-keys)
+src/main/resources/application.yml:8  SAME  key spring.application.name -> `otel.service.name`  (migrating-from-spring-boot.adoc#config-keys)
+src/main/resources/application.yml:10  SAME  key spring.datasource.url -> `vidocq.pool.url`  (migrating-from-spring-boot.adoc#config-keys)
+src/main/resources/application.yml:11  SAME  key spring.datasource.username -> `vidocq.pool.username`  (migrating-from-spring-boot.adoc#config-keys)
+src/main/resources/application.yml:12  SAME  key spring.datasource.password -> `vidocq.pool.password`  (migrating-from-spring-boot.adoc#config-keys)
+src/main/resources/application.yml:17  SAME  key spring.flyway.enabled -> `vidocq.migration.enabled`  (migrating-from-spring-boot.adoc#config-keys)
+src/main/resources/application.yml:40  SAME  key server.port -> `vidocq.http.port`  (migrating-from-spring-boot.adoc#config-keys)
+
+== Not read (1)
+src/main/resources/application.yml:32  not read: list of mappings
+
+== Not in the table: dependencies (1)
+com.example.shared:shared-model
+
+== Not in the table: configuration keys (5)
+demo.greeting
+demo.hosts
+demo.timeout
+spring.config.activate.on-profile
+spring.jpa.open-in-view
+
+Summary: 8 blockers, 16 changes, 22 same, 1 not read, 6 not in the table; 8 files read, 0 skipped

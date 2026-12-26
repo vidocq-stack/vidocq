@@ -1,0 +1,29 @@
+package com.example.demo;
+
+import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+/** Mentions @Service and import org.hibernate.Session in a comment, which are not counted. */
+@RestController
+@RequestMapping("/customers")
+public class CustomerController {
+
+    @Autowired
+    private CustomerService service;
+
+    @Value("${demo.greeting:hello}")
+    private String greeting;
+
+    @GetMapping("/{id}")
+    public ResponseEntity<String> get(@PathVariable long id) {
+        return ResponseEntity.ok(greeting + " " + service.name(id));
+    }
+
+    @PostMapping
+    public ResponseEntity<String> create(@Valid @RequestBody String body) {
+        return ResponseEntity.ok(body);
+    }
+}

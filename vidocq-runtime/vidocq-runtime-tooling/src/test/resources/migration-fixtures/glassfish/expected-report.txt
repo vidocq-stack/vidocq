@@ -1,0 +1,24 @@
+Migration analysis: glassfish (detected)
+
+== Blockers: NONE_YET (4)
+src/main/java/org/acme/billing/InvoiceBean.java:3  NONE_YET  import jakarta.ejb.Singleton -> None yet: CDI beans (see Enterprise Beans to CDI beans)  (migrating-from/jakarta-ee-server.adoc#no-equivalent-yet)
+src/main/java/org/acme/billing/InvoiceBean.java:4  NONE_YET  import jakarta.ejb.Startup -> None yet: CDI beans (see Enterprise Beans to CDI beans)  (migrating-from/jakarta-ee-server.adoc#no-equivalent-yet)
+src/main/java/org/acme/billing/InvoiceBean.java:5  NONE_YET  import jakarta.faces.bean.ManagedBean -> None yet  (migrating-from/jakarta-ee-server.adoc#no-equivalent-yet)
+src/main/webapp/WEB-INF/glassfish-ejb-jar.xml:0  NONE_YET  file glassfish-ejb-jar.xml -> None yet: Enterprise Beans, planned for 1.2.0  (migrating-from/glassfish.adoc#check-first)
+
+== Changes: CHANGE (5)
+pom.xml:9  CHANGE  dependency jakarta.platform:jakarta.jakartaee-api -> Remove it. Each extension brings the API it implements.  (migrating-from/jakarta-ee-server.adoc#shape)
+setup/glassfish-resources.xml:0  CHANGE  file glassfish-resources.xml -> Not read: move each element by hand (Vidocq/vidocq#1291)  (migrating-from/glassfish.adoc#glassfish-web-xml)
+src/main/java/org/acme/billing/InvoiceBean.java:7  CHANGE  annotation @jakarta.ejb.Singleton -> `@ApplicationScoped`  (migrating-from/jakarta-ee-server.adoc#enterprise-beans)
+src/main/java/org/acme/billing/InvoiceBean.java:8  CHANGE  annotation @jakarta.ejb.Startup -> An observer method: `void start(@Observes Startup event)`  (migrating-from/jakarta-ee-server.adoc#enterprise-beans)
+src/main/webapp/WEB-INF/glassfish-web.xml:0  CHANGE  file glassfish-web.xml -> Not read: move each element by hand (Vidocq/vidocq#1291)  (migrating-from/glassfish.adoc#glassfish-web-xml)
+
+== Same: SAME (0)
+
+== Not read (0)
+
+== Not in the table: dependencies (0)
+
+== Not in the table: configuration keys (0)
+
+Summary: 4 blockers, 5 changes, 0 same, 0 not read, 0 not in the table; 2 files read, 0 skipped

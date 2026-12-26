@@ -1,0 +1,36 @@
+Migration analysis: wildfly (detected)
+
+== Blockers: NONE_YET (10)
+src/main/java/org/acme/orders/OrderBean.java:4  NONE_YET  import jakarta.ejb.EJB -> None yet: CDI beans (see Enterprise Beans to CDI beans)  (migrating-from/jakarta-ee-server.adoc#no-equivalent-yet)
+src/main/java/org/acme/orders/OrderBean.java:5  NONE_YET  import jakarta.ejb.Schedule -> None yet: CDI beans (see Enterprise Beans to CDI beans)  (migrating-from/jakarta-ee-server.adoc#no-equivalent-yet)
+src/main/java/org/acme/orders/OrderBean.java:6  NONE_YET  import jakarta.ejb.Stateless -> None yet: CDI beans (see Enterprise Beans to CDI beans)  (migrating-from/jakarta-ee-server.adoc#no-equivalent-yet)
+src/main/java/org/acme/orders/OrderBean.java:7  NONE_YET  import jakarta.ejb.TransactionAttribute -> None yet: CDI beans (see Enterprise Beans to CDI beans)  (migrating-from/jakarta-ee-server.adoc#no-equivalent-yet)
+src/main/java/org/acme/orders/OrderBean.java:21  NONE_YET  annotation @jakarta.ejb.Schedule -> No equivalent: a `ScheduledExecutorService` the application starts and stops  (migrating-from/jakarta-ee-server.adoc#enterprise-beans)
+src/main/java/org/acme/orders/OrderListener.java:3  NONE_YET  import jakarta.ejb.MessageDriven -> None yet: CDI beans (see Enterprise Beans to CDI beans)  (migrating-from/jakarta-ee-server.adoc#no-equivalent-yet)
+src/main/java/org/acme/orders/OrderListener.java:4  NONE_YET  import jakarta.jms.Message -> None  (migrating-from/jakarta-ee-server.adoc#no-equivalent-yet)
+src/main/java/org/acme/orders/OrderListener.java:5  NONE_YET  import jakarta.jms.MessageListener -> None  (migrating-from/jakarta-ee-server.adoc#no-equivalent-yet)
+src/main/java/org/acme/orders/OrderListener.java:7  NONE_YET  annotation @jakarta.ejb.MessageDriven -> No equivalent  (migrating-from/jakarta-ee-server.adoc#enterprise-beans)
+src/main/webapp/WEB-INF/jboss-ejb3.xml:0  NONE_YET  file jboss-ejb3.xml -> None yet  (migrating-from/wildfly.adoc#ejb)
+
+== Changes: CHANGE (9)
+pom.xml:9  CHANGE  dependency jakarta.platform:jakarta.jakartaee-api -> Remove it. Each extension brings the API it implements.  (migrating-from/jakarta-ee-server.adoc#shape)
+pom.xml:15  CHANGE  dependency org.wildfly.arquillian:wildfly-arquillian-container-managed -> `@VidocqTest`  (migrating-from/wildfly.adoc#tests)
+pom.xml:24  CHANGE  plugin org.wildfly.plugins:wildfly-maven-plugin -> `vidocq-runtime-maven-plugin`, `@VidocqTest`  (migrating-from/wildfly.adoc#tests)
+src/main/java/org/acme/orders/OrderBean.java:8  CHANGE  import org.jboss.logging.Logger -> `java.util.logging`, `System.Logger`; `jboss-logging` as a library  (migrating-from/wildfly.adoc#logging)
+src/main/java/org/acme/orders/OrderBean.java:10  CHANGE  annotation @jakarta.ejb.Stateless -> `@ApplicationScoped`, `@RequestScoped` or `@Dependent`  (migrating-from/jakarta-ee-server.adoc#enterprise-beans)
+src/main/java/org/acme/orders/OrderBean.java:18  CHANGE  annotation @jakarta.annotation.Resource -> `@Inject`, `@ConfigProperty`  (migrating-from/wildfly.adoc#jndi)
+src/main/java/org/acme/orders/OrderBean.java:22  CHANGE  annotation @jakarta.ejb.TransactionAttribute -> `@Transactional(TxType.REQUIRES_NEW)`: the six types are supported  (migrating-from/jakarta-ee-server.adoc#enterprise-beans)
+src/main/webapp/WEB-INF/jboss-web.xml:0  CHANGE  file jboss-web.xml -> `vidocq.*.context-path` or a mount; not read  (migrating-from/wildfly.adoc#deployment-descriptors)
+standalone/configuration/standalone.xml:0  CHANGE  file standalone.xml -> The extensions in the pom, keys in `vidocq.properties`  (migrating-from/wildfly.adoc#server-files)
+
+== Same: SAME (2)
+src/main/java/org/acme/orders/OrderBean.java:15  SAME  annotation @jakarta.ejb.EJB -> `@Inject`  (migrating-from/jakarta-ee-server.adoc#enterprise-beans)
+src/main/webapp/WEB-INF/orders-ds.xml:0  SAME  file orders-ds.xml -> `vidocq.pool.<name>.*` keys, `pool-mansart`  (migrating-from/wildfly.adoc#datasources)
+
+== Not read (0)
+
+== Not in the table: dependencies (0)
+
+== Not in the table: configuration keys (0)
+
+Summary: 10 blockers, 9 changes, 2 same, 0 not read, 0 not in the table; 3 files read, 0 skipped

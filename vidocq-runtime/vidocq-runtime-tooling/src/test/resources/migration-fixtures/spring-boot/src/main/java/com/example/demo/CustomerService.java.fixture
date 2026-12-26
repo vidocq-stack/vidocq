@@ -1,0 +1,26 @@
+package com.example.demo;
+
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.RestTemplate;
+
+@Service
+@Transactional
+public class CustomerService {
+
+    private final RestTemplate http = new RestTemplate();
+
+    @Cacheable("names")
+    public String name(long id) {
+        return http.getForObject("http://names/" + id, String.class);
+    }
+
+    @Scheduled(fixedRate = 60_000)
+    void refresh() {
+        String text = """
+                @Component is only text here
+                """;
+    }
+}

@@ -1,0 +1,10 @@
+package org.acme.billing;
+
+import jakarta.ejb.Singleton;
+import jakarta.ejb.Startup;
+import jakarta.faces.bean.ManagedBean;
+
+@Singleton
+@Startup
+public class InvoiceBean {
+}

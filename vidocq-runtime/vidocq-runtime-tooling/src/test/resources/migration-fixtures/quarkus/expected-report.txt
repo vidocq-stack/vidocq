@@ -1,0 +1,52 @@
+Migration analysis: quarkus (detected)
+
+== Blockers: NONE_YET (9)
+.env:0  NONE_YET  file .env -> None  (migrating-from-quarkus.adoc#config)
+pom.xml:39  NONE_YET  dependency io.quarkus:quarkus-scheduler -> None yet  (migrating-from-quarkus.adoc#extensions)
+src/main/java/org/acme/Startup.java:6  NONE_YET  import io.quarkus.scheduler.Scheduled -> None yet  (migrating-from-quarkus.adoc#gaps)
+src/main/java/org/acme/Startup.java:22  NONE_YET  annotation @io.quarkus.scheduler.Scheduled -> None yet  (migrating-from-quarkus.adoc#gaps)
+src/main/resources/application.properties:3  NONE_YET  key quarkus.datasource.db-kind -> None  (migrating-from-quarkus.adoc#config-keys)
+src/main/resources/application.properties:6  NONE_YET  key quarkus.log.level -> None  (migrating-from-quarkus.adoc#config-keys)
+src/main/resources/application.properties:7  NONE_YET  key quarkus.http.cors.enabled -> None  (migrating-from-quarkus.adoc#rest)
+src/main/resources/application.yaml:6  NONE_YET  key quarkus.http.limits.max-body-size -> None  (migrating-from-quarkus.adoc#config-keys)
+src/test/java/org/acme/InventoryTest.java:10  NONE_YET  annotation @io.quarkus.test.junit.mockito.InjectSpy -> None  (migrating-from-quarkus.adoc#tests)
+
+== Changes: CHANGE (17)
+pom.xml:13  CHANGE  dependency io.quarkus.platform:quarkus-bom -> `vidocq-runtime-maven-plugin`, `vidocq-runtime-bom`  (migrating-from-quarkus.adoc#build)
+pom.xml:27  CHANGE  dependency io.quarkus:quarkus-rest -> `rest-cassini`  (migrating-from-quarkus.adoc#extensions)
+pom.xml:31  CHANGE  dependency io.quarkus:quarkus-hibernate-orm-panache -> `data-mansart`, or `persistence-noether`  (migrating-from-quarkus.adoc#extensions)
+pom.xml:35  CHANGE  dependency io.quarkus:quarkus-jdbc-postgresql -> `pool-mansart` and the driver's jar  (migrating-from-quarkus.adoc#extensions)
+pom.xml:48  CHANGE  dependency io.quarkus:quarkus-junit5 -> `@VidocqTest`, `@VidocqIntegrationTest`  (migrating-from-quarkus.adoc#tests)
+pom.xml:56  CHANGE  plugin io.quarkus.platform:quarkus-maven-plugin -> `vidocq-runtime-maven-plugin`, `vidocq-runtime-bom`  (migrating-from-quarkus.adoc#build)
+src/main/java/org/acme/InventoryResource.java:11  CHANGE  annotation @io.smallrye.config.ConfigMapping -> `@ConfigProperties` classes, flat  (migrating-from-quarkus.adoc#config-mapping)
+src/main/java/org/acme/InventoryResource.java:18  CHANGE  annotation @org.jboss.resteasy.reactive.RestPath -> `@PathParam("x")`  (migrating-from-quarkus.adoc#rest)
+src/main/java/org/acme/Startup.java:3  CHANGE  import io.quarkus.arc.Arc -> `CDI.current()`, `Instance<T>`  (migrating-from-quarkus.adoc#cdi-change)
+src/main/java/org/acme/Startup.java:4  CHANGE  import io.quarkus.arc.DefaultBean -> `CDI.current()`, `Instance<T>`  (migrating-from-quarkus.adoc#cdi-change)
+src/main/java/org/acme/Startup.java:5  CHANGE  import io.quarkus.runtime.StartupEvent -> `@Observes Startup`, `@Observes Shutdown`, with `@Priority` to order them  (migrating-from-quarkus.adoc#startup)
+src/main/java/org/acme/Startup.java:17  CHANGE  annotation @io.quarkus.arc.DefaultBean -> A plain bean, and an `@Alternative @Priority` that replaces it  (migrating-from-quarkus.adoc#default-bean)
+src/main/resources/application.properties:5  CHANGE  key quarkus.datasource."reporting".jdbc.url -> `vidocq.pool.<name>.url`  (migrating-from-quarkus.adoc#config-keys)
+src/main/resources/application.properties:8  CHANGE  key quarkus.hibernate-orm.database.generation -> `vidocq.persistence.<unit>.properties.jakarta.persistence.schema-generation.database.action`  (migrating-from-quarkus.adoc#config-keys)
+src/main/resources/application.yaml:0  CHANGE  file application.yaml -> Convert it to `vidocq.properties`: properties files only  (migrating-from-quarkus.adoc#config)
+src/main/resources/application.yaml:9  CHANGE  key quarkus.rest-client."prices".url -> `<configKey>/mp-rest/url`  (migrating-from-quarkus.adoc#config-keys)
+src/test/java/org/acme/InventoryTest.java:7  CHANGE  annotation @io.quarkus.test.junit.QuarkusTest -> `@VidocqTest`  (migrating-from-quarkus.adoc#tests)
+
+== Same: SAME (6)
+pom.xml:23  SAME  dependency io.quarkus:quarkus-arc -> None needed  (migrating-from-quarkus.adoc#extensions)
+src/main/resources/application.properties:0  SAME  file application.properties -> `vidocq.properties` (`application.properties` is read too, `vidocq.properties` wins), the same `%` prefix  (migrating-from-quarkus.adoc#profiles)
+src/main/resources/application.properties:1  SAME  key quarkus.http.port -> `vidocq.http.port`  (migrating-from-quarkus.adoc#config-keys)
+src/main/resources/application.properties:2  SAME  key %dev.quarkus.http.port -> `vidocq.http.port`  (migrating-from-quarkus.adoc#config-keys)
+src/main/resources/application.properties:4  SAME  key quarkus.datasource.jdbc.url -> `vidocq.pool.url`  (migrating-from-quarkus.adoc#config-keys)
+src/main/resources/application.yaml:3  SAME  key quarkus.application.name -> `otel.service.name`  (migrating-from-quarkus.adoc#config-keys)
+
+== Not read (2)
+src/main/resources/application.yaml:10  cannot be read: anchor
+src/main/resources/application.yaml:14  not read: list of mappings
+
+== Not in the table: dependencies (1)
+org.acme.shared:shared-model
+
+== Not in the table: configuration keys (2)
+defaults.retries
+inventory.name
+
+Summary: 9 blockers, 17 changes, 6 same, 2 not read, 3 not in the table; 6 files read, 0 skipped

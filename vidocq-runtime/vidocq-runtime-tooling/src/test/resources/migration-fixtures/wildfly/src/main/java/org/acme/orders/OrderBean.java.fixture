@@ -1,0 +1,26 @@
+package org.acme.orders;
+
+import jakarta.annotation.Resource;
+import jakarta.ejb.EJB;
+import jakarta.ejb.Schedule;
+import jakarta.ejb.Stateless;
+import jakarta.ejb.TransactionAttribute;
+import org.jboss.logging.Logger;
+
+@Stateless
+public class OrderBean {
+
+    private static final Logger LOG = Logger.getLogger(OrderBean.class);
+
+    @EJB
+    PriceBean prices;
+
+    @Resource(lookup = "java:jboss/datasources/OrdersDS")
+    javax.sql.DataSource dataSource;
+
+    @Schedule(hour = "2")
+    @TransactionAttribute
+    void nightly() {
+        LOG.info("nightly");
+    }
+}

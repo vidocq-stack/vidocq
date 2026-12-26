@@ -1,0 +1,13 @@
+package org.acme.orders;
+
+import jakarta.ejb.MessageDriven;
+import jakarta.jms.Message;
+import jakarta.jms.MessageListener;
+
+@MessageDriven
+public class OrderListener implements MessageListener {
+
+    @Override
+    public void onMessage(Message message) {
+    }
+}

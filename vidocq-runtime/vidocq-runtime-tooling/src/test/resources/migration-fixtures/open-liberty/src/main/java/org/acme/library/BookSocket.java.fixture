@@ -1,0 +1,15 @@
+package org.acme.library;
+
+import jakarta.annotation.Resource;
+import jakarta.websocket.server.ServerEndpoint;
+import jakarta.validation.constraints.NotNull;
+
+@ServerEndpoint("/books")
+public class BookSocket {
+
+    @Resource(name = "jdbc/library")
+    javax.sql.DataSource dataSource;
+
+    void open(@NotNull String id) {
+    }
+}
