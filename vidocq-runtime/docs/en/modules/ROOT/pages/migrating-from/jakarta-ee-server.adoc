@@ -12,6 +12,10 @@ xref:migrating-from/wildfly.adoc[WildFly].
 NOTE: This page is a guide. The analysis command and the automatic rewrites the tickets describe
 (Vidocq/vidocq#793, #794, #795) are planned for 1.0.0.
 
+The words of the tables <<no-equivalent-yet>> and <<enterprise-beans>> are also data, shared by the three servers: a
+test checks every row of them, its text and its link, against the data file of `vidocq-runtime-tooling` for the
+application servers, `META-INF/vidocq/migration/jakarta-ee-server.txt`, and fails when they differ.
+
 [#before-you-start]
 == Before you start: what Vidocq runs today
 

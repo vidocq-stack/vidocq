@@ -112,6 +112,10 @@ BUG-20261222-02, whose fix is in a separate pull request. Until then, put the ch
 The mapping table. *Same* means the concept moves with a mechanical change of names. *Change* means the code
 changes shape. *None yet* means Vidocq has no equivalent today; the section gives the workaround.
 
+The words of this table are also data: a test checks every row of it, its text, its status and its link, against the
+data file of `vidocq-runtime-tooling` for Spring Boot, `META-INF/vidocq/migration/spring-boot.txt`, and fails when
+they differ.
+
 [cols="3,3,1,3",options="header"]
 |===
 | Spring Boot | Vidocq | Status | See

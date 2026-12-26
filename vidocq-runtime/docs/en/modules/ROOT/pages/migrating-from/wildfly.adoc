@@ -156,6 +156,10 @@ snippet that is not part of it says so.
 *Same* means a mechanical change of names. *Change* means the code or the configuration changes shape. *None yet* means
 Vidocq has no equivalent today.
 
+The words of this table are also data: a test checks every row of it, its text, its status and its link, against the
+data file of `vidocq-runtime-tooling` for the application servers, `META-INF/vidocq/migration/jakarta-ee-server.txt`,
+where the rows of WildFly name it, and fails when they differ.
+
 [cols="3,3,1,2",options="header"]
 |===
 | WildFly | Vidocq | Status | See

@@ -70,6 +70,13 @@
 The numbers above are indicative and will be updated as `BENCH.md` runs land. See `vidocq-runtime/BENCH.md` for exact measurements.
 ====
 
+[#mapping-tables]
+== The mapping tables
+
+The guides below each open with a mapping table. Those tables are also kept as data in `vidocq-runtime-tooling`, under
+`META-INF/vidocq/migration/`: `spring-boot.txt`, `quarkus.txt`, and `jakarta-ee-server.txt` for the three application
+servers. A test keeps each guide and its file in step.
+
 [#from-quarkus]
 == From Quarkus
 

@@ -1,0 +1,229 @@
+# Migration mapping table: jakarta-ee-server
+#
+# Read by io.vidocq.runtime.tooling.MigrationTable; kept in step with the guides it names by
+# MigrationGuidesTest (the rows of kind "feature" are the rows of the guides' tables, word for word).
+#
+# One rule per line, seven columns separated by " | " (a space, a bar, a space); the last one may be left out:
+#
+#   kind | match | servers | status | see | vidocq | note
+#
+#   kind     feature     a row of a guide table: guide text, not machine matchable (match = the guide's own words)
+#            dependency  Maven coordinates groupId:artifactId of a dependency, parent or plugin; "*" matches any run of characters
+#            import      the Java package or class a source file imports, as a prefix: org.springframework.web.bind.annotation
+#            annotation  the fully qualified name of an annotation
+#            config      a configuration key; "*" matches any run of characters
+#            file        a file name or a path glob; "*" matches within one name, "**" across folders
+#   match    what is matched, as the kind says
+#   servers  "all", or the application servers the row is for, comma-separated: open-liberty, glassfish, wildfly
+#   status   SAME (a mechanical change of names), CHANGE (the code or the configuration changes shape),
+#            NONE_YET (Vidocq has no equivalent today)
+#   see      the guide page and the anchor that explain it: migrating-from-quarkus.adoc#rest
+#   vidocq   the Vidocq counterpart, as text
+#   note     a short remark (optional)
+#
+# Status: it is compared with a guide only for the rows copied from a table that has a Status column (Spring Boot,
+# Quarkus and the WildFly concept map); every other status in this file is a judgement from the prose of the guides, to be
+# reviewed by a person. A comment before each group of rows says which it is.
+# A line that starts with "#" and a blank line are ignored. Two rules with the same kind, match and servers are an error.
+
+# Guide-checked: the rows below are the rows of the concept map of migrating-from/wildfly.adoc; MigrationGuidesTest compares their text, status and anchor
+# with it.
+feature | WAR, EAR | wildfly | CHANGE | migrating-from/jakarta-ee-server.adoc#shape | A Java module, a Maven reactor
+feature | `standalone.xml` and its profiles (`-ha`, `-full`, `-microprofile`) | wildfly | CHANGE | migrating-from/wildfly.adoc#server-files | The extensions in the pom, keys in `vidocq.properties`
+feature | Galleon layers, Bootable JAR | wildfly | CHANGE | migrating-from/wildfly.adoc#packaging | `vidocq:package`, `vidocq:jlink`, `vidocq:docker`
+feature | JBoss Modules (`module.xml`, `Dependencies:`) | wildfly | CHANGE | migrating-from/wildfly.adoc#modules | Java Modules (`requires`, `opens`)
+feature | `jboss-deployment-structure.xml` | wildfly | CHANGE | migrating-from/wildfly.adoc#deployment-descriptors | A Maven dependency and a `requires`; no exclusion
+feature | `jboss-web.xml` | wildfly | CHANGE | migrating-from/wildfly.adoc#deployment-descriptors | `vidocq.*.context-path` or a mount; not read
+feature | `jboss-cli`, the management model | wildfly | CHANGE | migrating-from/wildfly.adoc#management | `vidocq.properties`, `vidocq config set`, environment variables
+feature | Management interface (9990): `/health`, `/metrics` | wildfly | CHANGE | migrating-from/wildfly.adoc#management | A listener and mounts of their own
+feature | `datasources` subsystem, `*-ds.xml` | wildfly | SAME | migrating-from/wildfly.adoc#datasources | `vidocq.pool.<name>.*` keys, `pool-mansart`
+feature | `java:jboss/datasources/X`, `java:/X` | wildfly | CHANGE | migrating-from/wildfly.adoc#jndi | `java:comp/env/<pool>`, `@Inject @Named`
+feature | `@Resource` | wildfly | CHANGE | migrating-from/wildfly.adoc#jndi | `@Inject`, `@ConfigProperty`
+feature | `transactions` subsystem | wildfly | SAME | migrating-from/wildfly.adoc#ejb | `transactions-mansart` (`@Transactional`, `UserTransaction`)
+feature | `ejb3`: `@Stateless`, `@Singleton`, `@Startup`, `@EJB` | wildfly | CHANGE | migrating-from/wildfly.adoc#ejb | `@ApplicationScoped @Transactional`, a `Startup` observer, `@Inject`
+feature | `ejb3`: timers, MDBs, remote EJBs, `jboss-ejb3.xml` | wildfly | NONE_YET | migrating-from/wildfly.adoc#ejb | None yet
+feature | `weld` (CDI Full) | wildfly | CHANGE | migrating-from/jakarta-ee-server.adoc#cdi-full | Vauban (CDI Lite)
+feature | `jpa` (Hibernate ORM) | wildfly | CHANGE | migrating-from/wildfly.adoc#hibernate | `persistence-noether` (preview)
+feature | `bean-validation` (Hibernate Validator) | wildfly | NONE_YET | migrating-from/wildfly.adoc#validation | None yet
+feature | `jaxrs` (RESTEasy) | wildfly | SAME | migrating-from/wildfly.adoc#resteasy | `rest-cassini`
+feature | `undertow` | wildfly | SAME | migrating-from/wildfly.adoc#deployment-descriptors | `servlet-foy` on Chappe
+feature | `jsf` | wildfly | NONE_YET | migrating-from/wildfly.adoc#faces | `pages-ibarra`, `jstl-bodoni`; Faces: none yet
+feature | `elytron`: security domains, realms | wildfly | CHANGE | migrating-from/wildfly.adoc#elytron | An `IdentityStore` bean, MicroProfile JWT
+feature | `elytron-oidc-client` | wildfly | NONE_YET | migrating-from/wildfly.adoc#elytron | None yet
+feature | `microprofile-config-smallrye` | wildfly | SAME | migrating-from/wildfly.adoc#microprofile | `config-ravel`
+feature | `microprofile-health-smallrye` | wildfly | SAME | migrating-from/wildfly.adoc#microprofile | `health-knock`
+feature | `microprofile-fault-tolerance-smallrye`, `-jwt-`, `-openapi-`, `-rest-client`, `-telemetry` | wildfly | SAME | migrating-from/wildfly.adoc#microprofile | `fault-tolerance-heisenberg`, `jwt-cervantes`, `openapi-grimm`, `rest-client-cyrano`, `telemetry-humboldt`
+feature | `metrics`, `micrometer` (WildFly no longer ships MicroProfile Metrics) | wildfly | CHANGE | migrating-from/wildfly.adoc#microprofile | `metrics-dirac` (MicroProfile Metrics); the Micrometer API: none yet
+feature | `logging` (JBoss LogManager, `org.jboss.logging`) | wildfly | CHANGE | migrating-from/wildfly.adoc#logging | `java.util.logging`, `System.Logger`; `jboss-logging` as a library
+feature | `messaging-activemq` (Artemis), JMS, MDBs | wildfly | NONE_YET | migrating-from/wildfly.adoc#messaging | None; the Artemis client library of the application
+feature | `batch-jberet`, `mail`, `webservices`, `resource-adapters`, `iiop-openjdk` | wildfly | NONE_YET | migrating-from/wildfly.adoc#gaps | None
+feature | `infinispan`, `jgroups`, `modcluster`, the `-ha` profiles | wildfly | NONE_YET | migrating-from/wildfly.adoc#clustering | None
+feature | `wildfly-maven-plugin`, Arquillian managed | wildfly | CHANGE | migrating-from/wildfly.adoc#tests | `vidocq-runtime-maven-plugin`, `@VidocqTest`
+
+# Partly guide-checked: the rows below are the rows of the table "The features of server.xml" of migrating-from/open-liberty.adoc, which has no Status
+# column. MigrationGuidesTest compares their text and anchor, and that "none yet" and "no equivalent" are
+# NONE_YET; whether any other row is SAME or CHANGE is the author's judgement from the prose, to be reviewed by a
+# person.
+feature | `restfulWS`, `jsonb`, `jsonp` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `rest-cassini` | JSON-P and JSON-B come with the REST extension.
+feature | `restfulWSClient` | open-liberty | CHANGE | migrating-from/open-liberty.adoc#features | none | Declare `io.vidocq.cassini:cassini-client`, which `vidocq-runtime-bom` versions: the standard Jakarta REST client.
+feature | `cdi` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | none | Vauban is built in. CDI Lite only (xref:migrating-from/jakarta-ee-server.adoc#cdi-full[CDI Full]).
+feature | `servlet` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `servlet-foy`
+feature | `pages` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `pages-ibarra` | Brings `el-peano`. Pages are compiled at build time.
+feature | `expressionLanguage` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `el-peano`
+feature | JSTL, bundled with `pages` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `jstl-bodoni`
+feature | `websocket` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `websocket-foy` | Programmatic API only.
+feature | `jdbc` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `pool-mansart` | Plus the JDBC driver as a dependency.
+feature | `persistence`, `persistenceContainer` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `persistence-noether` | Preview, H2 and PostgreSQL.
+feature | `data` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `data-mansart`
+feature | `appSecurity` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `security-kerckhoffs` | Preview.
+feature | `mpConfig` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `config-ravel`
+feature | `mpHealth` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `health-knock`
+feature | `mpMetrics` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `metrics-dirac`
+feature | `mpFaultTolerance` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `fault-tolerance-heisenberg`
+feature | `mpOpenAPI` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `openapi-grimm`, `openapi-ui-grimm`
+feature | `mpRestClient` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `rest-client-cyrano`
+feature | `mpJwt` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `jwt-cervantes`
+feature | `mpTelemetry` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `telemetry-humboldt`
+feature | `validation` (`beanValidation` before Jakarta EE 11), `concurrent`, `enterpriseBeansLite`, `faces` | open-liberty | NONE_YET | migrating-from/open-liberty.adoc#features | none yet | Validation 1.1.0 (Vidocq/vidocq#64), Concurrency 1.1.0 (Vidocq/vidocq#72), Enterprise Beans Lite 1.2.0 (Vidocq/vidocq#71), Faces 1.3.0 (Vidocq/vidocq#66). See xref:migrating-from/jakarta-ee-server.adoc#no-equivalent-yet[What has no equivalent yet].
+feature | `batch`, `mail`, `messaging`, `enterpriseBeans`, `connectors` | open-liberty | NONE_YET | migrating-from/open-liberty.adoc#features | none | Not in the release plan.
+
+# Partly guide-checked: the rows below are the rows of the component table of migrating-from/glassfish.adoc, which has no Status
+# column. MigrationGuidesTest compares their text and anchor, and that "none yet" and "no equivalent" are
+# NONE_YET; whether any other row is SAME or CHANGE is the author's judgement from the prose, to be reviewed by a
+# person.
+feature | Weld (CDI) | glassfish | CHANGE | migrating-from/glassfish.adoc#weld | Vauban, CDI Lite
+feature | Jersey (Jakarta REST, MicroProfile REST Client) | glassfish | SAME | migrating-from/glassfish.adoc#jersey | Cassini, Cyrano
+feature | Yasson, Parsson (JSON-B, JSON-P) | glassfish | SAME | migrating-from/glassfish.adoc#jersey | Champollion
+feature | EclipseLink (Persistence) | glassfish | CHANGE | migrating-from/glassfish.adoc#persistence | Noether, a preview
+feature | Soteria (Security), Epicyro, Exousia | glassfish | CHANGE | migrating-from/glassfish.adoc#security | Kerckhoffs, a preview
+feature | Grizzly (HTTP), Tyrus (WebSocket) | glassfish | CHANGE | migrating-from/glassfish.adoc#deployment | Chappe, Foy
+feature | WaSP (Pages, Tag Library) | glassfish | SAME | migrating-from/jakarta-ee-server.adoc#shape | Ibarra, Bodoni
+feature | Helidon Config (MicroProfile Config) | glassfish | SAME | migrating-from/glassfish.adoc#mp | Ravel
+feature | Concurro (Concurrency) | glassfish | NONE_YET | migrating-from/glassfish.adoc#executors | None yet
+feature | Hibernate Validator (Validation) | glassfish | NONE_YET | migrating-from/glassfish.adoc#validation | None yet
+feature | Mojarra (Faces) | glassfish | NONE_YET | migrating-from/glassfish.adoc#faces | None yet
+feature | Metro (XML Web Services) | glassfish | NONE_YET | migrating-from/glassfish.adoc#metro | None
+feature | OpenMQ (Messaging) | glassfish | NONE_YET | migrating-from/glassfish.adoc#messaging | None
+
+# Guide-checked: the rows below are the rows of the table "What has no equivalent yet" of
+# migrating-from/jakarta-ee-server.adoc; MigrationGuidesTest compares their text, note and anchor, and requires every
+# status to be NONE_YET, as the table lists what has none.
+feature | Enterprise Beans | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | 1.2.0
+feature | Timers (`@Schedule`, `TimerService`) | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | 1.2.0, with Enterprise Beans
+feature | Concurrency (`ManagedExecutorService`, `@Asynchronous` of Concurrency) | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | 1.1.0
+feature | Validation (`@NotNull`, `@Valid`) | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | 1.1.0
+feature | Faces | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | 1.3.0
+feature | WebSocket annotated endpoints (`@ServerEndpoint`), WebSocket client | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | 1.1.0
+feature | CDI Full | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | 1.2.0
+feature | Messaging (JMS) | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | Not planned
+feature | Batch | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | Not planned
+feature | Mail | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | Not planned
+feature | Connectors (JCA), XML Web Services, the full Enterprise Beans | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | Not planned
+
+# Partly guide-checked: the rows below are the rows of the table "Enterprise Beans to CDI beans" of migrating-from/jakarta-ee-server.adoc, which has no Status
+# column. MigrationGuidesTest compares their text and anchor, and that "none yet" and "no equivalent" are
+# NONE_YET; whether any other row is SAME or CHANGE is the author's judgement from the prose, to be reviewed by a
+# person.
+feature | `@Stateless` | all | CHANGE | migrating-from/jakarta-ee-server.adoc#enterprise-beans | `@ApplicationScoped`, when the bean keeps no state between calls; else `@RequestScoped` or `@Dependent`.
+feature | `@Stateful` | all | CHANGE | migrating-from/jakarta-ee-server.adoc#enterprise-beans | `@SessionScoped` in a web application (Servlet extension), else `@Dependent`.
+feature | `@Singleton` | all | CHANGE | migrating-from/jakarta-ee-server.adoc#enterprise-beans | `@ApplicationScoped`. There is no container-managed lock (`@Lock`): make the bean thread-safe.
+feature | `@Startup` | all | CHANGE | migrating-from/jakarta-ee-server.adoc#enterprise-beans | An observer method: `void start(@Observes Startup event)`. `Shutdown` is fired at stop.
+feature | `@EJB` | all | SAME | migrating-from/jakarta-ee-server.adoc#enterprise-beans | `@Inject`.
+feature | Container-managed transactions (every business method is `REQUIRED` by default) | all | CHANGE | migrating-from/jakarta-ee-server.adoc#enterprise-beans | `@Transactional` on the class or the method. A CDI bean has no transaction without it.
+feature | `@TransactionAttribute(REQUIRES_NEW)` and the other attributes | all | CHANGE | migrating-from/jakarta-ee-server.adoc#enterprise-beans | `@Transactional(TxType.REQUIRES_NEW)`: the six types are supported.
+feature | `@ApplicationException(rollback = true)` | all | CHANGE | migrating-from/jakarta-ee-server.adoc#enterprise-beans | `@Transactional(rollbackOn = ...)` and `dontRollbackOn`.
+feature | `@Asynchronous` | all | CHANGE | migrating-from/jakarta-ee-server.adoc#enterprise-beans | MicroProfile Fault Tolerance's `@Asynchronous` (`fault-tolerance-heisenberg`): the method runs on a virtual thread and returns a `CompletionStage` or a `Future`.
+feature | `@Schedule`, `TimerService` | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#enterprise-beans | No equivalent: no annotation, no timer service. A `ScheduledExecutorService` the application starts and stops replaces them (<<no-equivalent-yet>>).
+feature | `@Remote` interfaces, message-driven beans | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#enterprise-beans | No equivalent. Expose a REST resource instead of a remote interface.
+
+# Judgement: the dependency (every server) rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+dependency | jakarta.platform:jakarta.jakartaee-api | all | CHANGE | migrating-from/jakarta-ee-server.adoc#shape | Remove it. Each extension brings the API it implements. | An API the umbrella jar brings and no extension implements compiles, then fails when the application runs.
+dependency | jakarta.platform:jakarta.jakartaee-web-api | all | CHANGE | migrating-from/jakarta-ee-server.adoc#shape | Remove it. Each extension brings the API it implements. | An API the umbrella jar brings and no extension implements compiles, then fails when the application runs.
+
+# Judgement: the import (every server) rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+import | jakarta.faces | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None yet | Faces, planned for 1.3.0
+import | jakarta.enterprise.concurrent | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None yet | Concurrency, planned for 1.1.0
+import | jakarta.validation | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None yet | Validation, planned for 1.1.0
+import | jakarta.ejb | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None yet: CDI beans (see Enterprise Beans to CDI beans) | Enterprise Beans, planned for 1.2.0.
+
+# Judgement: the annotation (every server) rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+annotation | jakarta.ejb.Stateless | all | CHANGE | migrating-from/jakarta-ee-server.adoc#enterprise-beans | `@ApplicationScoped`, `@RequestScoped` or `@Dependent`
+annotation | jakarta.ejb.Stateful | all | CHANGE | migrating-from/jakarta-ee-server.adoc#enterprise-beans | `@SessionScoped` in a web application (Servlet extension), else `@Dependent`
+annotation | jakarta.ejb.Singleton | all | CHANGE | migrating-from/jakarta-ee-server.adoc#enterprise-beans | `@ApplicationScoped`
+annotation | jakarta.ejb.Startup | all | CHANGE | migrating-from/jakarta-ee-server.adoc#enterprise-beans | An observer method: `void start(@Observes Startup event)`
+annotation | jakarta.ejb.EJB | all | SAME | migrating-from/jakarta-ee-server.adoc#enterprise-beans | `@Inject`
+annotation | jakarta.ejb.TransactionAttribute | all | CHANGE | migrating-from/jakarta-ee-server.adoc#enterprise-beans | `@Transactional(TxType.REQUIRES_NEW)`: the six types are supported
+annotation | jakarta.ejb.ApplicationException | all | CHANGE | migrating-from/jakarta-ee-server.adoc#enterprise-beans | `@Transactional(rollbackOn = ...)` and `dontRollbackOn`
+annotation | jakarta.ejb.Asynchronous | all | CHANGE | migrating-from/jakarta-ee-server.adoc#enterprise-beans | MicroProfile Fault Tolerance's `@Asynchronous` (`fault-tolerance-heisenberg`)
+annotation | jakarta.ejb.Schedule | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#enterprise-beans | No equivalent: a `ScheduledExecutorService` the application starts and stops
+annotation | jakarta.ejb.Remote | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#enterprise-beans | No equivalent: expose a REST resource instead
+annotation | jakarta.ejb.MessageDriven | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#enterprise-beans | No equivalent
+annotation | jakarta.websocket.server.ServerEndpoint | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None yet: the programmatic API only | Annotated WebSocket endpoints, planned for 1.1.0.
+
+# Judgement: the import (every server) rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+import | jakarta.jms | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | Messaging (JMS): not planned.
+import | jakarta.batch | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | Batch: not planned.
+import | jakarta.mail | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | Mail: not planned.
+import | jakarta.resource | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | Connectors (JCA): not planned.
+import | jakarta.xml.ws | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | XML Web Services: not planned.
+
+# Judgement: the annotation (open-liberty) rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+annotation | jakarta.annotation.Resource | open-liberty | CHANGE | migrating-from/open-liberty.adoc#resources | `@Inject @Named("<pool>") DataSource`, `@ConfigProperty` | `@Resource` injection compiles and starts, and the field stays `null` (Vidocq/vidocq#1291).
+
+# Judgement: the annotation (wildfly) rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+annotation | jakarta.annotation.Resource | wildfly | CHANGE | migrating-from/wildfly.adoc#jndi | `@Inject`, `@ConfigProperty`
+
+# Judgement: the annotation (glassfish) rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+annotation | jakarta.annotation.Resource | glassfish | CHANGE | migrating-from/glassfish.adoc#resource-injection | `@Inject @Named("orders") DataSource` | A `@Resource` field stays `null`: the code compiles, the application starts, and the first use fails.
+
+# Judgement: the file (open-liberty) rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+file | server.xml | open-liberty | CHANGE | migrating-from/open-liberty.adoc#server-xml | `vidocq.properties`; the features of `<featureManager>` become extensions
+file | bootstrap.properties | open-liberty | CHANGE | migrating-from/open-liberty.adoc#server-xml | `vidocq.properties`. No file is read before the rest.
+file | server.env | open-liberty | CHANGE | migrating-from/open-liberty.adoc#server-xml | Environment variables of the process (the `ENV` of the container, the unit file). A `.env` file is not read.
+file | jvm.options | open-liberty | CHANGE | migrating-from/open-liberty.adoc#server-xml | `vidocq.jvmArgs` in the pom for every start, `JAVA_OPTS` (distribution) or `JDK_JAVA_OPTIONS` (jlink image) for one start
+file | configDropins/** | open-liberty | CHANGE | migrating-from/open-liberty.adoc#server-xml | A `vidocq.properties` outside the application: `$VIDOCQ_CONFIG_DIR/vidocq.properties`, or `vidocq run --config <file>`
+file | ibm-web-bnd.xml | open-liberty | CHANGE | migrating-from/open-liberty.adoc#resources | Not read: ignored without a word (Vidocq/vidocq#1291); move each element by hand
+file | ibm-web-ext.xml | open-liberty | CHANGE | migrating-from/open-liberty.adoc#resources | Not read: ignored without a word (Vidocq/vidocq#1291); move each element by hand
+file | ibm-application-bnd.xml | open-liberty | CHANGE | migrating-from/open-liberty.adoc#resources | Not read: ignored without a word (Vidocq/vidocq#1291); move each element by hand
+
+# Judgement: the dependency (open-liberty) rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+dependency | io.openliberty.tools:liberty-maven-plugin | open-liberty | CHANGE | migrating-from/open-liberty.adoc#build | `vidocq-runtime-maven-plugin`: `vidocq dev`, `vidocq run`, `vidocq build`
+
+# Judgement: the file (wildfly) rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+file | standalone.xml | wildfly | CHANGE | migrating-from/wildfly.adoc#server-files | The extensions in the pom, keys in `vidocq.properties`
+file | standalone-*.xml | wildfly | CHANGE | migrating-from/wildfly.adoc#server-files | The extensions in the pom, keys in `vidocq.properties`
+file | jboss-deployment-structure.xml | wildfly | CHANGE | migrating-from/wildfly.adoc#deployment-descriptors | A Maven dependency and a `requires`; no exclusion
+file | jboss-web.xml | wildfly | CHANGE | migrating-from/wildfly.adoc#deployment-descriptors | `vidocq.*.context-path` or a mount; not read
+file | jboss-ejb3.xml | wildfly | NONE_YET | migrating-from/wildfly.adoc#ejb | None yet
+file | *-ds.xml | wildfly | SAME | migrating-from/wildfly.adoc#datasources | `vidocq.pool.<name>.*` keys, `pool-mansart`
+file | module.xml | wildfly | CHANGE | migrating-from/wildfly.adoc#modules | Java Modules (`requires`, `opens`)
+
+# Judgement: the dependency (wildfly) rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+dependency | org.wildfly.plugins:wildfly-maven-plugin | wildfly | CHANGE | migrating-from/wildfly.adoc#tests | `vidocq-runtime-maven-plugin`, `@VidocqTest`
+dependency | org.wildfly.plugins:wildfly-jar-maven-plugin | wildfly | CHANGE | migrating-from/wildfly.adoc#packaging | `vidocq:package`, `vidocq:jlink`, `vidocq:docker`
+dependency | org.wildfly.arquillian:* | wildfly | CHANGE | migrating-from/wildfly.adoc#tests | `@VidocqTest`
+
+# Judgement: the import (wildfly) rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+import | org.jboss.logging | wildfly | CHANGE | migrating-from/wildfly.adoc#logging | `java.util.logging`, `System.Logger`; `jboss-logging` as a library
+import | org.hibernate | wildfly | CHANGE | migrating-from/wildfly.adoc#hibernate | `persistence-noether` (preview) | Hibernate is not part of it.
+
+# Judgement: the file (glassfish) rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+file | glassfish-web.xml | glassfish | CHANGE | migrating-from/glassfish.adoc#glassfish-web-xml | Not read: move each element by hand (Vidocq/vidocq#1291)
+file | glassfish-resources.xml | glassfish | CHANGE | migrating-from/glassfish.adoc#glassfish-web-xml | Not read: move each element by hand (Vidocq/vidocq#1291)
+file | glassfish-ejb-jar.xml | glassfish | NONE_YET | migrating-from/glassfish.adoc#check-first | None yet: Enterprise Beans, planned for 1.2.0
+file | glassfish-*.xml | glassfish | CHANGE | migrating-from/glassfish.adoc#glassfish-web-xml | Not read: move each element by hand (Vidocq/vidocq#1291)
+file | sun-*.xml | glassfish | CHANGE | migrating-from/glassfish.adoc#glassfish-web-xml | Not read: move each element by hand (Vidocq/vidocq#1291)
+file | domain.xml | glassfish | CHANGE | migrating-from/glassfish.adoc#deployment | `vidocq.properties`: `vidocq.http.port`, `vidocq.pool.*` and the other keys of the application

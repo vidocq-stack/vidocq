@@ -1,0 +1,224 @@
+# Migration mapping table: quarkus
+#
+# Read by io.vidocq.runtime.tooling.MigrationTable; kept in step with the guides it names by
+# MigrationGuidesTest (the rows of kind "feature" are the rows of the guides' tables, word for word).
+#
+# One rule per line, seven columns separated by " | " (a space, a bar, a space); the last one may be left out:
+#
+#   kind | match | servers | status | see | vidocq | note
+#
+#   kind     feature     a row of a guide table: guide text, not machine matchable (match = the guide's own words)
+#            dependency  Maven coordinates groupId:artifactId of a dependency, parent or plugin; "*" matches any run of characters
+#            import      the Java package or class a source file imports, as a prefix: org.springframework.web.bind.annotation
+#            annotation  the fully qualified name of an annotation
+#            config      a configuration key; "*" matches any run of characters
+#            file        a file name or a path glob; "*" matches within one name, "**" across folders
+#   match    what is matched, as the kind says
+#   servers  "all", or the application servers the row is for, comma-separated: open-liberty, glassfish, wildfly
+#   status   SAME (a mechanical change of names), CHANGE (the code or the configuration changes shape),
+#            NONE_YET (Vidocq has no equivalent today)
+#   see      the guide page and the anchor that explain it: migrating-from-quarkus.adoc#rest
+#   vidocq   the Vidocq counterpart, as text
+#   note     a short remark (optional)
+#
+# Status: it is compared with a guide only for the rows copied from a table that has a Status column (Spring Boot,
+# Quarkus and the WildFly concept map); every other status in this file is a judgement from the prose of the guides, to be
+# reviewed by a person. A comment before each group of rows says which it is.
+# A line that starts with "#" and a blank line are ignored. Two rules with the same kind, match and servers are an error.
+
+# Guide-checked: the rows below are the rows of the "At a glance" table of migrating-from-quarkus.adoc; MigrationGuidesTest compares their text, status and anchor
+# with it.
+feature | `@ApplicationScoped`, `@RequestScoped`, `@Dependent`, `@Inject`, `@Produces`, `@Disposes`, interceptors, events | all | SAME | migrating-from-quarkus.adoc#cdi-same | The same CDI annotations
+feature | `@Singleton` | all | SAME | migrating-from-quarkus.adoc#cdi-same | `@Singleton`: created when it is injected, no client proxy
+feature | `private` injected fields, constructors, observers | all | SAME | migrating-from-quarkus.adoc#cdi-same | Supported, no `opens`, no reflection
+feature | Intercepted self-invocation | all | SAME | migrating-from-quarkus.adoc#cdi-same | Supported
+feature | `@Unremovable`, `quarkus.arc.remove-unused-beans` | all | SAME | migrating-from-quarkus.adoc#cdi-same | Not needed: no bean is removed
+feature | Injection without `@Inject` | all | CHANGE | migrating-from-quarkus.adoc#no-inject | `@Inject` on every injection point
+feature | Beans, producers and observers in a class with no scope annotation | all | CHANGE | migrating-from-quarkus.adoc#discovery | A scope annotation on the class
+feature | `@io.quarkus.runtime.Startup`, `StartupEvent`, `ShutdownEvent`; `@Eager` (Quarkus 4) | all | CHANGE | migrating-from-quarkus.adoc#startup | `@Observes Startup`, `@Observes Shutdown`, with `@Priority` to order them
+feature | `@DefaultBean`; `@Reserve` (Quarkus 4) | all | CHANGE | migrating-from-quarkus.adoc#default-bean | A plain bean, and an `@Alternative @Priority` that replaces it
+feature | `@IfBuildProfile`, `@UnlessBuildProfile`, `@IfBuildProperty`, `@LookupIfProperty` | all | CHANGE | migrating-from-quarkus.adoc#conditional-beans | A producer that reads the configuration
+feature | `@All List<T>`, `@Identifier` | all | CHANGE | migrating-from-quarkus.adoc#cdi-change | `Instance<T>` (iterated in `@Priority` order in the sample), a qualifier annotation
+feature | `Arc.container()`, `InstanceHandle` | all | CHANGE | migrating-from-quarkus.adoc#cdi-change | `CDI.current()`, `Instance<T>`
+feature | Build steps, recorders, `BuildItem`s | all | CHANGE | migrating-from-quarkus.adoc#extensions-authoring | `VidocqExtension` hooks, CDI build compatible extensions, annotation processors
+feature | Jakarta REST resources (`@Path`, `@GET`, `ExceptionMapper`, filters) | all | SAME | migrating-from-quarkus.adoc#rest | The same, on Cassini
+feature | `RestResponse<T>` | all | CHANGE | migrating-from-quarkus.adoc#rest | `Response`
+feature | `@RestPath`, `@RestQuery`, `@RestHeader`, `@RestForm`, `@RestCookie` | all | CHANGE | migrating-from-quarkus.adoc#rest | `@PathParam("x")`, `@QueryParam("x")`, `@HeaderParam("x")`, `@FormParam("x")`, `@CookieParam("x")`
+feature | `@ServerRequestFilter`, `@ServerResponseFilter`, `@ServerExceptionMapper` | all | CHANGE | migrating-from-quarkus.adoc#rest | `ContainerRequestFilter`, `ContainerResponseFilter`, `ExceptionMapper` classes with `@Provider`
+feature | `Uni<T>`, `Multi<T>` (Mutiny) | all | CHANGE | migrating-from-quarkus.adoc#mutiny | `T`, `CompletionStage<T>`, `List<T>` or SSE
+feature | `@Blocking`, `@NonBlocking`, `@RunOnVirtualThread`, `quarkus.rest.blocking.signatures.execution.mode` | all | SAME | migrating-from-quarkus.adoc#mutiny | Nothing: every request is on a virtual thread
+feature | `quarkus-rest-jackson` | all | CHANGE | migrating-from-quarkus.adoc#json | JSON-B (Champollion)
+feature | `application.properties`, `%dev.`, `%test.`, `%prod.` | all | SAME | migrating-from-quarkus.adoc#profiles | `vidocq.properties` (`application.properties` is read too, `vidocq.properties` wins), the same `%` prefix
+feature | Profile `test` in a test, `prod` in a packaged application | all | CHANGE | migrating-from-quarkus.adoc#profiles | None: name it with `vidocq.profile`
+feature | `application-<profile>.properties` | all | CHANGE | migrating-from-quarkus.adoc#profiles | `META-INF/microprofile-config-<profile>.properties`, or `%<profile>.` keys
+feature | `@ConfigProperty` | all | SAME | migrating-from-quarkus.adoc#config | The same, with `@Inject`
+feature | `@ConfigMapping` interfaces | all | CHANGE | migrating-from-quarkus.adoc#config-mapping | `@ConfigProperties` classes, flat
+feature | `application.yaml` (`quarkus-config-yaml`) | all | NONE_YET | migrating-from-quarkus.adoc#config | None: properties files only
+feature | `.env` file | all | NONE_YET | migrating-from-quarkus.adoc#config | None
+feature | `quarkus.*` keys | all | CHANGE | migrating-from-quarkus.adoc#config-keys | `vidocq.*` keys, for those that have one
+feature | `@Inject DataSource` | all | SAME | migrating-from-quarkus.adoc#datasources | `@Inject DataSource` for the default pool, `@Named("orders") DataSource` for a named one
+feature | Hibernate ORM, `EntityManager` | all | CHANGE | migrating-from-quarkus.adoc#data | Jakarta Persistence on Noether (preview)
+feature | Panache (active record, repository), Quarkus Data | all | CHANGE | migrating-from-quarkus.adoc#panache | Jakarta Data repositories (Mansart), or `EntityManager`
+feature | `@Transactional` | all | SAME | migrating-from-quarkus.adoc#data | `@jakarta.transaction.Transactional`
+feature | `@TestTransaction` | all | NONE_YET | migrating-from-quarkus.adoc#tests | None
+feature | Flyway | all | CHANGE | migrating-from-quarkus.adoc#schema-migrations | `migration-vdsmlt`
+feature | Liquibase | all | NONE_YET | migrating-from-quarkus.adoc#schema-migrations | None in 1.0.0: `migration-vdsmlt`, or a `SchemaMigrator` of your own
+feature | Quarkus extensions | all | CHANGE | migrating-from-quarkus.adoc#extensions | Vidocq runtime extensions
+feature | SmallRye Health (`/q/health`) | all | SAME | migrating-from-quarkus.adoc#operations | MicroProfile Health (`/health`)
+feature | Micrometer (`/q/metrics`) | all | CHANGE | migrating-from-quarkus.adoc#operations | MicroProfile Metrics (`/metrics`)
+feature | SmallRye OpenAPI (`/q/openapi`) | all | SAME | migrating-from-quarkus.adoc#operations | MicroProfile OpenAPI (`/openapi`)
+feature | SmallRye Fault Tolerance | all | SAME | migrating-from-quarkus.adoc#fault-tolerance | MicroProfile Fault Tolerance (no SmallRye extras)
+feature | SmallRye JWT, `@Authenticated`, `@RolesAllowed("**")` | all | CHANGE | migrating-from-quarkus.adoc#security | MicroProfile JWT; `@Authenticated` is a filter of your own
+feature | `@RestClient`, `@ClientExceptionMapper` | all | CHANGE | migrating-from-quarkus.adoc#rest-client | MicroProfile Rest Client, `ResponseExceptionMapper`
+feature | `@Scheduled` | all | NONE_YET | migrating-from-quarkus.adoc#gaps | None yet
+feature | `quarkus-cache` | all | NONE_YET | migrating-from-quarkus.adoc#gaps | None yet
+feature | `quarkus-maven-plugin`, `quarkus-bom` | all | CHANGE | migrating-from-quarkus.adoc#build | `vidocq-runtime-maven-plugin`, `vidocq-runtime-bom`
+feature | `@QuarkusTest`, `@QuarkusIntegrationTest` | all | CHANGE | migrating-from-quarkus.adoc#tests | `@VidocqTest`, `@VidocqIntegrationTest`
+feature | `@InjectMock`, `@Mock`, `@TestHTTPResource`, `@TestProfile` | all | CHANGE | migrating-from-quarkus.adoc#tests | `@InjectMock`, an alternative in the test sources, `@VidocqUrl`, `@VidocqTest(properties)`
+feature | `@InjectSpy`, `QuarkusMock`, `@QuarkusTestResource` | all | NONE_YET | migrating-from-quarkus.adoc#tests | None
+feature | `quarkus dev`, Dev UI, continuous testing, Dev Services | all | SAME | migrating-from-quarkus.adoc#dev-mode | `vidocq dev`, the dev console, continuous testing, dev services
+feature | Native image | all | NONE_YET | migrating-from-quarkus.adoc#native | None yet: jlink image, the JDK's AOT cache, CRaC
+
+# Judgement: the dependency rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+dependency | io.quarkus:quarkus-arc | all | SAME | migrating-from-quarkus.adoc#extensions | None needed
+dependency | io.quarkus:quarkus-rest | all | CHANGE | migrating-from-quarkus.adoc#extensions | `rest-cassini`
+dependency | io.quarkus:quarkus-rest-jsonb | all | CHANGE | migrating-from-quarkus.adoc#extensions | `rest-cassini`
+dependency | io.quarkus:quarkus-rest-jackson | all | CHANGE | migrating-from-quarkus.adoc#extensions | `rest-cassini`
+dependency | io.quarkus:quarkus-rest-client | all | CHANGE | migrating-from-quarkus.adoc#extensions | `rest-client-cyrano`
+dependency | io.quarkus:quarkus-rest-client-jsonb | all | CHANGE | migrating-from-quarkus.adoc#extensions | `rest-client-cyrano`
+dependency | io.quarkus:quarkus-smallrye-health | all | CHANGE | migrating-from-quarkus.adoc#extensions | `health-knock`
+dependency | io.quarkus:quarkus-micrometer | all | CHANGE | migrating-from-quarkus.adoc#extensions | `metrics-dirac`
+dependency | io.quarkus:quarkus-micrometer-registry-prometheus | all | CHANGE | migrating-from-quarkus.adoc#extensions | `metrics-dirac`
+dependency | io.quarkus:quarkus-opentelemetry | all | CHANGE | migrating-from-quarkus.adoc#extensions | `telemetry-humboldt`
+dependency | io.quarkus:quarkus-smallrye-openapi | all | CHANGE | migrating-from-quarkus.adoc#extensions | `openapi-grimm`, `openapi-ui-grimm`
+dependency | io.quarkus:quarkus-smallrye-fault-tolerance | all | CHANGE | migrating-from-quarkus.adoc#extensions | `fault-tolerance-heisenberg`
+dependency | io.quarkus:quarkus-smallrye-jwt | all | CHANGE | migrating-from-quarkus.adoc#extensions | `jwt-cervantes`
+dependency | io.quarkus:quarkus-oidc-client | all | NONE_YET | migrating-from-quarkus.adoc#extensions | None
+dependency | io.quarkus:quarkus-agroal | all | CHANGE | migrating-from-quarkus.adoc#extensions | `pool-mansart` and the driver's jar
+dependency | io.quarkus:quarkus-jdbc-* | all | CHANGE | migrating-from-quarkus.adoc#extensions | `pool-mansart` and the driver's jar
+dependency | io.quarkus:quarkus-narayana-jta | all | CHANGE | migrating-from-quarkus.adoc#extensions | `transactions-mansart`
+dependency | io.quarkus:quarkus-hibernate-orm | all | CHANGE | migrating-from-quarkus.adoc#extensions | `persistence-noether` (preview)
+dependency | io.quarkus:quarkus-hibernate-orm-panache | all | CHANGE | migrating-from-quarkus.adoc#extensions | `data-mansart`, or `persistence-noether`
+dependency | io.quarkus:quarkus-data | all | CHANGE | migrating-from-quarkus.adoc#extensions | `data-mansart`, or `persistence-noether`
+dependency | io.quarkus:quarkus-flyway | all | CHANGE | migrating-from-quarkus.adoc#extensions | `migration-vdsmlt`
+dependency | io.quarkus:quarkus-liquibase | all | NONE_YET | migrating-from-quarkus.adoc#extensions | None in 1.0.0
+dependency | io.quarkus:quarkus-undertow | all | CHANGE | migrating-from-quarkus.adoc#extensions | `servlet-foy`
+dependency | io.quarkus:quarkus-websockets | all | CHANGE | migrating-from-quarkus.adoc#extensions | `websocket-foy`
+dependency | io.quarkus:quarkus-elytron-security-* | all | CHANGE | migrating-from-quarkus.adoc#extensions | `security-kerckhoffs` (preview)
+dependency | io.quarkus:quarkus-hibernate-validator | all | NONE_YET | migrating-from-quarkus.adoc#extensions | None yet
+dependency | io.quarkus:quarkus-scheduler | all | NONE_YET | migrating-from-quarkus.adoc#extensions | None yet
+dependency | io.quarkus:quarkus-quartz | all | NONE_YET | migrating-from-quarkus.adoc#extensions | None yet
+dependency | io.quarkus:quarkus-cache | all | NONE_YET | migrating-from-quarkus.adoc#extensions | None yet
+dependency | io.quarkus:quarkus-messaging-* | all | NONE_YET | migrating-from-quarkus.adoc#extensions | None
+dependency | io.quarkus:quarkus-config-yaml | all | NONE_YET | migrating-from-quarkus.adoc#extensions | None
+dependency | io.quarkus:quarkus-qute | all | NONE_YET | migrating-from-quarkus.adoc#extensions | None
+dependency | io.quarkus:quarkus-grpc | all | NONE_YET | migrating-from-quarkus.adoc#extensions | None
+dependency | io.quarkus:quarkus-vertx | all | NONE_YET | migrating-from-quarkus.adoc#extensions | None
+dependency | io.quarkus:quarkus-hibernate-reactive | all | NONE_YET | migrating-from-quarkus.adoc#extensions | None
+dependency | io.quarkus:quarkus-reactive-*-client | all | NONE_YET | migrating-from-quarkus.adoc#extensions | None
+dependency | io.quarkus:quarkus-container-image-* | all | CHANGE | migrating-from-quarkus.adoc#extensions | `vidocq:docker` goal
+dependency | io.quarkus:quarkus-kubernetes | all | NONE_YET | migrating-from-quarkus.adoc#extensions | None
+dependency | io.quarkus:quarkus-openshift | all | NONE_YET | migrating-from-quarkus.adoc#extensions | None
+dependency | io.quarkus:quarkus-oidc | all | CHANGE | migrating-from-quarkus.adoc#extensions | `jwt-cervantes` for bearer tokens; None for the authorization code flow | Bearer tokens: set `mp.jwt.verify.issuer` and `mp.jwt.verify.publickey.location`. A web application that logs a user in through an identity provider has no equivalent.
+dependency | io.quarkus*:quarkus-maven-plugin | all | CHANGE | migrating-from-quarkus.adoc#build | `vidocq-runtime-maven-plugin`, `vidocq-runtime-bom`
+dependency | io.quarkus*:quarkus-bom | all | CHANGE | migrating-from-quarkus.adoc#build | `vidocq-runtime-maven-plugin`, `vidocq-runtime-bom`
+dependency | io.quarkus:quarkus-junit5 | all | CHANGE | migrating-from-quarkus.adoc#tests | `@VidocqTest`, `@VidocqIntegrationTest`
+dependency | io.quarkus:quarkus-junit5-mockito | all | CHANGE | migrating-from-quarkus.adoc#tests | `@InjectMock`
+
+# Judgement: the annotation rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+annotation | io.quarkus.runtime.Startup | all | CHANGE | migrating-from-quarkus.adoc#startup | `@Observes Startup`, `@Observes Shutdown`, with `@Priority` to order them
+annotation | io.quarkus.arc.DefaultBean | all | CHANGE | migrating-from-quarkus.adoc#default-bean | A plain bean, and an `@Alternative @Priority` that replaces it
+annotation | io.quarkus.arc.Unremovable | all | SAME | migrating-from-quarkus.adoc#cdi-same | Not needed: no bean is removed
+annotation | io.quarkus.arc.profile.IfBuildProfile | all | CHANGE | migrating-from-quarkus.adoc#conditional-beans | A producer that reads the configuration
+annotation | io.quarkus.arc.profile.UnlessBuildProfile | all | CHANGE | migrating-from-quarkus.adoc#conditional-beans | A producer that reads the configuration
+annotation | io.quarkus.arc.properties.IfBuildProperty | all | CHANGE | migrating-from-quarkus.adoc#conditional-beans | A producer that reads the configuration
+annotation | io.quarkus.arc.lookup.LookupIfProperty | all | CHANGE | migrating-from-quarkus.adoc#conditional-beans | A producer that reads the configuration
+annotation | io.quarkus.arc.All | all | CHANGE | migrating-from-quarkus.adoc#cdi-change | `Instance<T>` (iterated in `@Priority` order in the sample), a qualifier annotation
+annotation | io.smallrye.common.annotation.Identifier | all | CHANGE | migrating-from-quarkus.adoc#cdi-change | `Instance<T>` (iterated in `@Priority` order in the sample), a qualifier annotation
+annotation | io.smallrye.common.annotation.Blocking | all | SAME | migrating-from-quarkus.adoc#mutiny | Nothing: every request is on a virtual thread
+annotation | io.smallrye.common.annotation.NonBlocking | all | SAME | migrating-from-quarkus.adoc#mutiny | Nothing: every request is on a virtual thread
+annotation | io.smallrye.common.annotation.RunOnVirtualThread | all | SAME | migrating-from-quarkus.adoc#mutiny | Nothing: every request is on a virtual thread
+annotation | org.jboss.resteasy.reactive.RestPath | all | CHANGE | migrating-from-quarkus.adoc#rest | `@PathParam("x")`
+annotation | org.jboss.resteasy.reactive.RestQuery | all | CHANGE | migrating-from-quarkus.adoc#rest | `@QueryParam("x")`
+annotation | org.jboss.resteasy.reactive.RestHeader | all | CHANGE | migrating-from-quarkus.adoc#rest | `@HeaderParam("x")`
+annotation | org.jboss.resteasy.reactive.RestForm | all | CHANGE | migrating-from-quarkus.adoc#rest | `@FormParam("x")`
+annotation | org.jboss.resteasy.reactive.RestCookie | all | CHANGE | migrating-from-quarkus.adoc#rest | `@CookieParam("x")`
+annotation | org.jboss.resteasy.reactive.server.ServerRequestFilter | all | CHANGE | migrating-from-quarkus.adoc#rest | `ContainerRequestFilter`, `ContainerResponseFilter`, `ExceptionMapper` classes with `@Provider`
+annotation | org.jboss.resteasy.reactive.server.ServerResponseFilter | all | CHANGE | migrating-from-quarkus.adoc#rest | `ContainerRequestFilter`, `ContainerResponseFilter`, `ExceptionMapper` classes with `@Provider`
+annotation | org.jboss.resteasy.reactive.server.ServerExceptionMapper | all | CHANGE | migrating-from-quarkus.adoc#rest | `ContainerRequestFilter`, `ContainerResponseFilter`, `ExceptionMapper` classes with `@Provider`
+annotation | io.quarkus.rest.client.reactive.ClientExceptionMapper | all | CHANGE | migrating-from-quarkus.adoc#rest-client | MicroProfile Rest Client, `ResponseExceptionMapper`
+annotation | io.smallrye.config.ConfigMapping | all | CHANGE | migrating-from-quarkus.adoc#config-mapping | `@ConfigProperties` classes, flat
+annotation | io.quarkus.security.Authenticated | all | CHANGE | migrating-from-quarkus.adoc#security | `@Authenticated` is a filter of your own
+annotation | io.quarkus.scheduler.Scheduled | all | NONE_YET | migrating-from-quarkus.adoc#gaps | None yet
+annotation | io.quarkus.test.junit.QuarkusTest | all | CHANGE | migrating-from-quarkus.adoc#tests | `@VidocqTest`
+annotation | io.quarkus.test.junit.QuarkusIntegrationTest | all | CHANGE | migrating-from-quarkus.adoc#tests | `@VidocqIntegrationTest`
+annotation | io.quarkus.test.junit.mockito.InjectMock | all | CHANGE | migrating-from-quarkus.adoc#tests | `@InjectMock`
+annotation | io.quarkus.test.Mock | all | CHANGE | migrating-from-quarkus.adoc#tests | An alternative in the test sources
+annotation | io.quarkus.test.common.http.TestHTTPResource | all | CHANGE | migrating-from-quarkus.adoc#tests | `@VidocqUrl`
+annotation | io.quarkus.test.junit.TestProfile | all | CHANGE | migrating-from-quarkus.adoc#tests | `@VidocqTest(properties)`
+annotation | io.quarkus.test.junit.mockito.InjectSpy | all | NONE_YET | migrating-from-quarkus.adoc#tests | None
+annotation | io.quarkus.test.common.QuarkusTestResource | all | NONE_YET | migrating-from-quarkus.adoc#tests | None
+annotation | io.quarkus.test.TestTransaction | all | NONE_YET | migrating-from-quarkus.adoc#tests | None
+
+# Judgement: the import rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+import | io.quarkus.runtime.StartupEvent | all | CHANGE | migrating-from-quarkus.adoc#startup | `@Observes Startup`, `@Observes Shutdown`, with `@Priority` to order them
+import | io.quarkus.runtime.ShutdownEvent | all | CHANGE | migrating-from-quarkus.adoc#startup | `@Observes Startup`, `@Observes Shutdown`, with `@Priority` to order them
+import | io.quarkus.arc.Arc | all | CHANGE | migrating-from-quarkus.adoc#cdi-change | `CDI.current()`, `Instance<T>`
+import | io.quarkus.arc.InstanceHandle | all | CHANGE | migrating-from-quarkus.adoc#cdi-change | `CDI.current()`, `Instance<T>`
+import | io.quarkus.arc.processor | all | CHANGE | migrating-from-quarkus.adoc#extensions-authoring | `VidocqExtension` hooks, CDI build compatible extensions, annotation processors
+import | io.quarkus.deployment | all | CHANGE | migrating-from-quarkus.adoc#extensions-authoring | `VidocqExtension` hooks, CDI build compatible extensions, annotation processors
+import | org.jboss.resteasy.reactive.RestResponse | all | CHANGE | migrating-from-quarkus.adoc#rest | `Response`
+import | io.smallrye.mutiny | all | CHANGE | migrating-from-quarkus.adoc#mutiny | `T`, `CompletionStage<T>`, `List<T>` or SSE
+import | io.quarkus.hibernate.orm.panache | all | CHANGE | migrating-from-quarkus.adoc#panache | Jakarta Data repositories (Mansart), or `EntityManager`
+import | io.quarkus.cache | all | NONE_YET | migrating-from-quarkus.adoc#gaps | None yet
+import | io.quarkus.test.junit.QuarkusMock | all | NONE_YET | migrating-from-quarkus.adoc#tests | None
+import | io.quarkus.scheduler | all | NONE_YET | migrating-from-quarkus.adoc#gaps | None yet
+import | io.quarkus.arc | all | CHANGE | migrating-from-quarkus.adoc#cdi-change | `CDI.current()`, `Instance<T>`
+import | io.quarkus.rest.client.reactive | all | CHANGE | migrating-from-quarkus.adoc#rest-client | MicroProfile Rest Client, `ResponseExceptionMapper`
+
+# Judgement: the config rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+config | quarkus.http.port | all | SAME | migrating-from-quarkus.adoc#config-keys | `vidocq.http.port` | `8080` by default in both. Quarkus tests listen on `8081` (`quarkus.http.test-port`); `@VidocqTest` picks a free port.
+config | quarkus.http.host | all | SAME | migrating-from-quarkus.adoc#config-keys | `vidocq.http.host` | `0.0.0.0` by default in Vidocq.
+config | quarkus.rest.path | all | SAME | migrating-from-quarkus.adoc#config-keys | `vidocq.rest.context-path` | The prefix of the REST resources. `@ApplicationPath` is read too; the key wins.
+config | quarkus.http.root-path | all | SAME | migrating-from-quarkus.adoc#config-keys | `vidocq.rest.context-path` | The prefix of the REST resources. `@ApplicationPath` is read too; the key wins.
+config | quarkus.datasource.jdbc.url | all | SAME | migrating-from-quarkus.adoc#config-keys | `vidocq.pool.url`
+config | quarkus.datasource.username | all | SAME | migrating-from-quarkus.adoc#config-keys | `vidocq.pool.username`
+config | quarkus.datasource.password | all | SAME | migrating-from-quarkus.adoc#config-keys | `vidocq.pool.password`
+config | quarkus.datasource.jdbc.max-size | all | SAME | migrating-from-quarkus.adoc#config-keys | `vidocq.pool.maxSize` | `10` by default.
+config | quarkus.datasource."*".jdbc.url | all | CHANGE | migrating-from-quarkus.adoc#config-keys | `vidocq.pool.<name>.url` | A named data source, injected as `@Named("orders") DataSource`.
+config | quarkus.datasource.db-kind | all | NONE_YET | migrating-from-quarkus.adoc#config-keys | None | The driver follows the URL; add the driver's jar.
+config | quarkus.flyway.migrate-at-start | all | CHANGE | migrating-from-quarkus.adoc#config-keys | `vidocq.migration.enabled` | Vidocq migrates at start by default; Quarkus does not.
+config | quarkus.flyway.locations | all | SAME | migrating-from-quarkus.adoc#config-keys | `vidocq.migration.locations` | `classpath:db/migration` by default, `classpath:` locations only.
+config | quarkus.hibernate-orm.schema-management.strategy | all | CHANGE | migrating-from-quarkus.adoc#config-keys | `vidocq.persistence.<unit>.properties.jakarta.persistence.schema-generation.database.action` | `create`, `drop-and-create` or `none`. `update` and `validate` have no equivalent.
+config | quarkus.hibernate-orm.database.generation | all | CHANGE | migrating-from-quarkus.adoc#config-keys | `vidocq.persistence.<unit>.properties.jakarta.persistence.schema-generation.database.action` | `create`, `drop-and-create` or `none`. `update` and `validate` have no equivalent.
+config | quarkus.profile | all | CHANGE | migrating-from-quarkus.adoc#profiles | `vidocq.profile` | One profile only.
+config | quarkus.application.name | all | SAME | migrating-from-quarkus.adoc#config-keys | `otel.service.name` | For telemetry.
+config | quarkus.otel.exporter.otlp.endpoint | all | SAME | migrating-from-quarkus.adoc#config-keys | `otel.exporter.otlp.endpoint` | `http/protobuf`, `http/json` or `grpc` with `otel.exporter.otlp.protocol`.
+config | quarkus.rest-client."*".url | all | CHANGE | migrating-from-quarkus.adoc#config-keys | `<configKey>/mp-rest/url` | The MicroProfile key, with the client's `configKey`.
+config | quarkus.http.ssl-port | all | SAME | migrating-from-quarkus.adoc#config-keys | `vidocq.https.port` | `8443` by default in both. HTTPS is a second listener.
+config | quarkus.http.ssl.certificate.* | all | CHANGE | migrating-from-quarkus.adoc#config-keys | `vidocq.tls.cert` and `vidocq.tls.key`, or `vidocq.tls.key-store` | PEM files (the key in PKCS#8) or a key store.
+config | quarkus.http.insecure-requests | all | SAME | migrating-from-quarkus.adoc#config-keys | `vidocq.http.insecure-requests` | `enabled`, `redirect` or `disabled`.
+config | quarkus.http.cors.* | all | NONE_YET | migrating-from-quarkus.adoc#rest | None | A `@Provider` filter.
+config | quarkus.http.limits.max-body-size | all | NONE_YET | migrating-from-quarkus.adoc#config-keys | None | Fixed at 10 MiB (`413` past it).
+config | quarkus.http.access-log.* | all | NONE_YET | migrating-from-quarkus.adoc#extensions-authoring | None | A Vidocq extension with `Filter.accessLog()` and `Filter.gzip()`.
+config | quarkus.http.enable-compression | all | NONE_YET | migrating-from-quarkus.adoc#extensions-authoring | None | A Vidocq extension with `Filter.accessLog()` and `Filter.gzip()`.
+config | quarkus.management.* | all | CHANGE | migrating-from-quarkus.adoc#rest | A second listener and a mount
+config | quarkus.log.* | all | NONE_YET | migrating-from-quarkus.adoc#config-keys | None | The runtime logs through `System.Logger` and `java.util.logging`: set the levels the `java.util.logging` way.
+config | quarkus.arc.* | all | NONE_YET | migrating-from-quarkus.adoc#config-keys | None | No counterpart (`scanDependencies` for the index).
+config | quarkus.index-dependency.* | all | NONE_YET | migrating-from-quarkus.adoc#config-keys | None | No counterpart (`scanDependencies` for the index).
+config | quarkus.native.* | all | NONE_YET | migrating-from-quarkus.adoc#config-keys | None | No counterpart (`scanDependencies` for the index).
+config | quarkus.* | all | CHANGE | migrating-from-quarkus.adoc#config-keys | `vidocq.*` keys, for those that have one | Vidocq ignores the `quarkus.*` keys that have no Vidocq key.
+
+# Judgement: the file rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+file | application.properties | all | SAME | migrating-from-quarkus.adoc#profiles | `vidocq.properties` (`application.properties` is read too, `vidocq.properties` wins), the same `%` prefix
+file | application.yaml | all | CHANGE | migrating-from-quarkus.adoc#config | Convert it to `vidocq.properties`: properties files only | The guide lists YAML configuration as a gap (Vidocq/vidocq#1283). Its dotted keys are read as the keys of a properties file.
+file | application.yml | all | CHANGE | migrating-from-quarkus.adoc#config | Convert it to `vidocq.properties`: properties files only | The guide lists YAML configuration as a gap (Vidocq/vidocq#1283). Its dotted keys are read as the keys of a properties file.
+file | application-*.properties | all | CHANGE | migrating-from-quarkus.adoc#profiles | `META-INF/microprofile-config-<profile>.properties`, or `%<profile>.` keys
+file | application-*.yaml | all | CHANGE | migrating-from-quarkus.adoc#profiles | Convert it to `vidocq.properties` with `%<profile>.` keys
+file | application-*.yml | all | CHANGE | migrating-from-quarkus.adoc#profiles | Convert it to `vidocq.properties` with `%<profile>.` keys
+file | .env | all | NONE_YET | migrating-from-quarkus.adoc#config | None

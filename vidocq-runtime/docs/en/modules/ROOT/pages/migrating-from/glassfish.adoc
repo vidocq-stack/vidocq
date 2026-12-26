@@ -134,6 +134,10 @@ or a gap:
 | <<messaging>>
 |===
 
+The words of this table are also data: a test checks every row of it, its text and its link, against the data file of
+`vidocq-runtime-tooling` for the application servers, `META-INF/vidocq/migration/jakarta-ee-server.txt`, where the
+rows of GlassFish name it, and fails when they differ.
+
 [#bites-first]
 == What bites first
 

@@ -133,6 +133,10 @@ belong and listed here so you can look for them in your code first.
 The mapping table. *Same* means the code moves as it is, or with a mechanical change of names. *Change* means the
 code changes shape. *None yet* means Vidocq has no equivalent today; the section gives the workaround.
 
+The words of this table are also data: a test checks every row of it, its text, its status and its link, against the
+data file of `vidocq-runtime-tooling` for Quarkus, `META-INF/vidocq/migration/quarkus.txt`, and fails when they
+differ.
+
 [cols="3,3,1,2",options="header"]
 |===
 | Quarkus | Vidocq | Status | See

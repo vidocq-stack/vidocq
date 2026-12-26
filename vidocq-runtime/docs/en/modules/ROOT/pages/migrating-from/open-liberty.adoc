@@ -97,6 +97,10 @@ Each feature of `<featureManager>` is an extension, or nothing to add, or a gap.
 `webProfile` or `microProfile` enables many features: list the ones the application uses. `microProfile-7.1` does not
 enable Metrics: a `server.xml` that relied on `/metrics` listed `mpMetrics` by itself.
 
+The words of this table are also data: a test checks every row of it, its text, its note and its link, against the
+data file of `vidocq-runtime-tooling` for the application servers, `META-INF/vidocq/migration/jakarta-ee-server.txt`,
+where the rows of Open Liberty name it, and fails when they differ.
+
 [cols="2,2,3",options="header"]
 |===
 | Liberty feature | Vidocq extension id | Note

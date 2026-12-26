@@ -1,0 +1,213 @@
+# Migration mapping table: spring-boot
+#
+# Read by io.vidocq.runtime.tooling.MigrationTable; kept in step with the guides it names by
+# MigrationGuidesTest (the rows of kind "feature" are the rows of the guides' tables, word for word).
+#
+# One rule per line, seven columns separated by " | " (a space, a bar, a space); the last one may be left out:
+#
+#   kind | match | servers | status | see | vidocq | note
+#
+#   kind     feature     a row of a guide table: guide text, not machine matchable (match = the guide's own words)
+#            dependency  Maven coordinates groupId:artifactId of a dependency, parent or plugin; "*" matches any run of characters
+#            import      the Java package or class a source file imports, as a prefix: org.springframework.web.bind.annotation
+#            annotation  the fully qualified name of an annotation
+#            config      a configuration key; "*" matches any run of characters
+#            file        a file name or a path glob; "*" matches within one name, "**" across folders
+#   match    what is matched, as the kind says
+#   servers  "all", or the application servers the row is for, comma-separated: open-liberty, glassfish, wildfly
+#   status   SAME (a mechanical change of names), CHANGE (the code or the configuration changes shape),
+#            NONE_YET (Vidocq has no equivalent today)
+#   see      the guide page and the anchor that explain it: migrating-from-quarkus.adoc#rest
+#   vidocq   the Vidocq counterpart, as text
+#   note     a short remark (optional)
+#
+# Status: it is compared with a guide only for the rows copied from a table that has a Status column (Spring Boot,
+# Quarkus and the WildFly concept map); every other status in this file is a judgement from the prose of the guides, to be
+# reviewed by a person. A comment before each group of rows says which it is.
+# A line that starts with "#" and a blank line are ignored. Two rules with the same kind, match and servers are an error.
+
+# Guide-checked: the rows below are the rows of the "At a glance" table of migrating-from-spring-boot.adoc; MigrationGuidesTest compares their text, status and anchor
+# with it.
+feature | `@Component`, `@Service`, `@Repository` (bean) | all | SAME | migrating-from-spring-boot.adoc#di | `@ApplicationScoped`
+feature | `@Autowired` | all | SAME | migrating-from-spring-boot.adoc#di | `@Inject`
+feature | `@Configuration` + `@Bean` | all | SAME | migrating-from-spring-boot.adoc#di | A bean class with `@Produces` methods
+feature | `@Primary`, `@Qualifier` | all | CHANGE | migrating-from-spring-boot.adoc#di | `@Alternative @Priority`, a CDI qualifier
+feature | `@Profile`, `@ConditionalOnProperty` | all | CHANGE | migrating-from-spring-boot.adoc#conditional-beans | A producer that reads the configuration
+feature | `@PostConstruct`, `@PreDestroy` | all | SAME | migrating-from-spring-boot.adoc#di | The same annotations
+feature | `ApplicationRunner`, `CommandLineRunner` | all | CHANGE | migrating-from-spring-boot.adoc#di | An observer of `jakarta.enterprise.event.Startup`
+feature | `ApplicationEventPublisher`, `@EventListener` | all | SAME | migrating-from-spring-boot.adoc#di | `Event<T>`, `@Observes`, `@ObservesAsync`
+feature | `@TransactionalEventListener` | all | NONE_YET | migrating-from-spring-boot.adoc#transactions | `@Observes(during = ...)`: read by Vauban, but every observer is notified at once
+feature | Spring AOP, `@Aspect` | all | CHANGE | migrating-from-spring-boot.adoc#di | A CDI interceptor (`@InterceptorBinding`, `@AroundInvoke`)
+feature | `@RestController`, `@GetMapping`, `@PostMapping`, ... | all | SAME | migrating-from-spring-boot.adoc#web | `@Path`, `@GET`, `@POST`, ... (Jakarta REST)
+feature | `@PathVariable`, `@RequestParam`, `@RequestHeader`, `@RequestBody` | all | SAME | migrating-from-spring-boot.adoc#web | `@PathParam`, `@QueryParam`, `@HeaderParam`, an unannotated parameter
+feature | `ResponseEntity<T>` | all | SAME | migrating-from-spring-boot.adoc#web | `jakarta.ws.rs.core.Response`
+feature | `@ControllerAdvice` + `@ExceptionHandler` | all | CHANGE | migrating-from-spring-boot.adoc#web | `ExceptionMapper<E>`
+feature | Servlet `Filter`, `HandlerInterceptor`, `@CrossOrigin` | all | CHANGE | migrating-from-spring-boot.adoc#web | `ContainerRequestFilter` and `ContainerResponseFilter`
+feature | `src/main/resources/static` | all | CHANGE | migrating-from-spring-boot.adoc#web | A static mount, `vidocq.http.mount.<name>.*`
+feature | Jackson annotations | all | CHANGE | migrating-from-spring-boot.adoc#json | JSON-B annotations
+feature | `@Valid`, Bean Validation | all | NONE_YET | migrating-from-spring-boot.adoc#validation | None yet
+feature | `application.properties` | all | SAME | migrating-from-spring-boot.adoc#config | `vidocq.properties` (`application.properties` is read too, `vidocq.properties` wins)
+feature | `application.yml` | all | CHANGE | migrating-from-spring-boot.adoc#config | None: properties files only
+feature | `application-<profile>.properties`, `spring.profiles.active` | all | CHANGE | migrating-from-spring-boot.adoc#profiles | `%<profile>.` keys, `vidocq.profile`
+feature | `+@Value("${key:default}")+` | all | SAME | migrating-from-spring-boot.adoc#config | `@Inject @ConfigProperty(name = "key", defaultValue = "default")`
+feature | `@ConfigurationProperties` | all | CHANGE | migrating-from-spring-boot.adoc#config | `@ConfigProperties` (MicroProfile Config)
+feature | `server.*`, `spring.datasource.*`, `spring.flyway.*` keys | all | SAME | migrating-from-spring-boot.adoc#config-keys | `vidocq.http.*`, `vidocq.pool.*`, `vidocq.migration.*`
+feature | Spring Data JPA repositories | all | SAME | migrating-from-spring-boot.adoc#data | Jakarta Data repositories (Mansart)
+feature | `EntityManager`, Hibernate ORM | all | CHANGE | migrating-from-spring-boot.adoc#data | Jakarta Persistence on Noether (preview)
+feature | `@Transactional` (Spring) | all | SAME | migrating-from-spring-boot.adoc#transactions | `@jakarta.transaction.Transactional`
+feature | Flyway | all | CHANGE | migrating-from-spring-boot.adoc#schema-migrations | `migration-vdsmlt`
+feature | Liquibase | all | NONE_YET | migrating-from-spring-boot.adoc#schema-migrations | None in 1.0.0: `migration-vdsmlt`, or a `SchemaMigrator` of your own
+feature | Actuator health | all | CHANGE | migrating-from-spring-boot.adoc#operations | MicroProfile Health (`/health`)
+feature | Actuator metrics, Micrometer | all | CHANGE | migrating-from-spring-boot.adoc#operations | MicroProfile Metrics (`/metrics`)
+feature | Micrometer Tracing, `@Observed` | all | CHANGE | migrating-from-spring-boot.adoc#operations | MicroProfile Telemetry, `@WithSpan`
+feature | springdoc-openapi | all | CHANGE | migrating-from-spring-boot.adoc#operations | MicroProfile OpenAPI (`/openapi`, `/openapi/ui`)
+feature | Spring Security resource server (JWT) | all | CHANGE | migrating-from-spring-boot.adoc#security | MicroProfile JWT (`@RolesAllowed`)
+feature | Spring Security form login | all | CHANGE | migrating-from-spring-boot.adoc#security | Jakarta Security on Kerckhoffs (preview), servlets only
+feature | `RestTemplate`, `RestClient`, `WebClient`, OpenFeign | all | CHANGE | migrating-from-spring-boot.adoc#http-clients | MicroProfile Rest Client
+feature | Resilience4j | all | CHANGE | migrating-from-spring-boot.adoc#fault-tolerance | MicroProfile Fault Tolerance (no rate limiter)
+feature | `spring-boot-starter-parent`, `spring-boot-maven-plugin` | all | CHANGE | migrating-from-spring-boot.adoc#build | `vidocq-runtime-bom`, `vidocq-runtime-maven-plugin`, no parent
+feature | `@SpringBootTest` with a random port | all | CHANGE | migrating-from-spring-boot.adoc#tests | `@VidocqTest`
+feature | `@MockBean`, `@MockitoBean`, test slices | all | CHANGE | migrating-from-spring-boot.adoc#tests | `@InjectMock` (`vidocq-runtime-junit-mockito`); no test slices
+feature | Testcontainers, `@ServiceConnection` | all | CHANGE | migrating-from-spring-boot.adoc#tests | Dev services
+feature | `@Scheduled`, `@Async` | all | NONE_YET | migrating-from-spring-boot.adoc#no-equivalent | None yet for `@Scheduled`; `@Asynchronous` or `@ObservesAsync` for `@Async`
+feature | `@Cacheable` | all | NONE_YET | migrating-from-spring-boot.adoc#no-equivalent | None yet
+feature | WebFlux, Reactor | all | NONE_YET | migrating-from-spring-boot.adoc#webflux | None: blocking code on virtual threads
+feature | Spring Batch, Spring Integration, Spring Cloud | all | NONE_YET | migrating-from-spring-boot.adoc#no-equivalent | None
+feature | `server.ssl.*` (HTTPS) | all | CHANGE | migrating-from-spring-boot.adoc#config-keys | An `https` listener, `vidocq.https.port` and `vidocq.tls.*`
+
+# Judgement: the dependency rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+dependency | org.springframework.boot:spring-boot-starter-web | all | CHANGE | migrating-from-spring-boot.adoc#starters | `rest-cassini` (and `servlet-foy` for servlets)
+dependency | org.springframework.boot:spring-boot-starter-webmvc | all | CHANGE | migrating-from-spring-boot.adoc#starters | `rest-cassini` (and `servlet-foy` for servlets) | Spring Boot 4.x name of the web starter.
+dependency | org.springframework.boot:spring-boot-starter-data-jpa | all | CHANGE | migrating-from-spring-boot.adoc#starters | `data-mansart`, or `persistence-noether`
+dependency | org.springframework.boot:spring-boot-starter-jdbc | all | CHANGE | migrating-from-spring-boot.adoc#starters | `pool-mansart`
+dependency | org.springframework.boot:spring-boot-starter-actuator | all | CHANGE | migrating-from-spring-boot.adoc#starters | `health-knock`, `metrics-dirac`
+dependency | org.springframework.boot:spring-boot-starter-oauth2-resource-server | all | CHANGE | migrating-from-spring-boot.adoc#starters | `jwt-cervantes`
+dependency | org.springframework.boot:spring-boot-starter-security | all | CHANGE | migrating-from-spring-boot.adoc#starters | `security-kerckhoffs` (preview) | Form login.
+dependency | org.springframework.cloud:spring-cloud-starter-openfeign | all | CHANGE | migrating-from-spring-boot.adoc#starters | `rest-client-cyrano`
+dependency | org.springdoc:springdoc-openapi-starter-webmvc-ui | all | CHANGE | migrating-from-spring-boot.adoc#starters | `openapi-grimm`, `openapi-ui-grimm`
+dependency | org.flywaydb:flyway-core | all | CHANGE | migrating-from-spring-boot.adoc#starters | `migration-vdsmlt`
+dependency | org.liquibase:liquibase-core | all | NONE_YET | migrating-from-spring-boot.adoc#starters | None in 1.0.0: `migration-vdsmlt`, or a `SchemaMigrator` of your own
+dependency | org.springframework.boot:spring-boot-starter-websocket | all | CHANGE | migrating-from-spring-boot.adoc#starters | `websocket-foy` (programmatic API only, Vidocq/vidocq#65)
+dependency | org.springframework.boot:spring-boot-starter-validation | all | NONE_YET | migrating-from-spring-boot.adoc#starters | None yet (Vidocq/vidocq#64)
+dependency | org.springframework.boot:spring-boot-starter-cache | all | NONE_YET | migrating-from-spring-boot.adoc#starters | None yet (Vidocq/vidocq#1285)
+dependency | org.springframework.boot:spring-boot-starter-webflux | all | NONE_YET | migrating-from-spring-boot.adoc#starters | None
+dependency | org.springframework.boot:spring-boot-starter-thymeleaf | all | NONE_YET | migrating-from-spring-boot.adoc#starters | None
+dependency | org.springframework.boot:spring-boot-starter-batch | all | NONE_YET | migrating-from-spring-boot.adoc#starters | None
+dependency | org.springframework.boot:spring-boot-starter-integration | all | NONE_YET | migrating-from-spring-boot.adoc#starters | None
+dependency | org.springframework.boot:spring-boot-starter-amqp | all | NONE_YET | migrating-from-spring-boot.adoc#starters | None
+dependency | org.springframework.kafka:spring-kafka | all | NONE_YET | migrating-from-spring-boot.adoc#starters | None
+dependency | org.springframework.boot:spring-boot-starter-parent | all | CHANGE | migrating-from-spring-boot.adoc#build | `vidocq-runtime-bom`, `vidocq-runtime-maven-plugin`, no parent
+dependency | org.springframework.boot:spring-boot-maven-plugin | all | CHANGE | migrating-from-spring-boot.adoc#build | `vidocq-runtime-bom`, `vidocq-runtime-maven-plugin`, no parent
+dependency | org.springframework.boot:spring-boot-starter-test | all | CHANGE | migrating-from-spring-boot.adoc#tests | `@VidocqTest` | Brings `@SpringBootTest`, `@MockBean` and the test slices.
+dependency | org.testcontainers:* | all | CHANGE | migrating-from-spring-boot.adoc#tests | Dev services
+dependency | io.github.resilience4j:* | all | CHANGE | migrating-from-spring-boot.adoc#fault-tolerance | MicroProfile Fault Tolerance (no rate limiter)
+dependency | io.micrometer:* | all | CHANGE | migrating-from-spring-boot.adoc#operations | MicroProfile Metrics (`/metrics`) | The Micrometer API has no equivalent (Vidocq/vidocq#1286).
+dependency | org.springframework.batch:* | all | NONE_YET | migrating-from-spring-boot.adoc#no-equivalent | None
+dependency | org.springframework.integration:* | all | NONE_YET | migrating-from-spring-boot.adoc#no-equivalent | None
+dependency | org.springframework.cloud:spring-cloud-starter-config | all | NONE_YET | migrating-from-spring-boot.adoc#no-equivalent | A `ConfigSource` of your own (MicroProfile Config SPI)
+dependency | org.springframework.cloud:spring-cloud-starter-gateway | all | NONE_YET | migrating-from-spring-boot.adoc#no-equivalent | None
+dependency | org.springframework.cloud:spring-cloud-starter-loadbalancer | all | NONE_YET | migrating-from-spring-boot.adoc#no-equivalent | None
+
+# Judgement: the annotation rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+annotation | org.springframework.stereotype.Component | all | SAME | migrating-from-spring-boot.adoc#di | `@ApplicationScoped`
+annotation | org.springframework.stereotype.Service | all | SAME | migrating-from-spring-boot.adoc#di | `@ApplicationScoped`
+annotation | org.springframework.stereotype.Repository | all | SAME | migrating-from-spring-boot.adoc#di | `@ApplicationScoped`
+annotation | org.springframework.beans.factory.annotation.Autowired | all | SAME | migrating-from-spring-boot.adoc#di | `@Inject`
+annotation | org.springframework.context.annotation.Configuration | all | SAME | migrating-from-spring-boot.adoc#di | A bean class with `@Produces` methods
+annotation | org.springframework.context.annotation.Bean | all | SAME | migrating-from-spring-boot.adoc#di | A bean class with `@Produces` methods
+annotation | org.springframework.context.annotation.Primary | all | CHANGE | migrating-from-spring-boot.adoc#di | `@Alternative @Priority`, a CDI qualifier
+annotation | org.springframework.beans.factory.annotation.Qualifier | all | CHANGE | migrating-from-spring-boot.adoc#di | `@Alternative @Priority`, a CDI qualifier
+annotation | org.springframework.context.annotation.Profile | all | CHANGE | migrating-from-spring-boot.adoc#conditional-beans | A producer that reads the configuration
+annotation | org.springframework.boot.autoconfigure.condition.ConditionalOnProperty | all | CHANGE | migrating-from-spring-boot.adoc#conditional-beans | A producer that reads the configuration
+annotation | org.springframework.context.event.EventListener | all | SAME | migrating-from-spring-boot.adoc#di | `Event<T>`, `@Observes`, `@ObservesAsync`
+annotation | org.springframework.transaction.event.TransactionalEventListener | all | NONE_YET | migrating-from-spring-boot.adoc#transactions | `@Observes(during = ...)`: read by Vauban, but every observer is notified at once
+annotation | org.aspectj.lang.annotation.Aspect | all | CHANGE | migrating-from-spring-boot.adoc#di | A CDI interceptor (`@InterceptorBinding`, `@AroundInvoke`)
+annotation | org.springframework.web.bind.annotation.RestController | all | SAME | migrating-from-spring-boot.adoc#web | `@Path`, `@GET`, `@POST`, ... (Jakarta REST)
+annotation | org.springframework.web.bind.annotation.GetMapping | all | SAME | migrating-from-spring-boot.adoc#web | `@Path`, `@GET`, `@POST`, ... (Jakarta REST)
+annotation | org.springframework.web.bind.annotation.PostMapping | all | SAME | migrating-from-spring-boot.adoc#web | `@Path`, `@GET`, `@POST`, ... (Jakarta REST)
+annotation | org.springframework.web.bind.annotation.PutMapping | all | SAME | migrating-from-spring-boot.adoc#web | `@Path`, `@GET`, `@POST`, ... (Jakarta REST)
+annotation | org.springframework.web.bind.annotation.DeleteMapping | all | SAME | migrating-from-spring-boot.adoc#web | `@Path`, `@GET`, `@POST`, ... (Jakarta REST)
+annotation | org.springframework.web.bind.annotation.PatchMapping | all | SAME | migrating-from-spring-boot.adoc#web | `@Path`, `@GET`, `@POST`, ... (Jakarta REST)
+annotation | org.springframework.web.bind.annotation.RequestMapping | all | SAME | migrating-from-spring-boot.adoc#web | `@Path`, `@GET`, `@POST`, ... (Jakarta REST)
+annotation | org.springframework.web.bind.annotation.PathVariable | all | SAME | migrating-from-spring-boot.adoc#web | `@PathParam`, `@QueryParam`, `@HeaderParam`, an unannotated parameter
+annotation | org.springframework.web.bind.annotation.RequestParam | all | SAME | migrating-from-spring-boot.adoc#web | `@PathParam`, `@QueryParam`, `@HeaderParam`, an unannotated parameter
+annotation | org.springframework.web.bind.annotation.RequestHeader | all | SAME | migrating-from-spring-boot.adoc#web | `@PathParam`, `@QueryParam`, `@HeaderParam`, an unannotated parameter
+annotation | org.springframework.web.bind.annotation.RequestBody | all | SAME | migrating-from-spring-boot.adoc#web | `@PathParam`, `@QueryParam`, `@HeaderParam`, an unannotated parameter
+annotation | org.springframework.web.bind.annotation.ControllerAdvice | all | CHANGE | migrating-from-spring-boot.adoc#web | `ExceptionMapper<E>`
+annotation | org.springframework.web.bind.annotation.ExceptionHandler | all | CHANGE | migrating-from-spring-boot.adoc#web | `ExceptionMapper<E>`
+annotation | org.springframework.web.bind.annotation.CrossOrigin | all | CHANGE | migrating-from-spring-boot.adoc#web | `ContainerRequestFilter` and `ContainerResponseFilter`
+annotation | jakarta.validation.Valid | all | NONE_YET | migrating-from-spring-boot.adoc#validation | None yet
+annotation | org.springframework.validation.annotation.Validated | all | NONE_YET | migrating-from-spring-boot.adoc#validation | None yet
+annotation | org.springframework.beans.factory.annotation.Value | all | SAME | migrating-from-spring-boot.adoc#config | `@Inject @ConfigProperty(name = "key", defaultValue = "default")`
+annotation | org.springframework.boot.context.properties.ConfigurationProperties | all | CHANGE | migrating-from-spring-boot.adoc#config | `@ConfigProperties` (MicroProfile Config)
+annotation | org.springframework.transaction.annotation.Transactional | all | SAME | migrating-from-spring-boot.adoc#transactions | `@jakarta.transaction.Transactional`
+annotation | org.springframework.scheduling.annotation.Scheduled | all | NONE_YET | migrating-from-spring-boot.adoc#scheduled | None yet for `@Scheduled`
+annotation | org.springframework.scheduling.annotation.EnableScheduling | all | NONE_YET | migrating-from-spring-boot.adoc#scheduled | None yet for `@Scheduled`
+annotation | org.springframework.scheduling.annotation.Async | all | CHANGE | migrating-from-spring-boot.adoc#no-equivalent | `@Asynchronous` or `@ObservesAsync` | Not a gap: `@Asynchronous` of MicroProfile Fault Tolerance, on a method that returns `CompletionStage<T>`.
+annotation | org.springframework.cache.annotation.Cacheable | all | NONE_YET | migrating-from-spring-boot.adoc#no-equivalent | None yet
+annotation | org.springframework.cache.annotation.CacheEvict | all | NONE_YET | migrating-from-spring-boot.adoc#no-equivalent | None yet
+annotation | org.springframework.cache.annotation.EnableCaching | all | NONE_YET | migrating-from-spring-boot.adoc#no-equivalent | None yet
+annotation | org.springframework.boot.test.context.SpringBootTest | all | CHANGE | migrating-from-spring-boot.adoc#tests | `@VidocqTest`
+annotation | org.springframework.boot.test.mock.mockito.MockBean | all | CHANGE | migrating-from-spring-boot.adoc#tests | `@InjectMock` (`vidocq-runtime-junit-mockito`); no test slices
+annotation | org.springframework.test.context.bean.override.mockito.MockitoBean | all | CHANGE | migrating-from-spring-boot.adoc#tests | `@InjectMock` (`vidocq-runtime-junit-mockito`); no test slices
+annotation | org.springframework.boot.testcontainers.service.connection.ServiceConnection | all | CHANGE | migrating-from-spring-boot.adoc#tests | Dev services
+annotation | io.micrometer.observation.annotation.Observed | all | CHANGE | migrating-from-spring-boot.adoc#operations | MicroProfile Telemetry, `@WithSpan`
+
+# Judgement: the import rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+import | org.springframework.http.ResponseEntity | all | SAME | migrating-from-spring-boot.adoc#web | `jakarta.ws.rs.core.Response`
+import | org.springframework.boot.ApplicationRunner | all | CHANGE | migrating-from-spring-boot.adoc#di | An observer of `jakarta.enterprise.event.Startup`
+import | org.springframework.boot.CommandLineRunner | all | CHANGE | migrating-from-spring-boot.adoc#di | An observer of `jakarta.enterprise.event.Startup`
+import | org.springframework.context.ApplicationEventPublisher | all | SAME | migrating-from-spring-boot.adoc#di | `Event<T>`, `@Observes`, `@ObservesAsync`
+import | org.springframework.data.jpa.repository | all | SAME | migrating-from-spring-boot.adoc#data | Jakarta Data repositories (Mansart)
+import | org.hibernate | all | CHANGE | migrating-from-spring-boot.adoc#data | Jakarta Persistence on Noether (preview)
+import | org.springframework.boot.actuate | all | CHANGE | migrating-from-spring-boot.adoc#operations | MicroProfile Health (`/health`), MicroProfile Metrics (`/metrics`)
+import | io.micrometer | all | CHANGE | migrating-from-spring-boot.adoc#operations | MicroProfile Metrics (`/metrics`)
+import | org.springframework.security | all | CHANGE | migrating-from-spring-boot.adoc#security | MicroProfile JWT (`@RolesAllowed`); Jakarta Security on Kerckhoffs (preview), servlets only
+import | org.springframework.web.client.RestTemplate | all | CHANGE | migrating-from-spring-boot.adoc#http-clients | MicroProfile Rest Client
+import | org.springframework.web.client.RestClient | all | CHANGE | migrating-from-spring-boot.adoc#http-clients | MicroProfile Rest Client
+import | org.springframework.web.reactive.function.client.WebClient | all | CHANGE | migrating-from-spring-boot.adoc#http-clients | MicroProfile Rest Client
+import | org.springframework.web.reactive | all | NONE_YET | migrating-from-spring-boot.adoc#webflux | None: blocking code on virtual threads
+import | reactor.core | all | NONE_YET | migrating-from-spring-boot.adoc#webflux | None: blocking code on virtual threads
+import | org.springframework.batch | all | NONE_YET | migrating-from-spring-boot.adoc#no-equivalent | None
+import | org.springframework.integration | all | NONE_YET | migrating-from-spring-boot.adoc#no-equivalent | None
+
+# Judgement: the config rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+config | server.port | all | SAME | migrating-from-spring-boot.adoc#config-keys | `vidocq.http.port` | `8080` by default in both.
+config | server.address | all | SAME | migrating-from-spring-boot.adoc#config-keys | `vidocq.http.host` | `0.0.0.0` by default.
+config | server.servlet.context-path | all | CHANGE | migrating-from-spring-boot.adoc#config-keys | `vidocq.rest.context-path` | For the REST resources. `vidocq.servlet.context-path` for servlets.
+config | spring.datasource.url | all | SAME | migrating-from-spring-boot.adoc#config-keys | `vidocq.pool.url`
+config | spring.datasource.username | all | SAME | migrating-from-spring-boot.adoc#config-keys | `vidocq.pool.username`
+config | spring.datasource.password | all | SAME | migrating-from-spring-boot.adoc#config-keys | `vidocq.pool.password`
+config | spring.datasource.hikari.maximum-pool-size | all | SAME | migrating-from-spring-boot.adoc#config-keys | `vidocq.pool.maxSize` | `10` by default.
+config | spring.flyway.enabled | all | SAME | migrating-from-spring-boot.adoc#config-keys | `vidocq.migration.enabled` | `true` by default.
+config | spring.flyway.locations | all | SAME | migrating-from-spring-boot.adoc#config-keys | `vidocq.migration.locations` | `classpath:db/migration` by default.
+config | spring.jpa.hibernate.ddl-auto | all | CHANGE | migrating-from-spring-boot.adoc#config-keys | `vidocq.persistence.<unit>.properties.jakarta.persistence.schema-generation.database.action` | `create`, `drop-and-create` or `none`. `update` and `validate` have no equivalent.
+config | spring.profiles.active | all | CHANGE | migrating-from-spring-boot.adoc#profiles | `vidocq.profile` | One profile only.
+config | spring.application.name | all | SAME | migrating-from-spring-boot.adoc#config-keys | `otel.service.name` | For telemetry.
+config | spring.security.oauth2.resourceserver.jwt.issuer-uri | all | SAME | migrating-from-spring-boot.adoc#security | `mp.jwt.verify.issuer`
+config | spring.security.oauth2.resourceserver.jwt.jwk-set-uri | all | SAME | migrating-from-spring-boot.adoc#security | `mp.jwt.verify.publickey.location`
+config | server.ssl.certificate | all | CHANGE | migrating-from-spring-boot.adoc#config-keys | `vidocq.tls.cert` | PEM files, the key in PKCS#8. HTTPS is a second listener, on `vidocq.https.port` (`8443`).
+config | server.ssl.certificate-private-key | all | CHANGE | migrating-from-spring-boot.adoc#config-keys | `vidocq.tls.key` | PEM files, the key in PKCS#8. HTTPS is a second listener, on `vidocq.https.port` (`8443`).
+config | server.ssl.key-store | all | CHANGE | migrating-from-spring-boot.adoc#config-keys | `vidocq.tls.key-store`
+config | server.ssl.key-store-password | all | CHANGE | migrating-from-spring-boot.adoc#config-keys | `vidocq.tls.key-store-password`
+config | server.ssl.key-alias | all | CHANGE | migrating-from-spring-boot.adoc#config-keys | `vidocq.tls.key-alias`
+config | server.ssl.client-auth | all | CHANGE | migrating-from-spring-boot.adoc#config-keys | `vidocq.tls.client-auth` | `want` is `request`, `need` is `required`; both need `vidocq.tls.trust-store` or `vidocq.tls.trust-cert`.
+config | management.* | all | NONE_YET | migrating-from-spring-boot.adoc#operations | None | The health, metrics and OpenAPI paths are fixed.
+config | logging.level.* | all | NONE_YET | migrating-from-spring-boot.adoc#config-keys | None | The runtime logs through `System.Logger` and `java.util.logging`: set the levels the `java.util.logging` way.
+config | server.* | all | CHANGE | migrating-from-spring-boot.adoc#config-keys | `vidocq.http.*` | Only the keys above have a Vidocq key.
+config | spring.datasource.* | all | CHANGE | migrating-from-spring-boot.adoc#config-keys | `vidocq.pool.*` | Only the keys above have a Vidocq key.
+config | spring.flyway.* | all | CHANGE | migrating-from-spring-boot.adoc#config-keys | `vidocq.migration.*` | Only the keys above have a Vidocq key.
+
+# Judgement: the file rows below are not checked against a guide table with a Status column. Their status is the
+# author's reading of the guide prose, to be reviewed by a person.
+file | application.properties | all | SAME | migrating-from-spring-boot.adoc#config | `vidocq.properties` (`application.properties` is read too, `vidocq.properties` wins)
+file | application.yml | all | CHANGE | migrating-from-spring-boot.adoc#config | Convert it to `vidocq.properties`: properties files only | Its dotted keys are read as the keys of a properties file.
+file | application.yaml | all | CHANGE | migrating-from-spring-boot.adoc#config | Convert it to `vidocq.properties`: properties files only | Its dotted keys are read as the keys of a properties file.
+file | application-*.properties | all | CHANGE | migrating-from-spring-boot.adoc#profiles | `%<profile>.` keys, `vidocq.profile`
+file | application-*.yml | all | CHANGE | migrating-from-spring-boot.adoc#profiles | Convert it to `vidocq.properties` with `%<profile>.` keys
+file | application-*.yaml | all | CHANGE | migrating-from-spring-boot.adoc#profiles | Convert it to `vidocq.properties` with `%<profile>.` keys
+file | src/main/resources/static/** | all | CHANGE | migrating-from-spring-boot.adoc#web | A static mount, `vidocq.http.mount.<name>.*`
