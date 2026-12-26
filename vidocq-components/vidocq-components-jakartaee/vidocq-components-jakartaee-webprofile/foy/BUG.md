@@ -1,5 +1,15 @@
 # BUG.md — foy
 
+## BUG-20261226-91 — the container flushed the writer a forward had closed
+
+- **Date**: 2026-12-26
+- **Symptom**: after a `RequestDispatcher.forward`, `getWriter().checkError()` returned `true` although nothing was lost, and every forwarded request built and swallowed an `IOException: Stream closed` inside `PrintWriter.flush`. Seen in the flight recordings of a servlet forwarding to a JSP page: 5 807 of the 5 867 recorded throw events.
+- **Repro**: `ServletDispatcherEndToEndTest#anOrdinaryForwardNeverFlushesTheWriterItClosed`, `HttpServletResponseImplTest#theContainersDrainsLeaveAClosedWriterAlone`.
+- **Cause**: the forward closes the writer, then the container drains it again (`closeAfterForward`, and `finishBody` for a live body) through `HttpServletResponseImpl.drainWriter`, which flushed it whether closed or not.
+- **Data loss**: none from this defect. Every write drains the encoder into the output stream, so a closed writer holds nothing. A write of the application after the close is discarded as before and reported by `checkError()`; before the fix that report could not be told apart from the false one after any forward.
+- **Fix**: the writer remembers it was closed, and the container's drain leaves it alone. The application's own `flush()` after `close()` is unchanged.
+- **Status**: FIXED (foy-closed-writer-flush).
+
 ## BUG-20261226-90 — every servlet request resolved `RequestContextController` again
 - **Date**: 2026-12-26
 - **Symptom**: under load Vidocq used 49 % more CPU than Tomcat on a servlet writing four bytes (BENCH-20261225-04 of `Vidocq/vidocq-benchmarks`). In the flight recordings of that run, 44 to 46 % of the Java CPU samples and 48 to 49 % of the sampled allocation on `GET /ping` at 80 000 req/s (three passes) went through `CdiRequestScopeListener.requestInitialized`; on a JSP page at 30 000 req/s, 14 % and 10 %.

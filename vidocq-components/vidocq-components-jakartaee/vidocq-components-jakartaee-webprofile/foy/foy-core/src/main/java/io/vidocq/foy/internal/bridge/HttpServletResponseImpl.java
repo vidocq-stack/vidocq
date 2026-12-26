@@ -78,7 +78,7 @@ public final class HttpServletResponseImpl implements HttpServletResponse {
     private final ServletOutputStreamImpl outputStream = new ServletOutputStreamImpl();
     /** True while the response itself drains the writer into the buffer: that is not a commit. */
     private boolean internalFlush;
-    private PrintWriter writer;
+    private ResponseWriter writer;
     private boolean streamAcquired;
     /** Committed as the application sees it ({@link #isCommitted()}): status and headers are frozen. */
     private volatile boolean committed;
@@ -943,11 +943,16 @@ public final class HttpServletResponseImpl implements HttpServletResponse {
 
     // ---- Internal access for the Chappe bridge ----
 
+    /**
+     * Drains the writer for the container, without committing. A closed writer has nothing left to drain, and a flush
+     * would only build an {@link IOException} and set its error state (BUG-20261226-91).
+     */
     private void drainWriter() {
         if (writer == null) return;
         var lock = outputStream.lock();
         lock.lock();
         try {
+            if (writer.closed) return;
             internalFlush = true;
             try { writer.flush(); } finally { internalFlush = false; }
         } finally {
@@ -1032,6 +1037,9 @@ public final class HttpServletResponseImpl implements HttpServletResponse {
     private final class ResponseWriter extends PrintWriter {
         ResponseWriter(Writer out) { super(out, false); }
 
+        /** Whether {@link #close()} ran; read and written under the output stream's lock. */
+        private boolean closed;
+
         private void drain() {
             internalFlush = true;
             try { super.flush(); } finally { internalFlush = false; }
@@ -1070,7 +1078,7 @@ public final class HttpServletResponseImpl implements HttpServletResponse {
         @Override public void write(String s, int off, int len) { locked(() -> { super.write(s, off, len); drain(); }); }
         @Override public void println() { locked(() -> { super.println(); drain(); }); }
         @Override public void flush() { locked(super::flush); }
-        @Override public void close() { locked(super::close); }
+        @Override public void close() { locked(() -> { super.close(); closed = true; }); }
 
         // PrintWriter's println(x), printf and format hold the writer's monitor while they call
         // write(): taking the stream lock first here keeps one lock order everywhere (stream lock,

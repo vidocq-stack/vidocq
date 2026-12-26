@@ -40,6 +40,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -78,6 +79,38 @@ class ServletDispatcherEndToEndTest {
         HttpResponse<String> r = get("/origin");
         assertEquals(200, r.statusCode());
         assertEquals("/target|/origin|FORWARD", r.body());
+    }
+
+    /**
+     * BUG-20261226-91: the forward closes the writer, and the container's own drains must then leave it alone. A flush
+     * of the closed writer costs an {@code IOException} per request and leaves its error state set.
+     */
+    @Test
+    void anOrdinaryForwardNeverFlushesTheWriterItClosed() throws Exception {
+        var writerInError = new AtomicReference<Boolean>();
+        HttpServlet origin = new HttpServlet() {
+            @Override protected void doGet(HttpServletRequest req, HttpServletResponse resp)
+                    throws IOException, ServletException {
+                resp.getWriter().write("before");
+                req.getRequestDispatcher("/target").forward(req, resp);
+                // The writer the forward closed: the reset of the forward replaced the one used above.
+                writerInError.set(resp.getWriter().checkError());
+            }
+        };
+        HttpServlet target = new HttpServlet() {
+            @Override protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
+                resp.getWriter().write("page");
+            }
+        };
+        start(List.of(
+                new ServletDispatcher.Mapping(UrlPatternMatcher.of("/origin"), origin, "Origin"),
+                new ServletDispatcher.Mapping(UrlPatternMatcher.of("/target"), target, "Target")
+        ), new ErrorPageRegistry());
+
+        HttpResponse<String> r = get("/origin");
+
+        assertEquals("page", r.body());
+        assertFalse(writerInError.get());
     }
 
     @Test

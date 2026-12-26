@@ -95,6 +95,38 @@ class HttpServletResponseImplTest {
         assertEquals(expected, res.encodeURL("?a=b"));
     }
 
+    /**
+     * BUG-20261226-91: the drains of the container ({@code closeAfterForward}, {@code bodyBytes},
+     * {@code finishBody}) leave a closed writer alone: nothing is left in it, and a flush only raises its error state.
+     */
+    @Test
+    void theContainersDrainsLeaveAClosedWriterAlone() throws IOException {
+        var res = new HttpServletResponseImpl();
+        var writer = res.getWriter();
+        writer.write("kept");
+        writer.close();
+
+        res.closeAfterForward();
+
+        assertEquals("kept", body(res));
+        res.finishBody();
+        assertFalse(writer.checkError());
+    }
+
+    /** BUG-20261226-91: what the application does with a closed writer is still reported to it. */
+    @Test
+    void aWriteOrAFlushOfTheApplicationAfterCloseIsReported() throws IOException {
+        var written = new HttpServletResponseImpl().getWriter();
+        written.close();
+        written.write("lost");
+        var flushed = new HttpServletResponseImpl().getWriter();
+        flushed.close();
+        flushed.flush();
+
+        assertTrue(written.checkError());
+        assertTrue(flushed.checkError());
+    }
+
     private static String redirectLocation(String requestUri, String location) throws IOException {
         var res = new HttpServletResponseImpl();
         res.bindRequest(request(requestUri));
