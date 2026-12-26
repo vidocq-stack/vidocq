@@ -139,7 +139,7 @@ public class GenerateAdaptersMojo extends AbstractMojo {
 
     /**
      * When {@code true} (and {@link #repackageModularDependencies} is on): the repackaged module is
-     * <em>sealed</em> — its resource packages are no longer {@code exports}ed, and the woven adapters
+     * <em>sealed</em> — its resource packages are no longer exported, and the woven adapters
      * are published as {@code ServiceLoader} providers ({@code provides
      * io.vidocq.cassini.spi.gen.ResourceAdapter/RouteProvider with <Class>$$Cassini*}). cassini-core
      * then obtains them through the module system from the closed package, so the repackaged

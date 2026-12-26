@@ -101,7 +101,7 @@ When false (default) the build FAILS with an actionable message when a named Jav
           <type>boolean</type>
           <required>false</required>
           <editable>true</editable>
-          <description>When true (and repackageModularDependencies is on): the repackaged module is sealed — its resource packages are no longer exportsed, and the woven adapters are published as ServiceLoader providers (provides io.vidocq.cassini.spi.gen.ResourceAdapter/RouteProvider with &lt;Class&gt;$$Cassini*). cassini-core then obtains them through the module system from the closed package, so the repackaged dependency needs neither opens nor exports (deployment-side zero-export for an implementation-agnostic JAX-RS wrapper whose adapter is woven at packaging time). 
+          <description>When true (and repackageModularDependencies is on): the repackaged module is sealed — its resource packages are no longer exported, and the woven adapters are published as ServiceLoader providers (provides io.vidocq.cassini.spi.gen.ResourceAdapter/RouteProvider with &lt;Class&gt;$$Cassini*). cassini-core then obtains them through the module system from the closed package, so the repackaged dependency needs neither opens nor exports (deployment-side zero-export for an implementation-agnostic JAX-RS wrapper whose adapter is woven at packaging time). 
 When false (default) the repackaged module keeps its original exports and the adapters are resolved by Class.forName (public reflection) — backward compatible.
 </description>
         </parameter>
