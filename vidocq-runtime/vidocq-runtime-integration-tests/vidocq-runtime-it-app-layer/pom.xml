@@ -112,6 +112,18 @@
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
+        <!-- The application AppLayerFaultToleranceIT packages: Fault Tolerance, and its codegen bundle. -->
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+            <artifactId>vidocq-runtime-heisenberg-fault-tolerance-extension</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+            <artifactId>vidocq-runtime-heisenberg-fault-tolerance-extension-codegen</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
         <!-- The servlet application whose change of a method body must be redefined in place (Vauban
              BUG-20261117-12): the Servlet extension, and its codegen bundle, a jar on the fixture's
              annotationProcessorPaths. -->
