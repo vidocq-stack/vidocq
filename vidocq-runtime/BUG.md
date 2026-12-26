@@ -5,6 +5,27 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261226-21 — The class loader of `vidocq:generate` closes jar files that other modules of a parallel build read
+
+- **Date**: 2026-12-26
+- **Status**: FIXED (`fix/runtime-generate-loader-close`)
+- **Module**: `vidocq-runtime-maven-plugin` (`VidocqGenerateMojo`, new `GenerationClassLoader`)
+- **Symptom**: the same race as Vauban's BUG-20261226-20 (`vidocq:generate` failing in a `-T 4` build with
+  `Stream closed`), on the runtime plugin's side. The loader Vauban's generation reads the project's class files
+  through is a plain `URLClassLoader`, closed when the generation ends.
+- **Repro**: `GenerationClassLoaderTest#anotherReaderOfTheJarOutlivesTheLoader`: a stream of a jar read through
+  `URL.openStream()` failed with `Stream closed` once the generation's loader, which had read a class file of the same
+  jar, closed.
+- **Cause**: `URLClassLoader.getResourceAsStream` reads the JDK's cached jar file, one per jar for the whole JVM, adds
+  it to the loader's closeables, and `close()` closes it with every stream open on it. Vauban reads the class files it
+  describes through that method (`ClassFileDeclarations`, `AnnotationTypes`), so the generation of one module closed
+  the jar files of shared dependencies under the reads of another. Vauban's fix makes its own reads own their jar
+  files, but it cannot stop this loader from closing the cached ones that other readers of the JVM still use.
+- **Fix**: `GenerationClassLoader` reads its resources on a connection without caches: each stream holds a jar file
+  of its own and closes it, and the loader's `close()` closes no shared jar file.
+
+---
+
 ## BUG-20261225-50 — The mojo annotations of the runtime plugin disagree with its hand-written descriptor
 
 - **Date**: 2026-12-25

@@ -41,7 +41,6 @@ import java.io.File;
 import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URL;
-import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -343,7 +342,7 @@ public class VidocqGenerateMojo extends AbstractMojo {
             getLog().info("APT already processed project classes (vauban-bce-processed found)");
         }
 
-        URLClassLoader classLoader = buildClassLoader(classesDir);
+        GenerationClassLoader classLoader = buildClassLoader(classesDir);
 
         var config = new VaubanGenerator.Config(
                 vidocqDeps,
@@ -453,7 +452,7 @@ public class VidocqGenerateMojo extends AbstractMojo {
         }
     }
 
-    private URLClassLoader buildClassLoader(Path classesDir) throws MalformedURLException {
+    private GenerationClassLoader buildClassLoader(Path classesDir) throws MalformedURLException {
         List<URL> urls = new ArrayList<>();
         urls.add(classesDir.toUri().toURL());
         for (var artifact : project.getArtifacts()) {
@@ -461,7 +460,7 @@ public class VidocqGenerateMojo extends AbstractMojo {
                 urls.add(artifact.getFile().toURI().toURL());
             }
         }
-        return new URLClassLoader(urls.toArray(new URL[0]), getClass().getClassLoader());
+        return new GenerationClassLoader(urls, getClass().getClassLoader());
     }
 
     /** Scanned dependency jar → artifactId, in dependency order; {@code bricksByJar}: the jars the bricks select. */
