@@ -111,6 +111,8 @@ class CdiRequestScopeListenerTest {
         });
     }
 
+    // A stub is equal to itself only: identity is what equals means here.
+    @SuppressWarnings("ReferenceEquality")
     private static ServletRequestEvent request() {
         return new ServletRequestEvent(proxy(ServletContext.class, (p, m, a) -> null), proxy(ServletRequest.class, (p, method, args) ->
                 switch (method.getName()) {
@@ -120,15 +122,15 @@ class CdiRequestScopeListenerTest {
                 }));
     }
 
-    @SuppressWarnings("unchecked")
-    private static <T> T proxy(Class<?> type, InvocationHandler handler) {
-        return (T) Proxy.newProxyInstance(CdiRequestScopeListenerTest.class.getClassLoader(), new Class<?>[]{type},
+    @SuppressWarnings("ReferenceEquality")
+    private static <T> T proxy(Class<T> type, InvocationHandler handler) {
+        return type.cast(Proxy.newProxyInstance(CdiRequestScopeListenerTest.class.getClassLoader(), new Class<?>[]{type},
                 (p, method, args) -> method.getDeclaringClass() == Object.class
                         ? switch (method.getName()) {
                             case "hashCode" -> System.identityHashCode(p);
                             case "equals" -> p == args[0];
                             default -> type.getSimpleName();
                         }
-                        : handler.invoke(p, method, args));
+                        : handler.invoke(p, method, args)));
     }
 }
