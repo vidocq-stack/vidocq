@@ -26,12 +26,16 @@ trap '[[ -n $probes ]] && kill "$probes" 2>/dev/null; "${compose[@]}" down -t 30
 "${compose[@]}" up -d
 driver=$("${compose[@]}" ps -aq driver)
 app=$("${compose[@]}" ps -aq app)
-# Once an hour, where the memory of the application's process is: results/memory/<hour>.txt.
+# Where the memory of the application's process is, a minute after the start and then once an hour:
+# results/memory/<hour>.txt. The first reading falls in the warm-up: attaching starts a thread that stays, and the
+# verdict must not see it appear.
 mkdir -p "$results/memory"
 ( hour=0
-  while sleep 3600; do
-      hour=$((hour + 1))
+  sleep 60
+  while true; do
       bash "$here/probe.sh" "$app" "vidocq/soak-driver:$tag" > "$results/memory/$hour.txt" 2>&1 || true
+      hour=$((hour + 1))
+      sleep 3600
   done ) &
 probes=$!
 status=$(docker wait "$driver")
