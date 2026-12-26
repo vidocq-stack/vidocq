@@ -73,3 +73,29 @@ Failure triage (details in the session notes, `huygens-tck-full-triage.md`):
 1. `invokeAll`/`invokeAny` listener notification (documented follow-up of the listener wiring).
 2. Method-level excludes for EJB-flavored methods inside web test classes, with reasons.
 3. The `run-official-tck-concurrency-3.1.sh` script and `ci.tck.command` in the brick POM.
+
+## Full run #4 — 2026-12-26 (after the ForbiddenAPI guard and the first method excludes)
+
+170 tests: **130 pass, 28 failures, 12 errors, 13 skipped** (run #3 was 99 pass).
+
+Fixed since run #3: the executor lifecycle guard (spec provider requirements —
+`shutdown`/`shutdownNow`/`isShutdown`/`isTerminated`/`awaitTermination` always throw
+`IllegalStateException`, a stopped `ManagedThreadFactory` refuses `newThread`;
+ForbiddenAPIServletTests 10/10), the spec-default context treatments, the mansart
+`UserTransaction` wiring, and the `@Resource` EE injection layer (vauban-ee).
+
+New method excludes (reasons in `tck-excludes.txt`): three methods driving
+`...OnEJBServlet`/`ContextServiceDefinitionFromEJBServlet` servlets whose `@EJB` fields
+stay null (no EJB container), and three security/JSP-vehicle methods (`login failed`,
+HTTP 500 on `jspTests.jsp` — no kerckhoffs, no ibarra in the runner).
+
+Remaining failure clusters (40 tests):
+
+| Cluster | Tests | Cause |
+|---|---|---|
+| Serializable contextual proxies | 4 | `ContextualProxyFactory` refuses `Serializable` interfaces; the TCK serializes the proxy and runs it in a **other web module** (creator classloader/JNDI context must survive) |
+| Transactions over JDBC (`spec.*.tx`) | 14 | no `@DataSourceDefinition` processing + Derby in the runner |
+| web.xml concurrency definitions | 7 | `<managed-executor>` etc. not parsed (foy `WebXmlParser`) — `VirtualWebTests` 6, `DeploymentDescriptorWebTests` 1 |
+| `LastExecution` / `Trigger` / `InheritedAPI` | 6 | result/skip/timing semantics gaps |
+| `AnnotationWebTests` qualifiers | 2 | qualifier resolution on definition annotations |
+| `testCopyWithContextCapture` | 1 | third-party context type must be cleared from the async context |

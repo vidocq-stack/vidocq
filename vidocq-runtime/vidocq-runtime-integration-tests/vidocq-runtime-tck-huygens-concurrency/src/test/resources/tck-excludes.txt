@@ -45,3 +45,16 @@
 # the same test (same class, without the EJB suffix) carries the same assertion.
 ee.jakarta.tck.concurrent.spec.ManagedExecutorService.resourcedef.ManagedExecutorDefinitionWebTests#testCopyCompletableFutureEJB
 ee.jakarta.tck.concurrent.spec.ManagedScheduledExecutorService.resourcedef.ManagedScheduledExecutorDefinitionWebTests#testManagedScheduledExecutorDefinitionDefaultsEJB
+ee.jakarta.tck.concurrent.spec.ContextService.contextPropagate.ContextPropagationWebTests#testContextualSupplier
+ee.jakarta.tck.concurrent.spec.ContextService.contextPropagate.ContextPropagationWebTests#testContextServiceDefinitionFromEJBDefaults
+ee.jakarta.tck.concurrent.spec.ManagedThreadFactory.resourcedef.ManagedThreadFactoryDefinitionWebTests#testManagedThreadFactoryDefinitionDefaultsEJB
+
+# --- Security and JSP vehicles ---
+# These methods log in through the Servlet security API (HttpServletRequest.login) or run
+# from a JSP page. The runner assembles no security provider (kerckhoffs) and no Pages
+# (ibarra) extension, so the login fails ("ServletException: login failed") or the JSP
+# vehicle answers HTTP 500 before any concurrency assertion runs. The non-security methods
+# of the same classes carry the same context-propagation assertions.
+ee.jakarta.tck.concurrent.spec.ContextService.contextPropagate.ContextPropagationWebTests#testSecurityAndCreateProxyInServlet
+ee.jakarta.tck.concurrent.spec.ContextService.contextPropagate.ContextPropagationWebTests#testSecurityPropagatedContext
+ee.jakarta.tck.concurrent.spec.ManagedThreadFactory.context.ContextWebTests#jndiClassloaderPropagationWithSecurityTest
