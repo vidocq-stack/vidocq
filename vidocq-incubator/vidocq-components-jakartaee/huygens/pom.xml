@@ -71,6 +71,10 @@
         <jakarta.interceptor.version>2.2.0</jakarta.interceptor.version>
         <!-- Transaction context propagation (milestone H6): the API only -->
         <jakarta.transaction.version>2.0.1</jakarta.transaction.version>
+
+        <!-- SonarQube: huygens-examples stays analysed (people copy examples) but out of
+             the coverage, like tassis-examples (Vidocq/vidocq#284). -->
+        <sonar.coverage.exclusions>**/huygens-examples/**</sonar.coverage.exclusions>
     </properties>
 
     <!--
@@ -84,6 +88,7 @@
         <module>huygens-cdi-vauban-module-it</module>
         <module>huygens-transactions</module>
         <module>huygens-security</module>
+        <module>huygens-examples</module>
     </modules>
 
     <dependencyManagement>
