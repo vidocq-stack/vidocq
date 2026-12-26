@@ -29,11 +29,13 @@ import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.SocketChannel;
 import java.nio.channels.WritableByteChannel;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 import io.vidocq.chappe.api.*;
 import io.vidocq.chappe.api.internal.HandlerFailureLog;
@@ -127,6 +129,8 @@ public final class HttpConnection {
     private volatile Thread probeThread;
     /** Set when a probe thread outlived its disarm: it may still read into the read buffer. */
     private volatile boolean probeOutlived;
+    /** The wait of the probe between two reads of the socket. */
+    private volatile Duration probePeriod = Duration.ofMillis(100);
 
     /**
      * The channels a connection reads from, writes to and closes: the socket itself in clear text, the
@@ -811,6 +815,16 @@ public final class HttpConnection {
 
     // --- Client-disconnect probe (Request.onDisconnect) ---
 
+    /** Sets the wait of the probe between two reads, for tests. */
+    void probePeriod(Duration period) {
+        this.probePeriod = period;
+    }
+
+    /** The thread of the probe armed last and not yet disarmed, for tests; {@code null} otherwise. */
+    Thread probeThread() {
+        return probeThread;
+    }
+
     /**
      * Arms a best-effort client-disconnect probe for the request currently
      * being handled. Plaintext HTTP/1.1 only ({@code readChannel} must be the
@@ -831,7 +845,8 @@ public final class HttpConnection {
      * Polls the socket every 100 ms with a non-blocking, non-destructive read
      * into the parse buffer: EOF (FIN) or an IOException (RST) means the
      * client is gone → fire the callback. Pipelined bytes that arrive early
-     * are simply kept in the buffer for the next parse iteration.
+     * are simply kept in the buffer for the next parse iteration. The wait
+     * between two reads ends as soon as the probe is disarmed (BUG-20261226-92).
      */
     private void probeLoop() {
         var sc = (SocketChannel) readChannel;
@@ -848,13 +863,30 @@ public final class HttpConnection {
                     fireDisconnect();
                     return;
                 }
-                Thread.sleep(100);
+                if (!awaitNextProbe()) {
+                    return;
+                }
             }
         } catch (IOException _) {
             fireDisconnect(); // hard close / connection reset
-        } catch (InterruptedException _) {
-            Thread.currentThread().interrupt();
         }
+    }
+
+    /**
+     * Waits one probe period, or less: {@link #disarmDisconnectProbe()} unparks the probe, and a park may return
+     * for no reason, so the caller reads {@link #probeArmed} again. Never an interrupt: one that lands in a channel
+     * read closes the connection. The state is read just before the park because a lock of the channel, taken
+     * between the two, may consume the permit of an unpark.
+     *
+     * @return whether the probe goes on
+     */
+    private boolean awaitNextProbe() {
+        if (!probeArmed) {
+            return false;
+        }
+        LockSupport.parkNanos(this, probePeriod.toNanos());
+        // An interrupted thread does not park: stop rather than spin.
+        return !Thread.currentThread().isInterrupted();
     }
 
     private void fireDisconnect() {
@@ -878,8 +910,9 @@ public final class HttpConnection {
         Thread t = probeThread;
         probeThread = null;
         if (t != null) {
+            LockSupport.unpark(t);
             try {
-                t.join(500); // probe wakes within its 100 ms poll interval
+                t.join(500); // the unpark above ends the probe's wait
             } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
             }

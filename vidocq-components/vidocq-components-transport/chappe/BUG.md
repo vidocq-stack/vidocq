@@ -5,6 +5,16 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261226-92 — disarming the disconnect probe held the connection for up to 100 ms
+
+- **Date**: 2026-12-26
+- **Symptom**: under Vidocq on a Mac, `GET` of a servlet forwarding to a JSP page at 5 000 req/s had a p99 of 83 ms (2 ms at the median, 4 ms on a plain servlet). The connection read no next request until the probe of the previous one woke up.
+- **Repro**: `DisconnectProbeWakeTest#disarmingAWaitingProbeDoesNotWaitOutItsPeriod`: with a probe period of hours, the next request of the connection is never answered.
+- **Cause**: `probeLoop` waited its 100 ms in `Thread.sleep`, which only an interrupt ends, and `disarmDisconnectProbe` set the flag and joined. The probe is armed when a release of the response body waits for its producer (`ExchangeHold` of Foy), a race that about 1.5 % of the requests lost on the Mac and about 0.01 % on the Linux bench host, under the p99 there.
+- **Fix**: the probe parks, and the disarm unparks it; the probe reads its armed state again after every wake-up. No interrupt: one landing in the channel read would close the connection.
+- **Measured**: BENCH-20261226-04 of `Vidocq/vidocq-benchmarks`.
+- **Status**: FIXED (chappe-disconnect-probe-wake).
+
 ## BUG-20261225-61 — `writeTimeout` did not apply to the writes of an upgraded connection
 
 - **Date**: 2026-12-25
