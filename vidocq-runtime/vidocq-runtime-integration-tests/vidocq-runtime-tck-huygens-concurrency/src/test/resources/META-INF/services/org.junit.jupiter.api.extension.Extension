@@ -1,1 +1,2 @@
 io.vidocq.runtime.tck.huygens.TckMethodExcludes
+io.vidocq.runtime.tck.huygens.TckLifecycleShim
