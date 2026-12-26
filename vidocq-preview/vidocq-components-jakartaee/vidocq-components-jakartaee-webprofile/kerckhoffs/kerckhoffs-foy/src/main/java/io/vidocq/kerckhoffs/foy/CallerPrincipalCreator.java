@@ -20,6 +20,7 @@
 package io.vidocq.kerckhoffs.foy;
 
 import io.vidocq.foy.spi.security.CurrentRequest;
+import io.vidocq.kerckhoffs.api.CallerContext;
 import io.vidocq.kerckhoffs.core.internal.context.CurrentCallerPrincipal;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.build.compatible.spi.Parameters;
@@ -33,6 +34,9 @@ public class CallerPrincipalCreator implements SyntheticBeanCreator<Principal> {
 
     @Override
     public Principal create(Instance<Object> lookup, Parameters params) {
-        return new CurrentCallerPrincipal(() -> CurrentRequest.get().map(HttpServletRequest::getUserPrincipal));
+        // A bound overlay wins (a task on another thread); otherwise the request, as before.
+        return new CurrentCallerPrincipal(() -> CallerContext.isBound()
+                ? CallerContext.currentCaller()
+                : CurrentRequest.get().map(HttpServletRequest::getUserPrincipal));
     }
 }

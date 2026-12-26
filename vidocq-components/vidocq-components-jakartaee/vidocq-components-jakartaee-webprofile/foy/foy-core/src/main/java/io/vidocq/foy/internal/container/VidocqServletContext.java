@@ -67,6 +67,8 @@ public final class VidocqServletContext implements ServletContext {
     private String responseCharacterEncoding;
     private Map<String, String> mimeMappings = Map.of();
     private java.util.List<String> welcomeFiles = java.util.List.of();
+    private java.util.List<io.vidocq.foy.internal.webxml.WebAppDescriptor.EnvEntryDef> envEntries =
+            java.util.List.of();
     private Set<SessionTrackingMode> descriptorTrackingModes;
     private int sessionTimeout = 30;
     private ListenerRegistry listenerRegistry = new ListenerRegistry();
@@ -732,6 +734,17 @@ public final class VidocqServletContext implements ServletContext {
     /** The descriptor's welcome files, in declaration order (used by the Phase 4 welcome-file dispatch). */
     public void setWelcomeFiles(java.util.List<String> files) { this.welcomeFiles = java.util.List.copyOf(files); }
     public java.util.List<String> getWelcomeFiles() { return welcomeFiles; }
+
+    /**
+     * The descriptor's environment entries ({@code <env-entry>}), in declaration order. The runtime extensions
+     * bind them in the application's {@code java:comp/env} context; Foy only carries them.
+     */
+    public void setEnvEntries(java.util.List<io.vidocq.foy.internal.webxml.WebAppDescriptor.EnvEntryDef> entries) {
+        this.envEntries = java.util.List.copyOf(entries);
+    }
+    public java.util.List<io.vidocq.foy.internal.webxml.WebAppDescriptor.EnvEntryDef> envEntries() {
+        return envEntries;
+    }
 
     /** Pre-populates the session cookie configuration from the descriptor (before initialisation). */
     public void applyCookieConfig(io.vidocq.foy.internal.webxml.WebAppDescriptor.CookieConfigDef def) {

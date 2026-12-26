@@ -21,6 +21,16 @@
             <groupId>io.vidocq.foy</groupId>
             <artifactId>foy-chappe</artifactId>
         </dependency>
+        <!-- The deployed context carries the descriptor's environment entries, bound in java:comp/env. -->
+        <dependency>
+            <groupId>io.vidocq.foy</groupId>
+            <artifactId>foy-core</artifactId>
+        </dependency>
+        <!-- The naming SPI the environment entries answer their java:comp/env names through. -->
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-naming</artifactId>
+        </dependency>
         <!-- Runtime only: Foy's CDI adapter for Vauban (web components as beans, session context
              through vauban-webcontexts), found by ServiceLoader. -->
         <dependency>

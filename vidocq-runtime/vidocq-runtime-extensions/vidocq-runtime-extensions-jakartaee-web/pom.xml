@@ -30,6 +30,7 @@
         <module>vidocq-runtime-noether-persistence-extension</module>
         <module>vidocq-runtime-noether-persistence-extension-dev</module>
         <module>vidocq-runtime-noether-persistence-extension-codegen</module>
+        <module>vidocq-runtime-huygens-concurrency-extension</module>
         <module>vidocq-runtime-kerckhoffs-security-extension</module>
         <module>vidocq-runtime-kerckhoffs-security-extension-codegen</module>
         <module>vidocq-runtime-foy-servlet-extension</module>

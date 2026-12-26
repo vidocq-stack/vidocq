@@ -49,6 +49,16 @@ public final class WebContexts {
         SessionContext.CURRENT.remove();
     }
 
+    /**
+     * The session bound to the current thread, or {@code null} when none is — the capture
+     * side of cross-thread session propagation (Jakarta Concurrency
+     * {@code ThreadContextProvider}, huygens-cdi-vauban), the bind side being
+     * {@link #activateSession(SessionStore)}.
+     */
+    public static SessionStore currentSession() {
+        return SessionContext.CURRENT.get();
+    }
+
     /** Fires {@code @Initialized(SessionScoped.class)}, when the web container creates a session. */
     public static void sessionInitialized(BeanManager beanManager, Object payload) {
         fire(beanManager, Initialized.Literal.of(SessionScoped.class), payload);

@@ -181,6 +181,19 @@ class DescriptorMergerTest {
     }
 
     @Test
+    void envEntriesReachTheModel() throws Exception {
+        String xml = HEAD + """
+                >
+                  <env-entry><env-entry-name>StringValue</env-entry-name>
+                    <env-entry-type>java.lang.String</env-entry-type>
+                    <env-entry-value>something</env-entry-value></env-entry>
+                </web-app>""";
+        var m = merge(xml, AnnotatedComponents.none());
+        assertEquals(List.of(new WebAppDescriptor.EnvEntryDef("StringValue", "java.lang.String", "something")),
+                m.envEntries());
+    }
+
+    @Test
     void webXmlMappingReplacesAnnotationPatternsAndParamsMergeWithXmlWinning() throws Exception {
         var m = merge(HEAD + """
                 >

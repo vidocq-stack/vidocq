@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.vidocq.huygens</groupId>
+        <artifactId>huygens-parent</artifactId>
+        <version>0.6.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>huygens-cdi-vauban</artifactId>
+    <name>Huygens :: CDI (Vauban)</name>
+    <description>Engine adapter (documented exception): a jakarta.enterprise.concurrent.spi.ThreadContextProvider
+        propagating the CDI request and session contexts on Vauban. Discovered through ServiceLoader
+        (module-info provides + META-INF/services).</description>
+
+    <dependencies>
+        <!-- The spec SPI. Provided: huygens-core brings it at run time. -->
+        <dependency>
+            <groupId>jakarta.enterprise.concurrent</groupId>
+            <artifactId>jakarta.enterprise.concurrent-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- The container this adapter integrates with. Provided: the assembled runtime
+             brings Vauban; this adapter only ever runs inside one. -->
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-core</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-webcontexts</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.enterprise</groupId>
+            <artifactId>jakarta.enterprise.cdi-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.interceptor</groupId>
+            <artifactId>jakarta.interceptor-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.inject</groupId>
+            <artifactId>jakarta.inject-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.annotation</groupId>
+            <artifactId>jakarta.annotation-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- Compile-only, like the CDI API: the @ClientProxies annotation and the service
+             type of the generated _VaubanComponents provider. -->
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- The engine: the creators of the default beans build the resources through
+             its assembly facade (io.vidocq.huygens.core.Huygens). Same brick, so this is
+             not the forbidden brick-to-brick dependency. -->
+        <dependency>
+            <groupId>io.vidocq.huygens</groupId>
+            <artifactId>huygens-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!--
+                Vauban's code generation runs as an annotation processor on this module's
+                own beans (the @Asynchronous interceptor) and on the @ClientProxies list of
+                the extension: client proxies of the three default resources, and one
+                _VaubanComponents provider that instantiates them in-module, so the
+                container needs no reflection into this module. Build-time only.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>io.vidocq.vauban</groupId>
+                            <artifactId>vauban-processor</artifactId>
+                            <version>${project.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+                <executions>
+                    <!-- The test fixtures are not application beans to generate code for. -->
+                    <execution>
+                        <id>default-testCompile</id>
+                        <configuration>
+                            <proc>none</proc>
+                        </configuration>
+                    </execution>
+                </executions>
+                <!-- The processor as a plugin dependency: Maven orders the reactor by those,
+                     not by annotationProcessorPaths (same reason as fastbuild.sh). -->
+                <dependencies>
+                    <dependency>
+                        <groupId>io.vidocq.vauban</groupId>
+                        <artifactId>vauban-processor</artifactId>
+                        <version>${project.version}</version>
+                        <type>pom</type>
+                        <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+                    </dependency>
+                </dependencies>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- Tests run on the class path, like vauban-webcontexts': the adapter's
+                         module-path wiring (the provides directive) is verified by the
+                         module-path integration tests, and the class path is where
+                         ServiceLoader reads META-INF/services. -->
+                    <useModulePath>false</useModulePath>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

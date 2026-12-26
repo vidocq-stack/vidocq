@@ -22,6 +22,7 @@ package io.vidocq.kerckhoffs.core.internal.context;
 import jakarta.security.enterprise.AuthenticationStatus;
 import jakarta.security.enterprise.SecurityContext;
 import jakarta.security.enterprise.authentication.mechanism.http.AuthenticationParameters;
+import io.vidocq.kerckhoffs.api.CallerContext;
 import io.vidocq.kerckhoffs.core.internal.mechanism.DefaultHttpMessageContext;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -53,6 +54,11 @@ public final class DefaultSecurityContext implements SecurityContext {
 
     @Override
     public Principal getCallerPrincipal() {
+        // A bound overlay wins: a task running on another thread than the request
+        // thread serves the caller it was bound with (huygens PLAN.md H6).
+        if (CallerContext.isBound()) {
+            return CallerContext.currentCaller().orElse(null);
+        }
         return requests.get().map(HttpServletRequest::getUserPrincipal).orElse(null);
     }
 
@@ -64,6 +70,10 @@ public final class DefaultSecurityContext implements SecurityContext {
 
     @Override
     public boolean isCallerInRole(String role) {
+        // Fail closed under a bound overlay: the capture carries no roles (K3).
+        if (CallerContext.isBound()) {
+            return false;
+        }
         return role != null && requests.get().map(r -> r.isUserInRole(role)).orElse(false);
     }
 

@@ -125,6 +125,7 @@ public final class VaubanContainer implements AutoCloseable {
     private final AssignabilityRules assignability;
     private final VaubanLookup vaubanLookup;
     private final ComponentProviders componentProviders;
+    private final List<io.vidocq.vauban.api.InjectionContributor> injectionContributors;
     final BeanLifecycle beanLifecycle;
     final DisposerInvoker disposerInvoker;
     private final BeanInjector beanInjector;
@@ -257,7 +258,8 @@ public final class VaubanContainer implements AutoCloseable {
                             ComponentProviders componentProviders,
                             io.vidocq.vauban.core.bean.resolution.QualifierMatcher qualifierMatcher,
                             java.util.Properties frozenSynthetic,
-                            boolean instanceOverrides) {
+                            boolean instanceOverrides,
+                            List<io.vidocq.vauban.api.InjectionContributor> injectionContributors) {
         this.instanceOverridesAllowed = instanceOverrides;
         this.classLoader = classLoader;
         this.frozenProxies = frozenProxies(frozenSynthetic);
@@ -272,6 +274,8 @@ public final class VaubanContainer implements AutoCloseable {
         this.vaubanLookup = vaubanLookup;
         this.componentProviders = componentProviders == null
                 ? new ComponentProviders(List.of()) : componentProviders;
+        this.injectionContributors = injectionContributors == null
+                ? List.of() : List.copyOf(injectionContributors);
         // Let reflective method invocation consult the in-module providers first (producers,
         // disposers, lifecycle, initializers go through VaubanLookup.invokeMethod).
         vaubanLookup.setComponentProviders(this.componentProviders);
@@ -879,6 +883,22 @@ public final class VaubanContainer implements AutoCloseable {
         // 1. + 2. @Inject fields and initializer methods, in JSR-330 supertype-before-subtype
         // order with override resolution (fields of a class before its methods).
         beanInjector.performInjection(instance, descriptor, parentCtx);
+
+        // 2 bis. The EE layer's additional member injection (vauban-ee injects @Resource
+        // fields and methods through this hook): after @Inject, before @PostConstruct.
+        // A contributor that fails must not prevent the creation of the other instances.
+        if (!injectionContributors.isEmpty()) {
+            var beanClass = BeanInjector.unwrapInterceptedSubclass(instance.getClass());
+            for (var contributor : injectionContributors) {
+                try {
+                    contributor.contribute(instance, beanClass);
+                } catch (RuntimeException failure) {
+                    System.getLogger(VaubanContainer.class.getName()).log(System.Logger.Level.WARNING,
+                            "injection contributor " + contributor.getClass().getName() + " failed on "
+                                    + beanClass.getName(), failure);
+                }
+            }
+        }
 
         // 3. Call @PostConstruct
         callPostConstruct(instance, descriptor, parentCtx);

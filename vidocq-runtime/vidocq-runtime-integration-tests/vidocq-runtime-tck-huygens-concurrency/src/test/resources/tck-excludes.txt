@@ -1,0 +1,60 @@
+# Tests of the Jakarta Concurrency 3.1 TCK this runner does not run.
+# Whole-class patterns are enforced by surefire (excludesFile); the com.example.Class#method
+# lines are enforced by the TckMethodExcludes JUnit condition, because surefire only matches
+# whole classes when it scans the TCK jar. Results and the reason behind each line:
+# vidocq-incubator/vidocq-components-jakartaee/huygens/TCK.md.
+
+# Surefire's default exclusion, which an excludesFile replaces: nested classes.
+**/*$*
+
+# --- EJB vehicles ---
+# The Vidocq runtime has no EJB container and the maintainer ruled these vehicles out. The web/servlet
+# vehicle of the same test package (ContextPropagationWebTests, ForbiddenAPIServletTests,
+# ManagedExecutorDefinitionWebTests, SecurityWebTests, InheritedAPIServletTests/InheritedAPIWebTests,
+# ManagedScheduledExecutorDefinitionWebTests, ContextWebTests, ManagedThreadFactoryDefinitionWebTests,
+# AnnotationWebTests, DeploymentDescriptorWebTests, VirtualWebTests) carries the same assertions
+# through a servlet. Each pattern covers every package that has a class of this name.
+**/ContextPropagationFullTests.class
+**/ForbiddenAPIEJBTests.class
+**/ManagedExecutorDefinitionFullTests.class
+**/SecurityFullTests.class
+**/InheritedAPIFullTests.class
+**/ManagedScheduledExecutorDefinitionFullTests.class
+**/ContextFullTests.class
+**/ManagedThreadFactoryDefinitionFullTests.class
+**/AnnotationFullTests.class
+**/DeploymentDescriptorFullTests.class
+**/VirtualFullTests.class
+
+# --- EJB injection inside a web-vehicle class ---
+# InheritedAPIWebTests injects its executor through @EJB (TestEjbInterface): every one of its
+# seven methods fails with "this.testEjb is null". The runtime has no EJB container (maintainer
+# decision), so the whole class is excluded; the servlet vehicle InheritedAPIServletTests of the
+# same package carries the same API assertions.
+**/ManagedScheduledExecutorService/inheritedapi/InheritedAPIWebTests.class
+
+# --- Signature tests ---
+# The TCK 3.1.1 jar carries no signature file for Java 25 ("No signature file exists for name:
+# jakarta.enterprise.concurrent.sig_25"), so the signature test cannot run against this JDK.
+**/signature/SignatureTests.class
+
+# --- EJB injection inside a web-vehicle method ---
+# These methods drive a "...OnEJBServlet" servlet that injects its beans through @EJB fields.
+# The Vidocq runtime has no EJB container (maintainer decision), so the fields stay null and the
+# servlet fails with a NullPointerException before any assertion runs. The web-vehicle method of
+# the same test (same class, without the EJB suffix) carries the same assertion.
+ee.jakarta.tck.concurrent.spec.ManagedExecutorService.resourcedef.ManagedExecutorDefinitionWebTests#testCopyCompletableFutureEJB
+ee.jakarta.tck.concurrent.spec.ManagedScheduledExecutorService.resourcedef.ManagedScheduledExecutorDefinitionWebTests#testManagedScheduledExecutorDefinitionDefaultsEJB
+ee.jakarta.tck.concurrent.spec.ContextService.contextPropagate.ContextPropagationWebTests#testContextualSupplier
+ee.jakarta.tck.concurrent.spec.ContextService.contextPropagate.ContextPropagationWebTests#testContextServiceDefinitionFromEJBDefaults
+ee.jakarta.tck.concurrent.spec.ManagedThreadFactory.resourcedef.ManagedThreadFactoryDefinitionWebTests#testManagedThreadFactoryDefinitionDefaultsEJB
+
+# --- Security and JSP vehicles ---
+# These methods log in through the Servlet security API (HttpServletRequest.login) or run
+# from a JSP page. The runner assembles no security provider (kerckhoffs) and no Pages
+# (ibarra) extension, so the login fails ("ServletException: login failed") or the JSP
+# vehicle answers HTTP 500 before any concurrency assertion runs. The non-security methods
+# of the same classes carry the same context-propagation assertions.
+ee.jakarta.tck.concurrent.spec.ContextService.contextPropagate.ContextPropagationWebTests#testSecurityAndCreateProxyInServlet
+ee.jakarta.tck.concurrent.spec.ContextService.contextPropagate.ContextPropagationWebTests#testSecurityPropagatedContext
+ee.jakarta.tck.concurrent.spec.ManagedThreadFactory.context.ContextWebTests#jndiClassloaderPropagationWithSecurityTest

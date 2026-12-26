@@ -95,6 +95,7 @@
         only under the tck profile.
     -->
     <modules>
+        <module>kerckhoffs-api</module>
         <module>kerckhoffs-core</module>
         <module>kerckhoffs-authentication</module>
         <module>kerckhoffs-authorization</module>
@@ -180,6 +181,11 @@
                 <artifactId>vauban-classloader-spi</artifactId>
                 <version>${vauban.version}</version>
                 <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>io.vidocq.kerckhoffs</groupId>
+                <artifactId>kerckhoffs-api</artifactId>
+                <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>io.vidocq.kerckhoffs</groupId>

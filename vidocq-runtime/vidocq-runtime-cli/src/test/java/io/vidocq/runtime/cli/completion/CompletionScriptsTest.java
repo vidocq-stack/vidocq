@@ -51,16 +51,19 @@ class CompletionScriptsTest {
 
     @Test
     void bothScriptsShareTheSpecFunction() {
+        // the catalog is sorted by id and grows with every extension: derive the expected
+        // first id instead of hardcoding one (concurrency-huygens now sorts before config-ravel)
+        String firstId = CompletionSpec.extensionIds().getFirst();
         for (Shell shell : Shell.values()) {
             String script = CompletionScripts.script(shell, CMDS, "0.4.0 t1");
             assertTrue(script.contains("_vidocq_spec() {"), shell + " lacks _vidocq_spec");
             assertTrue(script.contains("extension) echo \"list add remove\" ;;"), shell + " lacks sub-commands");
             assertTrue(script.contains("\"extension list\") echo \"--installed --available --all --refresh\" ;;"));
-            assertTrue(script.contains("\"create -x\") echo \"config-ravel "), shell + " lacks extension ids");
+            assertTrue(script.contains("\"create -x\") echo \"" + firstId + " "), shell + " lacks extension ids");
             assertTrue(script.contains("@pom-extensions)"), shell + " lacks the pom.xml lookup");
             assertTrue(script.contains("\"extension add\") _vidocq_addable \"$@\" ;;"),
                     shell + " must filter what extension add offers");
-            assertTrue(script.contains("for id in config-ravel "), shell + " lacks the catalog to filter");
+            assertTrue(script.contains("for id in " + firstId + " "), shell + " lacks the catalog to filter");
         }
     }
 

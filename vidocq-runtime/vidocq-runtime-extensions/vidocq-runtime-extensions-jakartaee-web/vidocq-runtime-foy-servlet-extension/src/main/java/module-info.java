@@ -29,6 +29,12 @@ module io.vidocq.runtime.extensions.jakartaee.web.foy {
     requires io.vidocq.chappe.api;
     requires jakarta.servlet;
     requires jakarta.cdi;
+    // The deployed context carries the descriptor's environment entries (VidocqServletContext.envEntries).
+    requires io.vidocq.foy.core;
+    // The environment entries answer their java:comp/env names through this provider bean.
+    requires io.vidocq.vauban.naming;
+    // The generated _VaubanComponents implements VaubanComponentProvider (Vidocq/vidocq#1175).
+    requires io.vidocq.vauban.api;
 
     // The runtime reaches the extension through the services below only; the dev panel, which only
     // vidocq:dev adds, reads the live mounts.
@@ -50,4 +56,12 @@ module io.vidocq.runtime.extensions.jakartaee.web.foy {
 
     provides io.vidocq.runtime.extensions.essentials.chappe.spi.MountHandlerProvider
             with io.vidocq.runtime.extensions.jakartaee.web.foy.FoyMountHandlerProvider;
+
+    // The descriptor's environment entries, registered once the application is deployed.
+    provides io.vidocq.runtime.extensions.jakartaee.web.foy.spi.ServletDeploymentListener
+            with io.vidocq.runtime.extensions.jakartaee.web.foy.EnvEntriesDeploymentListener;
+
+    // EnvEntriesProvider is created in-module by the generated provider: no `opens` to the container.
+    provides io.vidocq.vauban.api.VaubanComponentProvider
+            with io.vidocq.runtime.extensions.jakartaee.web.foy._VaubanComponents;
 }

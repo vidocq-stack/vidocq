@@ -577,6 +577,11 @@
                 <artifactId>vauban-naming</artifactId>
                 <version>${vauban.version}</version>
             </dependency>
+            <dependency>
+                <groupId>io.vidocq.vauban</groupId>
+                <artifactId>vauban-ee</artifactId>
+                <version>${vauban.version}</version>
+            </dependency>
 
             <!-- Chappe HTTP server -->
             <dependency>

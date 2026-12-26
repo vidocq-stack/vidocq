@@ -421,6 +421,7 @@ public final class WebAppDeployer {
         ctx.setLocaleEncodingMappings(model.localeEncodingMappings());
         ctx.setMimeMappings(model.mimeMappings());
         ctx.setWelcomeFiles(model.welcomeFiles());
+        ctx.setEnvEntries(model.envEntries());
         if (model.requestCharacterEncoding() != null) ctx.setRequestCharacterEncoding(model.requestCharacterEncoding());
         if (model.responseCharacterEncoding() != null) ctx.setResponseCharacterEncoding(model.responseCharacterEncoding());
         ctx.applyCookieConfig(model.cookieConfig());

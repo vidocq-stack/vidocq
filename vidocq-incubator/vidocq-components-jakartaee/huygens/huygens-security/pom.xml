@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.vidocq.huygens</groupId>
+        <artifactId>huygens-parent</artifactId>
+        <version>0.6.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>huygens-security</artifactId>
+    <name>Huygens :: Security</name>
+    <description>Jakarta Concurrency 3.1 — the Security context provider (PLAN.md H6): a
+        ThreadContextProvider of type "Security" over Kerckhoffs' public CallerContext SPI.
+        Engine adapter (the documented exception): kerckhoffs-api is provided, the
+        assembly brings it with the security implementation.</description>
+
+    <dependencies>
+        <!-- The spec SPI this module implements a provider of. Provided: huygens-core
+             ships it at compile scope and every assembly of Huygens brings it. -->
+        <dependency>
+            <groupId>jakarta.enterprise.concurrent</groupId>
+            <artifactId>jakarta.enterprise.concurrent-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- The CallerContext SPI this adapter binds the caller through. Provided:
+             the assembly brings it with the kerckhoffs implementation. Required at
+             run time by the module descriptor: without it the module does not resolve
+             and its provider never enters a ServiceLoader scan. -->
+        <dependency>
+            <groupId>io.vidocq.kerckhoffs</groupId>
+            <artifactId>kerckhoffs-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- Tests: the engine, to prove the provider end to end through ServiceLoader
+             discovery. -->
+        <dependency>
+            <groupId>io.vidocq.huygens</groupId>
+            <artifactId>huygens-core</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- Tests run on the class path, like huygens-transactions':
+                         this is where ServiceLoader reads META-INF/services. -->
+                    <useModulePath>false</useModulePath>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

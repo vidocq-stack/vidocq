@@ -197,6 +197,7 @@ public final class WebXmlParser {
         private SecurityDefs.LoginConfigDef loginConfig;
         private final List<String> securityRoles = new ArrayList<>();
         private final Map<String, String> localeEncodingMappings = new LinkedHashMap<>();
+        private final List<WebAppDescriptor.EnvEntryDef> envEntries = new ArrayList<>();
         private String displayName;
         private String fragmentName;
         private Ordering ordering = Ordering.NONE;
@@ -218,6 +219,7 @@ public final class WebXmlParser {
                 case "absolute-ordering" -> absoluteOrdering(e);
                 case "display-name" -> displayName = text(e);
                 case "context-param" -> contextParam(e);
+            case "env-entry" -> envEntries.add(parseEnvEntry(e));
                 case "servlet" -> servlets.add(parseServlet(e));
                 case "servlet-mapping" -> servletMapping(e);
                 case "filter" -> filters.add(parseFilter(e));
@@ -262,6 +264,11 @@ public final class WebXmlParser {
             String name = firstText(e, "param-name");
             String value = firstText(e, "param-value");
             if (name != null) contextParams.put(name, value == null ? "" : value);
+        }
+
+        private WebAppDescriptor.EnvEntryDef parseEnvEntry(Element e) {
+            return new WebAppDescriptor.EnvEntryDef(firstText(e, "env-entry-name"),
+                    firstText(e, "env-entry-type"), firstText(e, "env-entry-value"));
         }
 
         private void servletMapping(Element e) {
@@ -320,7 +327,8 @@ public final class WebXmlParser {
             var components = new WebAppDescriptor.Components(servlets, servletMappings, filters,
                     filterMappings, listenerClasses);
             return new WebAppDescriptor(contextParams, components, errorPages, sessionTimeoutMinutes,
-                    localeEncodingMappings).withVersion(version)
+                    localeEncodingMappings).withEnvEntries(envEntries)
+                    .withVersion(version)
                     .withDisplayName(displayName)
                     .withKind(fragment ? WebAppDescriptor.Kind.WEB_FRAGMENT : WebAppDescriptor.Kind.WEB_APP)
                     .withFragmentName(fragmentName)

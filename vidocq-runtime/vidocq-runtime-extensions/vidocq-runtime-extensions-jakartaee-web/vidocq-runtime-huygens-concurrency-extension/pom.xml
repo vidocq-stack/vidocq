@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+        <artifactId>vidocq-runtime-extensions-jakartaee-web</artifactId>
+        <version>0.6.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>vidocq-runtime-huygens-concurrency-extension</artifactId>
+    <name>Vidocq :: Core Extensions :: Huygens Concurrency</name>
+    <description>Assembles Jakarta Concurrency 3.1 (Huygens) into the Vidocq runtime: the
+h        huygens-cdi-vauban BuildCompatibleExtension is auto-discovered by Vauban and produces the
+        default managed resources as CDI beans; this extension binds their java:comp/Default*
+        JNDI names through the naming extension.</description>
+
+    <properties>
+        <!-- STAGING (PLAN.md H5, decision D5): Huygens still lives in vidocq-incubator, never
+             released, so this extension is not published and not in the BOM yet. The publication
+             flags flip when Huygens moves to vidocq-preview, the way Noether's extension did. -->
+        <maven.deploy.skip>true</maven.deploy.skip>
+        <gpg.skip>true</gpg.skip>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.vidocq.runtime</groupId>
+            <artifactId>vidocq-runtime-spi</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-naming</artifactId>
+        </dependency>
+        <!-- The EE layer of Vauban: @Resource field and method injection on every bean
+             instance (the Concurrency TCK servlets inject their resources this way). -->
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-ee</artifactId>
+        </dependency>
+        <!-- The brick this extension assembles, at the monorepo version like Mansart and Noether. -->
+        <dependency>
+            <groupId>io.vidocq.huygens</groupId>
+            <artifactId>huygens-core</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.huygens</groupId>
+            <artifactId>huygens-cdi-vauban</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- The Transaction thread context provider: without it no provider suspends the
+             submitting thread's transaction, and the spec-default treatments (Transaction
+             cleared) have nothing to act on. Discovered through ServiceLoader. -->
+        <dependency>
+            <groupId>io.vidocq.huygens</groupId>
+            <artifactId>huygens-transactions</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- Required by huygens-cdi-vauban's module-info, declared provided there: not transitive. -->
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-webcontexts</artifactId>
+        </dependency>
+        <!-- Read statically by huygens-cdi-vauban but loaded by its interceptor at run time. -->
+        <dependency>
+            <groupId>jakarta.interceptor</groupId>
+            <artifactId>jakarta.interceptor-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.annotation</groupId>
+            <artifactId>jakarta.annotation-api</artifactId>
+        </dependency>
+        <!-- huygens-transactions leaves the Transaction API provided (brick rule): the
+             extension assembles it, with its implementation, like the noether extension. -->
+        <dependency>
+            <groupId>jakarta.transaction</groupId>
+            <artifactId>jakarta.transaction-api</artifactId>
+            <version>2.0.1</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>io.vidocq.vauban</groupId>
+                            <artifactId>vauban-processor</artifactId>
+                            <version>${project.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+                <executions>
+                    <!-- The tests are not application beans to generate code for. -->
+                    <execution>
+                        <id>default-testCompile</id>
+                        <configuration>
+                            <proc>none</proc>
+                        </configuration>
+                    </execution>
+                </executions>
+                <!-- The processor as a plugin dependency: Maven orders the reactor by those,
+                     not by annotationProcessorPaths. -->
+                <dependencies>
+                    <dependency>
+                        <groupId>io.vidocq.vauban</groupId>
+                        <artifactId>vauban-processor</artifactId>
+                        <version>${project.version}</version>
+                        <type>pom</type>
+                        <exclusions>
+                            <exclusion>
+                                <groupId>*</groupId>
+                                <artifactId>*</artifactId>
+                            </exclusion>
+                        </exclusions>
+                    </dependency>
+                </dependencies>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <useModulePath>false</useModulePath>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.sonatype.central</groupId>
+                <artifactId>central-publishing-maven-plugin</artifactId>
+                <configuration>
+                    <skipPublishing>true</skipPublishing>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

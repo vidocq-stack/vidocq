@@ -31,6 +31,24 @@ import static org.junit.jupiter.api.Assertions.*;
 class WebXmlParserTest {
 
     @Test
+    void parsesEnvEntries() throws IOException {
+        String xml = """
+                <web-app>
+                  <env-entry>
+                    <env-entry-name>StringValue</env-entry-name>
+                    <env-entry-type>java.lang.String</env-entry-type>
+                    <env-entry-value>something</env-entry-value>
+                  </env-entry>
+                </web-app>
+                """;
+        WebAppDescriptor d = WebXmlParser.parse(
+                new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+        assertEquals(1, d.envEntries().size());
+        assertEquals(new WebAppDescriptor.EnvEntryDef("StringValue", "java.lang.String", "something"),
+                d.envEntries().get(0));
+    }
+
+    @Test
     void parsesServletsFiltersListenersAndMappings() throws IOException {
         String xml = """
                 <web-app>

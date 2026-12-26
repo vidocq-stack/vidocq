@@ -1,0 +1,37 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+/**
+ * An application, as a Java module, that injects the default managed resources. Nothing is
+ * opened to the container: the application bean is wired by the provider Vauban's annotation
+ * processor generates, declared below.
+ */
+module io.vidocq.huygens.cdi.moduleit {
+    requires io.vidocq.huygens.cdi.vauban;
+    requires io.vidocq.vauban.core;
+
+    requires jakarta.cdi;
+    requires jakarta.inject;
+    requires jakarta.concurrency;
+
+    exports io.vidocq.huygens.cdi.moduleit;
+
+    provides io.vidocq.vauban.api.VaubanComponentProvider
+            with io.vidocq.huygens.cdi.moduleit._VaubanComponents;
+}

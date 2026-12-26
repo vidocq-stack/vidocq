@@ -308,6 +308,7 @@ public final class DescriptorMerger {
         target.localeEncodingMappings(webXml.localeEncodingMappings());
         target.errorPages(errorPages(webXml, factory));
         target.welcomeFiles(webXml.welcomeFiles());
+        target.envEntries(webXml.envEntries());
         target.mimeMappings(webXml.mimeMappings());
         target.requestCharacterEncoding(webXml.requestCharacterEncoding());
         target.responseCharacterEncoding(webXml.responseCharacterEncoding());

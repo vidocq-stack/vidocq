@@ -264,6 +264,55 @@ public final class RequestContext implements AlterableContext {
         return () -> ScopedValue.where(STATE, state).run(action);
     }
 
+    /**
+     * A request state captured on one thread, bindable on another. Opaque outside this
+     * class: only {@link #captureRequest()} creates one and only {@link #bindRequest(CapturedRequest)}
+     * consumes it.
+     */
+    public static final class CapturedRequest {
+        private final RequestContextState state;
+
+        private CapturedRequest(RequestContextState state) {
+            this.state = state;
+        }
+    }
+
+    /**
+     * Captures the request active on the current thread — whether activated imperatively
+     * ({@link #activate()}) or bound to a scope ({@link #runInScope}) — or returns
+     * {@code null} when no request is active on it. The capture shares the instances with
+     * the capturing thread: binding it on another thread makes that thread see the very
+     * same request, which is the primitive cross-thread context propagation adapters
+     * need (Jakarta Concurrency {@code ThreadContextProvider}, huygens-cdi-vauban).
+     *
+     * <p>The captured request lives as long as the capturing thread's request does:
+     * deactivating it there — or calling {@link #deactivate()} on a thread bound to the
+     * capture — destroys the instances under every thread still bound to it.</p>
+     */
+    public CapturedRequest captureRequest() {
+        var state = currentState();
+        return state != null && state.active ? new CapturedRequest(state) : null;
+    }
+
+    /**
+     * Binds a captured request to the current thread, replacing any imperative activation
+     * it had, and returns the previously bound capture — or {@code null} — so the caller
+     * can restore it with another call. Binding {@code null} clears the thread's request.
+     *
+     * <p>The binding is imperative (per thread): a thread running inside
+     * {@link #runInScope} keeps its scope-bound request, which shadows this binding.</p>
+     */
+    public CapturedRequest bindRequest(CapturedRequest captured) {
+        var previousState = threadState.get();
+        var previous = previousState != null ? new CapturedRequest(previousState) : null;
+        if (captured == null) {
+            threadState.remove();
+        } else {
+            threadState.set(captured.state);
+        }
+        return previous;
+    }
+
     public void runInScope(Runnable action) {
         ScopedValue.where(STATE, new RequestContextState()).run(() -> {
             activate();
