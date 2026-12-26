@@ -6,7 +6,7 @@
 - **Repro**: `CdiRequestScopeListenerTest#theBeanIsResolvedOnceAndEachRequestHasItsOwnController` (3 requests, 3 lookups before the fix).
 - **Cause**: the listener did `beanManager.createInstance().select(RequestContextController.class)`, `isResolvable()` and `get()` on every request, so the container ran two typesafe resolutions per request. Vauban does not cache the resolution of an `Instance` lookup (`InstanceImpl` calls `getBeans` each time), which belongs to Vauban and is not changed here.
 - **Fix**: the bean is resolved once; each request still gets its own `@Dependent` controller, through `getReference`.
-- **Status**: FIXED (foy-request-controller-lookup).
+- **Status**: FIXED (foy-request-controller-lookup, Vidocq/vidocq#1440).
 
 ## BUG-20261225-60 — `writerPrintWhenNotReadyThrowsIseAndSendsNothing` hung 30 s when the client read as fast as the servlet wrote
 - **Date**: 2026-12-25
