@@ -43,12 +43,38 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 class TransactionPropagationTest {
 
     @Test
-    void aTaskRunsInTheSubmittersTransactionAndTheSubmitterKeepsIt() throws Exception {
+    void theDefaultExecutorClearsTheTransactionContextAndTheSubmitterKeepsIt() throws Exception {
         try (var container = VaubanContainer.builder().addBeanClass(FakeTransactionManager.class).build()) {
             TransactionManager manager = container.select(TransactionManager.class);
             manager.begin();
             Transaction mine = manager.getTransaction();
             ManagedExecutorService executor = Huygens.defaultManagedExecutorService();
+            try {
+                var seen = new AtomicReference<Transaction>();
+                executor.submit(() -> {
+                    seen.set(manager.getTransaction());
+                    return null;
+                }).get(5, TimeUnit.SECONDS);
+
+                // Spec defaults of @ContextServiceDefinition: cleared = {TRANSACTION}.
+                assertNull(seen.get(), "the spec-default treatments clear the Transaction context");
+                assertSame(mine, manager.getTransaction(), "the submitting thread kept its transaction");
+            } finally {
+                executor.close();
+                manager.rollback();
+            }
+        }
+    }
+
+    @Test
+    void aPropagatingExecutorRunsTheTaskInTheSubmittersTransaction() throws Exception {
+        try (var container = VaubanContainer.builder().addBeanClass(FakeTransactionManager.class).build()) {
+            TransactionManager manager = container.select(TransactionManager.class);
+            manager.begin();
+            Transaction mine = manager.getTransaction();
+            // Propagation must be asked for explicitly: the spec defaults clear Transaction.
+            ManagedExecutorService executor = Huygens.managedExecutorService(
+                    Set.of(TransactionThreadContextProvider.TYPE), Set.of(), Set.of());
             try {
                 var seen = new AtomicReference<Transaction>();
                 executor.submit(() -> {

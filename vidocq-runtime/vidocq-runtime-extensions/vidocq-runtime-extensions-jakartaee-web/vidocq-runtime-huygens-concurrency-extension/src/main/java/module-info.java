@@ -30,8 +30,14 @@ module io.vidocq.runtime.extensions.jakartaee.web.huygens.concurrency {
     requires transitive io.vidocq.huygens.core;
     requires transitive jakarta.concurrency;
     requires io.vidocq.huygens.cdi.vauban;
+    // The Transaction thread context provider (ServiceLoader-discovered): the spec-default
+    // treatments clear the Transaction context, and this provider performs the suspend/resume.
+    requires io.vidocq.huygens.transactions;
     requires io.vidocq.vauban.core;
     requires io.vidocq.vauban.naming;
+    // The EE layer: @Resource injection on every bean instance (ServiceLoader-provided
+    // InjectionContributor), resolved in this module graph so the contributor is installed.
+    requires io.vidocq.vauban.ee;
     // The VaubanComponentProvider service type of the generated _VaubanComponents below.
     requires io.vidocq.vauban.api;
     requires jakarta.cdi;

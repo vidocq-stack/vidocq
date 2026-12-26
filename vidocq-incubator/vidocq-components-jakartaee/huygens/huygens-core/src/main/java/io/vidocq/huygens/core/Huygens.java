@@ -77,10 +77,12 @@ public final class Huygens {
 
     /**
      * The default {@link ManagedExecutorService}: virtual threads, context captured
-     * at submission from every discovered {@code ThreadContextProvider}.
+     * at submission from every discovered {@code ThreadContextProvider}, with the
+     * spec-default treatments of {@code @ContextServiceDefinition} — the Transaction
+     * context is {@code cleared}, every other type is propagated.
      */
     public static ManagedExecutorService defaultManagedExecutorService() {
-        return new HuygensManagedExecutorService();
+        return defaultManagedExecutorService(discoverProviders());
     }
 
     /**
@@ -88,25 +90,27 @@ public final class Huygens {
      * with the scheduling contract of the spec (delays, fixed rate/delay, triggers).
      */
     public static ManagedScheduledExecutorService defaultManagedScheduledExecutorService() {
-        return new HuygensManagedScheduledExecutorService();
+        return defaultManagedScheduledExecutorService(discoverProviders());
     }
 
     /**
      * A {@link ManagedExecutorService} that captures only the given providers, for a
      * container that assembles its own provider list instead of relying on
-     * {@link java.util.ServiceLoader} discovery.
+     * {@link java.util.ServiceLoader} discovery. The spec-default treatments apply:
+     * Transaction cleared, every other type propagated.
      */
     public static ManagedExecutorService defaultManagedExecutorService(List<ThreadContextProvider> providers) {
-        return new HuygensManagedExecutorService(ContextCapture.of(providers));
+        return new HuygensManagedExecutorService(ContextCapture.of(providers), specDefaultTreatments(providers));
     }
 
     /**
      * A {@link ManagedScheduledExecutorService} that captures only the given providers,
-     * for a container that assembles its own provider list.
+     * for a container that assembles its own provider list. The spec-default treatments
+     * apply: Transaction cleared, every other type propagated.
      */
     public static ManagedScheduledExecutorService defaultManagedScheduledExecutorService(
             List<ThreadContextProvider> providers) {
-        return new HuygensManagedScheduledExecutorService(ContextCapture.of(providers));
+        return new HuygensManagedScheduledExecutorService(ContextCapture.of(providers), specDefaultTreatments(providers));
     }
 
     /**
@@ -118,15 +122,37 @@ public final class Huygens {
      * implement {@code ManageableThread}.
      */
     public static ManagedThreadFactory defaultManagedThreadFactory() {
-        return new HuygensManagedThreadFactory(ContextCapture.discover(), false, Thread.NORM_PRIORITY);
+        return defaultManagedThreadFactory(discoverProviders());
     }
 
     /**
      * A {@link ManagedThreadFactory} that captures only the given providers, for a
-     * container that assembles its own provider list.
+     * container that assembles its own provider list. The spec-default treatments
+     * apply: Transaction cleared, every other type propagated.
      */
     public static ManagedThreadFactory defaultManagedThreadFactory(List<ThreadContextProvider> providers) {
-        return new HuygensManagedThreadFactory(ContextCapture.of(providers), false, Thread.NORM_PRIORITY);
+        return new HuygensManagedThreadFactory(ContextCapture.of(providers), specDefaultTreatments(providers),
+                false, Thread.NORM_PRIORITY);
+    }
+
+    /** The providers discovered through {@link ServiceLoader}. */
+    private static List<ThreadContextProvider> discoverProviders() {
+        List<ThreadContextProvider> providers = new ArrayList<>();
+        ServiceLoader.load(ThreadContextProvider.class).forEach(providers::add);
+        return providers;
+    }
+
+    /**
+     * The spec-default treatments of {@code @ContextServiceDefinition}: {@code cleared}
+     * defaults to {TRANSACTION}, {@code propagated} to {ALL_REMAINING} and
+     * {@code unchanged} to {} — the Transaction context is cleared, every other
+     * context type is propagated.
+     */
+    private static Map<String, ContextTreatment> specDefaultTreatments(List<ThreadContextProvider> providers) {
+        return ContextTreatments.resolve(providers,
+                Set.of(jakarta.enterprise.concurrent.ContextServiceDefinition.ALL_REMAINING),
+                Set.of(jakarta.enterprise.concurrent.ContextServiceDefinition.TRANSACTION),
+                Set.of());
     }
 
     /**

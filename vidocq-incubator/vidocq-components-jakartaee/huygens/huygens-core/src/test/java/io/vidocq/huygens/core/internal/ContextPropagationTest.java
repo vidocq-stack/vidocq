@@ -179,6 +179,25 @@ class ContextPropagationTest {
     }
 
     @Test
+    void theDefaultResourcesClearTheTransactionContextAndPropagateTheRest() throws Exception {
+        // Spec defaults of @ContextServiceDefinition: cleared = {TRANSACTION},
+        // propagated = {ALL_REMAINING}, unchanged = {} — the transaction context is
+        // cleared, every other context type is propagated.
+        var txProvider = new RecordingThreadContextProvider(jakarta.enterprise.concurrent.ContextServiceDefinition.TRANSACTION,
+                new java.util.ArrayList<>());
+        var otherProvider = new RecordingThreadContextProvider("Other", new java.util.ArrayList<>());
+        try (var executor = io.vidocq.huygens.core.Huygens.defaultManagedExecutorService(
+                List.of(txProvider, otherProvider))) {
+            txProvider.state.set("active-tx");
+            otherProvider.state.set("app");
+            String seen = executor.submit(() -> txProvider.state.get() + "|" + otherProvider.state.get())
+                    .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            assertEquals("null|app", seen,
+                    "the default resources clear the Transaction context and propagate the rest");
+        }
+    }
+
+    @Test
     void preContextualizedTasksAreNotWrappedAgain() throws Exception {        var provider = new RecordingThreadContextProvider();
         try (var executor = executorWith(provider)) {
             var service = executor.getContextService();

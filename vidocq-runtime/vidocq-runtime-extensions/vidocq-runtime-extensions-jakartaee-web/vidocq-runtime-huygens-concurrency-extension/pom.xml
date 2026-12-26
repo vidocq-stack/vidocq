@@ -38,6 +38,12 @@ h        huygens-cdi-vauban BuildCompatibleExtension is auto-discovered by Vauba
             <groupId>io.vidocq.vauban</groupId>
             <artifactId>vauban-naming</artifactId>
         </dependency>
+        <!-- The EE layer of Vauban: @Resource field and method injection on every bean
+             instance (the Concurrency TCK servlets inject their resources this way). -->
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-ee</artifactId>
+        </dependency>
         <!-- The brick this extension assembles, at the monorepo version like Mansart and Noether. -->
         <dependency>
             <groupId>io.vidocq.huygens</groupId>
@@ -47,6 +53,14 @@ h        huygens-cdi-vauban BuildCompatibleExtension is auto-discovered by Vauba
         <dependency>
             <groupId>io.vidocq.huygens</groupId>
             <artifactId>huygens-cdi-vauban</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- The Transaction thread context provider: without it no provider suspends the
+             submitting thread's transaction, and the spec-default treatments (Transaction
+             cleared) have nothing to act on. Discovered through ServiceLoader. -->
+        <dependency>
+            <groupId>io.vidocq.huygens</groupId>
+            <artifactId>huygens-transactions</artifactId>
             <version>${project.version}</version>
         </dependency>
         <!-- Required by huygens-cdi-vauban's module-info, declared provided there: not transitive. -->

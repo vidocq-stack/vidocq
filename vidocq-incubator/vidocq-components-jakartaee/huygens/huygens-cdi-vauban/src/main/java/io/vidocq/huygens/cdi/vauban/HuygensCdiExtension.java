@@ -247,15 +247,18 @@ public final class HuygensCdiExtension implements BuildCompatibleExtension {
 
     /**
      * The treatments a definition's {@code context} attribute asks for (PLAN.md point 2):
-     * the all-propagated capture for the default reference
-     * ({@code java:comp/DefaultContextService}), the lists of the named context
-     * definition, or a refusal when no definition of the deployment has that name.
+     * the spec-default lists for the default reference
+     * ({@code java:comp/DefaultContextService}) — {@code @ContextServiceDefinition} defaults
+     * are cleared = {TRANSACTION}, propagated = {ALL_REMAINING}, unchanged = {}, so the
+     * Transaction context is cleared and every other type is propagated —, the lists of the
+     * named context definition, or a refusal when no definition of the deployment has that name.
      */
     private static ContextLists resolveContext(Declared declared, Map<String, ContextLists> contexts) {
         String reference = declared.definition().hasMember(CONTEXT)
                 ? declared.definition().member(CONTEXT).asString() : DEFAULT_CONTEXT;
         if (reference.equals(DEFAULT_CONTEXT)) {
-            return new ContextLists(Set.of(ContextServiceDefinition.ALL_REMAINING), Set.of(), Set.of());
+            return new ContextLists(Set.of(ContextServiceDefinition.ALL_REMAINING),
+                    Set.of(ContextServiceDefinition.TRANSACTION), Set.of());
         }
         ContextLists lists = contexts.get(reference);
         if (lists == null) {
