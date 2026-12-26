@@ -6,7 +6,7 @@ precedence there.
 
 ## Layout
 
-See `README.md`. In short: `vidocq-parent/` (the parent of every module), `vidocq-components/` (stable bricks by
+See `README.md`. In short: `vidocq-parent/` (the parent of every project), `vidocq-components/` (stable bricks by
 family), `vidocq-preview/` (usable, not complete or not certified: kerckhoffs, noether), `vidocq-incubator/` (built
 and tested, never released: tassis), `vidocq-runtime/` (the runtime, its extensions, Maven plugin, CLI and BOM).
 `components.json` lists every component with its PR title tag, folder and maturity level.
@@ -14,7 +14,7 @@ and tested, never released: tassis), `vidocq-runtime/` (the runtime, its extensi
 ## Build
 
 - Java 25 (Temurin) and Maven 3.10.0, pinned in `.sdkmanrc`. Always the wrapper at the root: `./mvnw`.
-- `./mvnw install` builds the whole reactor. `-pl <path> -am` builds one module and what it needs.
+- `./mvnw install` builds the whole reactor. `-pl <path> -am` builds one project and what it needs.
   `./fastbuild.sh` cleans and builds it in parallel (`-T 1C`, `--no-clean` keeps `target/`); `--changed` only what the branch
   changed and what depends on it (gitflow-incremental-builder, off by default, `-Dgib.disable=false`; not in a git
   worktree, which it cannot read; its settings are in `.mvn/maven.config`, which a `-D` on the command line
@@ -40,11 +40,11 @@ and tested, never released: tassis), `vidocq-runtime/` (the runtime, its extensi
 
 - **Short-lived branches, small pull requests.** No feature on top of a feature: what another branch needs merges
   first; incomplete is fine if nothing breaks.
-- **A shared API change fixes every caller in the same pull request.** CI builds every downstream module of a
+- **A shared API change fixes every caller in the same pull request.** CI builds every downstream project of a
   change; there are no companion branches any more.
 - **A change under `vauban/` goes in its own pull request, with its own test in `vauban/`** reproducing the problem
-  without the module that found it. It must pass the CDI TCK and every stable dependent.
-- **Maturity levels**: an unusable module lives on `main` in `vidocq-incubator/`, never on a long-lived branch; a usable
+  without the project that found it. It must pass the CDI TCK and every stable dependent.
+- **Maturity levels**: an unusable component lives on `main` in `vidocq-incubator/`, never on a long-lived branch; a usable
   but incomplete or uncertified one in `vidocq-preview/`. A move to the next level is one commit: move the folder to the
   same group path, update the grouping POMs, `components.json` and the BOM.
 - `BUG.md` and `BENCH.md` stay per component, in its folder. A bug id is unique across the monorepo:
@@ -55,11 +55,11 @@ and tested, never released: tassis), `vidocq-runtime/` (the runtime, its extensi
   pick an id, the issue templates (`.forgejo/ISSUE_TEMPLATE/`), and how a crashing input or a possible vulnerability
   is kept private until its fix.
 - **Releases**: `x.y.0` is a full release of the reactor from `main`; `x.y.Z` (`Z > 0`) is a patch release from
-  `maintenance/x.y`, which publishes only the modules changed since the previous release of the line, with the
-  modules of `.forgejo/release-patch.json` (header of `.forgejo/workflows/release.yml`), among them the build root,
+  `maintenance/x.y`, which publishes only the projects changed since the previous release of the line, with the
+  projects of `.forgejo/release-patch.json` (header of `.forgejo/workflows/release.yml`), among them the build root,
   for the aggregate SBOM it carries. A fix for a patch release merges into `main` first, then a pull request
   cherry-picks it into `maintenance/x.y`. A patch cannot carry a change to a parent or grouping pom, nor a change that
-  breaks the binary or source compatibility of a published module: those wait for the next `x.y.0`.
+  breaks the binary or source compatibility of a published project: those wait for the next `x.y.0`.
 
 ## Pull request titles
 
@@ -72,6 +72,13 @@ and tested, never released: tassis), `vidocq-runtime/` (the runtime, its extensi
 `[WIP]` first (Forgejo blocks the merge button on it), then one tag per component touched (`components.json`), plus
 `[BOM]`, `[TCK]`, `[BUILD]` (root POM, `.mvn/`, grouping POMs), `[CI]` (`.forgejo/`), `[DOCS]` (documentation only).
 Then the Conventional Commits title, in English. The title check warns for now; it will block.
+
+## Terminology
+
+"Module" means a Java module, and only that (#764). In identifiers, keep `module` where the code deals with Java
+modules (descriptors, the module path, layers, `module-info` generation), as in `*-module-it` / `…moduleit`. A Maven
+module is a *project* (`subproject` in Maven 4 terms), never `module`. In prose, say "Java module" when the context
+does not make it obvious, and never JPMS. Full rule: the Terminology section of the workspace `AGENTS.md`.
 
 ## Ecosystem rules
 

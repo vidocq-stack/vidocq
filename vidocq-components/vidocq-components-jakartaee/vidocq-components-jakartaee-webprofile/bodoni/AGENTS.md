@@ -264,3 +264,10 @@ an image until `bodoni-logo.png` exists.
 Use **Java Modules** (or **Java module** for a single module) when referring to
 the Java Platform Module System. Do **not** use the abbreviation **JPMS** — in
 prose, identifiers, or documentation.
+
+**"Module" means a Java module, and only that** (#764). In identifiers, keep
+`module` where the code deals with Java modules (descriptors, the module path,
+layers, `module-info` generation), as in `*-module-it` / `…moduleit`. A Maven
+module is a *project* (`subproject` in Maven 4 terms), never `module`. In prose,
+say "Java module" when the context does not make it obvious. Full rule: the
+Terminology section of the workspace `AGENTS.md`.
