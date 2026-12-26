@@ -198,7 +198,7 @@ final class MansartTransaction implements Transaction {
     private void commitOnePhase(XAResource resource) throws RollbackException, SystemException {
         status = Status.STATUS_COMMITTING;
         try {
-            resource.commit(xidFor(resource), true);
+            commitBranch(resource, true);
         } catch (XAException ex) {
             // XA_RB*: the resource rolled its branch back, the outcome is known (MANSART-064).
             if (ex.errorCode >= XAException.XA_RBBASE && ex.errorCode <= XAException.XA_RBEND) {
@@ -272,7 +272,7 @@ final class MansartTransaction implements Transaction {
         XAException failure = null;
         for (XAResource r : twoPhase) {
             try {
-                r.commit(xidFor(r), false);
+                commitBranch(r, false);
             } catch (XAException ex) {
                 if (failure == null) failure = ex; else failure.addSuppressed(ex);
             }
@@ -301,9 +301,11 @@ final class MansartTransaction implements Transaction {
         boolean rollback = false;
         for (XAResource r : resources) {
             try {
-                if (r.prepare(xidFor(r)) == XAResource.XA_OK) prepared.add(r);
-            } catch (XAException _) {
-                // The resource voted rollback — it has finalised its branch on its side.
+                if (prepareBranch(r) == XAResource.XA_OK) prepared.add(r);
+            } catch (XAException ex) {
+                // The resource voted rollback — it has finalised its branch on its side. A resource that
+                // failed with no vote may not have: it is rolled back with the others.
+                if (ex.getCause() instanceof RuntimeException) rollbackQuietly(List.of(r));
                 rollback = true;
             }
         }
@@ -326,7 +328,7 @@ final class MansartTransaction implements Transaction {
             throws RollbackException {
         for (int i = 0; i < lastResources.size(); i++) {
             try {
-                lastResources.get(i).commit(xidFor(lastResources.get(i)), false);
+                commitBranch(lastResources.get(i), false);
             } catch (XAException ex) {
                 status = Status.STATUS_ROLLING_BACK;
                 rollbackQuietly(twoPhase);
@@ -344,9 +346,43 @@ final class MansartTransaction implements Transaction {
         }
     }
 
+    // The completion calls of a resource. A driver that fails with an unchecked exception is a resource manager
+    // error like any other: the transaction completes, reaches its other resources and tells its participants,
+    // which give the connections back.
+
+    private int prepareBranch(XAResource r) throws XAException {
+        try {
+            return r.prepare(xidFor(r));
+        } catch (RuntimeException e) {
+            throw resourceFailure(e);
+        }
+    }
+
+    private void commitBranch(XAResource r, boolean onePhase) throws XAException {
+        try {
+            r.commit(xidFor(r), onePhase);
+        } catch (RuntimeException e) {
+            throw resourceFailure(e);
+        }
+    }
+
+    private void rollbackBranch(XAResource r) throws XAException {
+        try {
+            r.rollback(xidFor(r));
+        } catch (RuntimeException e) {
+            throw resourceFailure(e);
+        }
+    }
+
+    private static XAException resourceFailure(RuntimeException cause) {
+        var failure = new XAException(XAException.XAER_RMERR);
+        failure.initCause(cause);
+        return failure;
+    }
+
     private void rollbackQuietly(List<XAResource> branches) {
         for (XAResource r : branches) {
-            try { r.rollback(xidFor(r)); } catch (XAException _) { /* best effort */ }
+            try { rollbackBranch(r); } catch (XAException _) { /* best effort */ }
         }
     }
 
@@ -375,9 +411,7 @@ final class MansartTransaction implements Transaction {
     private void doRollback() {
         status = Status.STATUS_ROLLING_BACK;
         endActiveResources(XAResource.TMFAIL);
-        for (XAResource r : resources) {
-            try { r.rollback(xidFor(r)); } catch (XAException _) { /* best effort */ }
-        }
+        rollbackQuietly(resources);
         status = Status.STATUS_ROLLEDBACK;
         invokeAfterCompletion(Status.STATUS_ROLLEDBACK);
     }

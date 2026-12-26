@@ -58,6 +58,63 @@ class CompletionContractTest {
         };
     }
 
+    private Synchronization after() {
+        return new Synchronization() {
+            @Override public void beforeCompletion() { /* nothing */ }
+            @Override public void afterCompletion(int status) { log.add("after(" + status + ")"); }
+        };
+    }
+
+    private RecordingXAResource enlist(String name) throws Exception {
+        var resource = new RecordingXAResource(name, log);
+        tm.getTransaction().enlistResource(resource);
+        return resource;
+    }
+
+    @Test
+    void anUncheckedFailureAtCommitStillCompletesTheTransaction() throws Exception {
+        tm.begin();
+        tm.getTransaction().registerSynchronization(after());
+        enlist("r").failsUnchecked = "commit";
+
+        assertThatThrownBy(tm::commit).isInstanceOf(SystemException.class)
+                .hasRootCauseMessage("driver failure at commit");
+        assertThat(log).contains("after(" + Status.STATUS_UNKNOWN + ")");
+    }
+
+    @Test
+    void anUncheckedFailureAtRollbackReachesTheOtherResourcesAndCompletes() throws Exception {
+        tm.begin();
+        tm.getTransaction().registerSynchronization(after());
+        enlist("a").failsUnchecked = "rollback";
+        enlist("b");
+
+        assertThatCode(tm::rollback).doesNotThrowAnyException();
+        assertThat(log).contains("b.rollback", "after(" + Status.STATUS_ROLLEDBACK + ")");
+    }
+
+    @Test
+    void anUncheckedFailureAtPrepareRollsEveryResourceBack() throws Exception {
+        tm.begin();
+        tm.getTransaction().registerSynchronization(after());
+        enlist("a");
+        enlist("b").failsUnchecked = "prepare";
+
+        assertThatThrownBy(tm::commit).isInstanceOf(RollbackException.class);
+        assertThat(log).contains("a.rollback", "b.rollback", "after(" + Status.STATUS_ROLLEDBACK + ")");
+    }
+
+    @Test
+    void anUncheckedFailureAtTheSecondPhaseStillReachesTheOtherResources() throws Exception {
+        tm.begin();
+        tm.getTransaction().registerSynchronization(after());
+        enlist("a").failsUnchecked = "commit";
+        enlist("b");
+
+        assertThatThrownBy(tm::commit).isInstanceOf(SystemException.class);
+        assertThat(log).contains("b.commit(onePhase=false)", "after(" + Status.STATUS_UNKNOWN + ")");
+    }
+
     @Test
     void aRollbackOnlyMarkSetInBeforeCompletionRollsBack() throws Exception {
         tm.begin();

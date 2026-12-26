@@ -41,6 +41,8 @@ final class RecordingXAResource implements XAResource {
     boolean commitThrows;
     /** The error code of the {@link XAException} thrown by commit when {@link #commitThrows}. */
     int commitErrorCode = XAException.XAER_RMFAIL;
+    /** The call that fails as a defective driver would, with an unchecked exception: prepare, commit or rollback. */
+    String failsUnchecked = "";
     /** The branch this resource was last started with. */
     Xid startedWith;
 
@@ -53,6 +55,7 @@ final class RecordingXAResource implements XAResource {
     @Override public void end(Xid xid, int flags)   { log.add(name + ".end(" + flagName(flags) + ")"); }
     @Override public int  prepare(Xid xid) throws XAException {
         log.add(name + ".prepare");
+        failUnchecked("prepare");
         if (prepareThrowsRollback) {
             throw new XAException(XAException.XA_RBROLLBACK);
         }
@@ -60,16 +63,24 @@ final class RecordingXAResource implements XAResource {
     }
     @Override public void commit(Xid xid, boolean onePhase) throws XAException {
         log.add(name + ".commit(onePhase=" + onePhase + ")");
+        failUnchecked("commit");
         if (commitThrows) {
             throw new XAException(commitErrorCode);
         }
     }
-    @Override public void rollback(Xid xid)               { log.add(name + ".rollback"); }
+    @Override public void rollback(Xid xid) {
+        log.add(name + ".rollback");
+        failUnchecked("rollback");
+    }
     @Override public void forget(Xid xid)                 { log.add(name + ".forget"); }
     @Override public Xid[] recover(int flag)              { return new Xid[0]; }
     @Override public boolean isSameRM(XAResource other)   { return this == other; }
     @Override public int     getTransactionTimeout()      { return 0; }
     @Override public boolean setTransactionTimeout(int s) { log.add(name + ".timeout(" + s + ")"); return true; }
+
+    private void failUnchecked(String call) {
+        if (call.equals(failsUnchecked)) throw new IllegalStateException("driver failure at " + call);
+    }
 
     private static String flagName(int f) {
         return switch (f) {

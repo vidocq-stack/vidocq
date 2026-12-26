@@ -1797,3 +1797,26 @@ Any `_Entity` class was taken for Mansart's own, so a missing `$MODEL` was repor
 ### Fix
 A `_Entity` class without a `$MODEL` field, or whose `$MODEL` is not an `EntityModel`, is another tool's: the model is
 built at run time, as when there is no such class. An inaccessible `$MODEL` still throws. Jakarta Data TCK 74/74.
+
+## BUG-20261226-61 — a resource failing with an unchecked exception left the transaction incomplete
+
+- **Date**: 2026-12-26
+- **Status**: FIXED (2026-12-26)
+- **Severity**: medium
+- **Module**: `mansart-transactions-core` (`MansartTransaction`)
+
+### Symptom
+When a resource threw an unchecked exception at commit, prepare or rollback (a defective JDBC driver, for
+example), the exception went straight to the caller: the other resources were not reached, no
+`Synchronization.afterCompletion` ran, and the connection enlisted in the transaction was never returned to
+the pool.
+
+### Minimal repro
+`CompletionContractTest#anUncheckedFailureAtCommitStillCompletesTheTransaction` and its three siblings.
+
+### Cause
+The completion calls only caught `XAException`.
+
+### Fix
+An unchecked exception of a completion call is now an `XAER_RMERR` of that resource: the transaction
+completes as for any other resource error.
