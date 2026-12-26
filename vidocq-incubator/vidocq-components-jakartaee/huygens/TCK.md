@@ -99,3 +99,31 @@ Remaining failure clusters (40 tests):
 | `LastExecution` / `Trigger` / `InheritedAPI` | 6 | result/skip/timing semantics gaps |
 | `AnnotationWebTests` qualifiers | 2 | qualifier resolution on definition annotations |
 | `testCopyWithContextCapture` | 1 | third-party context type must be cleared from the async context |
+
+## Full runs #5 and #6 — 2026-12-26 (TckLifecycleShim; migration to fix/huygens-contract)
+
+Run #5 (feat/huygens-concurrency) and run #6 (fix/huygens-contract, after the rebase on
+main 5ccf77a42d and the cherry-pick of the TckLifecycleShim) give **identical results,
+class by class**: 164 tests, **136 pass, 18 failures, 10 errors, 13 skipped**. The eight
+audit contract fixes moved no TCK result.
+
+Fixed since run #4: the Arquillian Local protocol skips `@BeforeEach`/`@AfterEach`
+entirely — the `TckLifecycleShim` (runner test-scope JUnit 5 extension) runs the bodies
+once per method for Arquillian tests only (LastExecution 4/4, InheritedAPITests 4/4,
+InheritedAPIServletTests 7/7), and `Trigger.skipRun` is consulted on every run including
+the first, with `SkippedException` from `get()` (TriggerTests 2/2).
+
+New method exclude (reason in `tck-excludes.txt`):
+`AnnotationWebTests#testAnnotationDefinesManagedScheduledExecutor` delegates to a
+`@Stateless` bean injected through `@EJB` (no EJB container, maintainer decision
+2026-12-26). It carried a unique assertion (max-async = 2 and context capture on the
+annotation-defined `ScheduledExecutorE`) that no other vehicle carries; the maintainer
+accepted the loss rather than add an EJB container.
+
+Remaining failure clusters (27 tests):
+
+| Cluster | Tests | Cause |
+|---|---|---|
+| Transactions over JDBC (`spec.*.tx`) | 14 | no `@DataSourceDefinition` processing + Derby in the runner — maintainer-approved design: incubator annotations brick, the BCE generates the driver mapping, mansart pool, JNDI binding |
+| web.xml concurrency definitions | 8 | `<managed-executor>` etc. not parsed (foy `WebXmlParser`) — `VirtualWebTests` 6, `DeploymentDescriptorWebTests` 1 (the deployment itself fails), `AnnotationWebTests#testAnnoDefinedManagedThreadFactoryQualifersWeb` 1 (the DD must overwrite the annotation qualifiers) |
+| Serializable contextual proxies | 5 | the TCK serializes the proxy and runs it in another web module (creator classloader/JNDI context must survive) — `ContextPropagationWebTests` 3 (incl. `testCopyWithContextCapture`), `ContextPropagationServletTests` 2 |

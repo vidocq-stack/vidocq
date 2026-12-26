@@ -49,6 +49,16 @@ ee.jakarta.tck.concurrent.spec.ContextService.contextPropagate.ContextPropagatio
 ee.jakarta.tck.concurrent.spec.ContextService.contextPropagate.ContextPropagationWebTests#testContextServiceDefinitionFromEJBDefaults
 ee.jakarta.tck.concurrent.spec.ManagedThreadFactory.resourcedef.ManagedThreadFactoryDefinitionWebTests#testManagedThreadFactoryDefinitionDefaultsEJB
 
+# --- EJB injection behind a delegating servlet method ---
+# AnnotationServlet#testAnnotationDefinesManagedScheduledExecutor delegates entirely to
+# AnnotationTestBean, a @Stateless EJB injected through an @EJB field: the field stays null
+# (no EJB container, maintainer decision) and the servlet fails with a NullPointerException
+# before any assertion runs. Unlike the ...OnEJBServlet methods above, no twin vehicle
+# carries this assertion (max-async = 2 and context capture on the annotation-defined
+# ScheduledExecutorE, looked up through java:app/concurrent/ScheduledExecutorE); the
+# maintainer accepted the loss on 2026-12-26 rather than add an EJB container.
+ee.jakarta.tck.concurrent.spec.Platform.anno.AnnotationWebTests#testAnnotationDefinesManagedScheduledExecutor
+
 # --- Security and JSP vehicles ---
 # These methods log in through the Servlet security API (HttpServletRequest.login) or run
 # from a JSP page. The runner assembles no security provider (kerckhoffs) and no Pages
