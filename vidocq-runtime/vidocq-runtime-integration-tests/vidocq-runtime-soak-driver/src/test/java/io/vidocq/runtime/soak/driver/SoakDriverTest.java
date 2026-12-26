@@ -36,10 +36,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -64,6 +66,24 @@ class SoakDriverTest {
         assertEquals(990, sample.get("p99_us"));
         assertEquals(999, sample.get("p999_us"));
         assertEquals(0, window.drainInto(new Sample(20)).get("requests"));
+    }
+
+    @Test
+    void theSettingsOfARunComeFromTheEnvironment() {
+        Settings defaults = SoakDriver.settings(Map.of());
+        assertEquals(Duration.ofMinutes(30), defaults.duration());
+        assertEquals(Duration.ofMinutes(5), defaults.warmUp());
+        assertNull(defaults.secureTarget());
+        assertNull(defaults.certificate());
+
+        Settings day = SoakDriver.settings(Map.of("SOAK_DURATION", "PT24H", "SOAK_USERS", "8",
+                "SOAK_SECURE_TARGET", "https://app:8443", "SOAK_CERTIFICATE", "/results/tls/cert.pem"));
+        assertEquals(Duration.ofMinutes(30), day.warmUp());
+        assertEquals(8, day.users());
+        assertEquals(URI.create("https://app:8443"), day.secureTarget());
+        assertEquals(Path.of("/results/tls/cert.pem"), day.certificate());
+
+        assertEquals(Duration.ofMinutes(1), SoakDriver.settings(Map.of("SOAK_WARMUP", "PT1M")).warmUp());
     }
 
     @Test

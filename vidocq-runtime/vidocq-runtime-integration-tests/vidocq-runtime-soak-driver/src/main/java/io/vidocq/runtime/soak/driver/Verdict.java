@@ -37,6 +37,10 @@ public record Verdict(Outcome outcome, List<String> failures, List<String> measu
 
     private static final int MIN_POINTS = 6;
 
+    private static final double KIB = 1024;
+    private static final double MIB = KIB * KIB;
+    private static final String SOCKETS = "sockets";
+
     /** The listeners and the connection of the sampler; a run at rest holds 3 to 4. */
     private static final int MAX_IDLE_SOCKETS = 12;
 
@@ -49,13 +53,13 @@ public record Verdict(Outcome outcome, List<String> failures, List<String> measu
     }
 
     private static final List<Bound> BOUNDS = List.of(
-            new Bound("live_heap", 0.10, 8 * 1024 * 1024),
-            new Bound("rss_kb", 0.10, 48 * 1024),
+            new Bound("live_heap", 0.10, 8 * MIB),
+            new Bound("rss_kb", 0.10, 48 * KIB),
             new Bound("threads", 0.10, 8),
             new Bound("fds", 0.10, 16),
-            new Bound("sockets", 0.10, 16),
+            new Bound(SOCKETS, 0.10, 16),
             new Bound("classes", 0.02, 200),
-            new Bound("direct_bytes", 0.10, 8 * 1024 * 1024),
+            new Bound("direct_bytes", 0.10, 8 * MIB),
             // Latency: twice the start, plus 5 ms
             new Bound("p99_us", 1.0, 5_000));
 
@@ -76,8 +80,8 @@ public record Verdict(Outcome outcome, List<String> failures, List<String> measu
                 failures.add("pool_active: " + (int) s.get("pool_active") + " connections borrowed, "
                         + (int) s.get("pool_waiting") + " borrowers waiting once the load stopped");
             }
-            if (s.get("sockets") > MAX_IDLE_SOCKETS) {
-                failures.add("sockets: " + (int) s.get("sockets") + " still open once the load stopped");
+            if (s.get(SOCKETS) > MAX_IDLE_SOCKETS) {
+                failures.add("sockets: " + (int) s.get(SOCKETS) + " still open once the load stopped");
             }
         });
 

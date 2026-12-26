@@ -65,9 +65,9 @@ public final class SoakDriver {
         this.settings = settings;
     }
 
-    public static void main(String[] args) throws Exception {
+    static void main() throws IOException, InterruptedException {
         Verdict verdict = new SoakDriver(settings(System.getenv())).run();
-        System.out.print(verdict.report());
+        System.getLogger(SoakDriver.class.getName()).log(System.Logger.Level.INFO, verdict.report());
         System.exit(switch (verdict.outcome()) {
             case PASSED -> 0;
             case FAILED -> 1;
@@ -118,7 +118,7 @@ public final class SoakDriver {
                 Thread.sleep(Duration.ofNanos(Math.max(0, next - System.nanoTime())));
                 taken++;
                 Sample sample = new Sample(Duration.ofNanos(next - start).toSeconds());
-                record(measured(sampler, window.drainInto(sample), taken % SAMPLES_PER_COLLECTION == 1));
+                keep(measured(sampler, window.drainInto(sample), taken % SAMPLES_PER_COLLECTION == 1));
                 next += settings.period().toNanos();
             }
             for (Thread user : users) {
@@ -131,7 +131,7 @@ public final class SoakDriver {
             Thread.sleep(settings.duration().compareTo(Duration.ofMinutes(1)) < 0 ? Duration.ZERO : DRAIN);
             Sample last = new Sample(Duration.ofNanos(System.nanoTime() - start).toSeconds()).with("drained", 1);
             Sample rest = window.drainInto(last);
-            record(measured(sampler, rest, true));
+            keep(measured(sampler, rest, true));
         }
         Verdict verdict = Verdict.of(series, settings.warmUp().toSeconds());
         Files.writeString(settings.results().resolve("verdict.txt"), verdict.report());
@@ -201,7 +201,7 @@ public final class SoakDriver {
         return filled;
     }
 
-    private void record(Sample sample) throws IOException {
+    private void keep(Sample sample) throws IOException {
         series.add(sample);
         // The whole file each time: the columns are those of every sample met so far.
         // Written beside, then moved: a run that dies while writing keeps the series it had.

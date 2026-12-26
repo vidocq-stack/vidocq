@@ -25,8 +25,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.security.SecureRandom;
 import java.time.Duration;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -51,6 +51,7 @@ final class User implements Runnable {
     private final Window window;
     private final long end;
     private final SSLContext tls;
+    private final SecureRandom random = new SecureRandom();
     private HttpClient client;
 
     User(URI target, HttpClient.Version version, SSLContext tls, Duration think, Window window, long endNanos) {
@@ -72,7 +73,7 @@ final class User implements Runnable {
                     client.close();
                     client = newClient();
                 }
-                step(ThreadLocalRandom.current().nextInt(100));
+                step(random.nextInt(100));
                 Thread.sleep(think);
             }
         } catch (InterruptedException _) {
