@@ -211,6 +211,9 @@ public class VidocqEmbeddedContainer implements DeployableContainer<VidocqContai
             // Return protocol metadata with HTTP context
             HTTPContext httpContext = new HTTPContext(config.getHost(), port);
             httpContext.add(new Servlet("default", contextPath));
+            for (DeploymentServlets contributor : java.util.ServiceLoader.load(DeploymentServlets.class)) {
+                contributor.contribute(httpContext, contextPath);
+            }
             ProtocolMetaData metadata = new ProtocolMetaData();
             metadata.addContext(httpContext);
             return metadata;
