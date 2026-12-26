@@ -45,7 +45,8 @@ final class ExecutorTuning {
     private final Semaphore permits;
     private final long hungTaskThresholdMillis;
     private final Consumer<String> hungTaskHook;
-    private volatile ScheduledExecutorService watchdog;
+    // Guarded by this: lazy, created on first tuned task that needs the watchdog.
+    private ScheduledExecutorService watchdog;
 
     ExecutorTuning(Huygens.Tuning tuning) {
         this(tuning, identity -> LOG.log(System.Logger.Level.WARNING, "hung task still running: " + identity));
@@ -86,7 +87,7 @@ final class ExecutorTuning {
         };
     }
 
-    void close() {
+    synchronized void close() {
         if (watchdog != null) {
             watchdog.shutdownNow();
         }
@@ -106,7 +107,7 @@ final class ExecutorTuning {
             try {
                 permits.acquire();
                 permit = true;
-            } catch (InterruptedException e) {
+            } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
                 throw new CancellationException("interrupted while waiting for a maxAsync permit");
             }
@@ -123,17 +124,13 @@ final class ExecutorTuning {
         return new Hold(permit, done, watchdogFuture);
     }
 
-    private ScheduledExecutorService watchdog() {
+    private synchronized ScheduledExecutorService watchdog() {
         if (watchdog == null) {
-            synchronized (this) {
-                if (watchdog == null) {
-                    watchdog = Executors.newSingleThreadScheduledExecutor(r -> {
-                        Thread thread = new Thread(r, "huygens-hung-task-watchdog");
-                        thread.setDaemon(true);
-                        return thread;
-                    });
-                }
-            }
+            watchdog = Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread thread = new Thread(r, "huygens-hung-task-watchdog");
+                thread.setDaemon(true);
+                return thread;
+            });
         }
         return watchdog;
     }

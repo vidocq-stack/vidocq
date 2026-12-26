@@ -261,15 +261,16 @@ class HuygensContextServiceTest {
         var provider = new RecordingThreadContextProvider();
         try (var executor = executorWith(provider)) {
             var service = executor.getContextService();
+            var props = Map.<String, String>of();
+            var interfaces = new Class<?>[] {ContextualProxyTest.Greeter.class};
             assertThrows(IllegalArgumentException.class,
                     () -> service.createContextualProxy(null, ContextualProxyTest.Greeter.class));
             assertThrows(IllegalArgumentException.class,
-                    () -> service.createContextualProxy(null, Map.of(), ContextualProxyTest.Greeter.class));
+                    () -> service.createContextualProxy(null, props, ContextualProxyTest.Greeter.class));
             assertThrows(IllegalArgumentException.class,
-                    () -> service.createContextualProxy(null, new Class<?>[] {ContextualProxyTest.Greeter.class}));
+                    () -> service.createContextualProxy(null, interfaces));
             assertThrows(IllegalArgumentException.class,
-                    () -> service.createContextualProxy(null, Map.of(),
-                            new Class<?>[] {ContextualProxyTest.Greeter.class}));
+                    () -> service.createContextualProxy(null, props, interfaces));
         }
     }
 
