@@ -19,17 +19,18 @@ and tested, never released: tassis), `vidocq-runtime/` (the runtime, its extensi
   changed and what depends on it (gitflow-incremental-builder, off by default, `-Dgib.disable=false`; not in a git
   worktree, which it cannot read; its settings are in `.mvn/maven.config`, which a `-D` on the command line
   overrides); `--tests` runs the tests; `--repo <dir>` builds into a scratch repository.
-- A module that compiles with an annotation processor of the reactor names it in its `<annotationProcessorPaths>`
+- A project that compiles with an annotation processor of the reactor names it in its `<annotationProcessorPaths>`
   and as a dependency of its `maven-compiler-plugin` (type `pom`, every transitive dependency excluded): Maven orders
-  the reactor by the latter only. Without it, a parallel build compiles the module before its processor, or with an
+  the reactor by the latter only. Without it, a parallel build compiles the project before its processor, or with an
   older one from the repository. `pr.yml` checks it (`.forgejo/scripts/check-processor-order.py`).
 - One version for the whole repository, in the root POM. A brick depends on another at `${project.version}`.
 - The release builds with `-P '!incubator'`. A component's official TCK runs behind its `tck` profile, or its
   `run-official-tck-*.sh` script; `ci.tck.projects` / `ci.tck.command` in a component's root POM name what the TCK
   workflow runs: once a day, on demand (`TCK nightly`, dispatched on a branch with the component tags) and for a
-  release. A pull request runs no TCK.
+  release. A pull request runs no TCK. The former name `ci.tck.modules` is still read, with a warning, when
+  `ci.tck.projects` is absent; do not use it in a new POM.
 - The Open Liberty integration tests (`*-it-openliberty`) run in the nightly build, which reports a failure on Slack.
-  A pull request runs only those of a component whose poms or test module it changes, and all of them when it changes
+  A pull request runs only those of a component whose poms or test project it changes, and all of them when it changes
   the root pom or `vidocq-parent` (`.forgejo/scripts/liberty-its.py`).
 - Never install into `~/.m2` from a branch build: `-Dmaven.repo.local=<scratch>/m2
   -Dmaven.repo.local.tail=$HOME/.m2/repository`.
