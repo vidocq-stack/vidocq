@@ -6,7 +6,7 @@ services:
     mem_limit: 768m
     environment:
       JAVA_TOOL_OPTIONS: >-
-        -Xms256m -Xmx256m -XX:+ExitOnOutOfMemoryError
+        -Xms256m -Xmx256m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError
         -Dvidocq.tls.cert=/tls/cert.pem -Dvidocq.tls.key=/tls/key.pem
     volumes:
       - ${RESULTS}/tls:/tls:ro

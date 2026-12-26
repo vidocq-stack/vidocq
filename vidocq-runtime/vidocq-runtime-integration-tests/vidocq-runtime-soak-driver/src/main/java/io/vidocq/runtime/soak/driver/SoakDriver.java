@@ -29,6 +29,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
@@ -181,7 +182,8 @@ public final class SoakDriver {
     private String metrics(HttpClient sampler, boolean collect) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(settings.target().resolve("/soak/metrics?gc=" + collect))
                 .timeout(Duration.ofSeconds(30)).build();
-        HttpResponse<String> response = sampler.send(request, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response = Exchange.send(sampler, request,
+                HttpResponse.BodyHandlers.ofString(), Duration.ofSeconds(30));
         if (response.statusCode() != 200) {
             throw new IOException("/soak/metrics answered " + response.statusCode());
         }
@@ -202,7 +204,11 @@ public final class SoakDriver {
     private void record(Sample sample) throws IOException {
         series.add(sample);
         // The whole file each time: the columns are those of every sample met so far.
-        Files.writeString(settings.results().resolve("samples.csv"), Sample.toCsv(series));
+        // Written beside, then moved: a run that dies while writing keeps the series it had.
+        Path written = settings.results().resolve("samples.csv.tmp");
+        Files.writeString(written, Sample.toCsv(series));
+        Files.move(written, settings.results().resolve("samples.csv"),
+                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         for (String message : window.drainMessages()) {
             log("at " + sample.seconds() + " s: " + message);
         }

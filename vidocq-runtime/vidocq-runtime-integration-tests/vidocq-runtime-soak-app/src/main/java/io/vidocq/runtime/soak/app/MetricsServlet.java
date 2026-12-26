@@ -67,7 +67,7 @@ public class MetricsServlet extends HttpServlet {
             line(out, "live_heap", heap.getUsed());
         }
         for (MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans()) {
-            if (pool.getName().contains("Old") && pool.getCollectionUsage() != null) {
+            if ((pool.getName().contains("Old") || pool.getName().contains("Tenured")) && pool.getCollectionUsage() != null) {
                 line(out, "old_after_gc", pool.getCollectionUsage().getUsed());
             }
         }

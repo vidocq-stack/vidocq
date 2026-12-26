@@ -77,6 +77,9 @@ final class User implements Runnable {
             }
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
+        } catch (RuntimeException e) {
+            // This user is gone: the run no longer carries the load it claims to.
+            window.failed("a user stopped: " + e);
         } finally {
             if (client != null) {
                 client.close();
@@ -152,7 +155,7 @@ final class User implements Runnable {
                 .POST(HttpRequest.BodyPublishers.ofByteArray(PAYLOAD)).build();
         long start = System.nanoTime();
         try {
-            HttpResponse<byte[]> response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            HttpResponse<byte[]> response = Exchange.send(client, request, HttpResponse.BodyHandlers.ofByteArray(), TIMEOUT);
             if (response.statusCode() != 200 || response.body().length != PAYLOAD.length) {
                 window.failed("POST /soak/echo: " + response.statusCode() + ", " + response.body().length + " bytes");
             } else {
@@ -169,7 +172,7 @@ final class User implements Runnable {
         String what = request.method() + " " + request.uri().getPath();
         long start = System.nanoTime();
         try {
-            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response = Exchange.send(client, request, HttpResponse.BodyHandlers.ofString(), TIMEOUT);
             if (response.statusCode() != status || response.version() != version) {
                 window.failed(what + " over " + response.version() + ", " + version + " asked: " + response.statusCode());
                 return null;

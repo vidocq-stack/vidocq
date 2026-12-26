@@ -116,6 +116,29 @@ class VerdictTest {
     }
 
     @Test
+    void whatFailsInTheLastSampleFailsTheRun() {
+        List<Sample> errors = run(null, null);
+        errors.add(new Sample(SAMPLES * 10L).with("drained", 1).with("errors", 1));
+        assertFailsOn("errors", judge(errors));
+
+        List<Sample> unread = run(null, null);
+        unread.add(new Sample(SAMPLES * 10L).with("drained", 1).with("sample_failed", 1));
+        assertFailsOn("sample", judge(unread));
+    }
+
+    @Test
+    void aLeakThatStartsLateInTheRunFails() {
+        assertFailsOn("live_heap", judge(run("live_heap", i -> i < 150 ? 60_000_000 : 60_000_000 + (i - 150) * 2e6)));
+    }
+
+    @Test
+    void socketsStillOpenOnceTheLoadStoppedFail() {
+        List<Sample> samples = run(null, null);
+        samples.add(new Sample(SAMPLES * 10L).with("drained", 1).with("sockets", 30));
+        assertFailsOn("sockets", judge(samples));
+    }
+
+    @Test
     void aRunTooShortToJudgeIsNotAPass() {
         Verdict verdict = judge(run(null, null).subList(0, 40));
         assertEquals(Verdict.Outcome.INCONCLUSIVE, verdict.outcome(), verdict.report());

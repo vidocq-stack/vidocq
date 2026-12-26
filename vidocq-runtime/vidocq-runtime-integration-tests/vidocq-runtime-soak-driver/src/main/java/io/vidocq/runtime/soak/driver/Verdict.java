@@ -26,7 +26,7 @@ import java.util.Locale;
 /**
  * Judges a soak series: no error, no stall, and no measure that keeps growing once the warm-up is over. Growth is the
  * median of the last third of the run against the median of its first third, with a margin per measure, so that one
- * spike decides nothing.
+ * spike decides nothing; the last tenth is judged the same way (latency apart), for a leak that starts late.
  */
 public record Verdict(Outcome outcome, List<String> failures, List<String> measures) {
 
@@ -36,6 +36,13 @@ public record Verdict(Outcome outcome, List<String> failures, List<String> measu
     private static final int MIN_SAMPLES = 60;
 
     private static final int MIN_POINTS = 6;
+
+    /** The listeners and the connection of the sampler; a run at rest holds 3 to 4. */
+    private static final int MAX_IDLE_SOCKETS = 12;
+
+    /** The end of the run judged on its own: a tenth of the points, between these two. */
+    private static final int MIN_TAIL = 3;
+    private static final int MAX_TAIL = 30;
 
     /** A measure and the margin its growth may take: a share of its start, plus a fixed amount. */
     private record Bound(String name, double share, double fixed) {
@@ -57,8 +64,9 @@ public record Verdict(Outcome outcome, List<String> failures, List<String> measu
         List<String> measures = new ArrayList<>();
         List<Sample> loaded = samples.stream().filter(s -> !s.has("drained")).toList();
 
-        count(loaded, "errors", failures);
-        count(loaded, "sample_failed", failures);
+        // The last sample too: the answers that came after the last period, and whether the application still answers.
+        count(samples, "errors", failures);
+        count(samples, "sample_failed", failures);
         long stalls = loaded.stream().filter(s -> s.has("requests") && s.get("requests") == 0).count();
         if (stalls > 0) {
             failures.add("requests: " + stalls + " windows of 10 s without any request answered");
@@ -67,6 +75,9 @@ public record Verdict(Outcome outcome, List<String> failures, List<String> measu
             if (s.get("pool_active") > 0 || s.get("pool_waiting") > 0) {
                 failures.add("pool_active: " + (int) s.get("pool_active") + " connections borrowed, "
                         + (int) s.get("pool_waiting") + " borrowers waiting once the load stopped");
+            }
+            if (s.get("sockets") > MAX_IDLE_SOCKETS) {
+                failures.add("sockets: " + (int) s.get("sockets") + " still open once the load stopped");
             }
         });
 
@@ -106,8 +117,16 @@ public record Verdict(Outcome outcome, List<String> failures, List<String> measu
         String line = String.format(Locale.ROOT, "%s: first third %.0f, last third %.0f, slope %.0f per hour",
                 bound.name(), start, end, slopePerHour(points, bound.name()));
         measures.add(line);
-        if (end > start * (1 + bound.share()) + bound.fixed()) {
+        double limit = start * (1 + bound.share()) + bound.fixed();
+        if (end > limit) {
             failures.add(line);
+            return;
+        }
+        int tail = Math.clamp(points.size() / 10, MIN_TAIL, MAX_TAIL);
+        double last = median(points.subList(points.size() - tail, points.size()), bound.name());
+        if (!bound.name().equals("p99_us") && last > limit) {
+            failures.add(String.format(Locale.ROOT, "%s: first third %.0f, end of the run %.0f",
+                    bound.name(), start, last));
         }
     }
 
