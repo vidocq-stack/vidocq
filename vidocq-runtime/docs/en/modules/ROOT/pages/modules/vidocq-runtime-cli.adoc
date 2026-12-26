@@ -425,9 +425,9 @@ it is (`SAME`), what changes shape (`CHANGE`) and what Vidocq has no equivalent 
 each with its file and line and the page of the guides that explains it, then what the analysis could not read and
 what the mapping table does not cover. It works from the sources, so before any build, and it changes nothing: no
 file is written, Maven is not run. What it reads, how a row of the table is chosen and the layout of the report are in
-xref:migration.adoc#analysis-report[The analysis of a project]. Without the CLI,
-xref:modules/vidocq-runtime-maven-plugin.adoc#migrate-analyze-goal[`mvn vidocq:migrate-analyze`] prints the same
-report.
+xref:migration.adoc#analysis-report[The analysis of a project]. Without the CLI, the
+xref:modules/vidocq-runtime-maven-plugin.adoc#migrate-analyze-goal[`vidocq:migrate-analyze` goal] prints the same
+report: outside a project whose pom declares the plugin, run it with the full coordinate of the plugin.
 
 [source,bash]
 ----

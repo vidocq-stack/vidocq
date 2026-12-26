@@ -19,6 +19,47 @@ and only their first part was read for this page. A statement that depends on a 
 *not verified*; so does a statement that rests on a search result or on a design page with no release number, and a
 Vidocq behaviour that was not run again for this page says *not run*.
 
+[#analyze]
+== Analyze your project first
+
+`vidocq migrate analyze` reads the sources of a WildFly project and reports what moves as it is, what changes and what
+has no Vidocq counterpart yet, with the file, the line and the section of this page or of the shared page that
+explains it. It reads the poms, the imports and annotations of the Java files and the configuration files; it rewrites
+nothing and needs no build.
+
+[source,bash]
+----
+vidocq migrate analyze --from wildfly
+vidocq migrate analyze ../my-service --from wildfly --fail-on-blockers
+----
+
+`--from` may be left out when the project has a `standalone.xml` or a `jboss-web.xml`. From Maven, without the Vidocq
+CLI, run this in the directory to analyze; it needs no pom:
+
+[source,bash,subs=attributes+]
+----
+mvn io.vidocq.runtime:vidocq-runtime-maven-plugin:{project-version}:migrate-analyze -Dvidocq.migrate.from=wildfly
+----
+
+NOTE: Write the full coordinate. The prefix of `mvn vidocq:migrate-analyze` resolves only in a project whose pom
+declares the Vidocq Maven plugin, and a WildFly project does not. The options and the exit codes are in
+xref:modules/vidocq-runtime-cli.adoc#migrate-analyze[`vidocq migrate analyze`] and
+xref:modules/vidocq-runtime-maven-plugin.adoc#migrate-analyze-goal[the `vidocq:migrate-analyze` goal].
+
+=== What the report tells you
+
+A `NONE_YET` finding is a blocker: Vidocq has no counterpart for it today. `CHANGE` and `SAME` are the "Change" and
+"Same" of the tables of the guides. `standalone.xml`, `jboss-web.xml`, `jboss-deployment-structure.xml` and the
+`*-ds.xml` files are matched by their names and not opened: the report says that they change, not what they hold. Only
+Maven poms are read (a Gradle build is reported as unsupported), an import or an annotation that no row covers is not
+listed, and the report is not exhaustive: a clean report does not mean that the project moves unchanged. The status of
+the rows of the concept map is the one this page states; the status of the rows of the shared page, and of the
+dependency, annotation, import and file rows, is partly the authors' reading of the guides, not a checked fact. The
+rest is in xref:migration.adoc#report-reading[What the report tells you].
+
+The analysis changes nothing, and the automated rewrites are not delivered: they are planned for 1.0.x
+(Vidocq/vidocq#1432). The <<checklist>> at the end of this page stays the way to make the change.
+
 [#expect]
 == Who this is for, and what to expect
 
@@ -71,8 +112,8 @@ Each one is a row of <<gaps>> with the ticket that covers it:
 * *Clustering*: the `-ha` profiles, distributable sessions, Infinispan, JGroups, mod_cluster. Nothing, and no ticket yet.
 * *Domain mode*, the admin console, `jboss-cli` against a running server, hot deployment: nothing, and no ticket
   yet. A Vidocq application is started from its build, with its configuration given at start.
-* *A migration tool.* `vidocq migrate analyze` and the automated rewrites are planned for 1.0.0 (Vidocq/vidocq#795):
-  nothing reads your project for you today. The <<checklist>> at the end is the substitute.
+* *Automated rewrites.* `vidocq migrate analyze` reports what to change (<<analyze>>) and rewrites nothing; the rewrites
+  are planned for 1.0.x (Vidocq/vidocq#1432). The <<checklist>> at the end is the way to make the change.
 
 [#what-bites-first]
 === What bites first
@@ -1934,9 +1975,9 @@ What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap
 | BUG-20261223-02
 | `vidocq.persistence.<unit>.classes` in the test (<<tests>>).
 
-| `vidocq migrate analyze`, automated rewrites
-| Vidocq/vidocq#795, 1.0.0
-| This page and its <<checklist>>.
+| Automated rewrites
+| Vidocq/vidocq#1432 (1.0.x)
+| `vidocq migrate analyze` reports what to change (<<analyze>>); this page and its <<checklist>> are the way to make the change.
 
 | Encrypted values in the configuration, a credential store
 | No ticket yet

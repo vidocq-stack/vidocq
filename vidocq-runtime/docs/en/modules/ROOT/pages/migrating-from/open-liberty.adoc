@@ -10,8 +10,49 @@ packaging, the data sources, Enterprise Beans, security and tests. This page cov
 NOTE: The Liberty statements follow the Open Liberty reference documentation, version 26.0.0.11. The
 `<brick>-it-openliberty` modules of the monorepo run on Liberty 26.0.0.10. No Liberty server was started to check the
 migration scenarios of this page: the Vidocq side was checked in a sample application, the Liberty side is the
-documentation's. No tool rewrites the code for you yet: the analysis command and the automated rewrites are planned
-for 1.0.0 (Vidocq/vidocq#793).
+documentation's. `vidocq migrate analyze` reads your project and reports what to change (<<analyze>>), but no tool
+rewrites the code for you yet: the automated rewrites are planned for 1.0.x (Vidocq/vidocq#1432).
+
+[#analyze]
+== Analyze your project first
+
+`vidocq migrate analyze` reads the sources of an Open Liberty project and reports what moves as it is, what changes
+and what has no Vidocq counterpart yet, with the file, the line and the section of this page or of the shared page
+that explains it. It reads the poms, the imports and annotations of the Java files and the configuration files; it
+rewrites nothing and needs no build.
+
+[source,bash]
+----
+vidocq migrate analyze --from open-liberty
+vidocq migrate analyze ../my-service --from open-liberty --fail-on-blockers
+----
+
+`--from` may be left out when the project has a `server.xml`. From Maven, without the Vidocq CLI, run this in the
+directory to analyze; it needs no pom:
+
+[source,bash,subs=attributes+]
+----
+mvn io.vidocq.runtime:vidocq-runtime-maven-plugin:{project-version}:migrate-analyze -Dvidocq.migrate.from=open-liberty
+----
+
+NOTE: Write the full coordinate. The prefix of `mvn vidocq:migrate-analyze` resolves only in a project whose pom
+declares the Vidocq Maven plugin, and an Open Liberty project does not. The options and the exit codes are in
+xref:modules/vidocq-runtime-cli.adoc#migrate-analyze[`vidocq migrate analyze`] and
+xref:modules/vidocq-runtime-maven-plugin.adoc#migrate-analyze-goal[the `vidocq:migrate-analyze` goal].
+
+=== What the report tells you
+
+A `NONE_YET` finding is a blocker: Vidocq has no counterpart for it today. `CHANGE` and `SAME` are the "Change" and
+"Same" of the tables of the guides. `server.xml`, `bootstrap.properties`, `server.env` and `jvm.options` are matched
+by their names and not opened: the report says that they change, not which features they list. Only Maven poms are
+read (a Gradle build is reported as unsupported), an import or an annotation that no row covers is not listed, and the
+report is not exhaustive: a clean report does not mean that the project moves unchanged. The status of the Open
+Liberty rows is partly the authors' reading of this page and of the shared page: the table of the features has no
+status of its own, and the dependency, annotation, import and file rows are judgements, not checked facts. The rest is
+in xref:migration.adoc#report-reading[What the report tells you].
+
+The analysis changes nothing, and the automated rewrites are not delivered: they are planned for 1.0.x
+(Vidocq/vidocq#1432). The <<checklist>> at the end of this page stays the way to make the change.
 
 [#expect]
 == What to expect
@@ -29,8 +70,8 @@ Each one is a row of <<no-equivalent>> or <<gaps>>, with the ticket that covers 
 * *Enterprise Beans* (`enterpriseBeansLite`), *Faces*, *Concurrency* and *Validation*: the API is not there, and the
   import does not compile (<<no-equivalent>>).
 * *Batch, Mail, Messaging, Connectors.* Not in the release plan.
-* *A migration tool.* `vidocq migrate analyze` and the automated rewrites are planned for 1.0.0 and not started. The
-  <<checklist>> at the end of this page is the substitute.
+* *Automated rewrites.* `vidocq migrate analyze` reports what to change (<<analyze>>) and rewrites nothing; the rewrites
+  are planned for 1.0.x (Vidocq/vidocq#1432). The <<checklist>> at the end of this page is the way to make the change.
 
 === What bites first
 
@@ -896,9 +937,9 @@ xref:{page-component-version}@noether::reference.adoc#server-deployment[Noether'
 | Several applications, one process each.
 | Vidocq/vidocq#875 (backlog)
 
-| `vidocq migrate analyze` and the automated rewrites
-| This page and its checklist.
-| Vidocq/vidocq#793 (1.0.0), not started
+| Automated rewrites
+| `vidocq migrate analyze` reports what to change (<<analyze>>); this page and its checklist are the way to make the change.
+| Vidocq/vidocq#1432 (1.0.x)
 |===
 
 [#checklist]

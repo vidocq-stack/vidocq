@@ -8,8 +8,48 @@ its build. Most concepts have a standard counterpart. This page lists them, area
 Vidocq has nothing yet.
 
 The page was written against Spring Boot 3.x and 4.x. It covers a service that serves REST endpoints and reads a
-relational database. No tool rewrites the code for you yet: the analysis command and the automated rewrites are
-planned for 1.0.0 (Vidocq/vidocq#791).
+relational database. `vidocq migrate analyze` reads your project and reports what to change (<<analyze>>), but no
+tool rewrites the code for you yet: the automated rewrites are planned for 1.0.x (Vidocq/vidocq#1432).
+
+[#analyze]
+== Analyze your project first
+
+`vidocq migrate analyze` reads the sources of a Spring Boot project and reports what moves as it is, what changes and
+what has no Vidocq counterpart yet, with the file, the line and the section of this page that explains it. It reads
+the poms, the imports and annotations of the Java files and the configuration files; it rewrites nothing and needs no
+build.
+
+[source,bash]
+----
+vidocq migrate analyze --from spring-boot
+vidocq migrate analyze ../my-service --from spring-boot --fail-on-blockers
+----
+
+`--from` may be left out when the pom says where the project comes from (Spring Boot coordinates in the pom). From
+Maven, without the Vidocq CLI, run this in the directory to analyze; it needs no pom:
+
+[source,bash,subs=attributes+]
+----
+mvn io.vidocq.runtime:vidocq-runtime-maven-plugin:{project-version}:migrate-analyze -Dvidocq.migrate.from=spring-boot
+----
+
+NOTE: Write the full coordinate. The prefix of `mvn vidocq:migrate-analyze` resolves only in a project whose pom
+declares the Vidocq Maven plugin, and a Spring Boot project does not. The options and the exit codes are in
+xref:modules/vidocq-runtime-cli.adoc#migrate-analyze[`vidocq migrate analyze`] and
+xref:modules/vidocq-runtime-maven-plugin.adoc#migrate-analyze-goal[the `vidocq:migrate-analyze` goal].
+
+=== What the report tells you
+
+A `NONE_YET` finding is a blocker: Vidocq has no counterpart for it today. `CHANGE` and `SAME` are the "Change" and
+"Same" of the tables of the guides. The YAML file `application.yml` is itself a change, since it becomes
+`vidocq.properties`, and its dotted keys are reported like the keys of a `.properties` file. Only Maven poms are read
+(a Gradle build is reported as unsupported), an import or an annotation that no row covers is not listed, and the
+report is not exhaustive: a clean report does not mean that the project moves unchanged. The status of the dependency,
+annotation, import, key and file rows is the authors' reading of the guide, not a checked fact; only the rows of the
+table of this page state theirs. The rest is in xref:migration.adoc#report-reading[What the report tells you].
+
+The analysis changes nothing, and the automated rewrites are not delivered: they are planned for 1.0.x
+(Vidocq/vidocq#1432). The <<checklist>> at the end of this page stays the way to make the change.
 
 [#expect]
 == What to expect
@@ -39,8 +79,8 @@ Be ready for these before you start. Each one is a row of <<no-equivalent>>, wit
 * *YAML configuration*, relaxed binding and `application-<profile>.properties` files, `@Cacheable`, the Micrometer API,
   messaging, Spring Batch, Spring Cloud, WebFlux, Thymeleaf, `@TransactionalEventListener`, annotated WebSocket
   endpoints, decorators.
-* *A migration tool.* `vidocq migrate analyze` and the automated rewrites are planned for 1.0.0 and not started: nothing
-  reads your project for you today. The <<checklist>> at the end of this page is the substitute.
+* *Automated rewrites.* `vidocq migrate analyze` reports what to change (<<analyze>>) and rewrites nothing; the rewrites
+  are planned for 1.0.x (Vidocq/vidocq#1432). The <<checklist>> at the end of this page is the way to make the change.
 
 === What bites first
 
@@ -1546,7 +1586,7 @@ threads, which gives the scalability WebFlux was chosen for, with plain method c
 What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap that nobody has opened a ticket for.
 *By design* is a choice: nothing is planned.
 
-// The rows that cite BUG-20261222-02 and the "migrate analyze" row go when the bug is fixed and the tooling ships.
+// The rows that cite BUG-20261222-02 and the "automated rewrites" row go when the bug is fixed and the rewrites ship (Vidocq/vidocq#1432).
 [cols="2,3,2",options="header"]
 |===
 | Spring | Today | Tracked by
@@ -1648,9 +1688,9 @@ What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap
 | A `validate()` method (<<validation>>).
 | BUG-20261222-02, fix in a separate pull request
 
-| `vidocq migrate analyze`, automated rewrites
-| This page and its <<checklist>>.
-| Vidocq/vidocq#791 (1.0.0), not started
+| Automated rewrites
+| `vidocq migrate analyze` reports what to change (<<analyze>>); this page and its <<checklist>> are the way to make the change.
+| Vidocq/vidocq#1432 (1.0.x)
 |===
 
 [#scheduled]

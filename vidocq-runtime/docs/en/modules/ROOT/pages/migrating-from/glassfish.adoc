@@ -20,8 +20,50 @@ rest-cassini,config-ravel,servlet-foy,naming,persistence-noether,health-knock`, 
 a named pool, a session bean, a startup bean, a timer, a managed executor, a servlet behind a role, JNDI lookups kept
 from the server. A snippet that is not from it says so.
 
-NOTE: No tool reads your project yet. The analysis command and the automatic rewrites the ticket describes
-(Vidocq/vidocq#794, milestone 1.0.0) are not started. The <<checklist>> at the end of this page is the substitute.
+NOTE: `vidocq migrate analyze` reads your project and reports what to change (<<analyze>>); it rewrites nothing. The
+automated rewrites are planned for 1.0.x (Vidocq/vidocq#1432). The <<checklist>> at the end of this page is the way to
+make the change.
+
+[#analyze]
+== Analyze your project first
+
+`vidocq migrate analyze` reads the sources of a GlassFish or Payara project and reports what moves as it is, what
+changes and what has no Vidocq counterpart yet, with the file, the line and the section of this page or of the shared
+page that explains it. It reads the poms, the imports and annotations of the Java files and the configuration files;
+it rewrites nothing and needs no build.
+
+[source,bash]
+----
+vidocq migrate analyze --from glassfish
+vidocq migrate analyze ../my-service --from glassfish --fail-on-blockers
+----
+
+`--from` may be left out when the project has a `glassfish-web.xml`. From Maven, without the Vidocq CLI, run this in
+the directory to analyze; it needs no pom:
+
+[source,bash,subs=attributes+]
+----
+mvn io.vidocq.runtime:vidocq-runtime-maven-plugin:{project-version}:migrate-analyze -Dvidocq.migrate.from=glassfish
+----
+
+NOTE: Write the full coordinate. The prefix of `mvn vidocq:migrate-analyze` resolves only in a project whose pom
+declares the Vidocq Maven plugin, and a GlassFish project does not. The options and the exit codes are in
+xref:modules/vidocq-runtime-cli.adoc#migrate-analyze[`vidocq migrate analyze`] and
+xref:modules/vidocq-runtime-maven-plugin.adoc#migrate-analyze-goal[the `vidocq:migrate-analyze` goal].
+
+=== What the report tells you
+
+A `NONE_YET` finding is a blocker: Vidocq has no counterpart for it today. `CHANGE` and `SAME` are the "Change" and
+"Same" of the tables of the guides. `domain.xml`, `glassfish-web.xml` and `glassfish-resources.xml` are matched by
+their names and not opened: the report says that they change, not what they hold. Only Maven poms are read (a Gradle
+build is reported as unsupported), an import or an annotation that no row covers is not listed, and the report is not
+exhaustive: a clean report does not mean that the project moves unchanged. The status of the GlassFish rows is partly
+the authors' reading of this page and of the shared page: the table of the components has no status of its own, and
+the dependency, annotation, import and file rows are judgements, not checked facts. The rest is in
+xref:migration.adoc#report-reading[What the report tells you].
+
+The analysis changes nothing, and the automated rewrites are not delivered: they are planned for 1.0.x
+(Vidocq/vidocq#1432). The <<checklist>> at the end of this page stays the way to make the change.
 
 [#check-first]
 == Check first: what the application uses
@@ -1096,7 +1138,7 @@ The sample, packaged with `mvn package`, started from its script with `VIDOCQ_HT
 What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap that nobody has opened a ticket for.
 *By design* is a choice: nothing is planned.
 
-// The rows that cite a BUG- id go when the bug is fixed in a release. The "migrate analyze" row goes when the tooling ships.
+// The rows that cite a BUG- id go when the bug is fixed in a release. The "automated rewrites" row goes when the rewrites ship (Vidocq/vidocq#1432).
 [cols="2,3,2",options="header"]
 |===
 | GlassFish feature | Today | Tracked by
@@ -1165,9 +1207,9 @@ What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap
 | Not planned.
 | By design
 
-| `vidocq migrate analyze`, automated rewrites
-| This page and its checklist.
-| Vidocq/vidocq#794 (milestone 1.0.0), not started
+| Automated rewrites
+| `vidocq migrate analyze` reports what to change (<<analyze>>); this page and its checklist are the way to make the change.
+| Vidocq/vidocq#1432 (1.0.x)
 |===
 
 [#checklist]

@@ -9,12 +9,55 @@ servers share. Each server has a short page for its own files:
 xref:migrating-from/open-liberty.adoc[Open Liberty], xref:migrating-from/glassfish.adoc[GlassFish] and
 xref:migrating-from/wildfly.adoc[WildFly].
 
-NOTE: This page is a guide. The analysis command and the automatic rewrites the tickets describe
-(Vidocq/vidocq#793, #794, #795) are planned for 1.0.0.
+NOTE: `vidocq migrate analyze` reads a project and reports what to change (<<analyze>>); it rewrites nothing. The
+automated rewrites are planned for 1.0.x (Vidocq/vidocq#1432), and this page stays the guide.
 
 The words of the tables <<no-equivalent-yet>> and <<enterprise-beans>> are also data, shared by the three servers: a
 test checks every row of them, its text and its link, against the data file of `vidocq-runtime-tooling` for the
 application servers, `META-INF/vidocq/migration/jakarta-ee-server.txt`, and fails when they differ.
+
+[#analyze]
+== Analyze your project first
+
+`vidocq migrate analyze` reads the sources of a project that comes from Open Liberty, GlassFish or WildFly and reports
+what moves as it is, what changes and what has no Vidocq counterpart yet, with the file, the line and the section of
+this page or of the page of the server that explains it. It reads the poms, the imports and annotations of the Java
+files and the configuration files; it rewrites nothing and needs no build.
+
+[source,bash]
+----
+vidocq migrate analyze --from jakarta-ee-server
+vidocq migrate analyze ../my-service --from jakarta-ee-server --fail-on-blockers
+----
+
+`--from jakarta-ee-server` applies the rows the three servers share, those of this page. Name the server,
+`open-liberty`, `glassfish` or `wildfly`, to add the rows of its own page. `--from` may be left out when the project
+says where it comes from: a `server.xml`, a `standalone.xml`, a `glassfish-web.xml`, or a Jakarta EE API with the
+`provided` scope. From Maven, without the Vidocq CLI, run this in the directory to analyze; it needs no pom:
+
+[source,bash,subs=attributes+]
+----
+mvn io.vidocq.runtime:vidocq-runtime-maven-plugin:{project-version}:migrate-analyze -Dvidocq.migrate.from=jakarta-ee-server
+----
+
+NOTE: Write the full coordinate. The prefix of `mvn vidocq:migrate-analyze` resolves only in a project whose pom
+declares the Vidocq Maven plugin, and a project that comes from a server does not. The options and the exit codes are
+in xref:modules/vidocq-runtime-cli.adoc#migrate-analyze[`vidocq migrate analyze`] and
+xref:modules/vidocq-runtime-maven-plugin.adoc#migrate-analyze-goal[the `vidocq:migrate-analyze` goal].
+
+=== What the report tells you
+
+A `NONE_YET` finding is a blocker: Vidocq has no counterpart for it today. `CHANGE` and `SAME` are the "Change" and
+"Same" of the tables of the guides. A descriptor of a server, such as `server.xml` or `glassfish-web.xml`, is matched
+by its name and not opened: the report says that it changes, not what it holds. Only Maven poms are read (a Gradle
+build is reported as unsupported), an import or an annotation that no row covers is not listed, and the report is not
+exhaustive: a clean report does not mean that the project moves unchanged. The status of a row of the tables of this
+page, and of the dependency, annotation and import rows, is partly the authors' reading of the guides, not a checked
+fact. The rest is in xref:migration.adoc#report-reading[What the report tells you].
+
+The analysis changes nothing, and the automated rewrites are not delivered: they are planned for 1.0.x
+(Vidocq/vidocq#1432). The sections of this page, and the checklist of the page of each server, stay the way to make
+the change.
 
 [#before-you-start]
 == Before you start: what Vidocq runs today

@@ -86,6 +86,23 @@ xref:modules/vidocq-runtime-cli.adoc#migrate-analyze[`vidocq migrate analyze`] o
 xref:modules/vidocq-runtime-maven-plugin.adoc#migrate-analyze-goal[`mvn vidocq:migrate-analyze`], which print the same
 report. The analysis is read only: it changes nothing in the project, works from the sources, and needs no build.
 
+[#analysis-run]
+*Running it.* Three forms, one report:
+
+[source,bash,subs=attributes+]
+----
+vidocq migrate analyze ../legacy --from open-liberty
+cd ../legacy && mvn io.vidocq.runtime:vidocq-runtime-maven-plugin:{project-version}:migrate-analyze -Dvidocq.migrate.from=open-liberty
+cd ../legacy && mvn vidocq:migrate-analyze
+----
+
+The prefix `vidocq:` of the third form resolves only in a project whose pom declares `vidocq-runtime-maven-plugin`: the
+tests of the goal run it that way. A project that comes from another runtime does not declare it, so name the plugin in
+full, as in the second form, which needs no pom and analyses the directory Maven is started in. The command
+`vidocq migrate analyze` needs neither. `--from` (`-Dvidocq.migrate.from`) takes `spring-boot`, `quarkus`,
+`jakarta-ee-server` (the rows the three servers share), `open-liberty`, `glassfish` or `wildfly`; it may be left out
+when the project says where it comes from (see the end of this section).
+
 *What it reads.*
 
 * Every `pom.xml`: the parent, the dependencies, the dependency management (a BOM import included) and the plugins.
@@ -158,6 +175,26 @@ a server (`server.xml` for Open Liberty, `standalone.xml` or `jboss-web.xml` for
 GlassFish), or a Jakarta EE API with the `provided` scope for a server in general; for a build that is not a pom, the
 imports. A project that says nothing, or says several things, is not guessed: the analysis stops and names the sources
 to pass.
+
+[#report-reading]
+*What the report tells you.*
+
+* A *blocker* (`NONE_YET`, "None yet" in the guides' tables) is a thing Vidocq has no counterpart for today. Plan for it
+  before the rest: the guide row says what to do meanwhile and where it is tracked. `--fail-on-blockers`
+  (`-Dvidocq.migrate.failOnBlockers`) turns a blocker into a failure for a script or a CI job.
+* A *change* (`CHANGE`, "Change") is code or configuration that moves with a change of shape; *same* (`SAME`, "Same")
+  moves with a change of names. Neither list is complete, and the guide's checklist stays the way to do the change.
+* The YAML file is itself reported as a change, since it becomes `vidocq.properties`; its dotted keys are reported
+  like the keys of a `.properties` file, with the line of the leaf.
+* Only Maven poms are read. A Gradle build is reported as an unsupported file, and none of its dependencies is seen.
+* An import or an annotation that no row covers is not listed. A dependency or a configuration key that no row covers
+  is not a finding: it is only listed and counted under "Not in the table".
+* The status of a row is the authors' reading unless a guide table states it: the Open Liberty, GlassFish and
+  shared-page rows, and every dependency, annotation, import, key and file row of every source, are judgements from the
+  prose of the guides (the headers of the data files say which), not checked facts.
+
+The report is a starting point and not an inventory: it finds what the table knows, so a clean report does not mean a
+project moves unchanged. It changes nothing; the automated rewrites are planned for 1.0.x (Vidocq/vidocq#1432).
 
 [#from-quarkus]
 == From Quarkus

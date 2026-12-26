@@ -11,8 +11,49 @@ The page was written against Quarkus 4.0, released on 2026-11-25; where Quarkus 
 so. The Vidocq side was checked on `main` after the 0.5.0 release (`0.6.0-SNAPSHOT`, 2026-12-22): its snippets come
 from a sample application, `shop`, that was compiled and tested against it, and a snippet that nothing exercised is
 marked *(not run)*. The Quarkus snippets are written from the Quarkus 4.0 guides: no Quarkus application was built for
-this page. No tool rewrites the code for you yet: the analysis command and the automated rewrites are planned for
-1.0.0 (Vidocq/vidocq#792).
+this page. `vidocq migrate analyze` reads your project and reports what to change (<<analyze>>), but no tool rewrites
+the code for you yet: the automated rewrites are planned for 1.0.x (Vidocq/vidocq#1432).
+
+[#analyze]
+== Analyze your project first
+
+`vidocq migrate analyze` reads the sources of a Quarkus project and reports what moves as it is, what changes and what
+has no Vidocq counterpart yet, with the file, the line and the section of this page that explains it. It reads the
+poms, the imports and annotations of the Java files and the configuration files; it rewrites nothing and needs no
+build.
+
+[source,bash]
+----
+vidocq migrate analyze --from quarkus
+vidocq migrate analyze ../my-service --from quarkus --fail-on-blockers
+----
+
+`--from` may be left out when the pom says where the project comes from (Quarkus coordinates in the pom). From Maven,
+without the Vidocq CLI, run this in the directory to analyze; it needs no pom:
+
+[source,bash,subs=attributes+]
+----
+mvn io.vidocq.runtime:vidocq-runtime-maven-plugin:{project-version}:migrate-analyze -Dvidocq.migrate.from=quarkus
+----
+
+NOTE: Write the full coordinate. The prefix of `mvn vidocq:migrate-analyze` resolves only in a project whose pom
+declares the Vidocq Maven plugin, and a Quarkus project does not. The options and the exit codes are in
+xref:modules/vidocq-runtime-cli.adoc#migrate-analyze[`vidocq migrate analyze`] and
+xref:modules/vidocq-runtime-maven-plugin.adoc#migrate-analyze-goal[the `vidocq:migrate-analyze` goal].
+
+=== What the report tells you
+
+A `NONE_YET` finding is a blocker: Vidocq has no counterpart for it today. `CHANGE` and `SAME` are the "Change" and
+"Same" of the tables of the guides. The YAML file `application.yml` is itself a change, since it becomes
+`vidocq.properties`, and its dotted keys, quoted data source names included, are reported like the keys of a
+`.properties` file. Only Maven poms are read (a Gradle build is reported as unsupported), an import or an annotation
+that no row covers is not listed, and the report is not exhaustive: a clean report does not mean that the project
+moves unchanged. The status of the dependency, annotation, import, key and file rows is the authors' reading of the
+guide, not a checked fact; only the rows of the table of this page state theirs. The rest is in
+xref:migration.adoc#report-reading[What the report tells you].
+
+The analysis changes nothing, and the automated rewrites are not delivered: they are planned for 1.0.x
+(Vidocq/vidocq#1432). The <<checklist>> at the end of this page stays the way to make the change.
 
 [#expect]
 == Who this is for, and what to expect
@@ -41,8 +82,8 @@ Each one is a row of <<gaps>>, with the ticket that covers it when there is one:
 * *`@IfBuildProfile`, `@IfBuildProperty` and the other conditional bean annotations*, *`@InjectSpy`*, *`@TestTransaction`*.
 * *The authorization code flow of `quarkus-oidc`* (a service that checks bearer tokens is covered).
 * *A native image.* A jlink image, the JDK's AOT cache and CRaC take its place.
-* *A migration tool.* `vidocq migrate analyze` and the automated rewrites are planned for 1.0.0 and not started:
-  nothing reads your project for you today. The checklist at the end of this page is the substitute.
+* *Automated rewrites.* `vidocq migrate analyze` reports what to change (<<analyze>>) and rewrites nothing; the rewrites
+  are planned for 1.0.x (Vidocq/vidocq#1432). The checklist at the end of this page is the way to make the change.
 
 === What bites first
 
@@ -2002,7 +2043,7 @@ What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap
 A bug is tracked by its id in the `BUG.md` of its component.
 
 // The rows that cite BUG-20261222-02, BUG-20261223-05 and BUG-20261223-06 go when the bug is fixed and released. The
-// "migrate analyze" row goes when the tooling ships.
+// "automated rewrites" row goes when the rewrites ship (Vidocq/vidocq#1432).
 [cols="2,3,2",options="header"]
 |===
 | Quarkus | Today | Tracked by
@@ -2116,9 +2157,9 @@ A bug is tracked by its id in the `BUG.md` of its component.
 | Fixed on `main`; in a release built before the fix, a `validate()` method (<<validation>>).
 | BUG-20261222-02, fixed by Vidocq/vidocq#1290
 
-| `vidocq migrate analyze`, automated rewrites
-| This page and its <<checklist>>.
-| Vidocq/vidocq#792 (1.0.0), not started
+| Automated rewrites
+| `vidocq migrate analyze` reports what to change (<<analyze>>); this page and its <<checklist>> are the way to make the change.
+| Vidocq/vidocq#1432 (1.0.x)
 |===
 
 [#checklist]
