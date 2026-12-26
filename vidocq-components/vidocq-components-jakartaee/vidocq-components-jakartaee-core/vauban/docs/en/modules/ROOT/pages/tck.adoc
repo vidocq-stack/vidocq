@@ -18,7 +18,7 @@ This page consolidates the state of the official CDI 4.1 TCK runs against Vauban
 | Where it runs
 | `TCK nightly`
 | Once a day on `main`, on demand on a branch, and for a release
-| Vauban's `ci.tck.modules`: `vauban-tck-runner` (CDI Lite 775/775) and `vauban-atinject-tck-runner` (AtInject 1/1), each under `-Ptck`. The workflow's runs are the record of the latest result: Vauban keeps no `TCK.md`.
+| Vauban's `ci.tck.projects`: `vauban-tck-runner` (CDI Lite 775/775) and `vauban-atinject-tck-runner` (AtInject 1/1), each under `-Ptck`. The workflow's runs are the record of the latest result: Vauban keeps no `TCK.md`.
 
 | Language model TCK
 | 63 run
