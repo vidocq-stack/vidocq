@@ -270,7 +270,7 @@ class MansartDataSectionTest {
     @Test
     void theJarNamesItsDevCompanionAndIsNoPanel() throws Exception {
         try (var in = MansartDataIntegrationExtension.class.getClassLoader()
-                .getResourceAsStream("META-INF/vidocq/dev-module")) {
+                .getResourceAsStream("META-INF/vidocq/dev-companion")) {
             assertEquals("vidocq-runtime-mansart-data-extension-dev",
                     new String(in.readAllBytes(), StandardCharsets.UTF_8).strip());
         }

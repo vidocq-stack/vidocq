@@ -41,7 +41,7 @@ class CassiniSectionWithoutPanelTest {
     @Test
     void theJarNamesItsDevCompanion() throws Exception {
         try (var in =
-                CassiniExtension.class.getClassLoader().getResourceAsStream("META-INF/vidocq/dev-module")) {
+                CassiniExtension.class.getClassLoader().getResourceAsStream("META-INF/vidocq/dev-companion")) {
             assertEquals("vidocq-runtime-cassini-rest-extension-dev",
                     new String(in.readAllBytes(), StandardCharsets.UTF_8).strip());
         }

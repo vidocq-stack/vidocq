@@ -41,7 +41,7 @@ class MansartSectionWithoutPanelTest {
     @Test
     void theJarNamesItsDevCompanion() throws Exception {
         try (var in = MansartPoolExtension.class.getClassLoader()
-                .getResourceAsStream("META-INF/vidocq/dev-module")) {
+                .getResourceAsStream("META-INF/vidocq/dev-companion")) {
             assertEquals("vidocq-runtime-mansart-pool-extension-dev",
                     new String(in.readAllBytes(), StandardCharsets.UTF_8).strip());
         }

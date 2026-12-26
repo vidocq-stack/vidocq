@@ -157,11 +157,16 @@ its own `module-info`) and matches each to the section of the same id.
 The runtime extension names its `-dev` companion in one file, so that an application declares nothing and
 `vidocq:dev` finds it on its own:
 
-.`src/main/resources/META-INF/vidocq/dev-module`
+.`src/main/resources/META-INF/vidocq/dev-companion`
 [source,text]
 ----
 vidocq-runtime-mansart-pool-extension-dev
 ----
+
+[.tag-new]#NEW# Up to 0.5.x the file was `META-INF/vidocq/dev-module`. `vidocq:dev` still reads that name when a
+jar has no `dev-companion`, through all of 1.x, so an extension built before the rename keeps its live panel; a
+jar with both is read once, from `dev-companion`. Rename the file when you next build the extension
+(xref:migration.adoc#dev-companion-descriptor[migration note]).
 
 One line, the companion's `artifactId` — its `groupId` and version are the runtime extension's own, which
 `vidocq:dev` reads from the resolved jar itself. Blank lines and lines starting with `#` are ignored. A file
@@ -1259,7 +1264,7 @@ module io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.dev {
 
 and its descriptor is what the runtime extension carries, so that `vidocq:dev` finds this whole module on its own:
 
-.`vidocq-runtime-mansart-pool-extension`'s `src/main/resources/META-INF/vidocq/dev-module`
+.`vidocq-runtime-mansart-pool-extension`'s `src/main/resources/META-INF/vidocq/dev-companion`
 [source,text]
 ----
 vidocq-runtime-mansart-pool-extension-dev

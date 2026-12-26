@@ -634,6 +634,27 @@ coordinates, and no relocation points from them to the new ones: an application 
 
 See xref:modules/vidocq-runtime-extensions.adoc#repackaged[Third-party jars made Java modules].
 
+[#dev-companion-descriptor]
+== The `-dev` companion descriptor is `META-INF/vidocq/dev-companion`
+
+From 1.0.0 a runtime extension with a live panel names its `-dev` companion artifact in
+`META-INF/vidocq/dev-companion`, not `META-INF/vidocq/dev-module`: the file names a Maven artifact, and `module`
+read as a Java module. Its content does not change, one line holding the companion's `artifactId`
+(xref:dev-console-panels.adoc#dev-module[A `-dev` module, never packaged]). Every extension Vidocq ships carries
+the new name.
+
+A third-party extension renames its file:
+
+[source,shell]
+----
+git mv src/main/resources/META-INF/vidocq/dev-module src/main/resources/META-INF/vidocq/dev-companion
+----
+
+Nothing breaks in the meantime: `vidocq:dev` still reads `dev-module` when a jar has no `dev-companion`, so an
+extension built before the rename keeps its live panel with a 1.x plugin. A jar that carries both is read once,
+from `dev-companion`. The fallback stays through 1.x, and goes at 2.0. An extension built with the new name and
+run under a 0.5.x plugin gets no live panel there, as the 0.5.x plugin reads `dev-module` only.
+
 [#spi-without-vauban]
 == The extension SPI no longer names Vauban
 

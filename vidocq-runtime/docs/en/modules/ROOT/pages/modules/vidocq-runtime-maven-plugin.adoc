@@ -1745,8 +1745,8 @@ ships in a binary whenever an extension that keeps the all-in-one `DevConsolePan
   the plugin's own version, and looks in the plugin repositories as well as the project's (Vidocq/vidocq#148), the moment the application already has
   `vidocq-runtime-chappe-webserver-extension`: the console serves its page through Chappe, so without it there
   is nothing to serve the page, and nothing is added;
-. for every runtime extension the project resolves, reads its `META-INF/vidocq/dev-module` descriptor, if it has
-  one, and resolves that companion `-dev` module and its own dev-only runtime dependencies, plus the console SPI,
+. for every runtime extension the project resolves, reads its `META-INF/vidocq/dev-companion` descriptor, if it
+  has one (or else `META-INF/vidocq/dev-module`, its name up to 0.5.x, still read through 1.x), and resolves that companion `-dev` module and its own dev-only runtime dependencies, plus the console SPI,
   at the extension's own `groupId` and version. A companion's optional dependencies are not resolved, nor what they
   bring: it runs without them, so an application that lacks one keeps the live panel. The Mansart
   Data panel declares the JTA API optional, and without it a write commits, with no rollback to offer;

@@ -35,7 +35,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.jar.Attributes;
@@ -48,7 +50,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link DevCompanions#companionOf} reads a jar's {@code META-INF/vidocq/dev-module} descriptor, and {@link
+ * {@link DevCompanions#companionOf} reads a jar's {@code META-INF/vidocq/dev-companion} descriptor, and {@link
  * DevCompanions#collect} resolves and adds each project artifact's companion, skipping what is already on the path and
  * never bringing in runtime code the application lacks (Vidocq/vidocq#143).
  */
@@ -194,16 +196,63 @@ class DevCompanionsTest {
                 new org.eclipse.aether.artifact.DefaultArtifact(coordinates), "runtime", optional));
     }
 
-    /** A jar carrying the {@code META-INF/vidocq/dev-module} descriptor, no manifest attribute of its own. */
+    /**
+     * An extension built before #764 names its companion in {@code META-INF/vidocq/dev-module}: it keeps its live
+     * panel.
+     */
+    @Test
+    void theFormerDescriptorNameIsStillRead(@TempDir Path dir) throws Exception {
+        Path jar = withDescriptors(dir, "old.jar", Map.of("META-INF/vidocq/dev-module", "ext-dev\n"));
+
+        assertEquals(Optional.of("ext-dev"), DevCompanions.companionOf(jar, w -> {}));
+    }
+
+    @Test
+    void theDescriptorIsDevCompanion(@TempDir Path dir) throws Exception {
+        Path jar = withDescriptors(dir, "new.jar", Map.of("META-INF/vidocq/dev-companion", "ext-dev\n"));
+
+        assertEquals("META-INF/vidocq/dev-companion", DevCompanions.DESCRIPTOR);
+        assertEquals(Optional.of("ext-dev"), DevCompanions.companionOf(jar, w -> {}));
+    }
+
+    /** A jar that carries both names, during the transition: the new one wins, and the companion is added once. */
+    @Test
+    void aJarWithBothDescriptorsGetsOneCompanion(@TempDir Path dir) throws Exception {
+        Map<String, String> both = new LinkedHashMap<>();
+        both.put("META-INF/vidocq/dev-module", "old-dev\n");
+        both.put("META-INF/vidocq/dev-companion", "ext-dev\n");
+        Artifact ext = artifact("g", "ext", withDescriptors(dir, "both.jar", both));
+        Path dev = markedJar(dir, "ext-dev.jar");
+        List<String> asked = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
+
+        List<Path> added = DevCompanions.collect(List.of(ext), coords -> {
+            asked.add(coords);
+            return List.of(new DevCompanions.Resolved("g:ext-dev", dev));
+        }, warnings::add, i -> {});
+
+        assertEquals(List.of("g:ext-dev:1.0"), asked);
+        assertEquals(List.of(dev), added);
+        assertEquals(List.of(), warnings);
+    }
+
+    /** A jar carrying the {@value DevCompanions#DESCRIPTOR} descriptor, no manifest attribute of its own. */
     static Path withDescriptor(Path dir, String name, String content) throws Exception {
+        return withDescriptors(dir, name, Map.of(DevCompanions.DESCRIPTOR, content));
+    }
+
+    /** A jar carrying each entry of {@code entries} (name to content), in their order. */
+    static Path withDescriptors(Path dir, String name, Map<String, String> entries) throws Exception {
         Path jar = dir.resolve(name);
         Manifest manifest = new Manifest();
         manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
         try (OutputStream out = Files.newOutputStream(jar);
                 JarOutputStream jarOut = new JarOutputStream(out, manifest)) {
-            jarOut.putNextEntry(new ZipEntry(DevCompanions.DESCRIPTOR));
-            jarOut.write(content.getBytes(StandardCharsets.UTF_8));
-            jarOut.closeEntry();
+            for (Map.Entry<String, String> entry : entries.entrySet()) {
+                jarOut.putNextEntry(new ZipEntry(entry.getKey()));
+                jarOut.write(entry.getValue().getBytes(StandardCharsets.UTF_8));
+                jarOut.closeEntry();
+            }
         }
         return jar;
     }

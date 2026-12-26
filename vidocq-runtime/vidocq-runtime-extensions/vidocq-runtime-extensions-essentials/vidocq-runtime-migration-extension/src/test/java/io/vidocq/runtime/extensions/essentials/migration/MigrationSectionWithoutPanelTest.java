@@ -41,7 +41,7 @@ class MigrationSectionWithoutPanelTest {
     @Test
     void theJarNamesItsDevCompanion() throws Exception {
         try (var in = MigrationExtension.class.getClassLoader()
-                .getResourceAsStream("META-INF/vidocq/dev-module")) {
+                .getResourceAsStream("META-INF/vidocq/dev-companion")) {
             assertEquals("vidocq-runtime-migration-extension-dev",
                     new String(in.readAllBytes(), StandardCharsets.UTF_8).strip());
         }

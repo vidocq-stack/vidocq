@@ -41,7 +41,7 @@ class KnockSectionWithoutPanelTest {
     @Test
     void theJarNamesItsDevCompanion() throws Exception {
         // This jar's own marker: a class-loader-wide lookup returns the first one among every module.
-        try (var in = KnockHealthExtension.class.getResourceAsStream("/META-INF/vidocq/dev-module")) {
+        try (var in = KnockHealthExtension.class.getResourceAsStream("/META-INF/vidocq/dev-companion")) {
             assertEquals("vidocq-runtime-knock-health-extension-dev",
                     new String(in.readAllBytes(), StandardCharsets.UTF_8).strip());
         }

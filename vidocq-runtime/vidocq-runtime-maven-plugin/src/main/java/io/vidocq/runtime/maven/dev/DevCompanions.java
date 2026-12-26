@@ -54,7 +54,13 @@ import java.util.zip.ZipEntry;
  */
 final class DevCompanions {
 
-    static final String DESCRIPTOR = "META-INF/vidocq/dev-module";
+    static final String DESCRIPTOR = "META-INF/vidocq/dev-companion";
+    /**
+     * The name of {@link #DESCRIPTOR} up to 0.5.x (#764), read only when a jar has no {@link #DESCRIPTOR}: an extension
+     * built before the rename keeps its live panel. 1.0.0 ships it, and the 1.x promise keeps what 1.0.0 accepts, so
+     * this fallback stays through 1.x and can go at 2.0, not at the next minor release.
+     */
+    static final String FORMER_DESCRIPTOR = "META-INF/vidocq/dev-module";
     static final Pattern ARTIFACT_ID = Pattern.compile("\\w[\\w.-]*");
     /** The prefix of every line this class logs. */
     private static final String DEV_TOOLS = "Dev tools: ";
@@ -84,13 +90,19 @@ final class DevCompanions {
 
     private DevCompanions() {}
 
-    /** The companion artifactId {@code jar} names, if it has a readable descriptor. */
+    /**
+     * The companion artifactId {@code jar} names, if it has a readable descriptor: {@link #DESCRIPTOR}, or else {@link
+     * #FORMER_DESCRIPTOR}. A jar with both is read once, from the first.
+     */
     static Optional<String> companionOf(Path jar, Consumer<String> warn) {
         if (jar == null || !Files.isRegularFile(jar)) {
             return Optional.empty();
         }
         try (JarFile file = new JarFile(jar.toFile())) {
             ZipEntry entry = file.getEntry(DESCRIPTOR);
+            if (entry == null) {
+                entry = file.getEntry(FORMER_DESCRIPTOR);
+            }
             if (entry == null) {
                 return Optional.empty();
             }
@@ -105,7 +117,7 @@ final class DevCompanions {
                 }
             }
             if (ids.size() != 1 || !ARTIFACT_ID.matcher(ids.getFirst()).matches()) {
-                warn.accept(DEV_TOOLS + DESCRIPTOR + " of " + jar.getFileName()
+                warn.accept(DEV_TOOLS + entry.getName() + " of " + jar.getFileName()
                         + " must hold one artifactId; that extension gets no dev companion");
                 return Optional.empty();
             }

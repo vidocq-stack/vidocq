@@ -86,8 +86,8 @@ class NoetherPersistenceLiveTest {
     @Test
     void theJarNamesItsDevCompanionAndIsNoPanel() throws IOException {
         try (InputStream in = NoetherPersistenceExtension.class.getClassLoader()
-                .getResourceAsStream("META-INF/vidocq/dev-module")) {
-            assertNotNull(in, "META-INF/vidocq/dev-module");
+                .getResourceAsStream("META-INF/vidocq/dev-companion")) {
+            assertNotNull(in, "META-INF/vidocq/dev-companion");
             assertEquals("vidocq-runtime-noether-persistence-extension-dev",
                     new String(in.readAllBytes(), StandardCharsets.UTF_8).strip());
         }
