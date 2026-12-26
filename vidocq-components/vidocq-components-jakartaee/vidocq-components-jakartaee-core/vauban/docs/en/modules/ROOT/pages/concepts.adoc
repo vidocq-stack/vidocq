@@ -202,6 +202,30 @@ An extension is frozen when its work depends on the classes of the deployment an
 
 When a phase cannot avoid the start environment, ask `ExtensionPhase.isBuildTime()` and skip that part at build time: the container then runs the extension again at each start, and only it. That is the slow path. It is worth moving the part that asks into a class of its own, so that the rest of the extension stays frozen.
 
+[#start-configuration]
+==== Configuration the specification lets the start change [.tag-new]#NEW#
+
+Some specifications let the configuration an application starts with decide what an extension computes. MicroProfile Rest Client reads the CDI scope of a client from `<interface>/mp-rest/scope` (or `<configKey>/mp-rest/scope`); MicroProfile Fault Tolerance reads the priority of its interceptor from `mp.fault.tolerance.interceptor.priority`. An application started with `-Dkey=value`, an environment variable or another configuration source must behave as the specification says.
+
+Neither rule above fits that case. Read at build, the key is the build machine's, and the record freezes it: a `-D` given at start then does nothing, and nothing says so (Cyrano BUG-20261123-47). Checked in a `Startup` observer, it comes too late: the container is built by then, and an observer cannot change the scope of a bean or the priority of an interceptor.
+
+Such a key is applied by an extension that runs again at each start, on purpose:
+
+. *An extension class of its own.* Only the part that reads the key moves there; the rest of the brick's extensions stays frozen. In Vidocq, Heisenberg's `InterceptorPriorityExtension` and Cyrano's `CyranoRestClientCdiExtension` are built this way.
+. *Ask `ExtensionPhase.isBuildTime()` first, whatever the configuration says.* An extension that asks only when the key is set at build is frozen when it is not, and the key given at start is ignored. Asking is what makes the container run it again at start.
+. *Do nothing at build.* Or apply the specification's default, when the default is something the record can keep (an annotation added). The answer of the build machine's configuration is never used.
+. *At start, apply the key; without the key, change nothing.* The deployment then behaves exactly as the record says.
+. *Guard the call.* On another container the class `ExtensionPhase` is absent: catch `NoClassDefFoundError` and answer `false`, as the two extensions above do, so that the extension applies the key the way any CDI Lite container runs it.
+
+The build prints a line naming each such extension, and `extensionsAtStart().ranAtStart()` names it at start, alone. The cost is that extension's cycle at each start; every other extension keeps the gain of the freeze (<<frozen-extensions>>).
+
+Test it four ways, since an in-process test alone does not show the frozen case (Cyrano BUG-20261205-60: green in the tests, the key ignored by the packaged application):
+
+* extensions run at start (no record), key set: the scope or the priority follows the key;
+* frozen, key set at start: the same result, and `extensionsAtStart().ranAtStart()` holds this extension and no other;
+* frozen, key absent: the specification's default, and nothing else changes;
+* a packaged application started with the key as `-D` and as an environment variable.
+
 Test both ways: a container that runs the extension, and one built from `freezeExtensions` output, where the extension must not be instantiated (`extensionsAtStart().ranAtStart()` is empty) and the application behaves the same.
 
 [#synthetic-interface-proxies]
