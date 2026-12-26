@@ -81,6 +81,7 @@
         <module>vidocq-runtime-it-ravel-config</module>
         <module>vidocq-runtime-it-inprocess-test</module>
         <module>vidocq-runtime-it-rest-entities</module>
+        <module>vidocq-runtime-it-extensions-at-start</module>
     </modules>
 
     <profiles>
