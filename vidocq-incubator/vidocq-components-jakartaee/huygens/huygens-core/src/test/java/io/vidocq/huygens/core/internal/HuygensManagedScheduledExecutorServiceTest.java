@@ -31,6 +31,7 @@ import jakarta.enterprise.concurrent.CronTrigger;
 import jakarta.enterprise.concurrent.LastExecution;
 import jakarta.enterprise.concurrent.ManagedTask;
 import jakarta.enterprise.concurrent.ManagedTaskListener;
+import jakarta.enterprise.concurrent.SkippedException;
 import jakarta.enterprise.concurrent.Trigger;
 import java.time.Duration;
 import java.time.ZoneId;
@@ -488,7 +489,10 @@ class HuygensManagedScheduledExecutorServiceTest {
     }
 
     @Test
-    void skipRunSuppressesTheRunsAfterTheFirst() {
+    void skipRunSuppressesEveryRunIncludingTheFirst() {
+        // spec javadoc of Trigger.skipRun: the lastExecution argument "will be null if the
+        // task has not yet run" — the trigger is consulted before the first run too, and
+        // once a run is skipped the future's result throws SkippedException
         var provider = new RecordingThreadContextProvider();
         try (var scheduler = newScheduler(provider)) {
             var runs = new AtomicInteger();
@@ -503,8 +507,10 @@ class HuygensManagedScheduledExecutorServiceTest {
                     return true;
                 }
             });
+            assertThrows(SkippedException.class, () -> future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "once a run is skipped the future's result throws SkippedException");
             LockSupport.parkNanos(Duration.ofMillis(400).toNanos());
-            assertEquals(1, runs.get(), "the first run executes, the following ones are skipped");
+            assertEquals(0, runs.get(), "every run is skipped, the first one included");
             future.cancel(false);
         }
     }
@@ -639,6 +645,93 @@ class HuygensManagedScheduledExecutorServiceTest {
             assertThrows(IllegalStateException.class, scheduler::isShutdown);
             assertThrows(IllegalStateException.class, scheduler::isTerminated);
             assertThrows(IllegalStateException.class, () -> scheduler.awaitTermination(1, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
+    void theTriggerIsConsultedAfterEachRunWithThatRunsLastExecution() throws Exception {
+        // mirrors the TCK LogicDrivenTrigger: the first consultation (no last execution)
+        // runs the task now, the second checks the first run's result and schedules one
+        // more run, the third stops the task — the counter must reach exactly 2
+        var counter = new AtomicInteger();
+        var consultedResults = new CopyOnWriteArrayList<Object>();
+        var trigger = new Trigger() {
+            private boolean stop;
+
+            @Override
+            public Date getNextRunTime(LastExecution lastExecution, Date taskScheduledTime) {
+                if (lastExecution == null) {
+                    return new Date();
+                }
+                if (stop) {
+                    return null;
+                }
+                consultedResults.add(lastExecution.getResult());
+                stop = true;
+                return new Date(System.currentTimeMillis() + 50);
+            }
+
+            @Override
+            public boolean skipRun(LastExecution lastExecution, Date scheduledRunTime) {
+                return false;
+            }
+        };
+        try (var scheduler = newScheduler(new RecordingThreadContextProvider())) {
+            var future = scheduler.schedule(() -> {
+                counter.incrementAndGet();
+                return counter.get();
+            }, trigger);
+            future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        }
+        assertEquals(2, counter.get(), "the task runs exactly twice");
+        assertEquals(List.of(1), consultedResults,
+                "the trigger is consulted once, with the first run's result");
+    }
+
+    @Test
+    void aSkippedRunMakesTheFutureThrowSkippedException() {
+        // mirrors the TCK OnceTriggerDelaySkip: skipRun always says skip; the spec javadoc
+        // of Trigger.skipRun makes the future's result throw SkippedException once skipped,
+        // directly from get(), even while the task is rescheduled
+        var trigger = new Trigger() {
+            @Override
+            public Date getNextRunTime(LastExecution lastExecution, Date taskScheduledTime) {
+                return lastExecution == null ? new Date(System.currentTimeMillis() + 50) : null;
+            }
+
+            @Override
+            public boolean skipRun(LastExecution lastExecution, Date scheduledRunTime) {
+                return true;
+            }
+        };
+        try (var scheduler = newScheduler(new RecordingThreadContextProvider())) {
+            var future = scheduler.schedule((java.util.concurrent.Callable<String>) () -> "ran", trigger);
+            assertThrows(SkippedException.class, () -> future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "a skipped run makes get() throw SkippedException directly");
+        }
+    }
+
+    @Test
+    void anUncheckedExceptionFromSkipRunBecomesTheCauseOfTheSkippedException() {
+        // spec javadoc of Trigger.skipRun: "Unchecked exceptions will be wrapped in a
+        // SkippedException" — the cause carries the trigger's exception
+        var boom = new IllegalStateException("boom");
+        var trigger = new Trigger() {
+            @Override
+            public Date getNextRunTime(LastExecution lastExecution, Date taskScheduledTime) {
+                return new Date(System.currentTimeMillis() + 50);
+            }
+
+            @Override
+            public boolean skipRun(LastExecution lastExecution, Date scheduledRunTime) {
+                throw boom;
+            }
+        };
+        try (var scheduler = newScheduler(new RecordingThreadContextProvider())) {
+            var future = scheduler.schedule((java.util.concurrent.Callable<String>) () -> "ran", trigger);
+            var thrown = assertThrows(SkippedException.class,
+                    () -> future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertSame(boom, thrown.getCause(), "the trigger's unchecked exception is the cause");
         }
     }
 

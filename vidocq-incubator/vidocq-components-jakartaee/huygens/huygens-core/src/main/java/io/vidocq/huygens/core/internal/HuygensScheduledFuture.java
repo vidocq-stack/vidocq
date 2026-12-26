@@ -21,6 +21,7 @@ package io.vidocq.huygens.core.internal;
 
 import io.vidocq.huygens.core.MaxAsyncExempt;
 import jakarta.enterprise.concurrent.ManagedTaskListener;
+import jakarta.enterprise.concurrent.SkippedException;
 import jakarta.enterprise.concurrent.Trigger;
 import java.util.Date;
 import java.util.concurrent.Callable;
@@ -31,6 +32,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * H3 (PLAN.md): a scheduled task — both the {@link ScheduledFuture} the caller holds and
@@ -60,6 +62,8 @@ final class HuygensScheduledFuture<V> implements ScheduledFuture<V>, Runnable, C
     private volatile long scheduledStartMillis;
     private volatile boolean cancelled;
     private volatile boolean done;
+    /** Set on the first skipped run: once skipped, get() throws it, even while the task is rescheduled. */
+    private final AtomicReference<SkippedException> skipped = new AtomicReference<>();
     private V result;
     private Throwable failure;
     private final CountDownLatch completion = new CountDownLatch(1);
@@ -101,7 +105,38 @@ final class HuygensScheduledFuture<V> implements ScheduledFuture<V>, Runnable, C
         return maxAsyncExempt;
     }
 
-    /** Computes the first run time and enqueues the task. */
+    /**
+     * Whether this run must be skipped — consulted before every run, the first included
+     * (the spec javadoc of {@link Trigger#skipRun} passes a null lastExecution when the
+     * task has not yet run). An unchecked exception from the trigger skips the run and
+     * becomes the cause of the {@link SkippedException} the future throws.
+     */
+    private boolean isSkipped() {
+        if (trigger == null) {
+            return false;
+        }
+        try {
+            return trigger.skipRun(lastExecution, new Date(nextRunMillis));
+        } catch (RuntimeException e) {
+            markSkipped(e);
+            return true;
+        }
+    }
+
+    /**
+     * Records the skipped state (the first skip wins) and unblocks a get() waiting on the
+     * completion: once skipped, the future's result throws {@link SkippedException} even
+     * while the task goes on being rescheduled.
+     */
+    private void markSkipped(Throwable cause) {
+        var exception = cause == null ? new SkippedException() : new SkippedException(cause);
+        if (skipped.compareAndSet(null, exception)) {
+            completion.countDown();
+        }
+    }
+
+    /**
+     * Computes the first run time and enqueues the task. */
     void scheduleFirst(long initialDelayMillis) {
         if (trigger != null) {
             Date first = trigger.getNextRunTime(null, taskScheduledTime);
@@ -124,8 +159,10 @@ final class HuygensScheduledFuture<V> implements ScheduledFuture<V>, Runnable, C
         if (cancelled || done) {
             return;
         }
-        if (trigger != null && lastExecution != null
-                && trigger.skipRun(lastExecution, new Date(nextRunMillis))) {
+        if (isSkipped()) {
+            // spec javadoc of Trigger.skipRun: the run is skipped and rescheduled, and
+            // once skipped the future's result throws SkippedException
+            markSkipped(null);
             scheduleNextTriggerRun();
             return;
         }
@@ -253,6 +290,9 @@ final class HuygensScheduledFuture<V> implements ScheduledFuture<V>, Runnable, C
 
     @Override
     public V get() throws InterruptedException, ExecutionException {
+        if (skipped.get() != null) {
+            throw skipped.get();
+        }
         completion.await();
         return outcome();
     }
@@ -260,6 +300,9 @@ final class HuygensScheduledFuture<V> implements ScheduledFuture<V>, Runnable, C
     @Override
     public V get(long timeout, TimeUnit unit)
             throws InterruptedException, ExecutionException, TimeoutException {
+        if (skipped.get() != null) {
+            throw skipped.get();
+        }
         if (!completion.await(timeout, unit)) {
             throw new TimeoutException();
         }
@@ -267,6 +310,11 @@ final class HuygensScheduledFuture<V> implements ScheduledFuture<V>, Runnable, C
     }
 
     private V outcome() throws ExecutionException {
+        if (skipped.get() != null) {
+            // once a run is skipped, the future's result throws SkippedException (spec
+            // javadoc of Trigger.skipRun), even if the task later runs or completes
+            throw skipped.get();
+        }
         if (cancelled) {
             throw new CancellationException();
         }
