@@ -243,7 +243,7 @@ class ApplicationBomAndParentTest {
     void theApplicationParentCarriesNoSettingOfThisRepository() throws Exception {
         String text = Files.readString(ROOT.resolve("vidocq-runtime-parent").resolve("pom.xml"));
 
-        for (String setting : List.of("ci.tck.modules", "sonar.", "langchain4j", "testcontainers", "arquillian",
+        for (String setting : List.of("ci.tck.", "sonar.", "langchain4j", "testcontainers", "arquillian",
                 "<profile>", "<module>")) {
             assertFalse(text.contains(setting), "the application parent carries " + setting);
         }

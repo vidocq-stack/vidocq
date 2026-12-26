@@ -181,7 +181,7 @@ found them.
 === CI integration
 
 A pull request runs no TCK. The `TCK nightly` workflow of the monorepo (`.forgejo/workflows/tck-nightly.yml`) runs
-what a component's root POM names in `ci.tck.modules` and `ci.tck.command`, once a day, on demand on a branch and for
+what a component's root POM names in `ci.tck.projects` and `ci.tck.command`, once a day, on demand on a branch and for
 a release. Foy's root POM names `./install-tck.sh && ./run-official-tck-servlet6.1.sh --no-install --all` in
 `ci.tck.command` (job `tck / FOY`): the workflow has installed Foy and its upstream, the script downloads the TCK
 artefacts, and the run fails on a red test. Before 2026-11-28 the suite ran only by hand, the artefacts being out of

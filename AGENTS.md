@@ -25,7 +25,7 @@ and tested, never released: tassis), `vidocq-runtime/` (the runtime, its extensi
   older one from the repository. `pr.yml` checks it (`.forgejo/scripts/check-processor-order.py`).
 - One version for the whole repository, in the root POM. A brick depends on another at `${project.version}`.
 - The release builds with `-P '!incubator'`. A component's official TCK runs behind its `tck` profile, or its
-  `run-official-tck-*.sh` script; `ci.tck.modules` / `ci.tck.command` in a component's root POM name what the TCK
+  `run-official-tck-*.sh` script; `ci.tck.projects` / `ci.tck.command` in a component's root POM name what the TCK
   workflow runs: once a day, on demand (`TCK nightly`, dispatched on a branch with the component tags) and for a
   release. A pull request runs no TCK.
 - The Open Liberty integration tests (`*-it-openliberty`) run in the nightly build, which reports a failure on Slack.
