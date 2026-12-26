@@ -59,7 +59,7 @@ final class SyntheticComponentRegistrar {
     }
 
     private static java.util.Optional<java.util.Properties> readMetadataResource(java.net.URL url) {
-        try (var is = url.openStream()) {
+        try (var is = OwnedResourceReads.open(url)) {
             var props = new java.util.Properties();
             props.load(new java.io.InputStreamReader(is, java.nio.charset.StandardCharsets.UTF_8));
             return java.util.Optional.of(props);

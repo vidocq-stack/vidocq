@@ -23,6 +23,7 @@ import io.vidocq.vauban.core.container.VaubanContainer;
 import io.vidocq.vauban.core.extensions.FrozenExtensions;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.MalformedURLException;
 import java.net.URL;
@@ -105,7 +106,7 @@ public final class ExtensionFreezer {
     }
 
     /** Classes from the parent first, as any loader; resources from the deployment's path only. */
-    private static final class DeploymentLoader extends URLClassLoader {
+    static final class DeploymentLoader extends URLClassLoader {
 
         DeploymentLoader(URL[] path, ClassLoader shared) {
             super(path, shared);
@@ -119,6 +120,27 @@ public final class ExtensionFreezer {
         @Override
         public Enumeration<URL> getResources(String name) throws IOException {
             return findResources(name);
+        }
+
+        /**
+         * The resource read from a jar file of its own, which the stream closes. {@code URLClassLoader} would read
+         * the JDK's cached jar file, shared by every reader of the JVM, and close it with this loader: under a read
+         * of the same jar by another module of a parallel build (BUG-20261226-20). A resource that cannot be
+         * opened is {@code null}, as {@code URLClassLoader} has it.
+         */
+        @Override
+        public InputStream getResourceAsStream(String name) {
+            var url = findResource(name);
+            if (url == null) {
+                return null;
+            }
+            try {
+                var connection = url.openConnection();
+                connection.setUseCaches(false);
+                return connection.getInputStream();
+            } catch (IOException _) {
+                return null;
+            }
         }
     }
 }

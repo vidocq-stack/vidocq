@@ -481,7 +481,7 @@ public final class VaubanContainerBuilder {
     private static void parseRuntimeListResource(java.net.URL url, ClassLoader cl,
                                                   List<Map.Entry<Class<?>, Class<?>>> pairs) {
         try (var reader = new java.io.BufferedReader(
-                new java.io.InputStreamReader(url.openStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+                new java.io.InputStreamReader(OwnedResourceReads.open(url), java.nio.charset.StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
                 var pair = parseRuntimeListLine(line.strip(), cl);
@@ -536,7 +536,7 @@ public final class VaubanContainerBuilder {
 
     /** Merges the patch {@code url} holds into {@code merged}, each added annotation once. */
     private static void mergeEnhancementPatch(java.net.URL url, Map<DotName, List<AnnotationInfo>> merged) {
-        try (var is = url.openStream()) {
+        try (var is = OwnedResourceReads.open(url)) {
             mergeEnhancementPatch(io.vidocq.vauban.core.extensions.EnhancementPatchSerializer.read(is), merged);
         } catch (IOException _) {
             // unreadable patch resource — skip

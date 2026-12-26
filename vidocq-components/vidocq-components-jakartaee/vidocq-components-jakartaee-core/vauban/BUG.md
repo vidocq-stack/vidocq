@@ -5,6 +5,32 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261226-20 — A parallel build fails `vidocq:generate` with "Failed to scan classpath for vauban-beans.list: Stream closed"
+
+- **Date**: 2026-12-26
+- **Status**: FIXED (`fix/vauban-shared-jar-close`)
+- **Module**: `vauban-core` (`ContainerScanner`, `VaubanContainerBuilder`, `SyntheticComponentRegistrar`),
+  `vauban-maven-plugin` (`ExtensionFreezer.DeploymentLoader`)
+- **Symptom**: the producer build of a pull request that touched neither Vauban nor the runtime plugin (`-T 4`)
+  failed in `vidocq:generate` of `vidocq-runtime-it-chaos`: `Failed to scan classpath for vauban-beans.list: Stream
+  closed` (`ContainerScanner.scanClasspath`, an `UncheckedIOException` around an `IOException`). Once in two days of
+  failed runs: a race, not a regression.
+- **Repro**: `SharedJarCacheScanTest` (vauban-core): the scan reads a bean list from a jar; when it loads the first
+  listed class, a latch lets another `URLClassLoader` on the same jar read a resource and close; the scan then
+  failed with the CI's message. `DeploymentLoaderCloseTest` (vauban-maven-plugin): a stream of a jar read through
+  `URL.openStream()` failed with `Stream closed` once the loader of a freeze, which had read the same jar, closed.
+- **Cause**: `URL.openStream()` on a `jar:` URL reads the JDK's cached jar file (`JarFileFactory`), one per jar for
+  the whole JVM. `URLClassLoader.getResourceAsStream` adds that cached jar file to the loader's closeables, and
+  `URLClassLoader.close()` closes it, which closes every stream open on it (`ZipFile` closes its entry streams). In a
+  parallel build, two modules' `vidocq:generate` share dependency jars: the loader of one closes, at the end of its
+  freeze or of its generation, the jar file the other is reading its bean list from.
+- **Fix**: whoever opens a jar file closes it, and nothing shared is closed. The container reads what the scan
+  finds (bean lists, `beans.xml`, BCE service files, runtime lists, enhancement patches, synthetic metadata) on a
+  connection without caches (`OwnedResourceReads`): the stream holds a jar file of its own and closes it. The loader
+  of a freeze reads its resources the same way, so its `close()` no longer closes the JDK's cached jar files.
+
+---
+
 ## BUG-20261225-52 — The mojo annotations of `vauban-maven-plugin` disagree with its hand-written descriptor
 
 - **Date**: 2026-12-25

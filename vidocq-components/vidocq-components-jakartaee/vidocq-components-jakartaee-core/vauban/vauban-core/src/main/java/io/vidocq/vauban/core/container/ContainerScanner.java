@@ -135,7 +135,7 @@ final class ContainerScanner {
     private void readBeansList(java.net.URL list, ClassLoader cl, java.util.Set<String> packages)
             throws IOException {
         try (var reader = new java.io.BufferedReader(
-                new java.io.InputStreamReader(list.openStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+                new java.io.InputStreamReader(OwnedResourceReads.open(list), java.nio.charset.StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
                 var className = line.strip();
@@ -209,7 +209,7 @@ final class ContainerScanner {
             while (urls.hasMoreElements()) {
                 var url = urls.nextElement();
                 try (var reader = new java.io.BufferedReader(
-                        new java.io.InputStreamReader(url.openStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+                        new java.io.InputStreamReader(OwnedResourceReads.open(url), java.nio.charset.StandardCharsets.UTF_8))) {
                     String line;
                     while ((line = reader.readLine()) != null) {
                         int hash = line.indexOf('#');
@@ -291,7 +291,7 @@ final class ContainerScanner {
 
     /** The discovery mode a {@code beans.xml} declares; one that cannot be read fails the deployment. */
     private static BeanDiscoveryMode discoveryMode(java.net.URL beansXmlUrl) {
-        try (var in = beansXmlUrl.openStream()) {
+        try (var in = OwnedResourceReads.open(beansXmlUrl)) {
             return BeanDiscoveryMode.of(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
         } catch (IOException | IllegalArgumentException e) {
             throw new jakarta.enterprise.inject.spi.DeploymentException(
