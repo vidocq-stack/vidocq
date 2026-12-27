@@ -28,7 +28,8 @@ import java.sql.SQLException;
 
 /**
  * PostgreSQL dialect (M4). Mostly ANSI-compliant; the only structural divergence vs H2 is the
- * upsert form: {@code INSERT … ON CONFLICT ("id") DO UPDATE SET col = EXCLUDED.col}.
+ * upsert form: {@code INSERT … ON CONFLICT ("id") DO UPDATE SET col = EXCLUDED.col}, or {@code DO NOTHING} for
+ * an entity with only an id.
  */
 public final class PostgresqlDialect extends AbstractSqlDialect {
 
@@ -56,9 +57,11 @@ public final class PostgresqlDialect extends AbstractSqlDialect {
                .append(a.columnName());
             firstSet = false;
         }
+        // An entity with only an id has no column to update: the row that holds this id is already the entity.
+        String onConflict = set.isEmpty() ? "DO NOTHING" : "DO UPDATE SET " + set;
         String sql = "INSERT INTO " + qualified(model)
                 + " (" + cols + ") VALUES (" + vals + ") "
-                + "ON CONFLICT (" + model.id().columnName() + ") DO UPDATE SET " + set;
+                + "ON CONFLICT (" + model.id().columnName() + ") " + onConflict;
         return new SqlFragment(sql, java.util.List.of());
     }
 

@@ -83,6 +83,23 @@ class CrudIntegrationTest {
         assertThat(found.orElseThrow().getName()).isEqualTo("Victor Hugo");
     }
 
+    /** An entity with only an id has no column to update when its row exists: saving it again changes nothing. */
+    @Test
+    void anEntityWithOnlyAnIdIsSavedTwice() throws Exception {
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+            s.execute("DROP TABLE IF EXISTS keywords");
+            s.execute("CREATE TABLE keywords (word VARCHAR(200) PRIMARY KEY)");
+        }
+        KeywordRepository keywords = mansartData.repository(KeywordRepository.class);
+        Keyword keyword = new Keyword();
+        keyword.setWord("cipher");
+
+        assertThat(keywords.save(keyword)).isSameAs(keyword);
+        assertThat(keywords.save(keyword)).isSameAs(keyword);
+
+        assertThat(keywords.findAll()).extracting(Keyword::getWord).containsExactly("cipher");
+    }
+
     @Test
     void findAllReturnsAllRows() {
         AuthorRepository repo = mansartData.repository(AuthorRepository.class);
