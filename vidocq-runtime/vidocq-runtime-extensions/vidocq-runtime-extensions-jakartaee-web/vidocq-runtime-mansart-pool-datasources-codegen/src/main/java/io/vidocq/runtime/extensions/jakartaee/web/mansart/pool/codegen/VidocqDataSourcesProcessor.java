@@ -136,9 +136,7 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
     @Override
     public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
         if (roundEnv.processingOver()) {
-            if (moduleCompiled) {
-                Stream.of(DEFINITIONS, LINKS).filter(name -> !written.contains(name)).forEach(this::emptyWhatIsGone);
-            }
+            emptyWhatIsGone();
             return false;
         }
         if (generated) {
@@ -210,11 +208,17 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
     }
 
     /**
-     * Empties a list an earlier compilation of this module wrote and this one does not: a definition that is gone
+     * Empties each list an earlier compilation of this module wrote and this one does not: a definition that is gone
      * would still open its pool, and leave its password in the application. A compilation without the module
      * declaration may be of a few classes, and empties nothing. Not a deletion: javac's {@code Filer} refuses one.
      */
-    private void emptyWhatIsGone(String name) {
+    private void emptyWhatIsGone() {
+        if (moduleCompiled) {
+            Stream.of(DEFINITIONS, LINKS).filter(name -> !written.contains(name)).forEach(this::empty);
+        }
+    }
+
+    private void empty(String name) {
         try (InputStream in = filer.getResource(StandardLocation.CLASS_OUTPUT, "", name).openInputStream()) {
             if (in.read() < 0) {
                 return;

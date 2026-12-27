@@ -37,6 +37,8 @@ record PoolDefinition(String name, Map<String, String> settings, Map<String, Str
 
     private static final List<String> NAMESPACES =
             List.of("java:comp/env/", "java:module/", "java:app/", "java:global/");
+    private static final String PASSWORD = "password";
+    private static final String MAX_SIZE = "maxSize";
     private static final int DEFAULT_MAX_SIZE = 10;
     private static final Duration DEFAULT_MAX_LIFETIME = Duration.ofMinutes(30);
 
@@ -57,10 +59,10 @@ record PoolDefinition(String name, Map<String, String> settings, Map<String, Str
         Map<String, String> settings = new HashMap<>();
         Map<String, String> properties = new HashMap<>(driverProperties);
         move(properties, "user", settings, "username");
-        move(properties, "password", settings, "password");
+        move(properties, PASSWORD, settings, PASSWORD);
         copy(values, "url", settings, "url");
         copy(values, "user", settings, "username");
-        copy(values, "password", settings, "password");
+        copy(values, PASSWORD, settings, PASSWORD);
         int minimum = positive(values, "minPoolSize");
         int maximum = positive(values, "maxPoolSize");
         int idleSeconds = positive(values, "maxIdleTime");
@@ -68,9 +70,9 @@ record PoolDefinition(String name, Map<String, String> settings, Map<String, Str
             settings.put("minIdle", String.valueOf(minimum));
         }
         if (maximum > 0) {
-            settings.put("maxSize", String.valueOf(maximum));
+            settings.put(MAX_SIZE, String.valueOf(maximum));
         } else if (minimum > DEFAULT_MAX_SIZE) {
-            settings.put("maxSize", String.valueOf(minimum));
+            settings.put(MAX_SIZE, String.valueOf(minimum));
         }
         if (idleSeconds > 0) {
             Duration idle = Duration.ofSeconds(idleSeconds);
@@ -103,7 +105,7 @@ record PoolDefinition(String name, Map<String, String> settings, Map<String, Str
      */
     Function<String, Optional<String>> under(Function<String, Optional<String>> configured) {
         Map<String, String> own = new HashMap<>(settings);
-        bound(own, configured, "minIdle", "maxSize", Integer::valueOf);
+        bound(own, configured, "minIdle", MAX_SIZE, Integer::valueOf);
         bound(own, configured, "idleTimeout", "maxLifetime", Duration::parse);
         return key -> configured.apply(key).or(() -> Optional.ofNullable(own.get(key)));
     }
