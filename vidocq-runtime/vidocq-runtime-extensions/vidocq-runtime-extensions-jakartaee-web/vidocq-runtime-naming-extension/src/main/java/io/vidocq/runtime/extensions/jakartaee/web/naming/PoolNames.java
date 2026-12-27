@@ -97,6 +97,9 @@ public class PoolNames implements JndiNameProvider {
 
     @Override
     public Optional<Object> lookup(JndiName name) throws NamingException {
+        if (DescriptorNames.declares(name.toString())) {
+            return Optional.empty(); // the descriptors say what this name is: a pool of that name is another thing
+        }
         try {
             return pool(ConfiguredNames.linkedTo(name.toString()).orElse(name)).map(transactional);
         } catch (IllegalStateException ambiguous) {

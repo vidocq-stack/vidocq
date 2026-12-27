@@ -851,4 +851,16 @@ class DescriptorMergerTest {
                 <persistence-context-ref><persistence-context-ref-name>c</persistence-context-ref-name>
                 </persistence-context-ref>"""));
     }
+
+    @Test
+    void aCallerThatReportsTheEnvironmentElementsGetsNoWarning() throws Exception {
+        var descriptor = WebXmlParser.parse(new ByteArrayInputStream((HEAD
+                + "><env-entry><env-entry-name>limit</env-entry-name></env-entry></web-app>")
+                .getBytes(StandardCharsets.UTF_8)));
+        try (var log = io.vidocq.foy.internal.LogCapture.of(DescriptorMerger.class.getName())) {
+            DescriptorMerger.merge(descriptor, AnnotatedComponents.none(), F,
+                    WebAppModel.builder("/").environmentReported(true));
+            assertEquals(List.of(), log.warnings());
+        }
+    }
 }

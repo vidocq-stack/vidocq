@@ -439,6 +439,8 @@ The startup report flags a named pool without its bean
 * `java:comp/DefaultDataSource`: the default pool;
 * `java:comp/env/<name>`: the pool `<name>`, `java:comp/env/orders` for `vidocq.pool.orders.url`;
 * `java:comp/UserTransaction` and `java:comp/TransactionSynchronizationRegistry`, with the transactions extension;
+* the `<env-entry>` values and the `<lookup-name>` links of `web.xml` and of the web fragments
+  (xref:{page-component-version}@vauban::vidocq-extension.adoc#naming-descriptors[the environment elements]);
 * every name `vidocq.properties` declares, as a bean or as a link to another name.
 
 With the transactions extension, the connections a pool name answers join the current transaction, as the data
@@ -511,8 +513,8 @@ Two cases stay silent (Vidocq/vidocq#1291). Without the `naming` extension, noth
 stays `null`, and the startup report says `anomalies none`. And a `@Resource` in a class that is not a bean is
 neither injected nor checked.
 
-Not covered yet: `resource-ref` and `env-entry` in `web.xml`, and `@DataSourceDefinition`. They are ignored without a
-message: declare the name in `vidocq.properties` instead.
+Not covered yet: `@DataSourceDefinition`, ignored without a message, and `<data-source>` in `web.xml`, whose name the
+start reports (`NAMING-001`) when nothing else answers it. Declare the pool in `vidocq.properties` instead.
 
 *Development and tests.* With `pool-mansart`, `vidocq dev`, `vidocq test` and `mvn test` start a PostgreSQL
 container and point the default pool at it (xref:dev-services.adoc[Dev services]). The server's development data

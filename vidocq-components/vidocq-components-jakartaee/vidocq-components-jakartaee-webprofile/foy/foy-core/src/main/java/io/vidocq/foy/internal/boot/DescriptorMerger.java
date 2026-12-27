@@ -307,7 +307,7 @@ public final class DescriptorMerger {
             throws ServletException {
         AnnotatedComponents ann = webXml.metadataComplete() ? AnnotatedComponents.none() : annotated;
 
-        leaveEnvironment(webXml.environment());
+        leaveEnvironment(webXml.environment(), target.environmentReported());
         effectiveVersion(webXml.version(), target);
         webXml.contextParams().forEach(target::contextParam);
         if (webXml.displayName() != null) target.displayName(webXml.displayName());
@@ -340,9 +340,11 @@ public final class DescriptorMerger {
      * {@code null}, and names the other elements in one warning. The persistence references are left out of it: the
      * persistence provider reads them.
      *
+     * @param reported whether the caller reports the elements itself, in place of the warning
      * @throws ServletException when an element has an {@code <injection-target>}
      */
-    private static void leaveEnvironment(List<EnvironmentElement> environment) throws ServletException {
+    private static void leaveEnvironment(List<EnvironmentElement> environment, boolean reported)
+            throws ServletException {
         var left = new ArrayList<String>();
         for (EnvironmentElement e : environment) {
             String declared = "<" + e.element() + "> '" + e.name() + "'";
@@ -353,7 +355,7 @@ public final class DescriptorMerger {
             }
             if (!PERSISTENCE_REFERENCES.contains(e.element())) left.add(declared);
         }
-        if (!left.isEmpty()) {
+        if (!left.isEmpty() && !reported) {
             LOG.log(System.Logger.Level.WARNING, "Foy does not act on the environment elements of the descriptors; "
                     + "an application that uses them needs something else to provide them: {0}",
                     String.join(", ", left));

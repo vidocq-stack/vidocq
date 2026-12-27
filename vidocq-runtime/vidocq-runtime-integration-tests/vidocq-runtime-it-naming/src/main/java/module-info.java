@@ -27,6 +27,8 @@ module io.vidocq.runtime.it.naming {
     // (requires transitive jakarta.cdi, itself transitive on jakarta.annotation): no Jakarta API of its own.
     requires io.vidocq.runtime.core;
     requires io.vidocq.runtime.extensions.jakartaee.web.naming;
+    // Reads META-INF/web.xml for the naming extension; a web application gets it from the Servlet extension.
+    requires io.vidocq.foy.core;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;

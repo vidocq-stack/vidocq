@@ -65,6 +65,11 @@
             <scope>runtime</scope>
         </dependency>
         <!-- @Entity, @Id: the annotations only, Mansart Data maps the entity. -->
+        <!-- Reads META-INF/web.xml, without a server: the Servlet extension brings it to a web application. -->
+        <dependency>
+            <groupId>io.vidocq.foy</groupId>
+            <artifactId>foy-core</artifactId>
+        </dependency>
         <dependency>
             <groupId>jakarta.persistence</groupId>
             <artifactId>jakarta.persistence-api</artifactId>

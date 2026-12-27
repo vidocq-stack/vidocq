@@ -21,6 +21,7 @@ package io.vidocq.runtime.extensions.jakartaee.web.foy;
 
 import io.vidocq.foy.chappe.FoyChappeBoot;
 import io.vidocq.foy.spi.security.RequestAuthentication;
+import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeListener;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeMountPoint;
 import io.vidocq.runtime.extensions.jakartaee.web.foy.live.ServletMount;
@@ -57,6 +58,8 @@ final class FoyDeployments {
     record Live(String name, String listener, FoyChappeBoot.Mounted mounted) {}
 
     private static final IdentityHashMap<Object, FoyDeployments> BY_BOOT = new IdentityHashMap<>();
+    private static final String NAMING_EXTENSION =
+            "io.vidocq.runtime.extensions.jakartaee.web.naming.NamingExtension";
     private static final System.Logger LOG = System.getLogger(FoyDeployments.class.getName());
 
     private final List<Live> live = new ArrayList<>();
@@ -103,6 +106,12 @@ final class FoyDeployments {
                 java.util.ServiceLoader.load(ServletInitParameters.class));
     }
 
+    /** Whether the application has the naming extension, found by name: this extension does not depend on it. */
+    private static boolean namingExtension() {
+        return java.util.ServiceLoader.load(VidocqExtension.class).stream()
+                .map(extension -> extension.type().getName()).anyMatch(NAMING_EXTENSION::equals);
+    }
+
     /** As above, with the {@link ServletInitParameters} given instead of found among the runtime extensions. */
     static Optional<FoyChappeBoot.Mounted> deploy(BeanManager beanManager, ClassLoader loader,
                                                   String contextPath, int sessionTimeoutSeconds,
@@ -135,7 +144,9 @@ final class FoyDeployments {
                 .applicationLayer(ApplicationLayer.current().orElse(ModuleLayer.boot()))
                 .sessionTimeoutSeconds(sessionTimeoutSeconds)
                 // web.xml and the fragments win, and an initializer or a listener can still set another one.
-                .defaultResponseCharacterEncoding(responseCharacterEncoding);
+                .defaultResponseCharacterEncoding(responseCharacterEncoding)
+                // The naming extension answers the environment elements of the descriptors, or reports them.
+                .environmentReported(namingExtension());
         if (contextPath != null) builder.contextPath(contextPath);
         // Servlet 6.1 §8.2.4: an initializer gets the classes of the application, which Foy finds by a web.xml or an
         // annotated component only; a war without either, which Vidocq did not build, is named by the runtime.

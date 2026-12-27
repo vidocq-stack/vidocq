@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An entry a @Resource field of ResourceLedger is injected with (ResourceInjectionModulePathTest). -->
+<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee" version="6.1">
+    <env-entry>
+        <env-entry-name>ledger/limit</env-entry-name>
+        <env-entry-type>java.lang.Integer</env-entry-type>
+        <env-entry-value>42</env-entry-value>
+    </env-entry>
+</web-app>

@@ -326,6 +326,15 @@ public record WebAppModel(String contextPath,
         private int sessionTimeoutMinutes = -1;
         private Map<String, String> localeEncodingMappings = Map.of();
         private int effectiveMajorVersion = 6;
+        private boolean environmentReported;
+
+        /**
+         * Whether the caller reports the Jakarta EE environment elements of the descriptors itself: the merge then
+         * logs no warning about them. {@code false} by default.
+         */
+        public Builder environmentReported(boolean reported) { environmentReported = reported; return this; }
+        boolean environmentReported() { return environmentReported; }
+
         private int effectiveMinorVersion = 1;
         private List<String> welcomeFiles = List.of();
         private Map<String, String> mimeMappings = Map.of();

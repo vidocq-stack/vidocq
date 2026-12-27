@@ -623,8 +623,10 @@ The `naming` extension injects the `@Resource` fields and setters of the beans, 
   declares that name (<<resources>>), and stops the start when nothing does.
 * *A `@Resource` in a class that is not a bean* is neither injected nor checked.
 
-`@DataSourceDefinition`, and the `resource-ref` and `resource-env-ref` of `web.xml` and `glassfish-web.xml`, are on
-the "not covered yet" list of the naming extension: nothing reads them (read, not run). Search the code for
+The extension answers the `env-entry` of `web.xml`, and a `resource-ref` or `resource-env-ref` that has a `lookup-name`
+(xref:{page-component-version}@vauban::vidocq-extension.adoc#naming-descriptors[the environment elements]); the start
+reports the others. Nothing reads `@DataSourceDefinition`, nor `glassfish-web.xml`, where GlassFish maps a
+`resource-ref` (read, not run). Search the code for
 `jakarta.annotation.Resource` and `@DataSourceDefinition`:
 
 [source,java]
@@ -713,7 +715,7 @@ The cookie, the persistence and the manager properties have no key.
 Pages are compiled at build time (xref:modules/vidocq-runtime-extensions.adoc#ibarra-pages[Jakarta Pages]).
 
 | `<resource-ref>`, `<resource-env-ref>`, `<ejb-ref>`, `<message-destination-ref>`, `<service-ref>`
-| Not covered yet (<<resource-injection>>). Inject the data source, or link its name to the pool with a `vidocq.naming.*`
+| With a `lookup-name`, the `naming` extension answers the first, the second and the fourth (<<resource-injection>>). Without one, inject the data source, or link its name to the pool with a `vidocq.naming.*`
 key: `vidocq.naming.comp/env/jdbc/orders=java:comp/env/orders`.
 
 | `<cache>`, `<valve>`, `<idempotent-url-pattern>`, `<keep-state>`, `<version-identifier>`
@@ -1198,7 +1200,7 @@ What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap
 | `@Inject`, `@ConfigProperty`, links of `vidocq.naming.*`; each descriptor moved by hand (<<bites-first>>).
 | Vidocq/vidocq#1291
 
-| `@DataSourceDefinition`, `resource-ref`, `env-entry`
+| `@DataSourceDefinition`, a `resource-ref` without a `lookup-name`
 | `@Inject`, `@ConfigProperty`, links of `vidocq.naming.*` (<<resource-injection>>).
 | Listed in the naming extension as not covered yet, no ticket yet
 

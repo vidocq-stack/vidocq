@@ -216,6 +216,7 @@ public final class FoyChappeBoot {
         private Function<ModuleLayer, Optional<JspEngine>> jspEngineLookup = WebAppDeployer::jspEngine;
         private Function<Class<?>, URL> componentSource;
         private InputStream webXml;
+        private boolean environmentReported;
         private final Map<String, String> initParameters = new LinkedHashMap<>();
         private boolean discoverPluggability = true;
         private final List<URL> applicationRoots = new ArrayList<>();
@@ -263,6 +264,16 @@ public final class FoyChappeBoot {
          */
         public Builder defaultResponseCharacterEncoding(String encoding) {
             this.defaultResponseCharacterEncoding = encoding;
+            return this;
+        }
+
+        /**
+         * Whether the runtime answers the Jakarta EE environment elements of the descriptors ({@code <env-entry>},
+         * {@code <resource-ref>}, ...) and reports those it does not: the deployment then logs no warning about
+         * them. {@code false} by default. An {@code <injection-target>} is refused either way.
+         */
+        public Builder environmentReported(boolean reported) {
+            this.environmentReported = reported;
             return this;
         }
 
@@ -752,7 +763,7 @@ public final class FoyChappeBoot {
         private WebAppModel buildModel(String path, WebAppDescriptor effective, Sources sources,
                                        Function<Class<?>, URL> sourceOf, ComponentFactory factory)
                 throws ServletException {
-            WebAppModel.Builder modelBuilder = WebAppModel.builder(path);
+            WebAppModel.Builder modelBuilder = WebAppModel.builder(path).environmentReported(environmentReported);
             try {
                 DescriptorMerger.mergeMerged(effective, sources.ordered(), sources.annotated(), sourceOf, factory,
                         modelBuilder);

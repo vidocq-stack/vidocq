@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.it.naming;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -77,5 +78,10 @@ class ResourceInjectionModulePathTest {
     @Test
     void a_class_level_resource_is_bound_as_a_link_of_the_environment() throws Exception {
         assertSame(auditBean(), new InitialContext().lookup("java:comp/env/jdbc/ledger"));
+    }
+
+    @Test
+    void a_resource_field_is_injected_with_an_env_entry_of_the_web_descriptor() {
+        assertEquals(42, CDI.current().select(ResourceLedger.class).get().limit());
     }
 }

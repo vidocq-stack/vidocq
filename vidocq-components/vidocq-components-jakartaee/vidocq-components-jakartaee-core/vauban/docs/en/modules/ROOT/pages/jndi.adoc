@@ -270,8 +270,9 @@ and take a `JndiName` in your providers.
 
 == Not covered yet
 
-* literal values bound to a name (`env-entry`, such as a timeout);
-* `resource-ref` in a deployment descriptor (`@Resource` injection is xref:resources.adoc[`vauban-resources`]);
+* literal values in a `JndiBindings` bean: a provider answers them (<<providers>>);
+* deployment descriptors: with Vidocq, the naming extension answers their names
+  (xref:vidocq-extension.adoc#naming-descriptors[the environment elements of `web.xml`]);
 * `@DataSourceDefinition`;
 * listing a context.
 

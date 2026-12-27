@@ -20,6 +20,7 @@
 package io.vidocq.runtime.extensions.jakartaee.web.naming;
 
 import io.vidocq.runtime.spi.config.VidocqConfig;
+import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.report.StartupReportContext;
 import io.vidocq.runtime.spi.report.StartupReportContributor;
@@ -28,6 +29,9 @@ import io.vidocq.vauban.naming.JavaNaming;
 import io.vidocq.vauban.resources.ResourceUnbound;
 
 import javax.naming.Context;
+import javax.naming.InitialContext;
+import javax.naming.NamingException;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -45,6 +49,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * <p>The names are declared with {@code vidocq.naming.<name without "java:"> = <target>}: a target starting with
  * {@code java:} links to that name, any other target is a bean written as text, such as
  * {@code javax.sql.DataSource @Named("orders")} (Vauban's {@code JndiTarget.bean(String, ClassLoader)}).
+ *
+ * <p>With Foy, the environment elements of {@code web.xml} and of the web fragments declare names too
+ * ({@link DescriptorNames}): Foy reads them and binds none.
  */
 public final class NamingExtension implements VidocqExtension, StartupReportContributor {
 
@@ -55,6 +62,12 @@ public final class NamingExtension implements VidocqExtension, StartupReportCont
     private volatile boolean installed;
     private volatile String kept;
     private final AtomicReference<Map<String, String>> declared = new AtomicReference<>(Map.of());
+    /** What the web descriptors of the application declare. */
+    private final AtomicReference<DescriptorEnvironment> descriptors =
+            new AtomicReference<>(DescriptorEnvironment.EMPTY);
+    /** The references of the descriptors a lookup does not answer, to the reason. */
+    private final AtomicReference<Map<DescriptorEnvironment.Reference, String>> unanswered =
+            new AtomicReference<>(Map.of());
 
     @Override public String name() { return "naming"; }
     @Override public String id() { return "naming"; }
@@ -94,16 +107,56 @@ public final class NamingExtension implements VidocqExtension, StartupReportCont
     public void configure(VidocqConfig config) {
         declared.set(declarations(config));
         ConfiguredNames.declare(declared.get());
+        ClassLoader application = Thread.currentThread().getContextClassLoader();
+        descriptors.set(readsDescriptors(application) ? DescriptorReader.read(application)
+                : DescriptorEnvironment.EMPTY);
+        DescriptorNames.declare(descriptors.get());
         // What an unbound @Resource name does: fail (the default) or inject null. Read where the application
         // runs, never at build; an unknown value refuses the boot with its message.
         if (config != null) {
             config.getValue(ResourceUnbound.PROPERTY).ifPresent(ResourceUnbound::publish);
         }
-        installed = JavaNaming.installAsDefault(Thread.currentThread().getContextClassLoader());
+        installed = JavaNaming.installAsDefault(application);
         if (!installed) {
             String property = System.getProperty(Context.INITIAL_CONTEXT_FACTORY);
             kept = property != null ? property : "set in jndi.properties";
         }
+    }
+
+    /** Whether the application has Foy, which reads its web descriptors; without it, nothing deploys them. */
+    private static boolean readsDescriptors(ClassLoader application) {
+        if (application == null) {
+            return false;
+        }
+        Module module = NamingExtension.class.getModule();
+        if (module.isNamed()) {
+            // `requires static`: read when the application resolves it
+            return module.getLayer().findModule("io.vidocq.foy.core").filter(module::canRead).isPresent();
+        }
+        return NamingExtension.class.getClassLoader()
+                .getResource("io/vidocq/foy/internal/boot/ApplicationSources.class") != null;
+    }
+
+    /**
+     * Looks every reference of the descriptors up once the container runs, for the report: one that nothing answers
+     * does not stop the application, whose code may never look it up. Not under a factory the application chose,
+     * which answers for itself.
+     */
+    @SuppressWarnings("BanJNDI") // the names the application itself declares, never user input
+    @Override
+    public void onStart(ExtensionContext context) {
+        if (!installed) {
+            return;
+        }
+        Map<DescriptorEnvironment.Reference, String> failed = new LinkedHashMap<>();
+        for (DescriptorEnvironment.Reference reference : descriptors.get().references()) {
+            try {
+                new InitialContext().lookup(reference.name());
+            } catch (NamingException | RuntimeException e) {
+                failed.put(reference, e.getMessage());
+            }
+        }
+        unanswered.set(failed);
     }
 
     @Override
@@ -115,6 +168,9 @@ public final class NamingExtension implements VidocqExtension, StartupReportCont
         kept = null;
         declared.set(Map.of());
         ConfiguredNames.declare(Map.of());
+        descriptors.set(DescriptorEnvironment.EMPTY);
+        DescriptorNames.declare(DescriptorEnvironment.EMPTY);
+        unanswered.set(Map.of());
         ResourceUnbound.reset();
     }
 
@@ -129,5 +185,20 @@ public final class NamingExtension implements VidocqExtension, StartupReportCont
             section.row(JAVA_NAMES, "not initialized");
         }
         declared.get().forEach(section::row);
+        // The type of an entry, never its value: it may be a password.
+        descriptors.get().values().forEach((name, value) -> section.row(name,
+                "<env-entry>, " + (value instanceof Enum<?> constant ? constant.getDeclaringClass() : value.getClass())
+                        .getName()));
+        descriptors.get().links().forEach(section::row);
+        unanswered.get().forEach((reference, reason) -> section.anomaly("NAMING-001",
+                "The web descriptors declare <" + reference.element() + "> " + reference.name()
+                        + ", but its lookup fails: " + reason,
+                "Declare vidocq.naming." + reference.name().substring("java:".length()) + " in vidocq.properties, as"
+                        + " a bean or as a link to another name, or remove the element"));
+        for (DescriptorEnvironment.Reference callback : descriptors.get().callbacks()) {
+            section.anomaly("NAMING-002", "The <" + callback.element() + "> method " + callback.name()
+                    + " of the web descriptors is never called",
+                    "Annotate it with @PostConstruct or @PreDestroy, and remove the element");
+        }
     }
 }

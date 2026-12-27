@@ -35,6 +35,8 @@ module io.vidocq.runtime.extensions.jakartaee.web.naming {
     // Optional: with transactions, a pool answers its name through Mansart's JtaDataSource (Enlisting).
     requires static io.vidocq.mansart.transactions.jdbc;
     requires static jakarta.transaction;
+    // Optional: with Foy, the environment elements of web.xml and of the web fragments (DescriptorReader).
+    requires static io.vidocq.foy.core;
 
     provides io.vidocq.runtime.spi.VidocqExtension
             with io.vidocq.runtime.extensions.jakartaee.web.naming.NamingExtension;

@@ -38,11 +38,19 @@ public class ResourceLedger {
     @Resource(name = "jdbc/audit")
     private DataSource auditByName;
 
+    /** An {@code <env-entry>} of {@code META-INF/web.xml}. */
+    @Resource(name = "ledger/limit")
+    private Integer limit;
+
     public DataSource audit() {
         return audit;
     }
 
     public DataSource auditByName() {
         return auditByName;
+    }
+
+    public Integer limit() {
+        return limit;
     }
 }

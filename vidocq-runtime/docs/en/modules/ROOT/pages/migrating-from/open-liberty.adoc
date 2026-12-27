@@ -412,8 +412,9 @@ answers.
 == `@Resource`: what happens
 
 The `naming` extension injects the `@Resource` fields and setters of the beans, from the `java:` names it answers
-(xref:migrating-from/jakarta-ee-server.adoc#resource-injection[`@Resource`]). The `resource-ref` and `env-entry`
-elements of `web.xml` and `@DataSourceDefinition` are not read. For an application that comes from Liberty, that
+(xref:migrating-from/jakarta-ee-server.adoc#resource-injection[`@Resource`]). It answers
+the `env-entry` and the `lookup-name` links of `web.xml` too (xref:{page-component-version}@vauban::vidocq-extension.adoc#naming-descriptors[the
+environment elements]); `@DataSourceDefinition` is not read. For an application that comes from Liberty, that
 gives three cases.
 
 *Without the `naming` extension, nothing reads the annotation.* A bean with
@@ -906,8 +907,8 @@ xref:{page-component-version}@noether::reference.adoc#server-deployment[Noether'
 |===
 | Gap | Until then | Ticket
 
-| `@Resource` without the `naming` extension or in a class that is not a bean, `resource-ref`, `env-entry`,
-  `@DataSourceDefinition`, and the descriptors of the server, ignored without a message
+| `@Resource` without the `naming` extension or in a class that is not a bean, `@DataSourceDefinition`,
+  and the descriptors of the server, ignored without a message
 | Add the `naming` extension and declare the names (<<resources>>); or inject the pool or the bean, or look the name
   up.
 | Vidocq/vidocq#1291

@@ -41,6 +41,8 @@ module io.vidocq.runtime.extensions.jakartaee.web.foy {
             to io.vidocq.runtime.extensions.jakartaee.web.ibarra,
                io.vidocq.runtime.extensions.jakartaee.web.kerckhoffs,
                io.vidocq.runtime.extensions.jakartaee.web.websocket;
+    // To know whether the naming extension answers the environment elements of the descriptors (FoyDeployments).
+    uses io.vidocq.runtime.spi.VidocqExtension;
     uses io.vidocq.runtime.extensions.jakartaee.web.foy.spi.ServletAuthentication;
     uses io.vidocq.runtime.extensions.jakartaee.web.foy.spi.ServletDeploymentListener;
     uses io.vidocq.runtime.extensions.jakartaee.web.foy.spi.ServletInitParameters;

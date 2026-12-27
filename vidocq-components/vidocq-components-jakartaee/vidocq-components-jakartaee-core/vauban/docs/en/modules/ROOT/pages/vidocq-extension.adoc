@@ -63,6 +63,33 @@ An application or a library can also declare names in code, with a `JndiBindings
 
 *The transaction names of the platform* come with the transactions extension (`vidocq-runtime-mansart-transactions-extension`): `java:comp/UserTransaction` is its `UserTransaction` bean and `java:comp/TransactionSynchronizationRegistry` its `TransactionSynchronizationRegistry` bean, as the Jakarta EE Platform defines them (§5.10, §5.11). Without that extension, neither name is bound. A key of `vidocq.properties` that declares one of them replaces it.
 
+[#naming-descriptors]
+=== The environment elements of `web.xml`
+
+In a servlet application (`vidocq-runtime-foy-servlet-extension`), the extension answers the names `web.xml` and the web fragments declare, under `java:comp/env` unless the name starts with `java:`:
+
+[source,xml]
+----
+<env-entry>
+    <env-entry-name>limit</env-entry-name>
+    <env-entry-type>java.lang.Integer</env-entry-type>
+    <env-entry-value>42</env-entry-value>          <!-- java:comp/env/limit answers 42 -->
+</env-entry>
+<resource-ref>
+    <res-ref-name>jdbc/orders</res-ref-name>
+    <lookup-name>java:comp/env/orders</lookup-name> <!-- java:comp/env/jdbc/orders answers the pool "orders" -->
+</resource-ref>
+----
+
+* *An `<env-entry>`* answers its value: a `String`, a `Character`, a number, a `Boolean`, a `Class` or an enum constant. A value its type does not have fails the start; the message never quotes the value.
+* *A `<lookup-name>`* of an `<env-entry>`, a `<resource-ref>`, a `<resource-env-ref>` or a `<message-destination-ref>` links to that name.
+* *Who wins*: a name `vidocq.properties` or a `JndiBindings` bean declares, a `@Resource` on a class with a `lookup` included, then the descriptors, then the pool of that name.
+* *A reference nothing answers* does not stop the start: `NAMING-001` names it, with the `vidocq.naming.*` key to add. A `<data-source>`, an `<ejb-ref>` or any other element is reported this way too, unless something else answers its name. A `@Resource` site of that name still fails the start.
+* *`<post-construct>` and `<pre-destroy>`* are not run: `NAMING-002`. Use `@PostConstruct` and `@PreDestroy`.
+* *An `<injection-target>`* fails the deployment: annotate the field or the setter with `@Resource`.
+
+The persistence references are read by the persistence extension. A `vidocq.naming.*` key cannot link to a name of the descriptors: declare the target there as well.
+
 [#naming-check]
 === What is checked at startup
 
@@ -116,7 +143,7 @@ naming        Naming (JNDI) | 0 ms
 [#naming-limits]
 === Not covered yet
 
-Literal values (`env-entry`), `resource-ref` in `web.xml`, `@DataSourceDefinition`, and the `jms/` names of Tassis, which will come as a `JndiNameProvider` of its extension (vidocq#297).
+`<data-source>` and `@DataSourceDefinition`, and the `jms/` names of Tassis, which will come as a `JndiNameProvider` of its extension (vidocq#297).
 
 [#cdi-report]
 == CDI in the startup report

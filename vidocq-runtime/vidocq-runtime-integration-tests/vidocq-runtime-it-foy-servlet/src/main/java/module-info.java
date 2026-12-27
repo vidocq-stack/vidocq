@@ -20,6 +20,8 @@
 module io.vidocq.runtime.it.foyservlet {
     requires io.vidocq.runtime.core;
     requires io.vidocq.runtime.extensions.jakartaee.web.foy;
+    // The names of the environment elements of META-INF/web.xml.
+    requires io.vidocq.runtime.extensions.jakartaee.web.naming;
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
 
     // No exports, no opens. The processors generate in-module code that ServiceLoader finds: the
@@ -32,6 +34,7 @@ module io.vidocq.runtime.it.foyservlet {
             io.vidocq.runtime.it.foyservlet.CartServlet$$FoyComponent,
             io.vidocq.runtime.it.foyservlet.ContextStartListener$$FoyComponent,
             io.vidocq.runtime.it.foyservlet.GreetingServlet$$FoyComponent,
+            io.vidocq.runtime.it.foyservlet.LimitServlet$$FoyComponent,
             io.vidocq.runtime.it.foyservlet.LoginServlet$$FoyComponent,
             io.vidocq.runtime.it.foyservlet.PartnerServlet$$FoyComponent,
             io.vidocq.runtime.it.foyservlet.PoweredByFilter$$FoyComponent,
