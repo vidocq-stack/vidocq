@@ -20,6 +20,7 @@
 package io.vidocq.mansart.transactions.cdi;
 
 import io.vidocq.mansart.transactions.core.MansartTransactionManager;
+import io.vidocq.vauban.api.TransactionNotifier;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Singleton;
@@ -93,5 +94,15 @@ public class MansartTransactionsProducer {
     @Singleton
     public TransactionSynchronizationRegistry transactionSynchronizationRegistry() {
         return new MansartTSR(TM);
+    }
+
+    /**
+     * What makes the transactional observers of Vauban wait for their phase. Not public, as its type is no part of
+     * this module's API: another CDI container has its own way to learn of the completion, and ignores this bean.
+     */
+    @Produces
+    @Singleton
+    TransactionNotifier transactionNotifier() {
+        return new MansartTransactionNotifier(TM);
     }
 }

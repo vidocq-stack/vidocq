@@ -382,7 +382,7 @@ rolled back: a book needs a title
 Germinal: 1, blank: 0
 ----
 
-Weld says at start `WELD-000101: Transactional services not available`. It is about the integration Weld offers to application servers, and changes nothing here.
+Weld says at start `WELD-000101: Transactional services not available`. It is about the integration Weld offers to application servers. One thing depends on it: Weld SE notifies a transactional observer, `@Observes(during = ...)`, at once, not when the transaction completes.
 
 The settings: xref:configuration.adoc#standalone[Standalone], and the xref:configuration.adoc#system-properties[system properties] for the recovery journal.
 

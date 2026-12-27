@@ -27,6 +27,8 @@ import jakarta.transaction.Status;
 import jakarta.transaction.TransactionManager;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -84,6 +86,35 @@ class TxModulePathTest {
             assertEquals(outer, System.identityHashCode(tm.getTransaction()),
                     "the outer TX must be resumed after REQUIRES_NEW returns");
             tm.commit();
+        } finally {
+            container.close();
+        }
+    }
+
+    /**
+     * The notifier that makes a transactional observer wait for its phase (Vidocq/vidocq#1239) is produced by a
+     * method of this library that is not public: its generated provider calls it, with no {@code opens}.
+     */
+    @Test
+    void a_transactional_observer_waits_for_the_commit_on_the_module_path() throws Exception {
+        VaubanContainer container = VaubanContainer.builder()
+                .addBeanClass(MansartTransactionsProducer.class)
+                .addBeanClass(CommitObserver.class)
+                .build();
+        try {
+            TransactionManager tm = container.select(TransactionManager.class);
+            CommitObserver observer = container.select(CommitObserver.class);
+            var events = container.getBeanManager().getEvent().select(CommitObserver.Paid.class);
+
+            tm.begin();
+            events.fire(new CommitObserver.Paid("rolled back"));
+            tm.rollback();
+            tm.begin();
+            events.fire(new CommitObserver.Paid("committed"));
+            assertEquals(List.of(), observer.paid(), "nothing before the commit");
+            tm.commit();
+
+            assertEquals(List.of("committed"), observer.paid());
         } finally {
             container.close();
         }

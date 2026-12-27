@@ -120,6 +120,8 @@ public class AuthorService {
 
 As the specification says, a `RuntimeException` rolls the transaction back and a checked exception commits it. To roll back on both, write `@Transactional(rollbackOn = Exception.class)`.
 
+To act once the transaction is committed, sending a mail for instance, fire a CDI event and observe it with `@Observes(during = TransactionPhase.AFTER_SUCCESS)`: xref:modules/mansart-transactions.adoc#transactional-observers[Transactional observers] [.tag-new]#NEW#.
+
 === `UserTransaction` (programmatic)
 
 [source,java]

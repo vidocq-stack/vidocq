@@ -88,11 +88,16 @@ public class TransactionalInterceptor {
         if (isActive()) {
             return executeJoining(ic, ann);
         }
-        return executeWithOwnTx(ic, ann);
+        return requiresNew(ic, ann);
     }
 
+    /**
+     * Sets aside the transaction bound to the thread, whatever its status: a transaction that is complete stays bound
+     * while its synchronizations are told, and an observer of {@code AFTER_SUCCESS} that writes an audit in a
+     * transaction of its own runs right then (Vidocq/vidocq#1239).
+     */
     private Object requiresNew(InvocationContext ic, Transactional ann) throws Exception {
-        Transaction suspended = isActive() ? tm.suspend() : null;
+        Transaction suspended = tm.getTransaction() != null ? tm.suspend() : null;
         try {
             return executeWithOwnTx(ic, ann);
         } finally {

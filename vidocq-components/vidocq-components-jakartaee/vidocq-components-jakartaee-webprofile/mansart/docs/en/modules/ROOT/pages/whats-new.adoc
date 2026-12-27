@@ -8,6 +8,13 @@ In Mansart Data:
 
 * xref:usage.adoc#caller-sorts[A `Sort`, `Sort[]` or `Order` argument] of a derived query or of a `@Query` method orders the result in the repository the annotation processor generates too, and a sort whose property is no attribute of the entity is refused with a `MansartDataException`. The generated class ignored these arguments; the repository generated at run time already applied them (BUG-20261224-56).
 
+In Mansart Transactions:
+
+* xref:modules/mansart-transactions.adoc#transactional-observers[Transactional observers]: on Vauban, `@Observes(during = AFTER_SUCCESS)` and the other phases wait for the completion of the transaction. Every observer was notified at once, before the commit (Vidocq/vidocq#1239).
+* xref:modules/mansart-transactions.adoc#transactional-observers[`@Transactional` after the completion]: a method called by a synchronization or an observer once the transaction is complete runs in a transaction of its own, with `REQUIRES_NEW` and with `REQUIRED`. It failed with `NotSupportedException: A transaction is already active on this thread` (BUG-20261227-73).
+* xref:modules/mansart-transactions.adoc#completion[An `Error` in a synchronization] rolls the transaction back before the completion, and no longer hides the outcome after it. The transaction stayed incomplete, its connection not given back. What a synchronization throws after the completion is logged; it was discarded (BUG-20261227-74).
+* xref:modules/mansart-transactions.adoc#completion[A `@TransactionScoped` bean called after the completion] throws `ContextNotActiveException`, no longer an `IllegalStateException` about interposed synchronizations (BUG-20261227-75).
+
 The other changes are in the Vidocq extensions of Mansart.
 
 * xref:configuration.adoc#default-pool-explained[A plain `@Inject DataSource`]: the pool of `vidocq.pool.url` is injected as it is, with the pool extension alone, on the module path and on the class path. The build failed with `Unsatisfied dependency` and only `Instance<DataSource>` worked (Vidocq/vidocq#1292). With named pools and no `vidocq.pool.url`, the log says which `@Named` injection to write.

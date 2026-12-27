@@ -74,11 +74,14 @@ public final class TransactionScopedContext implements AlterableContext {
     @Override
     public boolean isActive() {
         try {
-            int s = tm().getStatus();
-            return s == Status.STATUS_ACTIVE || s == Status.STATUS_MARKED_ROLLBACK;
+            return isActive(tm().getStatus());
         } catch (SystemException _) {
             return false;
         }
+    }
+
+    private static boolean isActive(int status) {
+        return status == Status.STATUS_ACTIVE || status == Status.STATUS_MARKED_ROLLBACK;
     }
 
     @Override
@@ -141,7 +144,9 @@ public final class TransactionScopedContext implements AlterableContext {
     private Transaction requireActiveTx() {
         try {
             Transaction tx = tm().getTransaction();
-            if (tx == null) {
+            // Complete, a transaction stays bound to the thread while its synchronizations are told: its beans are
+            // destroyed by then, and an observer notified after the completion finds no scope.
+            if (tx == null || !isActive(tx.getStatus())) {
                 throw new ContextNotActiveException(
                         "@TransactionScoped accessed outside an active transaction");
             }

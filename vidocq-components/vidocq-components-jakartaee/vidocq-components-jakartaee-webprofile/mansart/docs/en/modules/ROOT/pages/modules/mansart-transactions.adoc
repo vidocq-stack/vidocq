@@ -77,6 +77,36 @@ sequenceDiagram
 * **An `Error` ends the transaction too.** An `AssertionError` or a `StackOverflowError` out of a `@Transactional` method rolls its transaction back, like a `RuntimeException`; no transaction stays bound to the thread.
 * **Once the decision is commit, every two-phase branch gets its commit.** When one resource fails, the others are still committed; `commit()` then throws `SystemException` with the first `XAException` as its cause, the status is `STATUS_UNKNOWN`, and the journal keeps the transaction for the next recovery scan to finish the failed branch.
 
+* **An `Error` in a synchronization ends the transaction like an exception** [.tag-new]#NEW#. In `beforeCompletion()`, the transaction rolls back and the caller gets the `Error` itself. In `afterCompletion()`, whatever is thrown is logged at `WARNING`: the other synchronizations are told, and `commit()` keeps its outcome.
+* **A completed transaction has no `@TransactionScoped` bean left** [.tag-new]#NEW#. Its synchronizations are still being told at that point; a call on such a bean throws `ContextNotActiveException`.
+
+[#transactional-observers]
+== Transactional observers [.tag-new]#NEW#
+
+On Vauban, an `@Observes(during = ...)` method waits for its phase of the transaction the event was fired in: Mansart Transactions gives the container the xref:vauban::reference.adoc#transaction-notifier[`TransactionNotifier`] it asks for. There is nothing to configure. The phases, the exceptions and the order: xref:vauban::usage.adoc#transactional-observers[Observers notified when the transaction completes].
+
+An observer notified after the completion writes in a transaction of its own, with `@Transactional` on the bean it calls or on the observer method itself:
+
+[source,java]
+----
+@ApplicationScoped
+public class OrderAudit {
+    @Inject AuditRepository audit;
+
+    @Transactional(Transactional.TxType.REQUIRES_NEW)
+    void placed(@Observes(during = TransactionPhase.AFTER_SUCCESS) OrderPlaced event) {
+        audit.save(new Entry(event.id()));
+    }
+}
+----
+
+* **`REQUIRED` starts a transaction there too**: the one that just completed is not joined. When the observer fails, its own transaction rolls back, the failure is logged, and the first transaction keeps its outcome.
+* **`UserTransaction.begin()` is refused** in an observer of `AFTER_COMPLETION`, `AFTER_SUCCESS` or `AFTER_FAILURE`, with a `NotSupportedException`: CDI 4.1 §9.5 does not let an observer start a transaction directly.
+* **The connection of the transaction is given back before these observers run**: one that opens a transaction does not need a second connection of the pool at the same time.
+* **What a `BEFORE_COMPLETION` observer persists is flushed**: these observers run before the interposed synchronizations, where a persistence context flushes.
+* **A transaction that times out** notifies `AFTER_FAILURE` when its thread commits or rolls back, not when the time is up.
+* **On another CDI container**, transactional observers are the business of that container: Weld SE and Open Liberty do not read `TransactionNotifier`.
+
 [#timeout]
 == Transaction timeout
 

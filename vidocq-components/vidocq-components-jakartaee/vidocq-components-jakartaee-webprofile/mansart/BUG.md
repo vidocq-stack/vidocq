@@ -1820,3 +1820,41 @@ The completion calls only caught `XAException`.
 ### Fix
 An unchecked exception of a completion call is now an `XAER_RMERR` of that resource: the transaction
 completes as for any other resource error.
+
+## BUG-20261227-73 — `@Transactional` failed in a synchronization or an observer notified after the completion
+
+- **Date**: 2026-12-27 — **Status**: FIXED (`feat/mansart-transactional-observers`, Vidocq/vidocq#1239)
+- **Severity**: medium: an observer of `AFTER_SUCCESS` could not write to a database in a transaction, and the failure
+  was only logged.
+- **Module**: `mansart-transactions-cdi` (`TransactionalInterceptor`)
+- **Symptom**: `NotSupportedException: A transaction is already active on this thread` from a `REQUIRES_NEW` or a
+  `REQUIRED` method called while the synchronizations of a completed transaction are told.
+- **Minimal repro**: `TransactionalObserverDatabaseTest#anObserverWritesInANewTransactionAfterTheCommit` and its siblings.
+- **Cause**: a transaction stays bound to the thread until `commit()` returns. The interceptor suspended it only when it
+  was active or marked rollback-only, then `begin()` found it there.
+- **Fix**: the interceptor sets aside the transaction bound to the thread, whatever its status, before it begins one.
+
+## BUG-20261227-74 — An `Error` thrown by a synchronization left the transaction incomplete
+
+- **Date**: 2026-12-27 — **Status**: FIXED (`feat/mansart-transactional-observers`)
+- **Severity**: medium: a `StackOverflowError` or a `NoClassDefFoundError` during a flush leaked the connection.
+- **Module**: `mansart-transactions-core` (`MansartTransaction`)
+- **Symptom**: an `Error` out of `beforeCompletion()` left `commit()` with the transaction neither committed nor rolled
+  back: its resources stayed enlisted and no `afterCompletion()` ran. Out of `afterCompletion()`, it kept the other
+  synchronizations from being told and came out of a `commit()` that had succeeded.
+- **Minimal repro**: `CompletionContractTest#anErrorInBeforeCompletionRollsBackAndReachesTheCaller` and
+  `#anErrorInAfterCompletionStillReachesTheOtherParticipantsAndLeavesTheOutcome`.
+- **Cause**: both callbacks were guarded against `RuntimeException` only.
+- **Fix**: an `Error` before the completion rolls the transaction back, then reaches the caller. After it, whatever is
+  thrown is logged at `WARNING`, where a `RuntimeException` was discarded without a trace.
+
+## BUG-20261227-75 — A `@TransactionScoped` bean called after the completion threw `IllegalStateException`
+
+- **Date**: 2026-12-27 — **Status**: FIXED (`feat/mansart-transactional-observers`, Vidocq/vidocq#1239)
+- **Severity**: low: the call failed as it should, with the wrong exception and an unrelated message.
+- **Module**: `mansart-transactions-cdi` (`TransactionScopedContext`)
+- **Symptom**: `IllegalStateException: An interposed synchronization requires STATUS_ACTIVE or STATUS_MARKED_ROLLBACK, was
+  STATUS_COMMITTED`, where Jakarta Transactions and CDI require a `ContextNotActiveException`.
+- **Minimal repro**: `TransactionalObserverTest#theTransactionScopeIsActiveBeforeCompletionAndOverAfterIt`.
+- **Cause**: the context checked that a transaction was bound to the thread, not that it was still active.
+- **Fix**: it checks the status too, as `isActive()` does.
