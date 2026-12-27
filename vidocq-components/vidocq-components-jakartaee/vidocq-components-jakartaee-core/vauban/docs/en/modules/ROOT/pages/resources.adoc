@@ -197,7 +197,7 @@ The work is a build compatible extension, `ResourcesExtension`, discovered throu
 * `@Synthesis` registers one synthetic bean per required type, `@Dependent` and qualified by `@ResourceName`
   whose value is `@Nonbinding`: the creator reads the name of the *current* injection point and looks it up.
   It also registers the links of the class-level references, the `JndiNameProvider` that answers a derived name nothing
-  binds with the platform default, and the `Startup` check, with their names as plain text parameters.
+  binds, another provider included, with the platform default, and the `Startup` check, with their names as plain text parameters.
 
 No class is generated: the added annotations travel as a patch on the classes, and the executable code is a
 fixed set of hand-written classes the container instantiates. `vidocq:generate` freezes all of it — the patch,

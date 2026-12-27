@@ -5,6 +5,20 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261227-02 — The platform default of a `@Resource` site hides the derived name another provider answers
+
+- **Date**: 2026-12-27
+- **Status**: FIXED (`fix/vauban-resource-default-provider`)
+- **Module**: `vauban-resources` (`ResourceDefaultsCreator`), `vauban-naming` (`DefaultNamingService`)
+- **Symptom**: a `JndiNameProvider` answers the derived name of a nameless `@Resource DataSource` site, as a
+  `<resource-ref>` of `web.xml` would: the start fails, `java:comp/env/<class>/<field> is ambiguous`. Without a
+  `java:comp/DefaultDataSource`, the lookup fails on the missing default instead.
+- **Repro**: `ResourcePlatformDefaultTest.aDerivedNameAnotherProviderAnswersWinsOverTheDefault` and
+  `aDerivedNameAnotherProviderAnswersNeedsNoBoundDefault`.
+- **Cause**: since BUG-20261227-70 the platform defaults are a provider like the others, which always answers the
+  derived names. The default applies only "in the absence of such a binding" (Jakarta EE Platform 11 §5.19, §5.21).
+- **Fix**: `JndiNameProvider.isFallback()`, `false` by default: the naming service asks a fallback last.
+
 ## BUG-20261227-70 — A `@Resource` site without a name never gets the platform default resource of its type
 
 - **Date**: 2026-12-27

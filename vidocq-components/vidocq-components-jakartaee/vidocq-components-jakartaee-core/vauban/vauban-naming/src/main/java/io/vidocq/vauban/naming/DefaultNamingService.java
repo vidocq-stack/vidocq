@@ -232,12 +232,19 @@ class DefaultNamingService implements NamingService {
     }
 
     private Optional<Object> provided(JndiName name) throws NamingException {
+        Optional<Object> found = provided(name, false);
+        return found.isPresent() ? found : provided(name, true);
+    }
+
+    /** What the providers that are fallbacks, or those that are not, answer. */
+    private Optional<Object> provided(JndiName name, boolean fallback) throws NamingException {
         Object found = null;
         Class<?> answering = null;
         for (Instance.Handle<JndiNameProvider> handle : providers.handles()) {
             Optional<Object> value;
             try {
-                value = handle.get().lookup(name);
+                JndiNameProvider provider = handle.get();
+                value = provider.isFallback() == fallback ? provider.lookup(name) : Optional.empty();
             } finally {
                 destroyIfDependent(handle);
             }

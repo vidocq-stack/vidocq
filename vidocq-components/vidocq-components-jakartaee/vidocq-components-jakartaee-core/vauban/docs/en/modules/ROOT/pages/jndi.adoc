@@ -233,8 +233,8 @@ public class QueueNames implements JndiNameProvider {
 ----
 
 The providers are asked only for a name no `JndiBindings` bean declares. When two of them answer the same name,
-the lookup throws `NamingException` and names both: the name is ambiguous. A `@Dependent` provider is destroyed once
-it has answered.
+the lookup throws `NamingException` and names both: the name is ambiguous. A provider whose `isFallback()` returns
+`true` is asked last, for a name no other provider answers. A `@Dependent` provider is destroyed once it has answered.
 
 To change the whole resolution, declare an `@Alternative @Priority` bean of type `NamingService`. It decides which
 names are contexts (`isContext`) and what each absolute name is bound to (`lookup`).

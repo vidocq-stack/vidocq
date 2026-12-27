@@ -121,6 +121,23 @@ class ResourcePlatformDefaultTest {
     }
 
     @Test
+    void aDerivedNameAnotherProviderAnswersWinsOverTheDefault() {
+        try (VaubanContainer container =
+                deployment(DefaultNames.class, DerivedNameProvider.class, TypeOnlyBean.class).build()) {
+            assertSame(named("orders"), container.select(TypeOnlyBean.class).byFieldType);
+            assertSame(named("audit"), container.select(TypeOnlyBean.class).byDeclaredType);
+        }
+    }
+
+    @Test
+    void aDerivedNameAnotherProviderAnswersNeedsNoBoundDefault() throws Exception {
+        ResourceUnbound.publish("null"); // the other sites of the bean have no default here
+        try (var _ = deployment(DerivedNameProvider.class, TypeOnlyBean.class).build()) {
+            assertSame(named("orders"), new InitialContext().lookup(DERIVED));
+        }
+    }
+
+    @Test
     void aLookupOfTheDerivedNameAnswersTheDefaultToo() throws Exception {
         try (var _ = deployment(DefaultNames.class, TypeOnlyBean.class).build()) {
             assertSame(named("audit"), new InitialContext().lookup(DERIVED));

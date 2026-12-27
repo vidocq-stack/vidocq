@@ -27,7 +27,7 @@ import javax.naming.NamingException;
  * Names known when the container starts are better declared with {@link JndiBindings}, which are checked then.
  *
  * <p>The default {@link NamingService} asks the providers only for a name no {@link JndiBindings} bean declares, and
- * a name two providers answer is ambiguous. Give the bean a scope, such as {@code @ApplicationScoped}: a
+ * a name two providers answer is ambiguous, unless one of them is a {@linkplain #isFallback() fallback}. Give the bean a scope, such as {@code @ApplicationScoped}: a
  * {@code @Dependent} provider is created and destroyed at each lookup.
  */
 public interface JndiNameProvider {
@@ -49,6 +49,17 @@ public interface JndiNameProvider {
      * @return {@code true} when a lookup of the name returns a context; {@code false} by default
      */
     default boolean isContext(JndiName name) {
+        return false;
+    }
+
+    /**
+     * Whether this provider answers only the names no other provider answers, such as the platform default of a
+     * resource nothing binds. It is then asked last, and never makes a name ambiguous with a provider that is no
+     * fallback.
+     *
+     * @return {@code true} for a fallback; {@code false} by default
+     */
+    default boolean isFallback() {
         return false;
     }
 }

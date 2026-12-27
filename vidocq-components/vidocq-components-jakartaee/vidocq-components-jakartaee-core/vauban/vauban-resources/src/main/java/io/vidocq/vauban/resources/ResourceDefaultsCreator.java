@@ -36,7 +36,7 @@ import javax.naming.NamingException;
  * site that gives none with the platform default resource of its type ({@link ResourcePlatformDefaults}).
  *
  * <p>The naming service asks a provider only for a name nothing declares: a {@code JndiBindings} bean that binds
- * the derived name wins, as the platform asks ("in the absence of such a binding", Jakarta EE Platform 11 §5.19
+ * the derived name wins, and so does another provider that answers it, as the platform asks ("in the absence of such a binding", Jakarta EE Platform 11 §5.19
  * and §5.21).
  *
  * <p>The names travel as parallel {@code String[]} parameters, recorded at build: the extension reads no
@@ -58,10 +58,22 @@ public final class ResourceDefaultsCreator implements SyntheticBeanCreator<JndiN
         for (int i = 0; i < names.length; i++) {
             fallbacks.put(names[i], defaults[i]);
         }
-        return name -> {
+        return new Defaults(fallbacks);
+    }
+
+    /** The defaults, by derived name: a fallback, as another provider that answers a derived name binds it. */
+    private record Defaults(Map<String, String> fallbacks) implements JndiNameProvider {
+
+        @Override
+        public Optional<Object> lookup(JndiName name) throws NamingException {
             String platformDefault = fallbacks.get(name.toString());
             return platformDefault == null ? Optional.empty() : Optional.of(resource(name, platformDefault));
-        };
+        }
+
+        @Override
+        public boolean isFallback() {
+            return true;
+        }
     }
 
     private static Object resource(JndiName name, String platformDefault) throws NamingException {
