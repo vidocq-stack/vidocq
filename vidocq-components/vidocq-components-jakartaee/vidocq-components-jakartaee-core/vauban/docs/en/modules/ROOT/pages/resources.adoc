@@ -1,0 +1,140 @@
+= `@Resource` injection
+:description: vauban-resources injects the @Resource sites of a bean — fields, setters and class-level references — with what their java: name answers in the running container, frozen at build and checked at start.
+
+[.lead]
+Code written for an application server asks for its resources with `@Resource`: a `DataSource` field, a setter,
+a reference declared on the class. Outside a server nothing injects those sites. `vauban-resources` [.tag-new]#NEW#
+turns each of them into a CDI injection point whose qualifier is the `java:` name the annotation denotes, and
+answers that point with what the name resolves to in the running container — the same resolution a direct
+`new InitialContext().lookup(name)` gets, links and providers included. The application code stays as it is.
+
+The module builds on xref:jndi.adoc[vauban-naming]: a name only means something if something binds it. It depends
+on the CDI API, the Common Annotations API, `vauban-naming` and the JDK's `java.naming` module only.
+
+== Getting started
+
+[source,xml,subs="attributes+"]
+----
+<dependency>
+    <groupId>io.vidocq.vauban</groupId>
+    <artifactId>vauban-resources</artifactId>
+    <version>{project-version}</version>
+</dependency>
+----
+
+[source,java]
+----
+module com.acme.orders {
+    requires io.vidocq.vauban.resources; // also reads io.vidocq.vauban.naming, jakarta.cdi, jakarta.annotation
+    requires io.vidocq.vauban.core;
+    provides io.vidocq.vauban.api.VaubanComponentProvider with com.acme.orders._VaubanComponents;
+}
+----
+
+Annotate a field or a setter of a bean, and bind the name it denotes, as xref:jndi.adoc[vauban-naming] does:
+
+[source,java]
+----
+@ApplicationScoped
+class OrderService {
+
+    @Resource(lookup = "java:comp/env/jdbc/orders")
+    private DataSource orders;
+
+    @Resource(name = "jdbc/audit")
+    private DataSource audit;
+}
+----
+
+[source,java]
+----
+@ApplicationScoped
+class OrdersNames implements JndiBindings {
+
+    @Override
+    public void bind(Binder binder) {
+        binder.bind("java:comp/env/jdbc/orders", JndiTarget.bean(DataSource.class, NamedLiteral.of("orders")))
+              .bind("java:comp/env/jdbc/audit", JndiTarget.bean(DataSource.class, NamedLiteral.of("audit")));
+    }
+}
+----
+
+TIP: Under Vidocq, add the runtime's naming extension instead: it brings `vauban-resources` with
+`vauban-naming`, installs the factory at startup, and declares names from the runtime's configuration
+(xref:vidocq-extension.adoc#naming[JNDI names with Vidocq]).
+
+== The name a site denotes
+
+A field or a setter denotes one absolute `java:` name, after the naming rules of the Jakarta EE platform:
+
+[cols="1,3",options="header"]
+|===
+| Member | The name
+
+| `lookup()`
+| As it is. It wins over every other member.
+| `name()`
+| In `java:comp/env` when relative — `name = "jdbc/audit"` denotes `java:comp/env/jdbc/audit` —, as it is when
+  absolute (`java:app/...`).
+| `mappedName()`
+| As it is: Vidocq reads the product-specific member as an absolute name, after `name()`.
+| none
+| The derived default: `java:comp/env/<binary class name>/<field or method name>`.
+|===
+
+`type()` declares the resource type; the start check verifies the object the name answers is one, walking the
+hierarchy by name. `authenticationType()` and `shareable()` have no meaning here and are ignored. A static field
+is no injection site and is left alone. Several `@Resource` on one site, or a `@Resource` method that is not a
+setter (one parameter), is a definition error.
+
+A `@Resource` site of a class that is no bean injects nothing and checks nothing: only the injection points of
+the beans themselves are collected.
+
+== Class-level references
+
+A `@Resource` on the class declares a reference in the component environment instead of injecting:
+
+[source,java]
+----
+@ApplicationScoped
+@Resource(name = "jdbc/ledger", lookup = "java:comp/env/jdbc/orders")
+class Ledger {}
+----
+
+The reference `java:comp/env/jdbc/ledger` — `name()` in `java:comp/env`, or the derived default
+`java:comp/env/<binary class name>` — is bound as a **link** to the target `lookup()` or `mappedName()` names,
+as an application server maps a resource reference. A reference that names no target is not bound by this
+module: it resolves if something else — a `JndiBindings` bean, a provider, the runtime's configuration —
+declares the name, and the start check below verifies it does.
+
+== What is checked at startup
+
+When the container starts, an observer of `Startup` looks up every name the deployment denotes — each
+injection point, each class-level reference — and fails the start with one `DeploymentException` listing every
+problem, as an unsatisfied injection point would:
+
+* a name nothing binds;
+* a name whose object is not the `type()` the annotation declares.
+
+The check runs against the environment the application starts with, whether the container runs the extension
+then or loaded what the build froze.
+
+== Build and start
+
+The work is a build compatible extension, `ResourcesExtension`, discovered through the standard
+`META-INF/services` contract:
+
+* `@Enhancement` adds `@Inject` and a `@ResourceName` qualifier — carrying the computed name — to each site.
+  Annotations are added, never removed, so the extension freezes.
+* `@Registration` collects, from the beans, the injection points that qualifier marks and the class-level
+  references.
+* `@Synthesis` registers one synthetic bean per required type, `@Dependent` and qualified by `@ResourceName`
+  whose value is `@Nonbinding`: the creator reads the name of the *current* injection point and looks it up.
+  It also registers the links of the class-level references and the `Startup` check, with what to check as
+  plain text parameters.
+
+No class is generated: the added annotations travel as a patch on the classes, and the executable code is a
+fixed set of hand-written classes the container instantiates. `vidocq:generate` freezes all of it — the patch,
+the synthetic beans, the observer and its parameters — and a packaged application loads that record instead of
+running the extension. Both ways are tested: extensions running at start, and the frozen record injecting and
+still failing the start on a name nothing binds.

@@ -46,6 +46,10 @@ This page lists every artefact published by Vauban, the Java Modules packages th
 | `runtime`
 | The JNDI `java:` namespace answered by the running container (`JavaNaming`, `JndiBindings`, `JndiTarget`, `JndiNameProvider`, `NamingService`), see xref:jndi.adoc[The JNDI java: namespace]
 
+| `io.vidocq.vauban:vauban-resources:{project-version}`
+| `runtime`
+| `@Resource` injection into CDI beans (`ResourcesExtension`, `ResourceName`), on top of `vauban-naming`, see xref:resources.adoc[@Resource injection]
+
 | `io.vidocq.vauban:vauban-weaver:{project-version}`
 | `runtime`
 | Client-proxy weaving transforms (Class-File API), also packaged as a load-time agent
@@ -99,6 +103,9 @@ This page lists every artefact published by Vauban, the Java Modules packages th
 
 | `io.vidocq.vauban.naming`
 | `io.vidocq.vauban.naming`
+
+| `io.vidocq.vauban.resources`
+| `io.vidocq.vauban.resources`
 
 | `io.vidocq.vauban.sjar`
 | `io.vidocq.vauban.sjar`, `.sjar.cli`

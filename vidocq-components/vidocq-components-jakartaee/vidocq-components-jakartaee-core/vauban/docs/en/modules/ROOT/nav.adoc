@@ -6,6 +6,7 @@
 *** xref:vidocq-extension.adoc[With Vidocq: JNDI names, report and dev console]
 ** xref:se.adoc[Vauban in Java SE]
 ** xref:jndi.adoc[JNDI java: namespace]
+** xref:resources.adoc[@Resource injection]
 ** Concepts and internals
 *** xref:concepts.adoc[Concepts]
 *** xref:internals.adoc[Internals]
