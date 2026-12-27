@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Runs one soak and leaves its raw series in <results>: samples.csv, errors.log, app.log, verdict.txt, run.txt.
+# Runs one soak and leaves its raw series in <results>: samples.csv, errors.log, watch.log (anomalies and hourly
+# medians, written during the run), app.log, verdict.txt, run.txt.
 # Needs compose.yml and probe.sh beside it and the two images vidocq/soak-{app,driver}:<tag>.
-#   run.sh <tag> <duration, ISO-8601: PT30M, PT24H> <results directory>
+#   run.sh <tag> <duration, ISO-8601: PT30M, PT12H> <results directory>
+# SOAK_RELEASE=true judges the memory with the margins of a release run (RSS +16 MiB, live heap +2 MiB).
 # SOAK_FORCED_GC=false leaves the collector alone during the load; its log is <results>/gc/gc.log either way.
 # Exit status: 0 passed, 1 failed, 2 too short to judge.
 set -euo pipefail
@@ -22,7 +24,7 @@ compose=(docker compose -p "soak-$tag" -f "$here/compose.yml")
 probes=
 trap '[[ -n $probes ]] && kill "$probes" 2>/dev/null; "${compose[@]}" down -t 30 >/dev/null 2>&1' EXIT
 
-{ echo "tag $tag"; echo "duration $duration"; echo "forced GC ${SOAK_FORCED_GC:-true}"; echo "start $(date -u +%FT%TZ)"; docker version -f 'docker {{.Server.Version}} {{.Server.Arch}}'; } > "$results/run.txt"
+{ echo "tag $tag"; echo "duration $duration"; echo "forced GC ${SOAK_FORCED_GC:-true}"; echo "release margins ${SOAK_RELEASE:-false}"; echo "start $(date -u +%FT%TZ)"; docker version -f 'docker {{.Server.Version}} {{.Server.Arch}}'; } > "$results/run.txt"
 "${compose[@]}" up -d
 driver=$("${compose[@]}" ps -aq driver)
 app=$("${compose[@]}" ps -aq app)
@@ -39,6 +41,8 @@ mkdir -p "$results/memory"
   done ) &
 probes=$!
 status=$(docker wait "$driver")
+# A last reading of the memory, the application still running.
+bash "$here/probe.sh" "$app" "vidocq/soak-driver:$tag" > "$results/memory/end.txt" 2>&1 || true
 
 state=$(docker inspect -f 'running={{.State.Running}} oomKilled={{.State.OOMKilled}} restarts={{.RestartCount}}' "$app")
 docker logs "$app" > "$results/app.log" 2>&1

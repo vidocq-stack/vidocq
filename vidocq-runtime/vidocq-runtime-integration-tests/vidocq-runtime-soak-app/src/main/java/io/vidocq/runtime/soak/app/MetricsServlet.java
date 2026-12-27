@@ -45,12 +45,14 @@ import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
  * The measures of this process, one {@code name=value} line each. With {@code ?gc=true} it collects first and adds
  * {@code live_heap}, what the heap holds after a full collection: the measure that shows a leak. The descriptors,
- * resident set and threads come from {@code /proc}, so they are read on Linux only.
+ * resident set, threads and the CPU
+ * time of the compiler and {@code java} threads come from {@code /proc}, so they are read on Linux only.
  */
 @WebServlet("/soak/metrics")
 public class MetricsServlet extends HttpServlet {
@@ -66,12 +68,15 @@ public class MetricsServlet extends HttpServlet {
         if (collect) {
             System.gc();
         }
+        long collected = System.nanoTime();
         response.setContentType("text/plain");
         PrintWriter out = response.getWriter();
         MemoryUsage heap = ManagementFactory.getMemoryMXBean().getHeapMemoryUsage();
         line(out, "heap_used", heap.getUsed());
         if (collect) {
             line(out, "live_heap", heap.getUsed());
+            // What the application allocated between the collection and the reading is in live_heap.
+            line(out, "gc_read_us", (System.nanoTime() - collected) / 1_000);
         }
         for (MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans()) {
             if ((pool.getName().contains("Old") || pool.getName().contains("Tenured")) && pool.getCollectionUsage() != null) {
@@ -85,6 +90,9 @@ public class MetricsServlet extends HttpServlet {
         line(out, "gc_count", ManagementFactory.getGarbageCollectorMXBeans().stream()
                 .mapToLong(b -> Math.max(0, b.getCollectionCount())).sum());
         process(out);
+        for (Map.Entry<String, Long> threads : ThreadTimes.read(Path.of("/proc/self/task")).entrySet()) {
+            line(out, threads.getKey(), threads.getValue());
+        }
         pool(out);
     }
 

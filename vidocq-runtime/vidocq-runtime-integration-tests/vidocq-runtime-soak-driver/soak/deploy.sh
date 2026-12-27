@@ -13,7 +13,7 @@ ssh "$host" "mkdir -p $directory"
 scp "$here/compose.yml" "$here/run.sh" "$here/probe.sh" "$host:$directory/"
 
 echo
-echo "Launch (24 h, detached):"
-echo "  ssh $host 'cd $directory && nohup setsid ./run.sh $tag PT24H results > run.out 2>&1 < /dev/null &'"
-echo "Raw series: $host:$directory/results/ (samples.csv and errors.log grow during the run)"
+echo "Launch of a release run (12 h, detached):"
+echo "  ssh $host 'cd $directory && SOAK_RELEASE=true nohup setsid ./run.sh $tag PT12H results > run.out 2>&1 < /dev/null &'"
+echo "Raw series: $host:$directory/results/ (samples.csv, errors.log and watch.log grow during the run)"
 echo "Stop early: ssh $host 'docker compose -p soak-$tag -f $directory/compose.yml down'"

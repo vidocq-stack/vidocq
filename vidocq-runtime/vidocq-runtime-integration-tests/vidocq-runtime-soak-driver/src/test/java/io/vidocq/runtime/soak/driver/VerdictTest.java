@@ -28,6 +28,7 @@ import java.util.function.IntToDoubleFunction;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class VerdictTest {
@@ -172,6 +173,76 @@ class VerdictTest {
     void theReportSaysThatCollectionsWereForced() {
         Verdict verdict = judge(run(null, null));
         assertTrue(verdict.report().contains("full collections forced"), verdict.report());
+    }
+
+    private static final double MIB_IN_KB = 1024;
+    private static final double MIB = 1024 * 1024;
+
+    private static Verdict release(List<Sample> samples) {
+        return Verdict.of(samples, 300, Verdict.Margins.RELEASE);
+    }
+
+    @Test
+    void aReleaseRunFailsOnResidentMemoryThatGrowsBySeventeenMebibytes() {
+        List<Sample> samples = run("rss_kb", i -> i < 90 ? 400_000 : 400_000 + 17 * MIB_IN_KB);
+        assertFailsOn("rss_kb", release(samples));
+        assertEquals(Verdict.Outcome.PASSED, judge(samples).outcome(), judge(samples).report());
+    }
+
+    @Test
+    void aReleaseRunAcceptsResidentMemoryThatGrowsByFifteenMebibytes() {
+        Verdict verdict = release(run("rss_kb", i -> i < 90 ? 400_000 : 400_000 + 15 * MIB_IN_KB));
+        assertEquals(Verdict.Outcome.PASSED, verdict.outcome(), verdict.report());
+    }
+
+    @Test
+    void aReleaseRunFailsOnALiveHeapThatGrowsByMoreThanTwoMebibytes() {
+        List<Sample> samples = run("live_heap", i -> i < 90 ? 60_000_000 : 60_000_000 + 2.1 * MIB);
+        assertFailsOn("live_heap", release(samples));
+        assertEquals(Verdict.Outcome.PASSED, judge(samples).outcome(), judge(samples).report());
+    }
+
+    @Test
+    void theReportNamesTheMarginsItJudgedWith() {
+        assertTrue(release(run(null, null)).report().contains("release margins"));
+        assertTrue(judge(run(null, null)).report().contains("nightly margins"));
+    }
+
+    /** {@code hours} hours of samples, one a minute, with a resident set that {@code rss} gives in MiB. */
+    private static List<Sample> longRun(int hours, IntToDoubleFunction rss) {
+        List<Sample> samples = new ArrayList<>();
+        for (int minute = 0; minute < hours * 60; minute++) {
+            samples.add(new Sample(minute * 60L)
+                    .with("requests", 5_000)
+                    .with("rss_kb", rss.applyAsDouble(minute) * MIB_IN_KB)
+                    .with("live_heap", 10 * MIB));
+        }
+        return samples;
+    }
+
+    @Test
+    void theReportGivesTheMediansOfEveryHour() {
+        String report = release(longRun(3, m -> m < 60 ? 400 : 401)).report();
+        assertTrue(report.contains("hour 0: live_heap 10485760, requests 5000, rss_kb 409600"), report);
+        assertTrue(report.contains("hour 2: live_heap 10485760, requests 5000, rss_kb 410624"), report);
+    }
+
+    @Test
+    void aSlopeAboveItsThresholdIsFlaggedAndFailsNothing() {
+        Verdict verdict = release(longRun(8, m -> 400 + m / 30.0));
+        assertEquals(Verdict.Outcome.PASSED, verdict.outcome(), verdict.report());
+        assertTrue(verdict.report().contains(
+                "slope from +4 h rss_kb: +2.000 MiB/h, upper bound 2.000, ABOVE 1.5 (indicator only)"),
+                verdict.report());
+        assertTrue(verdict.report().contains(
+                "slope from +4 h live_heap: +0.000 MiB/h, upper bound 0.000, under 0.15 (indicator only)"),
+                verdict.report());
+    }
+
+    @Test
+    void aRunThatEndsBeforeTheFifthHourHasNoSlopeIndicator() {
+        String report = release(longRun(4, m -> 400)).report();
+        assertFalse(report.contains("slope from +4 h"), report);
     }
 
     @Test

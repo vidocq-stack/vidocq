@@ -32,11 +32,12 @@ import java.time.Duration;
  * but hides how its collector behaves on its own.
  */
 public record Settings(URI target, Duration duration, Duration period, Duration warmUp, int users, Duration think,
-                       Path results, URI secureTarget, Path certificate, boolean forcedCollections) {
+                       Path results, URI secureTarget, Path certificate, boolean forcedCollections,
+                       boolean releaseMargins) {
 
     /** Every user in clear text over HTTP/1.1. */
     public Settings(URI target, Duration duration, Duration period, Duration warmUp, int users, Duration think,
                     Path results) {
-        this(target, duration, period, warmUp, users, think, results, null, null, true);
+        this(target, duration, period, warmUp, users, think, results, null, null, true, false);
     }
 }

@@ -88,6 +88,8 @@ class SoakDriverTest {
         assertEquals(Duration.ofMinutes(1), SoakDriver.settings(Map.of("SOAK_WARMUP", "PT1M")).warmUp());
         assertTrue(defaults.forcedCollections());
         assertFalse(SoakDriver.settings(Map.of("SOAK_FORCED_GC", "false")).forcedCollections());
+        assertFalse(defaults.releaseMargins());
+        assertTrue(SoakDriver.settings(Map.of("SOAK_RELEASE", "true")).releaseMargins());
     }
 
     @Test

@@ -29,5 +29,6 @@ services:
       SOAK_THINK: ${SOAK_THINK:-PT0.05S}
       SOAK_RESULTS: /results
       SOAK_FORCED_GC: ${SOAK_FORCED_GC:-true}
+      SOAK_RELEASE: ${SOAK_RELEASE:-false}
     volumes:
       - ${RESULTS}:/results

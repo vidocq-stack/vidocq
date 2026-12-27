@@ -47,7 +47,8 @@ import java.util.Map;
  *
  * <p>From the environment: {@code SOAK_TARGET}, {@code SOAK_DURATION} (ISO-8601, {@code PT24H}), {@code SOAK_PERIOD},
  * {@code SOAK_WARMUP}, {@code SOAK_USERS}, {@code SOAK_THINK}, {@code SOAK_RESULTS}, {@code SOAK_SECURE_TARGET},
- * {@code SOAK_CERTIFICATE}, {@code SOAK_FORCED_GC} ({@code false} leaves the collector alone during the load). The exit status is 0 when the
+ * {@code SOAK_CERTIFICATE}, {@code SOAK_FORCED_GC} ({@code false} leaves the collector alone during the load), {@code SOAK_RELEASE}
+ * ({@code true} judges the memory with the margins of a release run). The exit status is 0 when the
  * run passed, 1 when it failed, 2 when it was too short to judge.</p>
  */
 public final class SoakDriver {
@@ -59,6 +60,7 @@ public final class SoakDriver {
 
     private final Settings settings;
     private final Window window = new Window();
+    private final Watch watch = new Watch();
     private final List<Sample> series = new ArrayList<>();
 
     public SoakDriver(Settings settings) {
@@ -89,7 +91,8 @@ public final class SoakDriver {
                 environment.containsKey("SOAK_SECURE_TARGET")
                         ? URI.create(environment.get("SOAK_SECURE_TARGET")) : null,
                 environment.containsKey("SOAK_CERTIFICATE") ? Path.of(environment.get("SOAK_CERTIFICATE")) : null,
-                Boolean.parseBoolean(environment.getOrDefault("SOAK_FORCED_GC", "true")));
+                Boolean.parseBoolean(environment.getOrDefault("SOAK_FORCED_GC", "true")),
+                Boolean.parseBoolean(environment.getOrDefault("SOAK_RELEASE", "false")));
     }
 
     /** One virtual thread per user: in clear, over TLS with HTTP/1.1, over TLS with HTTP/2, in turn. */
@@ -141,7 +144,8 @@ public final class SoakDriver {
             Sample rest = window.drainInto(last);
             keep(measured(sampler, rest, true));
         }
-        Verdict verdict = Verdict.of(series, settings.warmUp().toSeconds());
+        Verdict verdict = Verdict.of(series, settings.warmUp().toSeconds(),
+                settings.releaseMargins() ? Verdict.Margins.RELEASE : Verdict.Margins.NIGHTLY);
         Files.writeString(settings.results().resolve("verdict.txt"), verdict.report());
         return verdict;
     }
@@ -217,14 +221,23 @@ public final class SoakDriver {
         Files.writeString(written, Sample.toCsv(series));
         Files.move(written, settings.results().resolve("samples.csv"),
                 StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        if (!sample.has("drained")) {
+            for (String line : watch.add(sample)) {
+                append("watch.log", line);
+            }
+        }
         for (String message : window.drainMessages()) {
             log("at " + sample.seconds() + " s: " + message);
         }
     }
 
     private void log(String message) {
+        append("errors.log", message);
+    }
+
+    private void append(String file, String message) {
         try {
-            Files.writeString(settings.results().resolve("errors.log"), Instant.now() + " " + message + "\n",
+            Files.writeString(settings.results().resolve(file), Instant.now() + " " + message + "\n",
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (IOException e) {
             throw new java.io.UncheckedIOException(e);

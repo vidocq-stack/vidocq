@@ -40,6 +40,7 @@ public record Verdict(Outcome outcome, List<String> failures, List<String> measu
     private static final double KIB = 1024;
     private static final double MIB = KIB * KIB;
     private static final String SOCKETS = "sockets";
+    private static final String LIVE_HEAP = "live_heap";
     private static final String AFTER_GC = "heap_after_gc";
 
     /** The listeners and the connection of the sampler; a run at rest holds 3 to 4. */
@@ -53,9 +54,7 @@ public record Verdict(Outcome outcome, List<String> failures, List<String> measu
     private record Bound(String name, double share, double fixed) {
     }
 
-    private static final List<Bound> BOUNDS = List.of(
-            new Bound("live_heap", 0.10, 8 * MIB),
-            new Bound("rss_kb", 0.10, 48 * KIB),
+    private static final List<Bound> OTHER_BOUNDS = List.of(
             new Bound("threads", 0.10, 8),
             new Bound("fds", 0.10, 16),
             new Bound(SOCKETS, 0.10, 16),
@@ -64,7 +63,31 @@ public record Verdict(Outcome outcome, List<String> failures, List<String> measu
             // Latency: twice the start, plus 5 ms
             new Bound("p99_us", 1.0, 5_000));
 
+    /**
+     * The margins a run judges the memory with. A nightly run is short and its resident set still rises; a release run
+     * is judged on fixed, narrow ones.
+     */
+    public enum Margins {
+        NIGHTLY("nightly margins: RSS +10 % + 48 MiB, live heap +10 % + 8 MiB",
+                new Bound(LIVE_HEAP, 0.10, 8 * MIB), new Bound("rss_kb", 0.10, 48 * KIB)),
+        RELEASE("release margins: RSS +16 MiB, live heap +2 MiB",
+                new Bound(LIVE_HEAP, 0, 2 * MIB), new Bound("rss_kb", 0, 16 * KIB));
+
+        private final String label;
+        private final List<Bound> memory;
+
+        Margins(String label, Bound... memory) {
+            this.label = label;
+            this.memory = List.of(memory);
+        }
+    }
+
+    /** The samples of a run judged with the margins of the nightly one. */
     public static Verdict of(List<Sample> samples, long warmUpSeconds) {
+        return of(samples, warmUpSeconds, Margins.NIGHTLY);
+    }
+
+    public static Verdict of(List<Sample> samples, long warmUpSeconds, Margins margins) {
         List<String> failures = new ArrayList<>();
         List<String> measures = new ArrayList<>();
         List<Sample> loaded = samples.stream().filter(s -> !s.has("drained")).toList();
@@ -87,7 +110,7 @@ public record Verdict(Outcome outcome, List<String> failures, List<String> measu
         });
 
         List<Sample> judged = loaded.stream().filter(s -> s.seconds() >= warmUpSeconds).toList();
-        if (judged.stream().anyMatch(s -> s.has("live_heap"))) {
+        if (judged.stream().anyMatch(s -> s.has(LIVE_HEAP))) {
             measures.add("full collections forced during the load: live_heap is what the application keeps, the "
                     + "series does not show how the collector behaves on its own");
         } else {
@@ -95,9 +118,15 @@ public record Verdict(Outcome outcome, List<String> failures, List<String> measu
                     + AFTER_GC);
             floor(judged, failures, measures);
         }
-        for (Bound bound : BOUNDS) {
+        measures.add(margins.label);
+        for (Bound bound : margins.memory) {
             growth(judged, bound, failures, measures);
         }
+        for (Bound bound : OTHER_BOUNDS) {
+            growth(judged, bound, failures, measures);
+        }
+        measures.addAll(Trends.slopes(loaded));
+        measures.addAll(Trends.hourly(loaded));
 
         Outcome outcome;
         if (!failures.isEmpty()) {
