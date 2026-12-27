@@ -353,6 +353,51 @@ public class OrderListener {
 
 Async observers (`@ObservesAsync`) are dispatched on the `EventDispatcher`'s internal `Executors.newVirtualThreadPerTaskExecutor()`. See xref:internals.adoc#virtual-threads[the threading model].
 
+[[transactional-observers]]
+=== Observers notified when the transaction completes [.tag-new]#NEW#
+
+An observer with `during` waits for its phase of the transaction the event was fired in (CDI 4.1 §9.4.5):
+
+[source,java]
+----
+@ApplicationScoped
+public class OrderMails {
+    void send(@Observes(during = TransactionPhase.AFTER_SUCCESS) OrderCreated event) {
+        // the order is committed
+    }
+}
+----
+
+[cols="1,3"]
+|===
+| Phase | Notified
+
+| `IN_PROGRESS` (default)
+| by `fire()`, at once
+
+| `BEFORE_COMPLETION`
+| before the commit, in the transaction; not when the transaction rolls back without trying to commit
+
+| `AFTER_COMPLETION`
+| after the transaction, whatever its outcome
+
+| `AFTER_SUCCESS`
+| after a commit
+
+| `AFTER_FAILURE`
+| after a rollback, or when the transaction manager does not know the outcome
+|===
+
+* **It needs a transaction provider that tells Vauban of the completion**, through xref:reference.adoc#transaction-notifier[`TransactionNotifier`]. Without one, every observer is notified by `fire()`. Mansart Transactions does not provide it yet (Vidocq/vidocq#1239).
+* **Without a transaction in progress**, transactional observers are notified by `fire()` with the others, by priority, and an exception one throws reaches the caller of `fire()`.
+* **In a transaction already marked rollback-only**, they are too, except `AFTER_SUCCESS`, which is not notified.
+* **An exception a transactional observer throws in its phase is logged**, at `WARNING` on `io.vidocq.vauban.core.event.DeferredObservers`, and changes nothing else: the other observers are notified and the transaction keeps its outcome, as CDI 4.1 §9.5 requires. To roll the transaction back, call `setRollbackOnly()` in `BEFORE_COMPLETION`.
+* **When an `IN_PROGRESS` observer throws**, `fire()` throws and no transactional observer of that event is notified.
+* **Order**: events in the order they were fired, then by `@Priority` within one event and phase. `AFTER_COMPLETION` and the observers of the outcome share one order.
+* **The observer receives the object that was fired**, not a copy: it sees what the code changed in it since. Fire an immutable object, a record for instance.
+* **Contexts are those active where the transaction completes.** Vauban activates no request context for the notification, which Quarkus and Weld do.
+* A synthetic observer takes its phase from `SyntheticObserverBuilder.transactionPhase(...)`, whether its extension runs at start or was frozen by the build. One that is also asynchronous is a definition error.
+
 [[startup-events]]
 === The startup events
 

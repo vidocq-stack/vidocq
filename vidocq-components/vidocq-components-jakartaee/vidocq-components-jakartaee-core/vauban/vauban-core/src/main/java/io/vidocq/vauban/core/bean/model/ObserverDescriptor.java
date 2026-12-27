@@ -80,4 +80,9 @@ public record ObserverDescriptor(
     public boolean isSynthetic() {
         return syntheticInvoker != null;
     }
+
+    /** Whether it is notified in a phase of the current transaction, when there is one (CDI 4.1 §9.4.5). */
+    public boolean isTransactional() {
+        return !"IN_PROGRESS".equals(transactionPhase);
+    }
 }

@@ -34,6 +34,7 @@ import io.vidocq.vauban.processor.apt.testfixtures.Remote;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.event.Startup;
+import jakarta.enterprise.event.TransactionPhase;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension;
 import jakarta.enterprise.inject.build.compatible.spi.ClassConfig;
@@ -103,6 +104,28 @@ class PackagedSyntheticComponentsTest {
                 @Override
                 public Object[] get() {
                     return new Object[] {first, second, first.call(), first.twice()};
+                }
+            }
+            """;
+
+    /** Its transaction is always in progress; the test completes it through the JDK type, committed or not. */
+    private static final String TRANSACTION_PROVIDER = """
+            package app;
+            import io.vidocq.vauban.api.TransactionNotifier;
+            import java.util.ArrayList;
+            import java.util.List;
+            @jakarta.inject.Singleton
+            public class Till implements TransactionNotifier, java.util.function.Consumer<Boolean> {
+                private final List<Listener> listeners = new ArrayList<>();
+                @Override
+                public Registration register(Listener listener) {
+                    listeners.add(listener);
+                    return Registration.REGISTERED;
+                }
+                @Override
+                public void accept(Boolean committed) {
+                    listeners.forEach(listener -> listener.afterCompletion(committed));
+                    listeners.clear();
                 }
             }
             """;
@@ -241,10 +264,34 @@ class PackagedSyntheticComponentsTest {
         }
     }
 
+    /** Registers an observer of the text events, notified once their transaction committed. */
+    public static class AfterSuccessExtension implements BuildCompatibleExtension {
+        @Synthesis
+        public void synthesize(SyntheticComponents components) {
+            components.addObserver(String.class).transactionPhase(TransactionPhase.AFTER_SUCCESS)
+                    .observeWith(TextRecorder.class);
+        }
+    }
+
+    /** Records the text events. */
+    public static class TextRecorder implements SyntheticObserver<String> {
+        static final List<String> NOTIFIED = new CopyOnWriteArrayList<>();
+
+        static List<String> notified() {
+            return List.copyOf(NOTIFIED);
+        }
+
+        @Override
+        public void observe(EventContext<String> event, Parameters params) {
+            NOTIFIED.add(event.getEvent());
+        }
+    }
+
     @BeforeEach
     @AfterEach
     void forget() {
         StartRecorder.NOTIFIED.clear();
+        TextRecorder.NOTIFIED.clear();
         System.clearProperty(SCOPE_KEY);
     }
 
@@ -508,6 +555,38 @@ class PackagedSyntheticComponentsTest {
             assertTrue(container.extensionsAtStart().ranAtStart().isEmpty());
             assertEquals(once, sorted(), "extensions frozen");
         }, StartCheckExtension.class);
+    }
+
+    // ---- Vidocq/vidocq#1239: the transaction phase of a synthetic observer ----
+
+    @Test
+    @DisplayName("a synthetic observer is notified in its transaction phase, its extension run at start or frozen"
+            + " (Vidocq/vidocq#1239)")
+    void aSyntheticObserverKeepsItsTransactionPhase() throws IOException {
+        var output = compiled(AfterSuccessExtension.class, Map.of("app/Till.java", TRANSACTION_PROVIDER));
+
+        start(output, PackagedSyntheticComponentsTest::assertNotifiedAfterTheCommitOnly,
+                AfterSuccessExtension.class);
+        freeze(output, AfterSuccessExtension.class);
+        start(output, container -> {
+            assertTrue(container.extensionsAtStart().ranAtStart().isEmpty());
+            assertNotifiedAfterTheCommitOnly(container);
+        }, AfterSuccessExtension.class);
+    }
+
+    private static void assertNotifiedAfterTheCommitOnly(VaubanContainer container) {
+        TextRecorder.NOTIFIED.clear();
+        @SuppressWarnings("unchecked")
+        var completion = (Consumer<Boolean>) container.select(load(container, "app.Till"));
+        var events = container.getBeanManager().getEvent().select(String.class);
+
+        events.fire("rolled back");
+        completion.accept(false);
+        events.fire("committed");
+        assertEquals(List.of(), TextRecorder.notified(), "nothing before the transaction completes");
+        completion.accept(true);
+
+        assertEquals(List.of("committed"), TextRecorder.notified());
     }
 
     private static List<String> sorted() {

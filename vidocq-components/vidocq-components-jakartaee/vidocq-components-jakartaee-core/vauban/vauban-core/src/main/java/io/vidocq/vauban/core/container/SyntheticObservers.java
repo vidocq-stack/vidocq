@@ -23,6 +23,8 @@ import io.vidocq.vauban.core.bean.model.ObserverDescriptor;
 import io.vidocq.vauban.core.extensions.SyntheticParamCodec;
 import io.vidocq.vauban.core.extensions.VaubanSyntheticObserverBuilder;
 
+import jakarta.enterprise.event.TransactionPhase;
+
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -39,7 +41,7 @@ final class SyntheticObservers {
 
     /** What tells an observer from another: all an extension can give one. */
     private record Signature(String eventType, String observerClass, Set<String> qualifiers, boolean async,
-                             int priority, Map<String, String> params) {
+                             int priority, TransactionPhase transactionPhase, Map<String, String> params) {
 
         static Signature of(VaubanSyntheticObserverBuilder<?> observer) {
             var qualifiers = new HashSet<String>();
@@ -49,7 +51,7 @@ final class SyntheticObservers {
             observer.getParams().forEach((name, value) -> params.put(name, SyntheticParamCodec.encode(value)));
             return new Signature(SyntheticComponentRegistrar.typeName(observer.getEventTypeInfo()),
                     observer.getObserverClass().getName(), qualifiers, observer.isAsync(), observer.getPriority(),
-                    params);
+                    observer.getTransactionPhase(), params);
         }
     }
 

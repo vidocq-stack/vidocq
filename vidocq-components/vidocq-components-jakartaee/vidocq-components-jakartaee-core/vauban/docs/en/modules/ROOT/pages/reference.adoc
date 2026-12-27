@@ -547,6 +547,46 @@ Overrides are off unless the container is built with `VaubanContainer.builder().
 * The bean's context is still asked whether it is active: an overridden `@RequestScoped` bean called outside a request throws `ContextNotActiveException`, as the real one does.
 * Closing the container drops every override, after its `@Shutdown`, `@BeforeDestroyed` and `@Destroyed(ApplicationScoped.class)` observers: an override a test left open still answers them.
 
+[#transaction-notifier]
+== Transaction notifier [.tag-new]#NEW#
+
+Vauban knows no transaction manager. Whoever provides the transactions makes xref:usage.adoc#transactional-observers[transactional observers] wait for their phase by giving one CDI bean, `@ApplicationScoped` or `@Singleton`, that implements `io.vidocq.vauban.api.TransactionNotifier`:
+
+[source,java]
+----
+@Singleton
+public class JtaNotifier implements TransactionNotifier {
+    @Inject TransactionManager manager;
+
+    @Override
+    public Registration register(Listener listener) {
+        // register with the current transaction, and say what became of the listener
+    }
+}
+----
+
+[cols="1,2,2"]
+|===
+| `register` answers | When | What Vauban does
+
+| `REGISTERED`
+| the transaction will call the listener
+| notifies the transactional observers when it does
+
+| `NO_TRANSACTION`
+| no transaction on the calling thread
+| notifies every observer at once
+
+| `REFUSED`
+| the transaction is marked rollback-only, or completing
+| notifies every observer at once, but those of `AFTER_SUCCESS`
+|===
+
+* Call `Listener.beforeCompletion()` before the commit, in the transaction, and `Listener.afterCompletion(committed)` once, whatever the outcome: `false` for a rollback and for an unknown outcome. Neither throws.
+* Call the listeners of one transaction in the order they were registered.
+* With Jakarta Transactions, use `Transaction.registerSynchronization`, not `TransactionSynchronizationRegistry.registerInterposedSynchronization`: the contract of the latter forbids calling bean methods, which observers are, and a persistence context flushes there.
+* The bean is looked up once, the first time an event reaches a transactional observer. Two such beans, neither an alternative, are ambiguous: that `fire()` throws `AmbiguousResolutionException`.
+
 [#lite-vs-full]
 == CDI 4.1 Lite vs Full comparison
 

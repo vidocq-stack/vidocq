@@ -19,9 +19,11 @@
  */
 package io.vidocq.vauban.core.extensions;
 
+import jakarta.enterprise.event.TransactionPhase;
 import jakarta.enterprise.inject.build.compatible.spi.Messages;
 import jakarta.enterprise.inject.build.compatible.spi.Synthesis;
 import jakarta.enterprise.inject.build.compatible.spi.SyntheticComponents;
+import jakarta.enterprise.inject.spi.DefinitionException;
 
 import java.lang.reflect.Method;
 import java.util.List;
@@ -61,6 +63,7 @@ final class BceSynthesisPhase {
             // The Messages the Javadoc of @Synthesis lists: it was null (BUG-20261118-23).
             var messages = new VaubanMessages();
             var args = resolveSynthesisArgs(method, components, messages, types);
+            int before = components.getObserverDefinitions().size();
 
             try {
                 method.invoke(bce, args);
@@ -69,9 +72,30 @@ final class BceSynthesisPhase {
                 failures.thrown(phaseError("@Synthesis", method, thrown), thrown);
             }
             failures.reported(messages);
+            var registered = components.getObserverDefinitions();
+            for (var observer : registered.subList(before, registered.size())) {
+                refuseAsynchronousTransactional(observer, method, failures);
+            }
         }
 
         return new SynthesisResult(components.getBeanDefinitions(), components.getObserverDefinitions());
+    }
+
+    /**
+     * An observer both transactional and asynchronous fails its registration, as the Javadoc of
+     * {@code SyntheticObserverBuilder.transactionPhase} says. Checked once the method returned: it may set the two in
+     * either order.
+     */
+    private static void refuseAsynchronousTransactional(VaubanSyntheticObserverBuilder<?> observer, Method method,
+                                                         PhaseFailures failures) {
+        if (!observer.isAsync() || observer.getTransactionPhase() == TransactionPhase.IN_PROGRESS) {
+            return;
+        }
+        var refused = new DefinitionException("the synthetic observer of " + observer.getEventType().getTypeName()
+                + " registered by " + method.getDeclaringClass().getName() + "." + method.getName()
+                + " is both asynchronous and transactional (" + observer.getTransactionPhase()
+                + "): a transactional observer cannot be asynchronous");
+        failures.thrown(phaseError("@Synthesis", method, refused), refused);
     }
 
     private static Object[] resolveSynthesisArgs(Method method, VaubanSyntheticComponents components,

@@ -59,6 +59,40 @@ suspected cause, status. Updated on every investigation.
 - **Suspected cause**: one synthetic bean per required type, each of which also has the type `Object`. One bean of
   every type passes the validation, then the injection fails: the built-in `Event` bean matches `Object` with the
   `@ResourceName` qualifier too (`AmbiguousResolutionException: 2 beans match`).
+## BUG-20261226-93 — A transactional observer method is notified at once, whatever its phase
+
+- **Date**: 2026-12-26
+- **Status**: FIXED in Vauban (`feat/vauban-transactional-observers`, Vidocq/vidocq#1239). An application sees the fix once
+  its transaction provider implements `TransactionNotifier`: Mansart Transactions follows in its own pull request.
+- **Module**: `vauban-core` (`EventDispatcher`, `VaubanSyntheticObserverBuilder`, `SyntheticMetadataSerializer`,
+  `SyntheticComponentRegistrar`, `SyntheticObservers`), `vauban-api` (`TransactionNotifier`, new)
+- **Symptom**: an `@Observes(during = AFTER_SUCCESS)` method runs inside the transaction, before the commit, and runs too
+  when the transaction rolls back. The phase of a synthetic observer, `SyntheticObserverBuilder.transactionPhase`, is lost:
+  its `ObserverMethod` reports `IN_PROGRESS`.
+- **Repro**: with a real transaction of Mansart on `5ccf77a42d`: `begin()`, fire an event an `AFTER_SUCCESS` method observes,
+  `rollback()`: the observer was notified. In Vauban, `TransactionalObserverTest`, with a transaction provider the test
+  plays; `SyntheticObserverPhaseTest` and
+  `PackagedSyntheticComponentsTest.aSyntheticObserverKeepsItsTransactionPhase` for the synthetic observers.
+- **Cause**: `EventDispatcher.fire` called every matching observer in turn and never read the phase the descriptor holds.
+  For a synthetic observer, the builder ignored the phase, and neither the metadata nor the registration had a place for it.
+  The CDI TCK did not show it: `CDI_TCK_PROPOSALS.md`, TCK-GAP-011.
+- **Fix**: the transactional observers of an event are registered with the current transaction through the
+  `TransactionNotifier` bean of whoever provides the transactions, and called in their phase (CDI 4.1 §9.4.5, §9.5). The
+  phase of a synthetic observer goes through the builder, the metadata the build writes and the registration; one that is
+  also asynchronous is a definition error.
+
+---
+
+## BUG-20261226-94 — A conditional observer whose scope is not active makes `fire()` throw
+
+- **Date**: 2026-12-26
+- **Status**: FIXED (`feat/vauban-transactional-observers`)
+- **Module**: `vauban-core` (`EventDispatcher.lacksContextualInstance`)
+- **Symptom**: an event observed by an `@Observes(notifyObserver = IF_EXISTS)` method of a `@RequestScoped` bean, fired outside
+  a request, throws `ContextNotActiveException: Context not active for scope: jakarta.enterprise.context.RequestScoped`.
+- **Repro**: `TransactionalObserverTest`, `conditionalObserverOutsideItsScope`.
+- **Cause**: the container asked the context of the scope for the instance without expecting that no context is active.
+- **Fix**: no active context means no instance, so the observer is not notified (CDI 4.1 §9.4.4, §9.5).
 
 ---
 

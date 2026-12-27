@@ -19,6 +19,7 @@
  */
 package io.vidocq.vauban.core.extensions;
 
+import jakarta.enterprise.event.TransactionPhase;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -193,6 +194,33 @@ class SyntheticMetadataSerializerTest {
 
             assertEquals(List.of(NAMED_ALPHA), observer.qualifierAnnotations());
             assertEquals(List.of("jakarta.inject.Named"), observer.qualifiers());
+        }
+
+        @Test
+        @DisplayName("the transaction phase of a synthetic observer is kept (Vidocq/vidocq#1239)")
+        void shouldRoundTripTheTransactionPhaseOfAnObserver() throws IOException {
+            var builder = new VaubanSyntheticObserverBuilder<>(String.class);
+            builder.transactionPhase(TransactionPhase.AFTER_SUCCESS);
+            var baos = new ByteArrayOutputStream();
+            SyntheticMetadataSerializer.write(List.of(), List.of(builder), baos);
+            var props = new Properties();
+            props.load(new ByteArrayInputStream(baos.toByteArray()));
+
+            var observer = SyntheticMetadataSerializer.readObservers(props).getFirst();
+
+            assertEquals(TransactionPhase.AFTER_SUCCESS, observer.transactionPhase());
+        }
+
+        @Test
+        @DisplayName("an observer an earlier version wrote, with no transaction phase, is not transactional")
+        void shouldReadAnObserverWithoutTransactionPhase() {
+            var props = new Properties();
+            props.setProperty("observer.count", "1");
+            props.setProperty("observer.0.eventType", "java.lang.String");
+
+            var observer = SyntheticMetadataSerializer.readObservers(props).getFirst();
+
+            assertEquals(TransactionPhase.IN_PROGRESS, observer.transactionPhase());
         }
 
         @Test

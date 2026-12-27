@@ -19,6 +19,7 @@
  */
 package io.vidocq.vauban.core.event;
 
+import io.vidocq.vauban.api.TransactionNotifier;
 import io.vidocq.vauban.core.bean.model.ObserverDescriptor;
 import io.vidocq.vauban.core.annotation.AnnotationKey;
 import io.vidocq.vauban.core.container.VaubanContainer;
@@ -49,6 +50,10 @@ public final class EventDispatcher {
     // Lazily computed immutable list, parallel to observers: computed once, read-only after.
     @SuppressWarnings("java:S3077")
     private volatile List<Set<AnnotationKey>> observerKeys;
+
+    /** The transaction provider of the deployment, looked up when an event first reaches a transactional observer. */
+    @SuppressWarnings("java:S3077") // looked up again at worst: every lookup gives the same bean
+    private volatile TransactionNotifier transactionNotifier;
 
     public EventDispatcher(List<ObserverDescriptor> observers, VaubanContainer container) {
         this.observers = List.copyOf(observers);
@@ -132,9 +137,67 @@ public final class EventDispatcher {
         }
         var matching = findMatchingObservers(eventTypeToMatch, false, eventKeys);
         matching.sort(Comparator.comparingInt(ObserverDescriptor::priority));
+        if (hasTransactional(matching)) {
+            notifyWithTransactional(matching,
+                    observer -> invokeObserver(observer, event, selectedType, eventInjectionPoint, qualifiers));
+            return;
+        }
+        // No lambda here: every start fires events, and would load one more hidden class for it
         for (var observer : matching) {
             invokeObserver(observer, event, selectedType, eventInjectionPoint, qualifiers);
         }
+    }
+
+    /**
+     * Calls the observers of a synchronous event some of which are transactional, each now or in its phase of the
+     * current transaction (CDI 4.1 §9.5).
+     *
+     * <p>The transactional ones are registered before the others are called: whether they must be called now is known
+     * before the first call, which keeps the priority order, and an event one of the others fires in turn comes after
+     * this one. When one of the others throws, no other observer of the event may be called: the registered ones are
+     * let go.
+     */
+    @SuppressWarnings("java:S1181") // rethrown: an Error aborts the event as an exception does
+    private void notifyWithTransactional(List<ObserverDescriptor> matching,
+            java.util.function.Consumer<ObserverDescriptor> call) {
+        var deferred = new DeferredObservers(
+                matching.stream().filter(ObserverDescriptor::isTransactional).toList(), call);
+        switch (transactionNotifier().register(deferred)) {
+            case NO_TRANSACTION -> matching.forEach(call);
+            // §9.4.5: the transaction cannot succeed any more
+            case REFUSED -> matching.stream()
+                    .filter(observer -> !"AFTER_SUCCESS".equals(observer.transactionPhase())).forEach(call);
+            case REGISTERED -> {
+                try {
+                    matching.stream().filter(observer -> !observer.isTransactional()).forEach(call);
+                } catch (RuntimeException | Error aborted) {
+                    deferred.cancel();
+                    throw aborted;
+                }
+            }
+        }
+    }
+
+    /** By index, with no stream: most events have no transactional observer, and pay for this check only. */
+    private static boolean hasTransactional(List<ObserverDescriptor> matching) {
+        for (int i = 0; i < matching.size(); i++) {
+            if (matching.get(i).isTransactional()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private TransactionNotifier transactionNotifier() {
+        var known = transactionNotifier;
+        if (known == null) {
+            var manager = container.getBeanManager();
+            var bean = manager.resolve(manager.getBeans(TransactionNotifier.class));
+            known = bean == null ? DeferredObservers.NO_TRANSACTIONS : (TransactionNotifier) manager.getReference(bean,
+                    TransactionNotifier.class, manager.createCreationalContext(bean));
+            transactionNotifier = known;
+        }
+        return known;
     }
 
     public <T> CompletionStage<T> fireAsync(T event, Annotation... qualifiers) {
@@ -596,7 +659,10 @@ public final class EventDispatcher {
         }
     }
 
-    /** A conditional observer ({@code IF_EXISTS}) whose bean has no contextual instance is not notified. */
+    /**
+     * A conditional observer ({@code IF_EXISTS}) whose bean has no contextual instance is not notified, nor is one
+     * whose scope is not active: no instance exists then either (CDI 4.1 §9.4.4 and §9.5).
+     */
     private boolean lacksContextualInstance(ObserverDescriptor observer, Class<?> beanClass) {
         if (!"IF_EXISTS".equals(observer.reception())) {
             return false;
@@ -607,8 +673,14 @@ public final class EventDispatcher {
             return false;
         }
         var bean = bm.resolve(beans);
-        return bean != null
-                && bm.getContext(bean.getScope()).get((jakarta.enterprise.context.spi.Contextual<?>) bean) == null;
+        if (bean == null) {
+            return false;
+        }
+        try {
+            return bm.getContext(bean.getScope()).get((jakarta.enterprise.context.spi.Contextual<?>) bean) == null;
+        } catch (jakarta.enterprise.context.ContextNotActiveException _) {
+            return true;
+        }
     }
 
     private void invokeObserverMethod(ObserverDescriptor observer, Class<?> beanClass, Method method,

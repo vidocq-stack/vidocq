@@ -26,6 +26,7 @@ import io.vidocq.vauban.core.extensions.VaubanSyntheticObserverBuilder;
 import jakarta.enterprise.context.Initialized;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.enterprise.context.SessionScoped;
+import jakarta.enterprise.event.TransactionPhase;
 import jakarta.enterprise.inject.build.compatible.spi.Parameters;
 import jakarta.enterprise.inject.build.compatible.spi.SyntheticObserver;
 import jakarta.enterprise.inject.spi.EventContext;
@@ -80,6 +81,8 @@ class SyntheticObserversTest {
                 observer(_ -> { }),
                 observer(builder -> builder.priority(7)),
                 observer(builder -> builder.async(true)),
+                observer(builder -> builder.transactionPhase(TransactionPhase.AFTER_SUCCESS)),
+                observer(builder -> builder.transactionPhase(TransactionPhase.AFTER_FAILURE)),
                 observer(builder -> builder.qualifier(Initialized.Literal.of(RequestScoped.class))),
                 observer(builder -> builder.qualifier(Initialized.Literal.of(SessionScoped.class))),
                 observer(builder -> builder.withParam("type", String.class)),

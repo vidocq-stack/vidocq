@@ -22,6 +22,8 @@ package io.vidocq.vauban.core.extensions;
 import io.vidocq.vauban.indexer.model.AnnotationInfo;
 import io.vidocq.vauban.indexer.model.TypeInfo;
 
+import jakarta.enterprise.event.TransactionPhase;
+
 import java.util.List;
 import java.util.Map;
 
@@ -31,6 +33,8 @@ import java.util.Map;
  * @param qualifiers           the names of the qualifiers
  * @param qualifierAnnotations the qualifiers with their member values (BUG-20261111-01); {@code null}
  *                             stands for {@code qualifiers} with no member, the form earlier versions wrote
+ * @param transactionPhase     the phase of the transaction it is notified in; {@code null}, the form earlier versions
+ *                             wrote, stands for {@code IN_PROGRESS}
  */
 public record SyntheticObserverDescriptor(
         String eventTypeName,
@@ -39,19 +43,21 @@ public record SyntheticObserverDescriptor(
         Map<String, String> params,
         int priority,
         boolean async,
-        List<AnnotationInfo> qualifierAnnotations
+        List<AnnotationInfo> qualifierAnnotations,
+        TransactionPhase transactionPhase
 ) {
     public SyntheticObserverDescriptor {
         qualifiers = qualifiers != null ? List.copyOf(qualifiers) : List.of();
         params = params != null ? Map.copyOf(params) : Map.of();
         qualifierAnnotations = qualifierAnnotations != null
                 ? List.copyOf(qualifierAnnotations) : SyntheticQualifiers.memberless(qualifiers);
+        transactionPhase = transactionPhase != null ? transactionPhase : TransactionPhase.IN_PROGRESS;
     }
 
-    /** A descriptor whose qualifiers have no member. */
+    /** The descriptor of an observer that is not transactional, whose qualifiers have no member. */
     public SyntheticObserverDescriptor(String eventTypeName, String observerClassName, List<String> qualifiers,
                                        Map<String, String> params, int priority, boolean async) {
-        this(eventTypeName, observerClassName, qualifiers, params, priority, async, null);
+        this(eventTypeName, observerClassName, qualifiers, params, priority, async, null, null);
     }
 
     /**

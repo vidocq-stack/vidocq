@@ -152,6 +152,7 @@ final class SyntheticComponentRegistrar {
             }
             builder.priority(synDesc.priority());
             builder.async(synDesc.async());
+            builder.transactionPhase(synDesc.transactionPhase());
             applyParams(builder.getParams(), synDesc.params(), cl,
                     "synthetic observer of " + synDesc.eventTypeName());
 
@@ -243,7 +244,7 @@ final class SyntheticComponentRegistrar {
                 synObs.isAsync(),
                 synObs.getPriority(),
                 "ALWAYS",
-                "IN_PROGRESS",
+                synObs.getTransactionPhase().name(),
                 syntheticObserverInvoker(observerClass, synObs.getParams())
         );
     }

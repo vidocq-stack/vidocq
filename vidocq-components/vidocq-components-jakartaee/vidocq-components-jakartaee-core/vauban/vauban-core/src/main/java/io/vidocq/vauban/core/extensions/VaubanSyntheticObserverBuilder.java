@@ -22,6 +22,7 @@ package io.vidocq.vauban.core.extensions;
 import io.vidocq.vauban.core.loading.DeploymentClasses;
 import io.vidocq.vauban.indexer.model.DotName;
 import io.vidocq.vauban.indexer.model.TypeInfo;
+import jakarta.enterprise.event.TransactionPhase;
 import jakarta.enterprise.inject.build.compatible.spi.InvokerInfo;
 import jakarta.enterprise.inject.build.compatible.spi.SyntheticObserver;
 import jakarta.enterprise.inject.build.compatible.spi.SyntheticObserverBuilder;
@@ -45,6 +46,7 @@ public final class VaubanSyntheticObserverBuilder<T> implements SyntheticObserve
     private final Set<Annotation> qualifiers = new LinkedHashSet<>();
     private int priority = jakarta.interceptor.Interceptor.Priority.APPLICATION;
     private boolean async;
+    private TransactionPhase transactionPhase = TransactionPhase.IN_PROGRESS;
     private final Map<String, Object> params = new LinkedHashMap<>();
     private Class<? extends SyntheticObserver<T>> observerClass;
 
@@ -167,7 +169,8 @@ public final class VaubanSyntheticObserverBuilder<T> implements SyntheticObserve
     }
 
     @Override
-    public SyntheticObserverBuilder<T> transactionPhase(jakarta.enterprise.event.TransactionPhase transactionPhase) {
+    public SyntheticObserverBuilder<T> transactionPhase(TransactionPhase transactionPhase) {
+        this.transactionPhase = Objects.requireNonNull(transactionPhase, "transactionPhase");
         return this;
     }
 
@@ -208,6 +211,7 @@ public final class VaubanSyntheticObserverBuilder<T> implements SyntheticObserve
     public Set<Annotation> getQualifiers() { return qualifiers; }
     public int getPriority() { return priority; }
     public boolean isAsync() { return async; }
+    public TransactionPhase getTransactionPhase() { return transactionPhase; }
     public Map<String, Object> getParams() { return params; }
 
     /** The extension whose {@code @Synthesis} registered this component, or {@code null}. */

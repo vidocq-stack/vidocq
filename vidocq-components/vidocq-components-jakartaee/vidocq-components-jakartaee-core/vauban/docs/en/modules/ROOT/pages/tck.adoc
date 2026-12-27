@@ -138,6 +138,11 @@ Current   100%   █████████████████████
 | Out of the Lite profile (deferred to a possible Full profile).
 |===
 
+[#transactional-observers]
+== What the TCK does not check: transactional observers
+
+A green CDI Lite TCK says nothing of xref:usage.adoc#transactional-observers[transactional observers]. No test of `cdi-tck-core-impl` 4.1.0 notifies one: a single test, `ObserverMethodTest`, checks the phase an `ObserverMethod` reports. Their behaviour is tested by four classes of the Jakarta EE Platform TCK (`cdi-ee-tck`), which need EJB and do not run on Vauban. Vauban tests it itself, in `TransactionalObserverTest`, against the sentences of CDI 4.1 §9.4.5 and §9.5. The list of these classes and the change proposed to the TCK are in `CDI_TCK_PROPOSALS.md`, TCK-GAP-011.
+
 == Tests skipped for environment reasons
 
 * Arquillian tests requiring a servlet container: out of scope for Vauban (covered by xref:foy::tck.adoc[Foy]).

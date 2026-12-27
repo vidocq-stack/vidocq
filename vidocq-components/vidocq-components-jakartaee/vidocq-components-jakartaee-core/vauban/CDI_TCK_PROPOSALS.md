@@ -547,6 +547,40 @@ implementation is green.
 
 ---
 
+## TCK-GAP-011 — no test of the core suite notifies a transactional observer method
+
+- **Date**: 2026-12-26 — **Status**: DRAFT (not yet reported upstream)
+- **Spec**: CDI 4.1 Lite, §9.4.5 *Transactional observer methods* and §9.5 *Observer notification*.
+- **Existing coverage that nearly covers it**, checked on 2026-12-26 in the sources of `cdi-tck-core-impl-4.1.0`:
+  - `event/observer/method/ObserverMethodTest.testGetTransactionPhaseOnObserverMethod` checks that
+    `ObserverMethod.getTransactionPhase()` reports the phase the method declares. It fires no event.
+  - `tck-audit-cdi.xml` lists the assertions of the section `transactional_observer_methods` (`a`, `aa`, `b`, `c`, `d`, `e`,
+    `gaa`). No test of the suite cites one of them.
+  - No test registers a synthetic observer with `SyntheticObserverBuilder.transactionPhase`.
+- **Where the behaviour is tested**: the Jakarta EE Platform TCK, module `cdi-ee-tck` of `jakartaee/platform-tck`, read on
+  `main` on 2026-12-26. None of the four classes runs on a CDI Lite container: each fires its events from an EJB.
+
+  | Test class (`org.jboss.cdi.tck.tests.event.observer`) | Groups |
+  |---|---|
+  | `transactional.TransactionalObserverTest` | `INTEGRATION`, `PERSISTENCE` |
+  | `transactional.custom.CustomTransactionalObserverTest` (portable extension) | `INTEGRATION`, `PERSISTENCE` |
+  | `priority.transactional.TransactionalPriorityObserverTest` | `INTEGRATION`, `PERSISTENCE` |
+  | `transactional.roolback.TransactionalObserverRollbackTest` | `INTEGRATION` |
+
+- **Proposed TCK change**: in the core suite, with no transaction to complete,
+  1. assert that observers of the five phases are all notified by `fire()`, in the order of their priority;
+  2. register a synthetic observer with `transactionPhase(AFTER_SUCCESS)` and assert what its `ObserverMethod` reports;
+  3. assert that a synthetic observer both transactional and asynchronous fails the deployment, as the Javadoc of
+     `SyntheticObserverBuilder.transactionPhase` says.
+- **Exposed by**: Vauban `BUG.md` → `BUG-20261226-93`. Every observer was notified at once inside a transaction, and the
+  phase of a synthetic observer was lost; the whole CDI Lite TCK stayed green (775/775). Local regressions:
+  `TransactionalObserverTest`, `SyntheticObserverPhaseTest`.
+- **Why it matters**: `AFTER_SUCCESS` is how an application sends a mail or a message once its data is committed. Notified
+  early, it does so for a transaction that then rolls back. A container that assembles CDI Lite and Jakarta Transactions
+  outside a full platform is told nothing by the suite it certifies with.
+
+---
+
 ## Not TCK gaps: bugs the TCK covers on a path Vauban's runner does not exercise
 
 The bugs below passed the TCK because `vauban-tck-runner` deploys at run time, from a ShrinkWrap

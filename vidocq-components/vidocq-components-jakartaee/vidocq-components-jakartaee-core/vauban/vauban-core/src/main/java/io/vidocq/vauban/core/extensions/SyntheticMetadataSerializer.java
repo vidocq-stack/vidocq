@@ -21,6 +21,7 @@ package io.vidocq.vauban.core.extensions;
 
 import io.vidocq.vauban.core.annotation.AnnotationValues;
 import io.vidocq.vauban.indexer.model.AnnotationInfo;
+import jakarta.enterprise.event.TransactionPhase;
 
 import java.io.*;
 import java.lang.annotation.Annotation;
@@ -42,6 +43,7 @@ import java.util.*;
  * observer.0.eventType=com.example.MyEvent
  * observer.0.observer=com.example.MyObserver
  * observer.1.eventType=java.util.List&lt;? extends java.lang.Number&gt;
+ * observer.1.transactionPhase=AFTER_SUCCESS
  * </pre>
  *
  * <p>An observed type is written in the notation of {@code ObservedTypeNotation}. The qualifiers of a bean
@@ -75,6 +77,8 @@ public final class SyntheticMetadataSerializer {
      */
     private static final String PRIORITY_DECLARED = ".priorityDeclared";
     private static final String EVENT_TYPE = ".eventType";
+    /** {@code observer.N.transactionPhase}: written for a transactional observer only (Vidocq/vidocq#1239). */
+    private static final String TRANSACTION_PHASE = ".transactionPhase";
     /** {@code bean.N.genericType.I}: a bean type that is no class, in the notation of {@link ObservedTypeNotation}. */
     private static final String GENERIC_TYPE = ".genericType.";
 
@@ -189,6 +193,9 @@ public final class SyntheticMetadataSerializer {
 
         props.setProperty(prefix + PRIORITY, String.valueOf(builder.getPriority()));
         props.setProperty(prefix + ".async", String.valueOf(builder.isAsync()));
+        if (builder.getTransactionPhase() != TransactionPhase.IN_PROGRESS) {
+            props.setProperty(prefix + TRANSACTION_PHASE, builder.getTransactionPhase().name());
+        }
 
         writeParams(props, prefix, "synthetic observer of " + builder.getEventType().getTypeName(), builder.getParams());
     }
@@ -333,7 +340,9 @@ public final class SyntheticMetadataSerializer {
                     Integer.parseInt(props.getProperty(prefix + PRIORITY,
                             String.valueOf(jakarta.interceptor.Interceptor.Priority.APPLICATION))),
                     Boolean.parseBoolean(props.getProperty(prefix + ".async", "false")),
-                    qualifiers
+                    qualifiers,
+                    TransactionPhase.valueOf(props.getProperty(prefix + TRANSACTION_PHASE,
+                            TransactionPhase.IN_PROGRESS.name()))
             ));
         }
 
