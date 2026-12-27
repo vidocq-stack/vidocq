@@ -6,6 +6,76 @@
 
 ---
 
+## BENCH-20261227-01 — 24 h soak of the assembled runtime (#272)
+
+- **Date**: 2026-12-26 13:07:39 to 2026-12-27 13:07:58 CET
+- **Commit**: `eb9dcc1931`, on the branch of #1444 before its rebase (`9e70e7ad59` on `main`); image tag
+  `soak-20261226-eb9dcc1931-amd64` (`vidocq/soak-app`, `vidocq/soak-driver`)
+- **JVM**: Temurin 25.0.5.1+2, `-Xms256m -Xmx256m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError`; no `AlwaysPreTouch`,
+  no NMT, no GC log. **A full GC is forced every 120 s**: the run measures the memory retained, not the natural
+  behaviour of the collector
+- **Hardware**: Intel Core i7-8700B, 12 threads, 31 GB RAM
+- **OS**: Linux 5.15.0-191 (amd64), Docker 29.9.2; application container limited to 768 MiB, no CPU limit
+- **Load**: 32 users, 50 ms think time, HTTP/1.1, HTTPS and HTTP/2, the driver on the same host
+- **Command** (beside `compose.yml`, from
+  `vidocq-runtime-integration-tests/vidocq-runtime-soak-driver/soak/` of that commit):
+  ```bash
+  ./run.sh soak-20261226-eb9dcc1931-amd64 PT24H results
+  ```
+- **Results**: **PASSED**. 77,771,291 requests (about 900 /s), 0 errors, 0 failed samples; application not
+  OOM-killed, 0 restarts, 0 error lines in its log.
+
+  | Measure (median) | First third | Last third | Limit |
+  |---|---|---|---|
+  | live heap, B | 10,721,120 | 10,732,496 | 19.2 MiB |
+  | RSS, kB | 428,440 | 434,720 | 515,090 (503 MiB) |
+  | threads | 44 | 44 | 56 |
+  | descriptors | 54 | 54 | 75 |
+  | sockets | 36 | 36 | 55 |
+  | classes | 6933 | 6933 | 7270 |
+  | direct buffers, B | 1,523,712 | 1,523,712 | 9.6 MiB |
+  | p99, µs | 3586 | 3507 | 12.2 ms |
+
+  After the drain: 22 descriptors, 4 sockets, no borrowed connection, no waiting borrower.
+
+  Hourly medians, hours 0 to 23:
+
+  | Hours | RSS, MiB | Live heap, MiB |
+  |---|---|---|
+  | 0 / 1 / 2 / 3 | 410.9 / 414.6 / 417.5 / 417.6 | 10.24 / 10.24 / 10.21 / 10.23 |
+  | 4 to 8 | 418.4 | 10.22 to 10.23 |
+  | 9 to 12 | 418.7 | 10.22 to 10.23 |
+  | 13 to 23 | 424.5 | 10.23 to 10.24 |
+
+  Slopes from +15 min (least squares on 10-minute means, 95 % CI):
+
+  | Measure | Slope per hour |
+  |---|---|
+  | live heap | -0.005 MiB [-0.009; -0.000] |
+  | old generation after GC | 0.000 MiB [-0.000; +0.001] |
+  | RSS | +0.490 MiB [+0.453; +0.528] |
+  | RSS, last 4 h | +0.028 MiB [+0.008; +0.047] |
+  | classes | +0.03 [+0.02; +0.04] |
+  | threads, descriptors, sockets, direct buffers | 0 |
+  | p99 | -0.04 ms [-0.13; +0.05] |
+
+- **Delta vs the previous run**: first run.
+- **Notes**:
+  - **Slow RSS rise of the first hours** (+7.5 MiB): G1 touching free pages of the fixed 256 MiB committed heap
+    (memory mappings read without attaching: Java heap +0.9 MiB resident between +3 h and +10 h).
+  - **Two native steps**, at 01:52:09 and 02:09:19 CET, +5.7 MiB together, in one glibc malloc arena, unchanged
+    until the end, with no other measure moving. **Attribution unknown**: no NMT in this run.
+  - **p99 is bimodal**: 27.9 % of the 10 s samples are above 20 ms (22 to 33 % every hour), median of those
+    50.2 ms (5th to 95th percentile 49.9 to 50.3); the others are a few ms. p999 is 50.3 to 50.8 ms in every sample
+    but the first (605.6 ms). No alignment with the forced GC. Hypothesis, not proven: the run's commit predates
+    the fix of Chappe BUG-20261226-92 (#1450); to be confirmed by a later run.
+  - **Monitoring gap** from 02:40 to 09:23 CET (the watching machine slept); the sampler runs on the benchmark
+    host and `samples.csv` has no hole.
+  - **What the rule can see at 24 h**: comparing the thirds, it tolerates up to about 5.7 MiB/h of RSS and
+    0.57 MiB/h of live heap (about 4.6 and 0.46 with its check of the last samples). PASSED does not exclude a
+    slower drift.
+  - Raw series (`samples.csv`, `verdict.txt`, `run.txt`, `app.log`) are kept with the run.
+
 ## 2026-12-17 — Start-up once Ravel is the only configuration engine (#925, after)
 
 The same four applications as the entry below, built again on the branch of #925, where `vidocq-runtime-core` brings
