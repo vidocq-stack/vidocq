@@ -46,6 +46,9 @@ final class DefinitionReader {
     private static final String DEFINITION = "jakarta.annotation.sql.DataSourceDefinition";
     private static final String DEFINITIONS = "jakarta.annotation.sql.DataSourceDefinitions";
 
+    /** How a message names an annotation: its name follows. */
+    private static final String WRITTEN = "@DataSourceDefinition ";
+
     private static final String JAVA = "java:";
     private static final String ENVIRONMENT = "java:comp/env/";
     /** Where a name may be; what follows is the name of the pool. */
@@ -101,7 +104,7 @@ final class DefinitionReader {
                 if (definition != null) {
                     Definition other = byPool.putIfAbsent(definition.pool(), definition);
                     if (other != null) {
-                        messager.printMessage(Diagnostic.Kind.ERROR, "@DataSourceDefinition " + definition.name()
+                        messager.printMessage(Diagnostic.Kind.ERROR, WRITTEN + definition.name()
                                 + " and " + other.name() + " are both the pool " + definition.pool()
                                 + ": rename one of them", type);
                     }
@@ -166,15 +169,15 @@ final class DefinitionReader {
     private void warn(String pool, String name, Map<String, String> values, Set<String> ignored, Element type) {
         String key = "vidocq.pool." + pool;
         if (!ignored.isEmpty()) {
-            messager.printMessage(Diagnostic.Kind.WARNING, "@DataSourceDefinition " + name + ": the pool does not apply "
+            messager.printMessage(Diagnostic.Kind.WARNING, WRITTEN + name + ": the pool does not apply "
                     + String.join(", ", ignored), type);
         }
         if (!values.containsKey("url")) {
-            messager.printMessage(Diagnostic.Kind.WARNING, "@DataSourceDefinition " + name + " has no url: no pool opens"
+            messager.printMessage(Diagnostic.Kind.WARNING, WRITTEN + name + " has no url: no pool opens"
                     + " unless the configuration sets " + key + ".url", type);
         }
         if (values.containsKey("password")) {
-            messager.printMessage(Diagnostic.Kind.WARNING, "@DataSourceDefinition " + name + " has a password, which"
+            messager.printMessage(Diagnostic.Kind.WARNING, WRITTEN + name + " has a password, which"
                     + " the packaged application holds in clear: set " + key + ".password in the configuration instead",
                     type);
         }
