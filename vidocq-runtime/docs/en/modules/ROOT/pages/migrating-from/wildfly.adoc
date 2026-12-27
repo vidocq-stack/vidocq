@@ -991,7 +991,11 @@ Grep for `@Resource` first. What each use becomes:
 | `<env-entry>` in `web.xml`, `@Resource(name = "timeout") int`
 | Kept, with the `naming` extension; or `@Inject @ConfigProperty(name = "orders.timeout")`.
 
-| `@DataSourceDefinition`, `<resource-ref>`
+| `@DataSourceDefinition`
+| Kept: xref:{page-component-version}@mansart::configuration.adoc#data-source-definition[its pool is created],
+  with the generator of named pools on the processor path.
+
+| `<resource-ref>`
 | A `vidocq.pool.<name>.*` key. A `resource-ref` with a `lookup-name` is a link, with the `naming` extension.
 
 | `new InitialContext().lookup("java:comp/env/jdbc/orders")`
@@ -1976,8 +1980,8 @@ What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap
 | Vidocq/vidocq#875, Backlog
 | xref:migrating-from/jakarta-ee-server.adoc#no-equivalent-yet[What has no equivalent yet].
 
-| `@Resource` without the `naming` extension or in a class that is not a bean,
-  `@DataSourceDefinition`: *silently not done*
+| `@Resource` without the `naming` extension or in a class that is not a bean:
+  *silently not done*
 | Vidocq/vidocq#1291, no milestone
 | The `naming` extension, or `@Inject` (<<jndi>>).
 

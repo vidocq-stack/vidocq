@@ -625,9 +625,10 @@ The `naming` extension injects the `@Resource` fields and setters of the beans, 
 
 The extension answers the `env-entry` of `web.xml`, and a `resource-ref` or `resource-env-ref` that has a `lookup-name`
 (xref:{page-component-version}@vauban::vidocq-extension.adoc#naming-descriptors[the environment elements]); the start
-reports the others. Nothing reads `@DataSourceDefinition`, nor `glassfish-web.xml`, where GlassFish maps a
-`resource-ref` (read, not run). Search the code for
-`jakarta.annotation.Resource` and `@DataSourceDefinition`:
+reports the others. Nothing reads `glassfish-web.xml`, where GlassFish maps a `resource-ref` (read, not run).
+A `@DataSourceDefinition` is kept: xref:{page-component-version}@mansart::configuration.adoc#data-source-definition[its pool is created],
+with the generator of named pools on the processor path (<<resources>>). Search the code for
+`jakarta.annotation.Resource`:
 
 [source,java]
 ----
@@ -1200,7 +1201,7 @@ What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap
 | `@Inject`, `@ConfigProperty`, links of `vidocq.naming.*`; each descriptor moved by hand (<<bites-first>>).
 | Vidocq/vidocq#1291
 
-| `@DataSourceDefinition`, a `resource-ref` without a `lookup-name`
+| A `resource-ref` without a `lookup-name`
 | `@Inject`, `@ConfigProperty`, links of `vidocq.naming.*` (<<resource-injection>>).
 | Listed in the naming extension as not covered yet, no ticket yet
 
@@ -1248,7 +1249,8 @@ Go through your project with these questions. Each "yes" is a task; the section 
 * [ ] A pool left at GlassFish's defaults (8 and 32 connections, 60 s)? Set `minIdle`, `maxSize`, `acquireTimeout`
   (<<defaults>>).
 * [ ] A pool option with no key: `initsql`, isolation, statement cache (<<defaults>>).
-* [ ] `@Resource`, `@DataSourceDefinition`, `resource-ref`: they compile; a `@Resource` field stays `null` without
+* [ ] `@DataSourceDefinition`: the generator of named pools is on the processor path (<<resource-injection>>).
+* [ ] `@Resource`, `resource-ref`: they compile; a `@Resource` field stays `null` without
   the `naming` extension, and a name it does not answer stops the start with it (<<resource-injection>>).
 * [ ] A plain `@Inject DataSource` of the default pool (<<resource-injection>>).
 * [ ] Lookups of `jdbc/...` names outside `java:comp/env` (<<resources>>).

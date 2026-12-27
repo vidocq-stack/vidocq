@@ -186,6 +186,16 @@ A named pool is open, but no `@Named("<name>") DataSource` bean serves it: the b
 
 When the container cannot say which beans it has, no pool is flagged: the report never guesses.
 
+[#mansart-pool-003]
+=== MANSART-POOL-003 — `@DataSourceDefinition` without a URL [.tag-new]#NEW#
+
+A xref:configuration.adoc#data-source-definition[`@DataSourceDefinition`] has no `url` (it may have a `serverName` and a `databaseName`, which the pool does not apply), and the configuration gives none: no pool is open, and the first connection fails.
+
+[source,text]
+----
+[MANSART-POOL-003] The @DataSourceDefinition java:app/jdbc/orders has no url: its pool is not open, and its first use fails. Set vidocq.pool.jdbc/orders.url in the configuration, or the url of the annotation
+----
+
 [#mansart-data-catalogue]
 == The Mansart Data catalogue in the startup report and the dev console
 

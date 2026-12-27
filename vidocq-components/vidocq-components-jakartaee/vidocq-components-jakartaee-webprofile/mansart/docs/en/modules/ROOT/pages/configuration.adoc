@@ -188,7 +188,7 @@ Mansart: no @Default pool (vidocq.pool.url is not set) and the named pools [audi
 
 Inject the pool by its name, or set `vidocq.pool.url`.
 
-*`@Resource`.* `@Resource(lookup = "...") DataSource` is a different case: Vidocq does not inject `@Resource` fields (Vidocq/vidocq#1291). Inject the pool as above, or look its name up with the naming extension.
+*`@Resource`.* `@Resource(lookup = "...") DataSource` is a different case: the naming extension injects it with what its `java:` name answers (xref:{page-component-version}@vauban::vidocq-extension.adoc[Vauban in Vidocq]). Without that extension the field stays `null` (Vidocq/vidocq#1291).
 ====
 
 [#named-explained%collapsible]
@@ -217,10 +217,11 @@ Inject the pool by its name, or set `vidocq.pool.url`.
 
 The Vidocq Maven plugin adds the other processors itself, this one is yours to add.
 
-*2. The name*, in one of two places:
+*2. The name*, in one of three places:
 
 * a key `vidocq.pool.audit.url` in the `vidocq.properties` (or `application.properties`) of the project. This is enough in most cases;
-* `@VidocqDataSources({"audit"})` on a class or on a `package-info.java`, when the URL is not in the project.
+* `@VidocqDataSources({"audit"})` on a class or on a `package-info.java`, when the URL is not in the project;
+* a `@DataSourceDefinition` on a class (<<data-source-definition>>).
 
 *What you observe when one is missing.* An injection does not compile: `[Vauban] Unsatisfied dependency: ... of type ClassType[name=javax.sql.DataSource]`. A repository compiles, the start logs xref:vidocq-extension.adoc#mansart-pool-002[`MANSART-POOL-002`], and its first call fails with `No DataSource bean found with @Named("audit") for @Repository(dataStore="audit")`.
 
@@ -237,6 +238,62 @@ VIDOCQ_POOL_AUDIT_URL=jdbc:postgresql://prod.local:5432/audit java -jar ...
 * A name is one word, without a dot.
 * An application with named data sources only, and no `vidocq.pool.url`, starts with the repositories extension [.tag-new]#NEW#: the check at start opens a connection of the data sources the repositories name (<<check-on-start-explained>>).
 ====
+
+[#data-source-definition]
+=== `@DataSourceDefinition` [.tag-new]#NEW#
+
+A class of the application may define its data source, as on a Jakarta EE server:
+
+[source,java]
+----
+@DataSourceDefinition(name = "java:app/jdbc/orders", className = "org.postgresql.ds.PGSimpleDataSource",
+        url = "jdbc:postgresql://db.local:5432/orders", user = "orders", maxPoolSize = 20)
+@ApplicationScoped
+public class Orders {
+
+    @Inject
+    @Named("jdbc/orders")
+    DataSource orders;
+}
+----
+
+It is a named pool like the others, and needs the same generator on the annotation processor path (<<named-explained>>). The name of the pool is the JNDI name without `java:comp/env/`, `java:module/`, `java:app/` or `java:global/`; a name without `java:` is under `java:comp/env`. With the naming extension, a lookup of `java:app/jdbc/orders` and `@Resource(lookup = "java:app/jdbc/orders")` give the pool too, and its connections join the current transaction when the application has Mansart Transactions.
+
+*The configuration has the last word.* The keys of the pool are `vidocq.pool.jdbc/orders.*`, and the environment variables `VIDOCQ_POOL_JDBC_ORDERS_*`:
+
+[cols="2,3"]
+|===
+| What the configuration sets | What the pool is
+
+| Nothing
+| What the annotation says.
+
+| `url`
+| What the configuration says alone. The annotation is left out whole, so that the credentials of one database never go to another.
+
+| Another key, such as `password` or `maxSize`
+| What the annotation says, that key replaced.
+|===
+
+[cols="2,3"]
+|===
+| Member of the annotation | What it sets
+
+| `url`, `user`, `password` | `url`, `username`, `password`
+| `minPoolSize`, `maxPoolSize` | `minIdle`, `maxSize`
+| `maxIdleTime`, in seconds | `idleTimeout`
+| `properties` | The properties of the driver
+| `className` | Nothing: the driver comes from the URL. For XA, set `vidocq.pool.<name>.xa`.
+| `serverName`, `portNumber`, `databaseName`, `initialPoolSize`, `maxStatements`, `loginTimeout`, `isolationLevel`, `transactional` | Nothing: the compilation warns.
+|===
+
+WARNING: A password in the annotation is in clear in the packaged application, and the compilation says so. Leave it out, and set `VIDOCQ_POOL_JDBC_ORDERS_PASSWORD` where the application runs.
+
+*What it does not cover.*
+
+* The generator reads the classes it compiles. An annotation in a library that was compiled without it is not seen.
+* A definition without a `url` opens no pool until the configuration gives one: the compilation warns, and the start logs xref:vidocq-extension.adoc#mansart-pool-003[`MANSART-POOL-003`].
+* Two names of one pool, such as `java:app/jdbc/orders` and `java:comp/env/jdbc/orders`, fail the compilation, or the start when they are in two modules.
 
 [#pool-size-keys]
 === Size of the pool, and how long to wait

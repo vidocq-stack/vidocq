@@ -513,7 +513,8 @@ Two cases stay silent (Vidocq/vidocq#1291). Without the `naming` extension, noth
 stays `null`, and the startup report says `anomalies none`. And a `@Resource` in a class that is not a bean is
 neither injected nor checked.
 
-Not covered yet: `@DataSourceDefinition`, ignored without a message, and `<data-source>` in `web.xml`, whose name the
+A `@DataSourceDefinition` is kept: xref:{page-component-version}@mansart::configuration.adoc#data-source-definition[its pool is created],
+with the generator of named pools on the processor path. Not covered yet: `<data-source>` in `web.xml`, whose name the
 start reports (`NAMING-001`) when nothing else answers it. Declare the pool in `vidocq.properties` instead.
 
 *Development and tests.* With `pool-mansart`, `vidocq dev`, `vidocq test` and `mvn test` start a PostgreSQL
