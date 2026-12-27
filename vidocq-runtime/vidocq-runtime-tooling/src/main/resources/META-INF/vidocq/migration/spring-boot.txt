@@ -36,7 +36,7 @@ feature | `@Profile`, `@ConditionalOnProperty` | all | CHANGE | migrating-from-s
 feature | `@PostConstruct`, `@PreDestroy` | all | SAME | migrating-from-spring-boot.adoc#di | The same annotations
 feature | `ApplicationRunner`, `CommandLineRunner` | all | CHANGE | migrating-from-spring-boot.adoc#di | An observer of `jakarta.enterprise.event.Startup`
 feature | `ApplicationEventPublisher`, `@EventListener` | all | SAME | migrating-from-spring-boot.adoc#di | `Event<T>`, `@Observes`, `@ObservesAsync`
-feature | `@TransactionalEventListener` | all | NONE_YET | migrating-from-spring-boot.adoc#transactions | `@Observes(during = ...)`: read by Vauban, but every observer is notified at once
+feature | `@TransactionalEventListener` | all | CHANGE | migrating-from-spring-boot.adoc#transactions | `@Observes(during = TransactionPhase.AFTER_SUCCESS)`
 feature | Spring AOP, `@Aspect` | all | CHANGE | migrating-from-spring-boot.adoc#di | A CDI interceptor (`@InterceptorBinding`, `@AroundInvoke`)
 feature | `@RestController`, `@GetMapping`, `@PostMapping`, ... | all | SAME | migrating-from-spring-boot.adoc#web | `@Path`, `@GET`, `@POST`, ... (Jakarta REST)
 feature | `@PathVariable`, `@RequestParam`, `@RequestHeader`, `@RequestBody` | all | SAME | migrating-from-spring-boot.adoc#web | `@PathParam`, `@QueryParam`, `@HeaderParam`, an unannotated parameter
@@ -122,7 +122,7 @@ annotation | org.springframework.beans.factory.annotation.Qualifier | all | CHAN
 annotation | org.springframework.context.annotation.Profile | all | CHANGE | migrating-from-spring-boot.adoc#conditional-beans | A producer that reads the configuration
 annotation | org.springframework.boot.autoconfigure.condition.ConditionalOnProperty | all | CHANGE | migrating-from-spring-boot.adoc#conditional-beans | A producer that reads the configuration
 annotation | org.springframework.context.event.EventListener | all | SAME | migrating-from-spring-boot.adoc#di | `Event<T>`, `@Observes`, `@ObservesAsync`
-annotation | org.springframework.transaction.event.TransactionalEventListener | all | NONE_YET | migrating-from-spring-boot.adoc#transactions | `@Observes(during = ...)`: read by Vauban, but every observer is notified at once
+annotation | org.springframework.transaction.event.TransactionalEventListener | all | CHANGE | migrating-from-spring-boot.adoc#transactions | `@Observes(during = TransactionPhase.AFTER_SUCCESS)`
 annotation | org.aspectj.lang.annotation.Aspect | all | CHANGE | migrating-from-spring-boot.adoc#di | A CDI interceptor (`@InterceptorBinding`, `@AroundInvoke`)
 annotation | org.springframework.web.bind.annotation.RestController | all | SAME | migrating-from-spring-boot.adoc#web | `@Path`, `@GET`, `@POST`, ... (Jakarta REST)
 annotation | org.springframework.web.bind.annotation.GetMapping | all | SAME | migrating-from-spring-boot.adoc#web | `@Path`, `@GET`, `@POST`, ... (Jakarta REST)

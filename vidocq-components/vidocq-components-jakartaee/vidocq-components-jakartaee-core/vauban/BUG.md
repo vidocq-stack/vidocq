@@ -62,8 +62,8 @@ suspected cause, status. Updated on every investigation.
 ## BUG-20261226-93 — A transactional observer method is notified at once, whatever its phase
 
 - **Date**: 2026-12-26
-- **Status**: FIXED in Vauban (`feat/vauban-transactional-observers`, Vidocq/vidocq#1239). An application sees the fix once
-  its transaction provider implements `TransactionNotifier`: Mansart Transactions follows in its own pull request.
+- **Status**: FIXED in `ed1e3c123e` (Vidocq/vidocq#1239). An application sees the fix once its transaction provider
+  implements `TransactionNotifier`: Mansart Transactions does since `d3461f039c`.
 - **Severity**: high, for an application whose transactional observers act outside the database: a mail or a message
   leaves for a transaction that then rolls back.
 - **Issue**: Vidocq/vidocq#1239

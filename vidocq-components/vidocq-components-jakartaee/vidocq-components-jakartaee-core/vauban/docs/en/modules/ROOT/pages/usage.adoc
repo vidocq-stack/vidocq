@@ -388,7 +388,7 @@ public class OrderMails {
 | after a rollback, or when the transaction manager does not know the outcome
 |===
 
-* **It needs a transaction provider that tells Vauban of the completion**, through xref:reference.adoc#transaction-notifier[`TransactionNotifier`]. Without one, every observer is notified by `fire()`. Mansart Transactions does not provide it yet (Vidocq/vidocq#1239).
+* **It needs a transaction provider that tells Vauban of the completion**, through xref:reference.adoc#transaction-notifier[`TransactionNotifier`]. Without one, every observer is notified by `fire()`. xref:{page-component-version}@mansart::modules/mansart-transactions.adoc#transactional-observers[Mansart Transactions] provides it, so a Vidocq application with the `transactions-mansart` extension has nothing to add.
 * **Without a transaction in progress**, transactional observers are notified by `fire()` with the others, by priority, and an exception one throws reaches the caller of `fire()`.
 * **In a transaction already marked rollback-only**, they are too, except `AFTER_SUCCESS`, which is not notified.
 * **An exception a transactional observer throws in its phase is logged**, at `WARNING` on `io.vidocq.vauban.core.event.DeferredObservers`, and changes nothing else: the other observers are notified and the transaction keeps its outcome, as CDI 4.1 §9.5 requires. To roll the transaction back, call `setRollbackOnly()` in `BEFORE_COMPLETION`.

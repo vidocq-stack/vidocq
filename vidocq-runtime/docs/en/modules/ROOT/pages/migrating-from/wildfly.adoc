@@ -1960,9 +1960,9 @@ What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap
 | Vidocq/vidocq#63, 1.1.0 (milestones K4 and K5 of Kerckhoffs)
 | An `IdentityStore` bean (<<elytron>>).
 
-| Transactions: the full TCK run, a crash test from end to end, transactional observers
+| Transactions: the full TCK run, a crash test from end to end
 | Vidocq/vidocq#282, 1.1.0
-| Two-phase commit and its recovery journal are delivered (<<datasources>>): nothing to do for them.
+| Two-phase commit, its recovery journal (<<datasources>>) and transactional observers are delivered: nothing to do for them.
 
 | CDI Full (decorators, `@Specializes`, portable extensions)
 | Vidocq/vidocq#691, 1.1.0 (groundwork) and 1.2.0

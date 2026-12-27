@@ -97,12 +97,11 @@ door open to CDI 5 later, with the Jakarta EE 12 Web Profile.
 
 ### 1.0.0 — production readiness, in detail
 
-- **Transactional events.** CDI transactional observer methods (`@Observes(during = AFTER_SUCCESS)` and the
-  other phases) notified in their phase of the transaction, through a Vauban SPI that Mansart's transactions
-  implement ([#1239](https://codefloe.com/Vidocq/vidocq/issues/1239)). Today (2026-12-21): Vauban reads the phase
-  but notifies every observer at once, and no test covers it. The tests cover every phase against commit and
-  rollback, exceptions, suspended transactions, concurrent transactions and the assembled runtime with Noether and
-  Mansart Data.
+- **Transactional events: delivered (2026-12-27).** CDI transactional observer methods (`@Observes(during =
+  AFTER_SUCCESS)` and the other phases) are notified in their phase of the transaction, through a Vauban SPI that
+  Mansart's transactions implement ([#1239](https://codefloe.com/Vidocq/vidocq/issues/1239)). The tests cover every
+  phase against commit and rollback, exceptions, suspended transactions, concurrent transactions and the assembled
+  runtime with Noether and Mansart Data, on H2 and PostgreSQL (`vidocq-runtime-it-transactional-observers`).
 - **Robustness.** Fuzzing (Jazzer) of the parsers exposed to the network: HTTP/1.1, HTTP/2
   frames and HPACK, TLS record handling, JSON (Champollion), multipart and `web.xml` (Foy),
   JDQL (Mansart). Soak tests of 24 hours under load; chaos tests: slow and stalled clients,

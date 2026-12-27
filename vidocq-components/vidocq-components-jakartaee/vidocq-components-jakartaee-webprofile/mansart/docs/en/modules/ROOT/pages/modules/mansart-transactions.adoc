@@ -83,7 +83,7 @@ sequenceDiagram
 [#transactional-observers]
 == Transactional observers [.tag-new]#NEW#
 
-On Vauban, an `@Observes(during = ...)` method waits for its phase of the transaction the event was fired in: Mansart Transactions gives the container the xref:vauban::reference.adoc#transaction-notifier[`TransactionNotifier`] it asks for. There is nothing to configure. The phases, the exceptions and the order: xref:vauban::usage.adoc#transactional-observers[Observers notified when the transaction completes].
+On Vauban, an `@Observes(during = ...)` method waits for its phase of the transaction the event was fired in: Mansart Transactions gives the container the xref:{page-component-version}@vauban::reference.adoc#transaction-notifier[`TransactionNotifier`] it asks for. There is nothing to configure. The phases, the exceptions and the order: xref:{page-component-version}@vauban::usage.adoc#transactional-observers[Observers notified when the transaction completes].
 
 An observer notified after the completion writes in a transaction of its own, with `@Transactional` on the bean it calls or on the observer method itself:
 

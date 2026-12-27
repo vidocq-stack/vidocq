@@ -509,6 +509,9 @@ normal-scoped bean: not run)*
   `@Alternative @Priority(1)` class in `src/test/java` replaces the bean everywhere, `TestRates` in the sample.
 * *Observers and `@Priority`.* Two `@Observes Startup` methods with `@Priority(10)` and `@Priority(2000)` ran in that
   order (<<startup>>).
+* *Transactional observers* [.tag-new]#NEW#: `@Observes(during = TransactionPhase.AFTER_SUCCESS)` and the other phases
+  wait for the end of the transaction, as in Quarkus. One thing changes: Vidocq activates no request context to notify
+  them. An observer uses a `@RequestScoped` bean only when the transaction ends within a request.
 
 [#no-inject]
 === Injection without `@Inject`
@@ -2122,10 +2125,6 @@ A bug is tracked by its id in the `BUG.md` of its component.
 | `@IfBuildProfile`, `@UnlessBuildProfile`, `@IfBuildProperty`, `@LookupIfProperty`
 | A producer that reads the configuration (<<conditional-beans>>).
 | No ticket yet
-
-| `@Observes(during = ...)` of a transactional observer
-| Every observer is notified at once.
-| Vidocq/vidocq#1239 (1.0.0)
 
 | Annotated WebSocket endpoints (`@ServerEndpoint`)
 | `websocket-foy`: the programmatic API only.
