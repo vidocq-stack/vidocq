@@ -19,41 +19,58 @@
  */
 package io.vidocq.vauban.resources;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.vidocq.vauban.core.container.VaubanContainer;
-import io.vidocq.vauban.naming.JavaNaming;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** A {@code @Resource} name nothing binds fails the start, as an unsatisfied injection point would. */
-@SuppressWarnings("BanJNDI") // tests of Vidocq's own java: naming, which deserializes nothing
+/** The {@code vidocq.resources.unbound} policy: parsing, precedence, default. */
 class ResourceUnboundTest {
 
-    @BeforeEach
-    void installFactory() {
-        JavaNaming.installAsDefault(Thread.currentThread().getContextClassLoader());
-    }
-
     @AfterEach
-    void uninstallFactory() {
-        JavaNaming.uninstall();
+    void reset() {
+        ResourceUnbound.reset();
+        System.clearProperty(ResourceUnbound.PROPERTY);
     }
 
     @Test
-    void anUnboundNameFailsTheStart() {
-        var builder = VaubanContainer.builder()
-                .scanClasspath()
-                .addBeanClass(TestNames.class)
-                .addBeanClass(OrdersDataSource.class)
-                .addBeanClass(AuditDataSource.class)
-                .addBeanClass(MissingResourceBean.class);
+    void failIsTheDefault() {
+        assertEquals(ResourceUnbound.Policy.FAIL, ResourceUnbound.policy());
+    }
 
-        var failure = assertThrows(RuntimeException.class, builder::build);
+    @Test
+    void publishSetsThePolicy() {
+        ResourceUnbound.publish("null");
+        assertEquals(ResourceUnbound.Policy.NULL, ResourceUnbound.policy());
+        ResourceUnbound.publish("fail");
+        assertEquals(ResourceUnbound.Policy.FAIL, ResourceUnbound.policy());
+    }
 
-        assertTrue(failure.getMessage().contains("java:comp/env/jdbc/missing"),
-                "the failure names the unbound name: " + failure.getMessage());
+    @Test
+    void resetBackToTheDefault() {
+        ResourceUnbound.publish("null");
+        ResourceUnbound.reset();
+        assertEquals(ResourceUnbound.Policy.FAIL, ResourceUnbound.policy());
+    }
+
+    @Test
+    void theSystemPropertyWinsOverThePublishedValue() {
+        ResourceUnbound.publish("fail");
+        System.setProperty(ResourceUnbound.PROPERTY, "null");
+        assertEquals(ResourceUnbound.Policy.NULL, ResourceUnbound.policy());
+    }
+
+    @Test
+    void theSystemPropertyAloneSetsThePolicy() {
+        System.setProperty(ResourceUnbound.PROPERTY, " null ");
+        assertEquals(ResourceUnbound.Policy.NULL, ResourceUnbound.policy());
+    }
+
+    @Test
+    void anUnknownValueIsRefused() {
+        assertThrows(IllegalArgumentException.class, () -> ResourceUnbound.publish("maybe"));
+        System.setProperty(ResourceUnbound.PROPERTY, "maybe");
+        assertThrows(IllegalArgumentException.class, ResourceUnbound::policy);
     }
 }

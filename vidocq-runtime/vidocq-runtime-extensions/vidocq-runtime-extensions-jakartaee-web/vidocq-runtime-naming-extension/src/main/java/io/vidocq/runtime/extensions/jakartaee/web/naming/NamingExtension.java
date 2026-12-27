@@ -25,6 +25,7 @@ import io.vidocq.runtime.spi.report.StartupReportContext;
 import io.vidocq.runtime.spi.report.StartupReportContributor;
 import io.vidocq.runtime.spi.report.StartupReportSection;
 import io.vidocq.vauban.naming.JavaNaming;
+import io.vidocq.vauban.resources.ResourceUnbound;
 
 import javax.naming.Context;
 import java.util.Map;
@@ -61,7 +62,7 @@ public final class NamingExtension implements VidocqExtension, StartupReportCont
 
     @Override
     public Set<String> configKeys() {
-        return Set.of(PREFIX + "*");
+        return Set.of(PREFIX + "*", ResourceUnbound.PROPERTY);
     }
 
     /**
@@ -93,6 +94,11 @@ public final class NamingExtension implements VidocqExtension, StartupReportCont
     public void configure(VidocqConfig config) {
         declared.set(declarations(config));
         ConfiguredNames.declare(declared.get());
+        // What an unbound @Resource name does: fail (the default) or inject null. Read where the application
+        // runs, never at build; an unknown value refuses the boot with its message.
+        if (config != null) {
+            config.getValue(ResourceUnbound.PROPERTY).ifPresent(ResourceUnbound::publish);
+        }
         installed = JavaNaming.installAsDefault(Thread.currentThread().getContextClassLoader());
         if (!installed) {
             String property = System.getProperty(Context.INITIAL_CONTEXT_FACTORY);
@@ -109,6 +115,7 @@ public final class NamingExtension implements VidocqExtension, StartupReportCont
         kept = null;
         declared.set(Map.of());
         ConfiguredNames.declare(Map.of());
+        ResourceUnbound.reset();
     }
 
     @Override

@@ -33,6 +33,9 @@ import javax.naming.NamingException;
  * Checks, when the application starts, that every {@code java:} name a {@code @Resource} site of the deployment
  * denotes is bound, and that the resource it answers is a {@code type()} the annotation declares — and fails the
  * start with one {@link DeploymentException} listing every problem, as an unsatisfied injection point would.
+ * A name nothing binds is a problem only in the {@link ResourceUnbound#FAIL fail} policy: in
+ * {@link ResourceUnbound#NULL null} mode it injects {@code null} instead. A broken naming table and a
+ * {@code type()} mismatch fail in both modes.
  *
  * <p>{@link ResourcesExtension} registers this class as a synthetic observer of {@link Startup}, with what it
  * collected as parallel {@code String[]} parameters: the names, the sites that denote them, and the declared
@@ -58,25 +61,44 @@ public final class ResourceStartCheck implements SyntheticObserver<Startup> {
 
     @Override
     public void observe(EventContext<Startup> event, Parameters params) {
+        ResourceUnbound.Policy policy = policy();
         String[] names = params.get(NAMES, String[].class, new String[0]);
         String[] sites = params.get(SITES, String[].class, new String[0]);
         String[] types = params.get(TYPES, String[].class, new String[0]);
         List<String> problems = new ArrayList<>();
         for (int i = 0; i < names.length; i++) {
-            String site = i < sites.length ? sites[i] : "?";
-            try {
-                Object resource = new InitialContext().lookup(names[i]);
-                String type = i < types.length ? types[i] : "";
-                if (!type.isEmpty() && !isNamed(type, resource)) {
-                    problems.add(names[i] + " (" + site + ") answers a " + resource.getClass().getName()
-                            + ", not the declared " + type);
-                }
-            } catch (NamingException | RuntimeException failure) {
-                problems.add(names[i] + " (" + site + "): " + failure.getMessage());
-            }
+            check(names[i], i < sites.length ? sites[i] : "?", i < types.length ? types[i] : "", policy, problems);
         }
         if (!problems.isEmpty()) {
             throw new DeploymentException("@Resource names that do not resolve: " + String.join("; ", problems));
+        }
+    }
+
+    /** The policy in force, refused with a {@link DeploymentException} when the property names no policy. */
+    private static ResourceUnbound.Policy policy() {
+        try {
+            return ResourceUnbound.policy();
+        } catch (IllegalArgumentException bad) {
+            throw new DeploymentException("Bad " + ResourceUnbound.PROPERTY + ": " + bad.getMessage(), bad);
+        }
+    }
+
+    /** What one name denotes: a problem when it must resolve and does not, or answers the wrong type. */
+    private static void check(String name, String site, String type, ResourceUnbound.Policy policy,
+                              List<String> problems) {
+        try {
+            Object resource = new InitialContext().lookup(name);
+            if (!type.isEmpty() && !isNamed(type, resource)) {
+                problems.add(name + " (" + site + ") answers a " + resource.getClass().getName()
+                        + ", not the declared " + type);
+            }
+        } catch (NamingException unbound) {
+            // In null mode an unbound name injects null: no problem. A broken naming table fails in both modes.
+            if (policy == ResourceUnbound.Policy.FAIL) {
+                problems.add(name + " (" + site + "): " + unbound.getMessage());
+            }
+        } catch (RuntimeException broken) {
+            problems.add(name + " (" + site + "): " + broken.getMessage());
         }
     }
 

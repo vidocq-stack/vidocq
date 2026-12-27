@@ -31,7 +31,8 @@ import javax.naming.NamingException;
  * The creator of the synthetic beans that answer a {@code @Resource} injection point: it reads the
  * {@link ResourceName} of the current injection point and looks that {@code java:} name up in the running
  * container, through the default {@link InitialContext} — the same resolution a direct JNDI lookup of the
- * application gets, links and providers included.
+ * application gets, links and providers included. When the name nothing binds, the
+ * {@link ResourceUnbound unbound policy} decides: fail, or inject {@code null}.
  *
  * <p>One creator serves every name and every type: the bean is registered per required type, qualified by
  * {@link ResourceName} whose value is {@code @Nonbinding}, and the name comes from the injection point, as
@@ -56,6 +57,9 @@ public final class ResourceSyntheticCreator implements SyntheticBeanCreator<Obje
         try {
             return new InitialContext().lookup(name);
         } catch (NamingException failure) {
+            if (ResourceUnbound.policy() == ResourceUnbound.Policy.NULL) {
+                return null;
+            }
             throw new IllegalStateException("Cannot look up " + name + " for " + injectionPoint, failure);
         }
     }

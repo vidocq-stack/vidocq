@@ -54,7 +54,7 @@ public final class ConfigKeys {
             "devconsole", "distDir", "distName", "docker", "http", "https", "icon",
             "includeResources", "installerDir", "jlink", "jpackageType",
             "jvmArgs", "launch", "launcher", "log", "mainClass", "mainModule", "migration",
-            "naming", "persistence", "pool", "profile", "rest", "runtimeImage", "scriptName",
+            "naming", "persistence", "pool", "profile", "resources", "rest", "runtimeImage", "scriptName",
             "servlet", "startup", "stripDebug", "tls", "tx", "vendor", "websocket");
 
     private ConfigKeys() {}

@@ -111,7 +111,8 @@ class NamingExtensionTest {
 
     @Test
     void the_extension_claims_the_naming_keys() {
-        assertEquals(java.util.Set.of("vidocq.naming.*"), new NamingExtension().configKeys());
+        assertEquals(java.util.Set.of("vidocq.naming.*", "vidocq.resources.unbound"),
+                new NamingExtension().configKeys());
     }
 
     @Test
