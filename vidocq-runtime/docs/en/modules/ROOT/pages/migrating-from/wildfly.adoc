@@ -127,9 +127,11 @@ defect.
 |===
 | Difference | What to do | See
 
-| `@Resource` fields compile and are *never injected*: no error, no warning, the field stays `null`, and the startup
-  report says `anomalies none` (Vidocq/vidocq#1291).
-| Replace each one: `@Inject @Named("<pool>") DataSource`, `@Inject UserTransaction`, `@ConfigProperty`.
+| `@Resource` fields are injected by the `naming` extension only, from the four standard `java:` namespaces. Without
+  it they compile and are *never injected*: no error, no warning, the field stays `null`, and the startup report says
+  `anomalies none` (Vidocq/vidocq#1291). With it, a `java:jboss/...` name stops the start.
+| Add the `naming` extension and give each field a name it answers, or replace it: `@Inject @Named("<pool>")
+  DataSource`, `@Inject UserTransaction`, `@ConfigProperty`.
 | <<jndi>>
 
 | A class with no scope annotation is not a bean, even with `bean-discovery-mode="all"` in `beans.xml`: another bean
@@ -256,7 +258,7 @@ where the rows of WildFly name it, and fails when they differ.
 | <<jndi>>
 
 | `@Resource`
-| `@Inject`, `@ConfigProperty`
+| `@Resource` on a standard `java:` name with `naming`, or `@Inject`, `@ConfigProperty`
 | Change
 | <<jndi>>
 
@@ -550,7 +552,8 @@ A subsystem, or a Galleon layer, enables a specification on the server. Under Vi
 
 | `transactions`
 | `transactions-mansart`
-| A minimal Jakarta Transactions; the full TCK and XA are planned for 1.1.0.
+| Jakarta Transactions with two-phase commit across XA pools and a recovery journal; the full TCK run is planned for
+  1.1.0 (Vidocq/vidocq#282).
 
 | `jpa` (Hibernate)
 | `persistence-noether`
@@ -861,7 +864,9 @@ a Mansart pool:
 
 | `xa-data-source`, `xa-datasource-class`
 | `xa=true`, `xaDataSourceClass`
-| XA is planned for 1.1.0 (#282).
+| With `transactions-mansart`, a transaction on two such pools commits in two phases; `vidocq.tx.recovery.log` names
+  the journal that finishes them after a crash
+  (xref:{page-component-version}@mansart::configuration.adoc#tx-keys[Mansart, the transactions keys]).
 
 | `jndi-name` (`java:jboss/datasources/OrdersDS`)
 | The pool name, and `vidocq.naming.*` for the old name
@@ -923,7 +928,8 @@ WildFly resolves `@Resource` and every lookup of a `java:` name against its nami
 naming subsystem is in the part of the Admin Guide that was not read: *not verified*). The `naming` extension of Vidocq
 answers the four standard namespaces and the pools; the rest does not exist.
 
-*`@Resource` is not injected, and nothing says so.* The sample keeps a class as the server's code had it:
+*`@Resource` is injected by the `naming` extension, from those four namespaces only.* The sample keeps a class as the
+server's code had it:
 
 [source,java]
 ----
@@ -938,24 +944,35 @@ public class Legacy {
 }
 ----
 
-It compiles, the application starts without a warning, the startup report says `anomalies none`, and both fields are
-`null` (a test of the sample asserts it; Vauban's page lists `@Resource` under "Not covered yet",
-xref:{page-component-version}@vauban::vidocq-extension.adoc#naming-limits[Vauban, JNDI names with Vidocq];
-Vidocq/vidocq#1291 asks for a warning). Grep for `@Resource` first. What each use becomes:
+With the `naming` and `transactions-mansart` extensions and the link of the last line of the table below, both fields
+are injected: `ds` with what `java:comp/env/jdbc/orders` answers, and `utx`, which gives no name, with the default
+resource of its type, `java:comp/UserTransaction`
+(xref:{page-component-version}@vauban::resources.adoc[Vauban, `@Resource` injection]). This is read in Vauban's
+`vauban-resources` and its tests, not run again on the sample: its test dates from before this injection, when both
+fields were `null`. Three cases remain:
+
+* *without the `naming` extension*, the class compiles, the application starts without a warning, the startup report
+  says `anomalies none`, and both fields are `null` (Vidocq/vidocq#1291 asks for a warning);
+* *a `java:jboss/...` or `java:/...` name stops the start*: nothing binds it, and the message names the field.
+  `vidocq.resources.unbound=null` injects `null` in place of the failure;
+* *a `@Resource` in a class that is not a bean* is neither injected nor checked.
+
+Grep for `@Resource` first. What each use becomes:
 
 [cols="2,3",options="header"]
 |===
 | On WildFly | On Vidocq
 
 | `@Resource(lookup = "java:jboss/datasources/OrdersDS") DataSource`
-| `@Inject @Named("ordersdb") DataSource` (a named pool). The default pool: `@Inject DataSource`.
+| `@Inject @Named("ordersdb") DataSource` (a named pool). The default pool: `@Inject DataSource`. Or, with `naming`,
+  `@Resource(lookup = "java:comp/env/ordersdb")`, the pool name.
 
 | `@Resource UserTransaction`, `@Resource(lookup = "java:comp/UserTransaction")`
-| `@Inject UserTransaction`, with `transactions-mansart` (a test of the sample: `begin`, `rollback`, `begin`, `commit` around
-  a JDBC write).
+| Unchanged with `naming` and `transactions-mansart` (not run), or `@Inject UserTransaction`, with
+  `transactions-mansart` alone (a test of the sample: `begin`, `rollback`, `begin`, `commit` around a JDBC write).
 
 | `@Resource TransactionSynchronizationRegistry`
-| `@Inject TransactionSynchronizationRegistry`, or the name `java:comp/TransactionSynchronizationRegistry` (not run).
+| Unchanged with `naming` and `transactions-mansart`, or `@Inject TransactionSynchronizationRegistry` (not run).
 
 | `@Resource ManagedExecutorService`, `java:comp/DefaultManagedExecutorService`
 | A producer of an executor: `@Produces @Singleton ExecutorService` over `Executors.newVirtualThreadPerTaskExecutor()`,
@@ -1939,9 +1956,9 @@ What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap
 | Vidocq/vidocq#63, 1.1.0 (milestones K4 and K5 of Kerckhoffs)
 | An `IdentityStore` bean (<<elytron>>).
 
-| Transactions: XA and the full TCK
+| Transactions: the full TCK run, a crash test from end to end, transactional observers
 | Vidocq/vidocq#282, 1.1.0
-| One resource manager per transaction.
+| Two-phase commit and its recovery journal are delivered (<<datasources>>): nothing to do for them.
 
 | CDI Full (decorators, `@Specializes`, portable extensions)
 | Vidocq/vidocq#691, 1.1.0 (groundwork) and 1.2.0
@@ -1959,9 +1976,10 @@ What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap
 | Vidocq/vidocq#875, Backlog
 | xref:migrating-from/jakarta-ee-server.adoc#no-equivalent-yet[What has no equivalent yet].
 
-| `@Resource` injection, `env-entry`, `resource-ref`, `@DataSourceDefinition`: *silently not done*
+| `@Resource` without the `naming` extension or in a class that is not a bean, `env-entry`, `resource-ref`,
+  `@DataSourceDefinition`: *silently not done*
 | Vidocq/vidocq#1291, no milestone
-| `@Inject` (<<jndi>>).
+| The `naming` extension, or `@Inject` (<<jndi>>).
 
 | The JSP precompiler and automatic modules
 | BUG-20261223-04

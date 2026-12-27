@@ -191,8 +191,9 @@ explained where it belongs, and listed here so that you look for it in your code
 |===
 | Difference | What to do | See
 
-| A `@Resource` field stays `null`: the code compiles, the application starts, and the first use fails.
-| `@Inject @Named("orders") DataSource`.
+| Without the `naming` extension, a `@Resource` field stays `null`: the code compiles, the application starts, and
+  the first use fails. With it, a GlassFish name such as `lookup = "jdbc/orders"` stops the start.
+| The `naming` extension and `name = "jdbc/orders"`, or `@Inject @Named("orders") DataSource`.
 | <<resource-injection>>, Vidocq/vidocq#1291
 
 | `glassfish-web.xml`, `glassfish-resources.xml` and the other `glassfish-*.xml` and `sun-*.xml` descriptors are read by
@@ -610,12 +611,21 @@ equivalent: write the bean.
 [#resource-injection]
 === `@Resource`, `@DataSourceDefinition`, `resource-ref`
 
-This is the trap. The code compiles, the application starts, and the field stays `null`: the startup report says
-`anomalies none` (Vidocq/vidocq#1291). The sample, with `@Resource(lookup = "jdbc/orders") DataSource orders` and
-`@Resource(name = "jdbc/orders2") DataSource orders2` on a bean, answered `orders=false orders2=false` to a test of
-`field != null`. `@DataSourceDefinition`, and the `resource-ref` and `resource-env-ref` of `web.xml` and
-`glassfish-web.xml`, are on the "not covered yet" list of the naming extension: nothing reads them either (read, not
-run). Search the code for `jakarta.annotation.Resource` and `@DataSourceDefinition`:
+The `naming` extension injects the `@Resource` fields and setters of the beans, from the `java:` names it answers
+(xref:migrating-from/jakarta-ee-server.adoc#resource-injection[`@Resource`]). What follows is read in Vauban's
+`vauban-resources` and its tests, not run again on the sample:
+
+* *Without the `naming` extension, this is the trap.* The code compiles, the application starts, and the field stays
+  `null`: the startup report says `anomalies none` (Vidocq/vidocq#1291).
+* *With it, `@Resource(lookup = "jdbc/orders")` stops the start.* A `lookup` is taken as it is, and GlassFish's
+  `jdbc/orders` is outside the `java:` namespaces: nothing binds it, and the message names the field.
+* *`@Resource(name = "jdbc/orders2")` denotes `java:comp/env/jdbc/orders2`.* It is injected when `vidocq.properties`
+  declares that name (<<resources>>), and stops the start when nothing does.
+* *A `@Resource` in a class that is not a bean* is neither injected nor checked.
+
+`@DataSourceDefinition`, and the `resource-ref` and `resource-env-ref` of `web.xml` and `glassfish-web.xml`, are on
+the "not covered yet" list of the naming extension: nothing reads them (read, not run). Search the code for
+`jakarta.annotation.Resource` and `@DataSourceDefinition`:
 
 [source,java]
 ----
@@ -623,7 +633,11 @@ run). Search the code for `jakarta.annotation.Resource` and `@DataSourceDefiniti
 @Resource(lookup = "jdbc/orders")
 DataSource orders;
 
-// After
+// After, with the naming extension and the name java:comp/env/jdbc/orders declared
+@Resource(name = "jdbc/orders")
+DataSource orders;
+
+// Or, without a name
 @Inject
 @Named("orders")
 DataSource orders;
@@ -724,7 +738,7 @@ Both are CDI, and the code moves. What a GlassFish application meets:
 * *Everything of CDI Full*, listed in xref:migrating-from/jakarta-ee-server.adoc#cdi-full[CDI Lite, not CDI Full]:
   decorators, `@ConversationScoped`, portable extensions, `@Specializes`.
 * *`@Resource`, `@EJB`, `@PersistenceContext` as injection points* are not all CDI: `@PersistenceContext` works,
-  `@Resource` does not (<<resource-injection>>), `@EJB` has nothing to inject.
+  `@Resource` needs the `naming` extension (<<resource-injection>>), `@EJB` has nothing to inject.
 * *A field read on an `@ApplicationScoped` bean* goes through a client proxy and is `null`, as on Weld. Give a bean
   methods, not public fields.
 
@@ -1179,7 +1193,8 @@ What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap
 | An `IdentityStore` of your own.
 | Kerckhoffs K4 (see its `PLAN.md`)
 
-| `@Resource`, `glassfish-*.xml`, `eclipselink.*` and `beans.xml` `all` are ignored without a message
+| `@Resource` without the `naming` extension, `glassfish-*.xml`, `eclipselink.*` and `beans.xml` `all` are ignored
+  without a message
 | `@Inject`, `@ConfigProperty`, links of `vidocq.naming.*`; each descriptor moved by hand (<<bites-first>>).
 | Vidocq/vidocq#1291
 
@@ -1231,8 +1246,8 @@ Go through your project with these questions. Each "yes" is a task; the section 
 * [ ] A pool left at GlassFish's defaults (8 and 32 connections, 60 s)? Set `minIdle`, `maxSize`, `acquireTimeout`
   (<<defaults>>).
 * [ ] A pool option with no key: `initsql`, isolation, statement cache (<<defaults>>).
-* [ ] `@Resource`, `@DataSourceDefinition`, `resource-ref`: they compile, and a `@Resource` field stays `null`
-  (<<resource-injection>>).
+* [ ] `@Resource`, `@DataSourceDefinition`, `resource-ref`: they compile; a `@Resource` field stays `null` without
+  the `naming` extension, and a name it does not answer stops the start with it (<<resource-injection>>).
 * [ ] A plain `@Inject DataSource` of the default pool (<<resource-injection>>).
 * [ ] Lookups of `jdbc/...` names outside `java:comp/env` (<<resources>>).
 * [ ] `custom-resource`, `mail-resource`, `jms-resource`, managed executors (<<custom-resources>>, <<messaging>>,

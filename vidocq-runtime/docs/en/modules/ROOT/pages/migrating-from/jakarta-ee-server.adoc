@@ -103,7 +103,8 @@ the Web Profile. An application that needs a missing part either waits for its r
 | Transactions 2.0
 | Mansart
 | `transactions-mansart`
-| Delivered as a minimal implementation. The full TCK and XA are planned for 1.1.0.
+| Delivered, with two-phase commit across XA pools and a recovery journal. The full TCK run is planned for 1.1.0
+  (Vidocq/vidocq#282).
 
 | Persistence 3.2
 | xref:{page-component-version}@noether::index.adoc[Noether]
@@ -471,25 +472,47 @@ binds the pool itself instead: its connections never join a transaction. That fi
 transactions, not JDBC code inside a `@Transactional` method.
 
 The four namespaces stay apart, as on the server: `java:comp/env/jdbc/orders` does not answer
-`java:app/env/jdbc/orders`. Not covered yet: `@Resource` injection, `resource-ref` and `env-entry` in `web.xml`, and
-`@DataSourceDefinition`. They are ignored without a message: a `@Resource` field stays `null`, and the startup report
-says `anomalies none` (Vidocq/vidocq#1291). Inject the pool instead, or look its name up:
+`java:app/env/jdbc/orders`.
+
+[#resource-injection]
+*`@Resource`.* The `naming` extension also injects the `@Resource` fields and setters of the beans, with what their
+`java:` name answers (xref:{page-component-version}@vauban::resources.adoc[`@Resource` injection], in Vauban's
+documentation, has the rules):
+
+* `name = "jdbc/orders"` denotes `java:comp/env/jdbc/orders`; `lookup` is taken as it is, so it must be a full `java:`
+  name;
+* a site that gives no name gets the default resource of its type: `java:comp/DefaultDataSource` for a `DataSource`,
+  `java:comp/UserTransaction` for a `UserTransaction`;
+* a `@Resource` on the class of a bean, with a `name` and a `lookup`, declares the first name as a link to the second;
+* a name nothing binds stops the start, and the message lists every such site. `vidocq.resources.unbound=null` in
+  `vidocq.properties` injects `null` there instead.
 
 [source,java]
 ----
-// Before
+// Before: a name of the server, outside the java: namespaces
 @Resource(lookup = "jdbc/orders")
 DataSource orders;
 
-// After
+// After: the name linked above, enlisted in the transaction
+@Resource(name = "jdbc/orders")
+DataSource orders;
+
+// Or the pool bean, without a name
 @Inject
 @Named("orders")
 DataSource orders;
 ----
 
-The injected bean is the pool itself too. A Jakarta Data repository or a persistence unit on that pool joins the
-transaction on its own; plain JDBC code that must join it takes its connections from the name
-`java:comp/env/orders`.
+The bean `@Inject @Named("orders")` gives is the pool itself. A Jakarta Data repository or a persistence unit on
+that pool joins the transaction on its own; plain JDBC code that must join it takes its connections from the name
+`java:comp/env/orders`, or from a link to it.
+
+Two cases stay silent (Vidocq/vidocq#1291). Without the `naming` extension, nothing reads `@Resource`: the field
+stays `null`, and the startup report says `anomalies none`. And a `@Resource` in a class that is not a bean is
+neither injected nor checked.
+
+Not covered yet: `resource-ref` and `env-entry` in `web.xml`, and `@DataSourceDefinition`. They are ignored without a
+message: declare the name in `vidocq.properties` instead.
 
 *Development and tests.* With `pool-mansart`, `vidocq dev`, `vidocq test` and `mvn test` start a PostgreSQL
 container and point the default pool at it (xref:dev-services.adoc[Dev services]). The server's development data

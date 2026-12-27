@@ -22,7 +22,7 @@ already tracked in `CERTIFICATION.md`) plus:
 | Jakarta Server Pages | 4.0 | `ibarra` | ✅ official TCK 682/682, pages precompiled at build time; extension `vidocq-runtime-ibarra-pages-extension` | done |
 | Jakarta Expression Language | 6.0 | `peano` | ✅ official TCK 361/361 and signatures; extension `vidocq-runtime-peano-el-extension` | done |
 | Jakarta Data | 1.0 | `mansart-jakarta-data` | ✅ official TCK 73/73 + signature (SQL; NoSQL out of scope) | done |
-| Jakarta Transactions (JTA) | 2.0 | `mansart-transactions` | 🟡 minimal JTA, no XA recovery; smoke 5/5 + signatures, full suite in progress | 1.1.0 |
+| Jakarta Transactions (JTA) | 2.0 | `mansart-transactions` | 🟡 (2026-12-27) two-phase commit across XA resources, with a single-phase resource committed last, a recovery journal (in memory by default, on disk when `vidocq.tx.recovery.log` names a file) and, with that file, a recovery of the XA pools at start; TCK smoke 5/5. To come: the full suite (its leaf runs and its signature test, step M6c of `mansart-transactions/TCK.md`), an end-to-end crash test, transactional observers in the assembled runtime — [#282](https://codefloe.com/Vidocq/vidocq/issues/282) | 1.1.0 |
 | Jakarta Persistence (JPA) | 3.2 | [`noether`](https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-preview/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/noether) (Antoine's project, split out of Mansart) | 🟡 (2026-11-16) extension `vidocq-runtime-noether-persistence-extension` on `main` ([#541](https://codefloe.com/Vidocq/vidocq/pulls/541)): the persistence units an application injects, declared in a `persistence.xml` or by `vidocq.persistence.*` keys, are created at start, so a unit that cannot be created fails the start; three integration test modules, and the Persistence panel of the dev console. TCK 2131/2135 (0 failures, 4 skips of the TCK itself) on the full 3.2.1 suite with one fixture backported from upstream, PostgreSQL 17, measured on 2026-10-22 on the brick alone and not rerun since: a local run, not an official result. Released as a preview in 0.4.0 (2026-11-24), no certification claim; it stays a preview in 1.0.0 (decided on 2026-12-23), and the official unpatched TCK run and the move out of `vidocq-preview/` are the work of 1.1.0 — [#283](https://codefloe.com/Vidocq/vidocq/issues/283) | 1.1.0 (official TCK run, out of preview) |
 | Jakarta Validation (Bean Validation) | 3.1 | `erasmus` | 🟡 21/22 built-in constraints; cascading, groups, executable validation, TCK and runtime extension to do — [#64](https://codefloe.com/Vidocq/vidocq/issues/64) | 1.1.0 |
 | Jakarta Concurrency | 3.1 | — | ❌ no implementation, a natural fit for virtual threads — [#72](https://codefloe.com/Vidocq/vidocq/issues/72) | 1.1.0 |
@@ -70,7 +70,7 @@ API at runtime instead of a third-party bytecode library), lives in
 | Jakarta WebSocket 2.2 (annotated endpoints, client API, official TCK) | [vidocq#65](https://codefloe.com/Vidocq/vidocq/issues/65) |
 | Faces 4.1 (from scratch) | [vidocq#66](https://codefloe.com/Vidocq/vidocq/issues/66) |
 | Standard Tag Library 3.0 (Bodoni) | [vidocq#266](https://codefloe.com/Vidocq/vidocq/issues/266) |
-| `java:` naming context backed by CDI (`vidocq-runtime-naming-extension`): names declared in `vidocq.properties` (`vidocq.naming.*`: beans and links, four distinct namespaces) delivered; `@Resource`, `resource-ref`, `env-entry` to come | [vidocq#297](https://codefloe.com/Vidocq/vidocq/issues/297) |
+| `java:` naming context backed by CDI (`vidocq-runtime-naming-extension`): names declared in `vidocq.properties` (`vidocq.naming.*`: beans and links, four distinct namespaces) delivered; `@Resource` on the fields, the setters and the class of a bean delivered (`vauban-resources`, which the naming extension brings); `resource-ref`, `env-entry` and `@DataSourceDefinition` to come | [vidocq#297](https://codefloe.com/Vidocq/vidocq/issues/297) |
 | Jakarta Enterprise Beans Lite 4.0 | [vidocq#71](https://codefloe.com/Vidocq/vidocq/issues/71) |
 | Jakarta Concurrency 3.1 | [vidocq#72](https://codefloe.com/Vidocq/vidocq/issues/72) |
 | Debugging Support 2.0 (SMAP for Server Pages) | [vidocq#73](https://codefloe.com/Vidocq/vidocq/issues/73) |
@@ -131,9 +131,9 @@ it does not**, because the temptation is to assume it solves more than it does.
 2. **Transactions and XA recovery.** After a crash a transaction manager must replay
    its logs, which requires durable storage (`StatefulSet` + `PersistentVolumeClaim`,
    as Narayana does under Quarkus) or an architecture that avoids XA altogether (LRA,
-   outbox). `mansart-transactions` is a *minimal* JTA; whether to go to full 2PC with
-   recovery or stay local-resource-only is an open decision. Kubernetes does not help
-   here.
+   outbox). `mansart-transactions` does two-phase commit and keeps a recovery journal,
+   in memory by default and on disk when `vidocq.tx.recovery.log` names a file: a pod
+   that restarts must find that file again. Kubernetes does not help here.
 3. **End-user identity.** Kubernetes manages *workload* identity (ServiceAccounts),
    not *user* identity. Jakarta Security's `IdentityStore` needs an external OIDC
    provider (Keycloak, Dex, …). A good fit for an OIDC-backed `IdentityStore`, but
@@ -153,7 +153,7 @@ it does not**, because the temptation is to assume it solves more than it does.
 - An opt-in, zero-dependency **`vidocq-runtime-kubernetes-extension`** talking to the
   Kubernetes REST API through `java.net.http` (no fabric8 client): Lease-based leader
   election, downward API for pod identity, an external `SessionStore` implementation,
-  PVC-backed transaction log if full JTA recovery is pursued.
+  PVC-backed transaction journal (`vidocq.tx.recovery.log`).
 - **No operator / CRD.** Tempting, but scope creep: no value before there is a user
   base, and irrelevant to Web Profile conformance.
 
@@ -170,14 +170,16 @@ solves the *operations* half of the "application server" problem; the *semantics
 ## 6. Status
 
 Updated on 2026-12-23 (Persistence stays a preview in 1.0.0, see the release plan; Persistence and Security were
-released as previews in 0.4.0; the other lines are those of 2026-11-14 and 2026-11-16).
+released as previews in 0.4.0) and on 2026-12-27 (naming and Transactions); the other lines are those of 2026-11-14
+and 2026-11-16.
 
 - **Delivered:** Servlet 6.1 (Foy), Server Pages 4.0 (Ibarra, precompiled at build time),
   Expression Language 6.0 (Peano), Data 1.0 (Mansart), each with its runtime extension and
-  its official TCK passing; the `java:comp/env` naming context for data sources
-  (`vidocq-runtime-naming-extension`, Vauban Naming).
+  its official TCK passing; the `java:` naming context for data sources and transactions
+  (`vidocq-runtime-naming-extension`, Vauban Naming), and `@Resource` injection into beans through it
+  (`vauban-resources`).
 - **In progress:** Persistence 3.2 (Noether, Antoine's project: released as a preview in 0.4.0, a preview in 1.0.0 too, official TCK run and move out of preview in 1.1.0), Validation 3.1 (Erasmus),
-  Transactions 2.0 beyond minimal JTA, WebSocket 2.2 (programmatic server API on Foy; annotated endpoints, client, TCK to come),
+  Transactions 2.0 (two-phase commit and recovery delivered, full TCK to run), WebSocket 2.2 (programmatic server API on Foy; annotated endpoints, client, TCK to come),
   Security 4.0 with Authentication 3.1 and Authorization 3.0 (Kerckhoffs: released as a preview in 0.4.0, default set of the official Security TCK green
   on the assembled runtime, 81 tests), Standard Tag Library 3.0 (Bodoni: runtime extension, official Tags TCK 541/541).
 - **Not started:** Concurrency, Debugging Support (1.1.0); CDI Full and Enterprise Beans Lite

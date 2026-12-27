@@ -3,7 +3,7 @@
 ## Mission
 
 Complete **Jakarta Transactions 2.0** implementation, but built up by standalone usable milestones:
-1PC first (majority of apps), then 2PC + recovery (the rest). Virtual-thread-native from
+1PC first (majority of apps), then 2PC + recovery (the rest), both delivered. Virtual-thread-native from
 the first line. Reuses `mansart-pool` for JDBC integration tests.
 
 ## Why a new project
@@ -116,8 +116,9 @@ TDD tests: `RecoveryAfterCrashIT` (kill -9 between prepare and commit).
   original `autoCommit` restored at cleanup.
 - ✅ H2 in-memory tests: COMMIT persists, ROLLBACK cancels, pre-existing autoCommit honored.
 - ✅ `H2SingleResourceCommitTest` — unblocked (was `@Disabled` since M2).
-- ⏳ For true multi-resource 2PC: requires an `XADataSource` driver (out of scope
-  for this module; the TM already handles the protocol).
+- ✅ True multi-resource 2PC needs an `XADataSource` driver: the pool gives one when asked
+  (`vidocq.pool.<name>.xa` under Vidocq), and `JtaConnections` enlists the driver's
+  `XAResource` first, a single-phase `ConnectionXAResource` otherwise (MANSART-007 phase 2).
 
 ## Out of scope (for now)
 
@@ -125,7 +126,11 @@ TDD tests: `RecoveryAfterCrashIT` (kill -9 between prepare and commit).
   related to CORBA protocol. No investment.
 - **Cross-process distributed XA** — Mansart is in-process, 2PC stops at the JVM boundary.
   One JVM = one local coordinator.
-- **Last-resource commit optimization** (LLR) — can be added in M4+ if needed.
+
+Delivered since, and no longer out of scope: **last-resource commit**. In a two-phase commit, the
+single-phase resources (a JDBC connection wrapped as an `XAResource`) commit first, while the XA
+resources are only prepared; if one fails, the prepared branches are rolled back
+(`MansartTransaction.commitTwoPhase`).
 
 ## Inter-Mansart dependencies
 

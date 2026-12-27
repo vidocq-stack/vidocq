@@ -1,14 +1,15 @@
 # mansart-transactions
 
-**Jakarta Transactions 2.0** implementation for the Vidocq ecosystem — local first (1PC),
-then multi-resource (2PC), virtual-thread-native, packaged in multiple lightweight jars.
+**Jakarta Transactions 2.0** implementation for the Vidocq ecosystem — local (1PC) and
+multi-resource (2PC with a recovery journal), virtual-thread-native, packaged in multiple
+lightweight jars.
 
 ## Modules
 
 | Module | Role |
 | --- | --- |
 | `mansart-transactions-api` | Re-exposition `jakarta.transaction-api` 2.0 + Mansart SPI helpers. |
-| `mansart-transactions-core` | `TransactionManager` / `UserTransaction` / `TransactionSynchronizationRegistry` — `ScopedValue` implementation. 1PC first, 2PC later. |
+| `mansart-transactions-core` | `TransactionManager` / `UserTransaction` / `TransactionSynchronizationRegistry`, 1PC and 2PC, the recovery journal. |
 | `mansart-transactions-cdi` | CDI 4.1 bootstrap — `@Transactional` interceptor (REQUIRED, REQUIRES_NEW, MANDATORY, NEVER, NOT_SUPPORTED, SUPPORTS) + `@TransactionScoped` scope, plug via `BuildCompatibleExtension`. |
 | `mansart-transactions-tests` | H2 integration tests + `mansart-pool` (resource resolution, `Synchronization` callbacks, propagation behaviors). |
 | `mansart-transactions-tck` | Official TCK runner — **OUTSIDE reactor** (standalone modelVersion 4.0.0, see root CLAUDE.md). |
@@ -23,13 +24,18 @@ mvn test                          # unit + integration tests
 
 ## Quick architecture
 
-- **Transaction context** carried by `ScopedValue<TransactionContext>` — one binding per virtual
-  thread. No `ThreadLocal`, no pinning.
-- **Resources** dynamically enlisted via `Transaction.enlistResource(XAResource)`; in 1PC mode
-  only one active resource at a time, prepare/commit degenerate to direct `commit()`.
+- **Transaction context** held in a `ThreadLocal` of the manager: the JTA API begins a transaction in
+  one call and commits it in another, from any call site, which a `ScopedValue` scope cannot span
+  (Javadoc of `MansartTransactionManager`).
+- **Resources** dynamically enlisted via `Transaction.enlistResource(XAResource)`; with one
+  resource, prepare/commit degenerate to a direct `commit()`.
 - **Synchronizations** called at `beforeCompletion` (write-flush) and `afterCompletion`
   (cleanup, user callbacks).
-- **2PC** (M4): disk recovery log, restart-safe, injected crash tests.
+- **2PC**: with two resources or more, prepare then commit; a single-phase resource (a JDBC
+  connection wrapped as an `XAResource`) commits last-resource style, before the prepared XA
+  branches. A recovery journal, on disk when a file is given, records the prepared and
+  committing transactions, and `recover(XAResource...)` completes or rolls back the in-doubt
+  branches after a crash.
 
 ## Roadmap
 

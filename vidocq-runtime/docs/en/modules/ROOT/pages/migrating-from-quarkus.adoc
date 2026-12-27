@@ -561,7 +561,9 @@ public class Greeter {
 ----
 
 A start warning for both is proposed in Vidocq/vidocq#1291, which also lists what else compiles and starts without
-effect (a `@Resource` field, which stays `null` the same way). Until it exists, search your code for them.
+effect (a `@Resource` field in an application without the `naming` extension, which stays `null` the same way; with
+the extension it is injected, xref:migrating-from/jakarta-ee-server.adoc#resource-injection[`@Resource`]). Until it
+exists, search your code for them.
 
 [#discovery]
 === What is a bean
@@ -2084,8 +2086,8 @@ A bug is tracked by its id in the `BUG.md` of its component.
 | The broker's own client from a bean. Tassis (Jakarta Messaging 3.1) is not in a release.
 | Vidocq/vidocq#1288
 
-| A `@ConfigProperty` or `@RestClient` field without `@Inject`, a `@Resource` field: they stay `null` and the startup
-  report says nothing
+| A `@ConfigProperty` or `@RestClient` field without `@Inject`, a `@Resource` field without the `naming` extension:
+  they stay `null` and the startup report says nothing
 | `@Inject` on every injection point (<<no-inject>>).
 | Vidocq/vidocq#1291
 

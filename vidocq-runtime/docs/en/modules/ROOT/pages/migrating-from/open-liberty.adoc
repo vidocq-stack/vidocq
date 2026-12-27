@@ -82,11 +82,14 @@ explained where it belongs, and listed here so that you look for it in your code
 |===
 | Difference | What to do | See
 
-| `@Resource` injection is neither an error nor done. A field `@Resource(lookup = "jdbc/orders") DataSource ds;`
-  compiles, the application starts, the startup report says `anomalies none`, and `ds` stays `null`
-  (Vidocq/vidocq#1291). The descriptors of the server (`ibm-web-bnd.xml` and the like) are ignored the same way.
-| Replace every `@Resource` of a data source with `@Inject @Named("<pool>") DataSource`, or a lookup of the name. Search
-  the sources for `@Resource` before the first start.
+| `@Resource` is injected by the `naming` extension only, from `java:` names. Without that extension a field
+  `@Resource(lookup = "jdbc/orders") DataSource ds;` compiles, the application starts, the startup report says
+  `anomalies none`, and `ds` stays `null` (Vidocq/vidocq#1291). With it, a Liberty name such as `jdbc/orders`, which
+  is no `java:` name, stops the start. The descriptors of the server (`ibm-web-bnd.xml` and the like) are ignored
+  without a message.
+| Add the `naming` extension, declare each name in `vidocq.properties`, and write `name = "jdbc/orders"` for
+  `lookup = "jdbc/orders"`. Or replace the `@Resource` of a data source with `@Inject @Named("<pool>") DataSource`.
+  Search the sources for `@Resource` before the first start.
 | <<resources>>
 
 | `<jta-data-source>jdbc/orders</jta-data-source>` in `persistence.xml` stops the start: no pool of that name.
@@ -400,15 +403,20 @@ Instance<DataSource> pool;      // the default pool: pool.get()
 path (Vidocq/vidocq#1292). Why, and what a missing name or default pool says:
 xref:{page-component-version}@mansart::configuration.adoc#default-pool-explained[Mansart, the default pool].
 
+The two `@Resource` fields can also stay, with the `naming` extension and a name it answers (<<resources>>).
+
 IMPORTANT: Add the `naming` extension (`vidocq extension add naming`) when the code looks names up. Without it, no name
 answers.
 
 [#resources]
 == `@Resource`: what happens
 
-`@Resource` injection is not implemented, and neither are the `resource-ref` and `env-entry` elements of `web.xml` nor
-`@DataSourceDefinition` (xref:migrating-from/jakarta-ee-server.adoc#data-sources[Data sources and JNDI names]). The
-symptom is what the reader of that line cannot guess. A bean with
+The `naming` extension injects the `@Resource` fields and setters of the beans, from the `java:` names it answers
+(xref:migrating-from/jakarta-ee-server.adoc#resource-injection[`@Resource`]). The `resource-ref` and `env-entry`
+elements of `web.xml` and `@DataSourceDefinition` are not read. For an application that comes from Liberty, that
+gives three cases.
+
+*Without the `naming` extension, nothing reads the annotation.* A bean with
 
 [source,java]
 ----
@@ -422,10 +430,19 @@ Vidocq/vidocq#1291 asks for a warning at build or start, and decides which cases
 covers the descriptors of a server: nothing in Vidocq reads `ibm-web-bnd.xml`, `ibm-web-ext.xml` or
 `ibm-application-bnd.xml`, and a file of that name is ignored without a word.
 
-Search the sources for `jakarta.annotation.Resource` and `javax.annotation.Resource` before the first start. Also
-`@Resource ManagedExecutorService`, which has no counterpart (<<no-equivalent>>), and `@Resource UserTransaction`: the
-transactions extension answers the lookup `java:comp/UserTransaction`
-(xref:migrating-from/jakarta-ee-server.adoc#data-sources[JNDI names]), and `@Transactional` replaces most of its uses.
+*With it, a Liberty name stops the start.* A `lookup` is taken as it is, and `jdbc/orders` is outside the `java:`
+namespaces: nothing binds it, and the start fails with a message that names the field. Write
+`@Resource(name = "jdbc/orders")`, which denotes `java:comp/env/jdbc/orders`, and declare that name in
+`vidocq.properties` as a link to the pool (<<data-source>>). `vidocq.resources.unbound=null` injects `null` in place
+of the failure, for the time of a migration.
+
+*A field without a name gets the default of its type.* `@Resource DataSource` gets the default pool, and
+`@Resource UserTransaction` the transaction of the transactions extension, though `@Transactional` replaces most of
+its uses. `@Resource ManagedExecutorService` has no counterpart (<<no-equivalent>>): nothing binds its default name,
+and the start fails.
+
+Search the sources for `jakarta.annotation.Resource` and `javax.annotation.Resource` before the first start: a
+`@Resource` in a class that is not a bean is neither injected nor checked.
 
 [#persistence]
 == `persistence.xml`
@@ -714,7 +731,8 @@ Each import below was tried in a module of a sample application, and the build a
 | `validation-3.1` | `jakarta.validation.constraints.NotNull` | 1.1.0, Vidocq/vidocq#64
 |===
 
-`@Resource`, for its part, compiles and does nothing (<<resources>>). That is the dangerous one of the list. The
+`@Resource`, for its part, compiles and does nothing without the `naming` extension (<<resources>>). That is the
+dangerous one of the list. The
 table of xref:migrating-from/jakarta-ee-server.adoc#enterprise-beans[Enterprise Beans to CDI beans] maps `@Stateless`,
 `@Singleton @Startup` (an observer of `Startup`) and the rest; `@Schedule` and `@Timeout` have no counterpart.
 
@@ -888,9 +906,10 @@ xref:{page-component-version}@noether::reference.adoc#server-deployment[Noether'
 |===
 | Gap | Until then | Ticket
 
-| `@Resource` (data source, `ManagedExecutorService`, `UserTransaction`), `resource-ref`, `env-entry`,
+| `@Resource` without the `naming` extension or in a class that is not a bean, `resource-ref`, `env-entry`,
   `@DataSourceDefinition`, and the descriptors of the server, ignored without a message
-| Inject the pool or the bean; look the name up.
+| Add the `naming` extension and declare the names (<<resources>>); or inject the pool or the bean, or look the name
+  up.
 | Vidocq/vidocq#1291
 
 | `persistence.xml` under `@VidocqTest`; the entity scan of a unit declared by keys under `@VidocqTest`

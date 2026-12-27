@@ -12,7 +12,7 @@ zero or few external production dependencies. Independent runtime building block
 | `mansart-jakarta-data` | Jakarta Data 1.0 (repositories) | ✅ M3-M4 delivered, integrated into the Vidocq runtime |
 | `mansart-pool` | — (post-Loom JDBC pool) | ✅ M2 delivered (H2), M5 PostgreSQL delivered |
 | `mansart-dialect-spi` | — (shared SPI) | ✅ M1 delivered (H2 + PostgreSQL) |
-| `mansart-transactions` | Minimal JTA | ✅ extension delivered in the runtime |
+| `mansart-transactions` | Jakarta Transactions 2.0 (two-phase commit, recovery journal) | ✅ extension delivered in the runtime; full TCK run to do (`mansart-transactions/TCK.md`) |
 
 Persistence and the provisional Validation provider were extracted on 2026-10-11.
 They are external [Noether](https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-preview/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/noether) building blocks,
