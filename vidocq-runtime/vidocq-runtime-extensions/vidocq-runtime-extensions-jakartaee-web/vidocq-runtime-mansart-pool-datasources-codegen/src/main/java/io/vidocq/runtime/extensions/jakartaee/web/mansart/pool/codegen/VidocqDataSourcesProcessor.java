@@ -271,7 +271,8 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
     /** As {@code Properties} reads it, in ASCII: every other character than a letter, a digit or {@code . / _ -}. */
     private static String escaped(String text) {
         StringBuilder out = new StringBuilder(text.length());
-        for (char c : text.toCharArray()) {
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
             if ((c < 128 && Character.isLetterOrDigit(c)) || "./_-".indexOf(c) >= 0) {
                 out.append(c);
             } else {
