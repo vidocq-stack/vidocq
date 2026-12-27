@@ -23,9 +23,8 @@
 module io.vidocq.runtime.it.naming {
     requires java.naming;
     requires java.sql;
-    // @Resource, read by the vauban-resources extension that injects the sites of this application.
-    requires jakarta.annotation;
-
+    // @Resource reaches this application through the naming extension, which re-exports vauban-resources
+    // (requires transitive jakarta.cdi, itself transitive on jakarta.annotation): no Jakarta API of its own.
     requires io.vidocq.runtime.core;
     requires io.vidocq.runtime.extensions.jakartaee.web.naming;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;

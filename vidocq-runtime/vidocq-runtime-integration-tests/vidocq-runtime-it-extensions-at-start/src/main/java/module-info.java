@@ -37,7 +37,7 @@ module io.vidocq.runtime.it.extensionsatstart {
     requires io.vidocq.runtime.extensions.jakartaee.web.foy;
     requires io.vidocq.runtime.extensions.jakartaee.web.kerckhoffs;
     requires io.vidocq.runtime.extensions.jakartaee.web.naming;
-    // @Resource, injected by the vauban-resources extension the naming extension brings.
-    requires jakarta.annotation;
+    // @Resource reaches this application through the naming extension, which re-exports vauban-resources
+    // (requires transitive jakarta.cdi, itself transitive on jakarta.annotation): no Jakarta API of its own.
     requires java.sql;
 }
