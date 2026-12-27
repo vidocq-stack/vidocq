@@ -43,6 +43,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 import java.util.zip.ZipFile;
 
@@ -76,6 +77,8 @@ public final class IndexedHandlesTypesResolver implements HandlesTypesResolver {
     private final boolean useIndex;
     private final Set<String> excludedRoots;
     private final List<ModuleLayer> layers;
+    /** Not a monitor: the class indexes are read under it. */
+    private final ReentrantLock reading = new ReentrantLock();
     private volatile List<IndexEntry> entries;
 
     /** Class index only. */
@@ -170,12 +173,15 @@ public final class IndexedHandlesTypesResolver implements HandlesTypesResolver {
     private List<IndexEntry> entries() {
         List<IndexEntry> local = entries;
         if (local == null) {
-            synchronized (this) {
+            reading.lock();
+            try {
                 local = entries;
                 if (local == null) {
                     local = readIndex();
                     entries = local;
                 }
+            } finally {
+                reading.unlock();
             }
         }
         return local;

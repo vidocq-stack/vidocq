@@ -43,8 +43,12 @@ public final class EndpointRegistry {
     private final AtomicReference<List<Entry>> entries = new AtomicReference<>(List.of());
 
     /** Registers an endpoint; refuses an invalid path and a path equivalent to one already registered. */
-    public synchronized void add(ServerEndpointConfig config) throws DeploymentException {
-        PathTemplate template = PathTemplate.parse(config.getPath());
+    public void add(ServerEndpointConfig config) throws DeploymentException {
+        // The configuration may be the application's class: read before the lock.
+        add(PathTemplate.parse(config.getPath()), config);
+    }
+
+    private synchronized void add(PathTemplate template, ServerEndpointConfig config) throws DeploymentException {
         for (Entry existing : entries.get()) {
             if (existing.template().shape().equals(template.shape())) {
                 throw new DeploymentException("Path " + template + " duplicates " + existing.template());

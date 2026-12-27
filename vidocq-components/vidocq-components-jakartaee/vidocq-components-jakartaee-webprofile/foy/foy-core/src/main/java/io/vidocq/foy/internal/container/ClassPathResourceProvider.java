@@ -46,6 +46,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.TreeSet;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.stream.Stream;
@@ -343,6 +344,8 @@ public final class ClassPathResourceProvider implements ResourceProvider {
     /** Entry-name index of a jar, built on first use and kept only once the jar was read successfully. */
     private static final class JarIndex {
         private final Path jar;
+        /** Not a monitor: the jar is read under it. */
+        private final ReentrantLock building = new ReentrantLock();
         private volatile Data data;
 
         /** {@code files} maps each file entry to its size and time ({@code -1}: unknown). */
@@ -353,12 +356,15 @@ public final class ClassPathResourceProvider implements ResourceProvider {
         private Data data() {
             Data d = data;
             if (d == null) {
-                synchronized (this) {
+                building.lock();
+                try {
                     d = data;
                     if (d == null) {
                         d = build();
                         if (d != null) data = d; // an unreadable jar is retried at the next lookup
                     }
+                } finally {
+                    building.unlock();
                 }
             }
             return d != null ? d : new Data(Map.of(), Map.of());

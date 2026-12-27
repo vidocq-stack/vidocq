@@ -27,6 +27,7 @@ import io.vidocq.chappe.api.StatusCode;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 /**
@@ -50,6 +51,8 @@ final class FoyResponse implements Response {
     private final Headers headers;
     private final Body body;
     private final Supplier<Map<String, String>> trailerSupplier;
+    /** Not a monitor: the application's supplier runs under it. */
+    private final ReentrantLock evaluation = new ReentrantLock();
     private Headers trailers;
 
     FoyResponse(StatusCode status, Headers headers, Body body, Supplier<Map<String, String>> trailerSupplier) {
@@ -64,9 +67,14 @@ final class FoyResponse implements Response {
     @Override public Body body() { return body; }
 
     @Override
-    public synchronized Headers trailers() {
-        if (trailers == null) trailers = evaluate();
-        return trailers;
+    public Headers trailers() {
+        evaluation.lock();
+        try {
+            if (trailers == null) trailers = evaluate();
+            return trailers;
+        } finally {
+            evaluation.unlock();
+        }
     }
 
     private Headers evaluate() {

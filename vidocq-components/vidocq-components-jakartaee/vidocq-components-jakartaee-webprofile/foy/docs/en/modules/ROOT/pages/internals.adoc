@@ -223,7 +223,7 @@ Package `io.vidocq.foy.internal.security`.
 
 [NOTE]
 ====
-The bridge never `pin`s a VT on a Java monitor — every critical section uses `ReentrantLock` or lock-free structures. No benchmark numbers have been recorded yet — a `BENCH.md` will be created with the first measured run (workspace convention).
+A `synchronized` block in Foy is short, does no I/O and calls no application code; on Java 25 (JEP 491) a virtual thread waiting for it does not pin its carrier. Where the code under the lock reads a file or runs the application's code, the lock is a `ReentrantLock`. No benchmark numbers have been recorded yet — a `BENCH.md` will be created with the first measured run (workspace convention).
 ====
 
 == Container lifecycle

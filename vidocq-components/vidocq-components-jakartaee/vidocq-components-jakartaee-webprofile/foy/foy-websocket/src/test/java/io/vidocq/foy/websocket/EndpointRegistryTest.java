@@ -20,6 +20,7 @@
 package io.vidocq.foy.websocket;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -27,7 +28,9 @@ import jakarta.websocket.DeploymentException;
 import jakarta.websocket.Endpoint;
 import jakarta.websocket.server.ServerEndpointConfig;
 
+import java.lang.reflect.Proxy;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
 
@@ -62,6 +65,21 @@ class EndpointRegistryTest {
         EndpointRegistry registry = new EndpointRegistry();
         registry.add(config("/{path0}/{path1}"));
         assertEquals(Map.of("path0", "VAADIN", "path1", "push"), registry.match("/VAADIN/push").pathParameters());
+    }
+
+    /** #687: a configuration is the application's class; its getPath must not run under the container's lock. */
+    @Test
+    void theConfigurationIsReadOutsideTheRegistryLock() throws DeploymentException {
+        EndpointRegistry registry = new EndpointRegistry();
+        AtomicBoolean underLock = new AtomicBoolean();
+        ServerEndpointConfig delegate = config("/chat");
+        registry.add((ServerEndpointConfig) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[] {ServerEndpointConfig.class}, (_, method, args) -> {
+                    if (Thread.holdsLock(registry)) underLock.set(true);
+                    return method.invoke(delegate, args);
+                }));
+        assertFalse(underLock.get());
+        assertEquals("/chat", registry.match("/chat").config().getPath());
     }
 
     @Test
