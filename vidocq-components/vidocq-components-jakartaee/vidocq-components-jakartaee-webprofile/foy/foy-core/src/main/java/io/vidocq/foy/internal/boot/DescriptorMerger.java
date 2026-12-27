@@ -41,6 +41,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.EventListener;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -357,33 +358,52 @@ public final class DescriptorMerger {
         for (ServletDecl s : ann.servlets()) annotatedByName.put(s.name(), s);
 
         Set<String> done = new HashSet<>();
+        List<ServletDecl> merged = new ArrayList<>();
         for (var def : webXml.servlets()) {
             // The web.xml declaration overrides the annotated one of the same name.
             done.add(def.name());
-            mergeXmlServlet(webXml, def, annotatedByName.get(def.name()), factory, target, declared);
+            merged.add(mergeXmlServlet(webXml, def, annotatedByName.get(def.name()), factory, target, declared));
         }
         for (ServletDecl a : ann.servlets()) {
-            if (!done.contains(a.name())) mergeAnnotatedServlet(webXml, a, factory, target, declared);
+            if (!done.contains(a.name())) merged.add(mergeAnnotatedServlet(webXml, a, factory, target, declared));
         }
+        requireOneServletPerPattern(merged);
+        merged.forEach(target::servlet);
         return declared;
     }
 
     /**
-     * Merges the web.xml servlet {@code def} with the annotated servlet of the same name
-     * ({@code a}, {@code null} without one) into {@code target}, adding the roles the class's
+     * §12.2: a url-pattern belongs to one servlet, whatever declares the two (BUG-20261227-01). The descriptors were
+     * checked against each other before (ComponentMerger); the annotated servlets join them here.
+     */
+    private static void requireOneServletPerPattern(List<ServletDecl> servlets) throws ServletException {
+        Map<String, String> servletOf = new HashMap<>();
+        for (ServletDecl s : servlets) {
+            for (String pattern : s.urlPatterns()) {
+                String owner = servletOf.putIfAbsent(pattern, s.name());
+                if (owner != null && !owner.equals(s.name())) {
+                    throw new ServletException("the url-pattern '" + pattern + "' is mapped to two servlets, '"
+                            + owner + "' and '" + s.name() + "'");
+                }
+            }
+        }
+    }
+
+    /**
+     * The web.xml servlet {@code def} merged with the annotated servlet of the same name
+     * ({@code a}, {@code null} without one), its role settings put in {@code target}, adding the roles the class's
      * {@code @DeclareRoles} declares to {@code declared}. A servlet whose class has the wrong type
      * fails the deployment.
      */
-    private static void mergeXmlServlet(WebAppDescriptor webXml, WebAppDescriptor.ServletDef def, ServletDecl a,
-                                        ComponentFactory factory, WebAppModel.Builder target,
-                                        Set<String> declared) throws ServletException {
+    private static ServletDecl mergeXmlServlet(WebAppDescriptor webXml, WebAppDescriptor.ServletDef def,
+                                               ServletDecl a, ComponentFactory factory,
+                                               WebAppModel.Builder target, Set<String> declared) throws ServletException {
         if (def.className() == null && def.jspFile() != null) {
             // A page has no class to read annotations from: its role settings are the descriptor's alone.
             mergeServletRoles(def, null, target, declared);
-            target.servlet(new ServletDecl(def.name(), null, null, webXml.patternsFor(def.name()),
+            return new ServletDecl(def.name(), null, null, webXml.patternsFor(def.name()),
                     def.initParams(), def.loadOnStartup(), Boolean.TRUE.equals(def.asyncSupported()),
-                    null, multipartConfig(def, null), def.enabled(), def.jspFile()));
-            return;
+                    null, multipartConfig(def, null), def.enabled(), def.jspFile());
         }
         Class<? extends Servlet> type = loadComponent(factory, def.className(), Servlet.class, SERVLET,
                 def.name());
@@ -401,8 +421,8 @@ public final class DescriptorMerger {
                 : descriptor(factory, type, SERVLET, def.name());
         mergeServletRoles(def, classDescriptor, target, declared);
         var security = classDescriptor == null ? null : classDescriptor.servletSecurity();
-        target.servlet(new ServletDecl(def.name(), type, supplier(factory, type), patterns,
-                params, load, async, security, multipartConfig(def, classDescriptor), def.enabled()));
+        return new ServletDecl(def.name(), type, supplier(factory, type), patterns,
+                params, load, async, security, multipartConfig(def, classDescriptor), def.enabled());
     }
 
     /**
@@ -437,18 +457,18 @@ public final class DescriptorMerger {
         return xml != null ? xml : annotated;
     }
 
-    /** Merges the annotated servlet {@code a}, which web.xml does not declare, into {@code target}. */
-    private static void mergeAnnotatedServlet(WebAppDescriptor webXml, ServletDecl a, ComponentFactory factory,
-                                              WebAppModel.Builder target, Set<String> declared)
+    /** The annotated servlet {@code a}, which web.xml does not declare, its role settings put in {@code target}. */
+    private static ServletDecl mergeAnnotatedServlet(WebAppDescriptor webXml, ServletDecl a, ComponentFactory factory,
+                                                     WebAppModel.Builder target, Set<String> declared)
             throws ServletException {
         // ann is empty under metadata-complete, so these are annotated servlets being processed.
         var classDescriptor = descriptor(factory, a.type(), SERVLET, a.name());
         declared.addAll(classDescriptor.declaredRoles());
         if (classDescriptor.runAs() != null) target.runAsRole(a.name(), classDescriptor.runAs());
         List<String> xmlPatterns = webXml.patternsFor(a.name());
-        target.servlet(xmlPatterns.isEmpty() ? a : new ServletDecl(a.name(), a.type(), a.factory(),
+        return xmlPatterns.isEmpty() ? a : new ServletDecl(a.name(), a.type(), a.factory(),
                 xmlPatterns, a.initParams(), a.loadOnStartup(), a.asyncSupported(), a.servletSecurity(),
-                a.multipartConfig(), a.enabled()));
+                a.multipartConfig(), a.enabled());
     }
 
     private static MultipartConfigElement multipartElement(WebAppDescriptor.MultipartConfigDef d) {

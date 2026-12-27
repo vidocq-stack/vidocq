@@ -33,6 +33,7 @@ import jakarta.servlet.Filter;
 import jakarta.servlet.Servlet;
 import jakarta.servlet.ServletContextEvent;
 import jakarta.servlet.ServletContextListener;
+import jakarta.servlet.ServletException;
 import jakarta.servlet.annotation.HttpConstraint;
 import jakarta.servlet.annotation.ServletSecurity;
 import jakarta.servlet.annotation.WebServlet;
@@ -206,6 +207,29 @@ class DescriptorMergerTest {
                 </web-app>""".formatted(FromXml.class.getName()),
                 annotatedServlet("s", "/ann", Map.of()));
         assertEquals(List.of("/ann"), m.servlets().getFirst().urlPatterns());
+    }
+
+    /** BUG-20261227-01: §12.2, one pattern on two servlets, whatever declares them. */
+    @Test
+    void patternOnTwoAnnotatedServletsFails() {
+        var both = new AnnotatedComponents(List.of(
+                annotatedServlet("a", "/x", Map.of()).servlets().getFirst(),
+                annotatedServlet("b", "/x", Map.of()).servlets().getFirst()), List.of(), List.of(), List.of());
+        var e = assertThrows(ServletException.class, () -> merge(HEAD + "/>", both));
+        assertEquals("the url-pattern '/x' is mapped to two servlets, 'a' and 'b'", e.getMessage());
+    }
+
+    /** BUG-20261227-01. */
+    @Test
+    void patternOnAWebXmlServletAndAnAnnotatedOneFails() {
+        var annotated = annotatedServlet("a", "/x", Map.of());
+        String webXml = HEAD + """
+                >
+                  <servlet><servlet-name>x</servlet-name><servlet-class>%s</servlet-class></servlet>
+                  <servlet-mapping><servlet-name>x</servlet-name><url-pattern>/x</url-pattern></servlet-mapping>
+                </web-app>""".formatted(FromXml.class.getName());
+        var e = assertThrows(ServletException.class, () -> merge(webXml, annotated));
+        assertEquals("the url-pattern '/x' is mapped to two servlets, 'x' and 'a'", e.getMessage());
     }
 
     @Test

@@ -1,5 +1,18 @@
 # BUG.md — foy
 
+## BUG-20261227-01 — Two servlets on one url-pattern are accepted when an annotation declares one of them
+
+- Date: 2026-12-27.
+- Module: `foy-core` (`DescriptorMerger`).
+- Symptom: section 12.2 forbids mapping one url-pattern to two servlets. Two `@WebServlet`s on `/x`, or a servlet of
+  `web.xml` and a `@WebServlet` of another name on `/x`, were deployed; one of the two served the pattern.
+- Repro: `DescriptorMergerTest.patternOnTwoAnnotatedServletsFails` and `patternOnAWebXmlServletAndAnAnnotatedOneFails`.
+- Cause: `ComponentMerger` compares the descriptors only; nothing compared the annotated servlets with each other or
+  with the descriptors. Found while fixing BUG-20261211-24.
+- Status: FIXED on `fix/foy-servlet-leftovers-3`. `DescriptorMerger` checks the merged servlets and fails the
+  deployment with a `ServletException` that names the pattern and both servlets. A pattern the application's `web.xml`
+  moves away from an annotated servlet (a `<servlet-mapping>` for its name) is no conflict.
+
 ## BUG-20261226-91 — the container flushed the writer a forward had closed
 
 - **Date**: 2026-12-26
@@ -244,6 +257,7 @@
 - Fix: the path and the Origin are cut at 128 characters in the line, and the line is a `WARNING` once a minute at
   most, the others at `DEBUG`, with the count of the ones held back on the next warning: the `WarningLimiter` that
   already rations the `UnavailableException` line, now in `foy-api` (package `io.vidocq.foy.spi.log`).
+- Status: Fixed.
 
 ## BUG-20261219-46 — Many short header lines in multipart parts keep many times the body size on the heap
 
@@ -321,6 +335,7 @@
   (`nativeRoutesCompareTheSchemeOfTheServerOriginByDefault`, `theSameSchemeKeyFalseComparesHostAndPortOnly`,
   `theSchemeATrustedProxyForwardsIsComparedByDefault`), `FoyWebSocketForwardedTest`
   (`anHttpPageOfTheProxiedHttpsSiteIsRefusedByDefault`, `theSameSchemeKeyFalseLetsAnHttpPageOfTheProxiedHttpsSiteOpen`).
+- Status: Fixed.
 ## BUG-20261219-45 — The default servlet sends page sources: a `*.jspf` fragment, and every page behind a servlet named `jsp`
 
 - Date: 2026-12-19.
@@ -995,9 +1010,10 @@
   rolesAllowed = "admin"))`) and `UserServlet` (`rolesAllowed = "user"`) both on `/api/*`: a request as `user` to
   `/api/x` reaches `AdminServlet`.
 - Cause: `ComponentMerger` checks duplicate mappings between fragments only, not within one descriptor.
-- Status: Open. Since BUG-20261211-23, different constraints on one pattern fail the start, so no constraint is
-  weakened; the duplicate mapping itself is still accepted, and which servlet serves the pattern still depends on the
-  declaration order. Fix: refuse a pattern two servlets of one descriptor map, as between fragments.
+- Status: FIXED on `fix/foy-servlet-leftovers-3`. `ComponentMerger.servletMappings` fails the deployment with a
+  `ServletException` that names the pattern, both servlets and the descriptor, for `web.xml` as for one web fragment
+  (which failed already, naming itself twice). Tests: `FragmentMergerTest.patternOnTwoServletsOfWebXmlFails`,
+  `patternOnTwoServletsOfOneFragmentNamesThatFragmentOnce` and `patternRepeatedForOneServletOfWebXmlIsFine`.
 
 ## BUG-20261211-23 — Two different servlet constraints on one pattern combine into the weaker
 

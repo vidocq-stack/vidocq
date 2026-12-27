@@ -164,8 +164,8 @@ final class ComponentMerger {
 
     /**
      * §8.2.3 rule 1.d: web.xml's mappings of a servlet replace the fragments' ones; otherwise the
-     * union. One pattern on two servlets fails the deployment (§12.2), whether the first is in web.xml
-     * or in another fragment; the same pattern on the same servlet is kept once.
+     * union. One pattern on two servlets fails the deployment (§12.2), whether one descriptor maps both
+     * (BUG-20261211-24) or two do; a fragment's mapping already declared for the same servlet is kept once.
      */
     static List<ServletMappingDef> servletMappings(WebAppDescriptor webXml, List<Fragment> ordered)
             throws ServletException {
@@ -175,7 +175,8 @@ final class ComponentMerger {
         Map<String, String> fragmentOf = new HashMap<>(); // absent: declared by web.xml
         for (ServletMappingDef m : webXml.servletMappings()) {
             mappedInXml.add(m.servletName());
-            servletOf.putIfAbsent(m.urlPattern(), m.servletName());
+            String owner = servletOf.putIfAbsent(m.urlPattern(), m.servletName());
+            if (owner != null && !owner.equals(m.servletName())) throw sharedPattern(m, owner, "web.xml");
         }
         for (Fragment f : ordered) {
             for (ServletMappingDef m : f.descriptor().servletMappings()) {
@@ -185,21 +186,34 @@ final class ComponentMerger {
                     servletOf.put(m.urlPattern(), m.servletName());
                     fragmentOf.put(m.urlPattern(), f.id());
                     out.add(m);
-                } else if (owner.equals(m.servletName())) {
-                    // The same mapping declared twice: already kept once.
-                } else if (!fragmentOf.containsKey(m.urlPattern())) {
-                    // §12.2: one pattern on two servlets of the effective descriptor fails the deployment.
-                    throw new ServletException("conflicting <servlet-mapping> for url-pattern '" + m.urlPattern()
-                            + "': servlet '" + owner + "' in web.xml and servlet '" + m.servletName()
-                            + "' in web fragment " + f.id());
-                } else {
-                    throw MergeSlots.conflict("<servlet-mapping> for url-pattern '" + m.urlPattern()
-                                    + "' (servlets '" + owner + "' and '" + m.servletName() + "')",
-                            fragmentOf.get(m.urlPattern()), f.id());
+                } else if (!owner.equals(m.servletName())) {
+                    throw sharedPattern(m, owner, fragmentOf.get(m.urlPattern()), f.id());
                 }
             }
         }
         return out;
+    }
+
+    /**
+     * §12.2: the failure of the fragment {@code fragment} mapping the pattern of {@code second}, which the servlet
+     * {@code first} holds since the fragment {@code firstFragment}, or web.xml ({@code null}).
+     */
+    private static ServletException sharedPattern(ServletMappingDef second, String first, String firstFragment,
+                                                  String fragment) {
+        if (firstFragment == null) {
+            return new ServletException("conflicting <servlet-mapping> for url-pattern '" + second.urlPattern()
+                    + "': servlet '" + first + "' in web.xml and servlet '" + second.servletName()
+                    + "' in web fragment " + fragment);
+        }
+        if (firstFragment.equals(fragment)) return sharedPattern(second, first, "web fragment " + fragment);
+        return MergeSlots.conflict("<servlet-mapping> for url-pattern '" + second.urlPattern()
+                + "' (servlets '" + first + "' and '" + second.servletName() + "')", firstFragment, fragment);
+    }
+
+    /** The failure of one descriptor that maps the pattern of {@code second} to the servlet {@code first} too. */
+    private static ServletException sharedPattern(ServletMappingDef second, String first, String descriptor) {
+        return new ServletException("conflicting <servlet-mapping> for url-pattern '" + second.urlPattern()
+                + "': servlets '" + first + "' and '" + second.servletName() + "' in " + descriptor);
     }
 
     /** web.xml mappings first, then the fragments' in merge order; web.xml's mappings of a filter replace the fragments' ones. */

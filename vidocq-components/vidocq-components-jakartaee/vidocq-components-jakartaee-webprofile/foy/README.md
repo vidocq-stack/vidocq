@@ -58,15 +58,14 @@ HTTP/2 server push is not supported (`newPushBuilder()` returns `null`; the 7 pu
 skipped). Phase 6 added Servlet security: `<security-constraint>` and `@ServletSecurity`
 per url-pattern, `deny-uncovered-http-methods`, the transport guarantee, BASIC and FORM login,
 `security-role-ref`, `login`/`logout`/`authenticate`, with users declared on `FoyChappeBoot`
-or an `IdentityStore` (57/59 security tests). Phase 7 streams multipart bodies (RFC 7578, parts
+or an `IdentityStore` (every security test passes). Phase 7 streams multipart bodies (RFC 7578, parts
 above `fileSizeThreshold` in owner-only temporary files deleted at the end of the request, form
 fields as parameters) and bounds request bodies (`maxChunkedRequestBodySize`, `maxFormBodySize`,
 `maxMultipartParts`, `maxMultipartPartHeaderSize`, `maxMultipartPartHeaders`, and the parameter count `maxParameterCount` on
 `FoyChappeBoot`); the API signature test
 passes. CLIENT-CERT authenticates from the TLS client certificate (`certificateUser`, or an
 `IdentityStore` overriding `validate(X509Certificate[])`), and the Servlet 6.1 section 3.10
-TLS request attributes are set. The remaining gaps are JSP (3, plus 2 FORM tests whose error
-page is a JSP).
+TLS request attributes are set. The one gap left in the suite is HTTP/2 server push.
 Per-family breakdown, root causes and roadmap in [`TCK.md`](TCK.md).
 
 **TODO M2 — transport decoupling**:

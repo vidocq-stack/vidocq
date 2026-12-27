@@ -247,6 +247,33 @@ class FragmentMergerTest {
         }
     }
 
+    /** BUG-20261211-24: §12.2 forbids it within one descriptor too, where the declaration order used to decide. */
+    @Test
+    void patternOnTwoServletsOfWebXmlFails() throws Exception {
+        var webXml = web(servlet("a", "a.A", "") + servlet("b", "a.B", "") + mapping("a", "/x") + mapping("b", "/x"));
+        List<Fragment> none = List.of();
+        var e = assertThrows(ServletException.class, () -> FragmentMerger.merge(webXml, none));
+        assertEquals("conflicting <servlet-mapping> for url-pattern '/x': servlets 'a' and 'b' in web.xml",
+                e.getMessage());
+    }
+
+    /** BUG-20261211-24. */
+    @Test
+    void patternOnTwoServletsOfOneFragmentNamesThatFragmentOnce() throws Exception {
+        var webXml = web("");
+        var fragments = List.of(frag("F1", servlet("a", "a.A", "") + servlet("b", "a.B", "")
+                + mapping("a", "/x") + mapping("b", "/x")));
+        var e = assertThrows(ServletException.class, () -> FragmentMerger.merge(webXml, fragments));
+        assertEquals("conflicting <servlet-mapping> for url-pattern '/x': servlets 'a' and 'b' in web fragment F1",
+                e.getMessage());
+    }
+
+    @Test
+    void patternRepeatedForOneServletOfWebXmlIsFine() throws Exception {
+        var m = FragmentMerger.merge(web(servlet("a", "a.A", "") + mapping("a", "/x") + mapping("a", "/x")), List.of());
+        assertEquals(List.of("/x"), m.patternsFor("a").stream().distinct().toList());
+    }
+
     @Test
     void patternOfTheSameServletInWebXmlAndAFragmentIsFine() throws Exception {
         var m = FragmentMerger.merge(web(servlet("a", "a.A", "") + mapping("a", "/x")),
