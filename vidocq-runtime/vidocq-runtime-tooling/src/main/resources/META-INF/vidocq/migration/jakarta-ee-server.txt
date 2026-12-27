@@ -38,7 +38,7 @@ feature | `jboss-cli`, the management model | wildfly | CHANGE | migrating-from/
 feature | Management interface (9990): `/health`, `/metrics` | wildfly | CHANGE | migrating-from/wildfly.adoc#management | A listener and mounts of their own
 feature | `datasources` subsystem, `*-ds.xml` | wildfly | SAME | migrating-from/wildfly.adoc#datasources | `vidocq.pool.<name>.*` keys, `pool-mansart`
 feature | `java:jboss/datasources/X`, `java:/X` | wildfly | CHANGE | migrating-from/wildfly.adoc#jndi | `java:comp/env/<pool>`, `@Inject @Named`
-feature | `@Resource` | wildfly | CHANGE | migrating-from/wildfly.adoc#jndi | `@Inject`, `@ConfigProperty`
+feature | `@Resource` | wildfly | CHANGE | migrating-from/wildfly.adoc#jndi | `@Resource` on a standard `java:` name with `naming`, or `@Inject`, `@ConfigProperty`
 feature | `transactions` subsystem | wildfly | SAME | migrating-from/wildfly.adoc#ejb | `transactions-mansart` (`@Transactional`, `UserTransaction`)
 feature | `ejb3`: `@Stateless`, `@Singleton`, `@Startup`, `@EJB` | wildfly | CHANGE | migrating-from/wildfly.adoc#ejb | `@ApplicationScoped @Transactional`, a `Startup` observer, `@Inject`
 feature | `ejb3`: timers, MDBs, remote EJBs, `jboss-ejb3.xml` | wildfly | NONE_YET | migrating-from/wildfly.adoc#ejb | None yet
