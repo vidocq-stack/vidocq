@@ -25,6 +25,7 @@ import java.net.URL;
 import java.net.URLConnection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.TreeMap;
@@ -37,7 +38,10 @@ final class DefinedDataSources {
 
     private static final System.Logger LOG = System.getLogger(DefinedDataSources.class.getName());
 
-    /** Written by {@code VidocqDataSourcesProcessor}: {@code <n>.name}, {@code <n>.url}, {@code <n>.property.<key>}. */
+    /**
+     * Written by {@code VidocqDataSourcesProcessor}: {@code <id>.name}, {@code <id>.url},
+     * {@code <id>.property.<key>}, where the id is the class and the number of the definition, without a dot.
+     */
     private static final String DEFINITIONS = "META-INF/vidocq/datasource-definitions.properties";
     private static final String NAME = "name";
     private static final String PROPERTY = "property.";
@@ -49,13 +53,14 @@ final class DefinedDataSources {
      * The definitions of every module {@code loader} sees, by the name of their pool. A list that cannot be read is
      * reported.
      *
-     * @throws IllegalStateException when two different definitions are of one pool
+     * @throws IllegalStateException when two different definitions are of one pool, or when a list is not one the
+     *                               build wrote
      */
     static Map<String, PoolDefinition> read(ClassLoader loader) {
         Map<String, PoolDefinition> byPool = new TreeMap<>();
         try {
             for (URL list : Collections.list(loader.getResources(DEFINITIONS))) {
-                read(list).forEach(definition -> add(definition, byPool));
+                definitions(list).forEach(definition -> add(definition, byPool));
             }
         } catch (IOException e) {
             LOG.log(System.Logger.Level.WARNING, "The @DataSourceDefinition data sources of the application cannot be"
@@ -74,7 +79,16 @@ final class DefinedDataSources {
         }
     }
 
-    private static Iterable<PoolDefinition> read(URL list) throws IOException {
+    private static List<PoolDefinition> definitions(URL list) throws IOException {
+        try {
+            return read(list);
+        } catch (IllegalArgumentException malformed) {
+            throw new IllegalStateException(list + " is not a list of data sources the build wrote: build the"
+                    + " application again", malformed);
+        }
+    }
+
+    private static List<PoolDefinition> read(URL list) throws IOException {
         Properties lines = new Properties();
         URLConnection connection = list.openConnection();
         // A cached connection keeps the jar of a deployment open after a dev reload.
@@ -86,16 +100,27 @@ final class DefinedDataSources {
         Map<String, Map<String, String>> properties = new HashMap<>();
         for (String key : lines.stringPropertyNames()) {
             int dot = key.indexOf('.');
-            String number = key.substring(0, dot);
+            if (dot < 0) {
+                throw new IllegalArgumentException("no definition has the key " + key);
+            }
+            String id = key.substring(0, dot);
             String member = key.substring(dot + 1);
             if (member.startsWith(PROPERTY)) {
-                properties.computeIfAbsent(number, _ -> new HashMap<>())
+                properties.computeIfAbsent(id, _ -> new HashMap<>())
                         .put(member.substring(PROPERTY.length()), lines.getProperty(key));
             } else {
-                values.computeIfAbsent(number, _ -> new HashMap<>()).put(member, lines.getProperty(key));
+                values.computeIfAbsent(id, _ -> new HashMap<>()).put(member, lines.getProperty(key));
             }
         }
-        return values.entrySet().stream().map(definition -> PoolDefinition.of(definition.getValue().get(NAME),
-                definition.getValue(), properties.getOrDefault(definition.getKey(), Map.of()))).toList();
+        return values.entrySet().stream().map(definition -> PoolDefinition.of(name(definition), definition.getValue(),
+                properties.getOrDefault(definition.getKey(), Map.of()))).toList();
+    }
+
+    private static String name(Map.Entry<String, Map<String, String>> definition) {
+        String name = definition.getValue().get(NAME);
+        if (name == null) {
+            throw new IllegalArgumentException("the definition " + definition.getKey() + " has no name");
+        }
+        return name;
     }
 }

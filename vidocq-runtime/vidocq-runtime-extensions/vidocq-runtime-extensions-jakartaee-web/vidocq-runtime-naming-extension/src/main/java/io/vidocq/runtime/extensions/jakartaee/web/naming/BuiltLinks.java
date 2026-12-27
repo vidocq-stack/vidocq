@@ -19,26 +19,56 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.web.naming;
 
+import io.vidocq.vauban.naming.JndiName;
+
+import javax.naming.InvalidNameException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.net.URLConnection;
 import java.util.Collections;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The links between {@code java:} names that the build wrote: the name of a {@code @DataSourceDefinition}, such as
  * {@code java:app/jdbc/orders}, to the name of its pool, {@code java:comp/env/jdbc/orders}, which {@link PoolNames}
- * answers through the transactions of the application.
+ * answers through the transactions of the application. Such a name is its pool, whatever another declaration makes of
+ * the name of that pool: it is no link of {@link ConfiguredNames}, which could then loop or lead to another pool.
  */
 final class BuiltLinks {
 
     /** Written by the processor of the named data sources of the pool extension: one {@code <name>=<target>} each. */
     private static final String LINKS = "META-INF/vidocq/jndi-links.properties";
 
+    /** Name to pool name; published by {@link NamingExtension#configure}. */
+    private static final AtomicReference<Map<String, String>> PUBLISHED = new AtomicReference<>(Map.of());
+
     private BuiltLinks() {
+    }
+
+    /** Publishes the links the next container answers. */
+    static void declare(Map<String, String> links) {
+        PUBLISHED.set(Map.copyOf(links));
+    }
+
+    /** The linked names. */
+    static Set<String> names() {
+        return PUBLISHED.get().keySet();
+    }
+
+    /** The name of the pool the build links this name to, if it does. */
+    static Optional<JndiName> poolOf(JndiName name) {
+        String pool = PUBLISHED.get().get(name.toString());
+        try {
+            return pool == null ? Optional.empty() : Optional.of(JndiName.parse(pool));
+        } catch (InvalidNameException _) {
+            return Optional.empty();
+        }
     }
 
     /**
@@ -76,12 +106,11 @@ final class BuiltLinks {
         }
     }
 
-    /** The declared names with the built ones under them: {@code vidocq.properties} wins, then the descriptors. */
+    /** The built links no other declaration replaces: {@code vidocq.properties} wins, then the descriptors. */
     static Map<String, String> under(Map<String, String> built, Map<String, String> declared,
                                      DescriptorEnvironment descriptors) {
-        Map<String, String> names = new TreeMap<>(built);
-        names.keySet().removeIf(descriptors::answers);
-        names.putAll(declared);
-        return names;
+        Map<String, String> links = new TreeMap<>(built);
+        links.keySet().removeIf(name -> declared.containsKey(name) || descriptors.answers(name));
+        return links;
     }
 }

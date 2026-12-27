@@ -66,18 +66,21 @@ final class TestLayerDirectory {
     private static final String SERVICES = "META-INF/services/";
 
     /**
-     * The files both outputs may hold that are joined, not won by the test output: the Foy class index, which lists the
-     * classes of its own compilation only and is read line by line. The test output's alone hid the application's
-     * classes from a {@code @HandlesTypes} initializer, such as cassini-servlet's (BUG-20261210-123).
+     * The files both outputs may hold that are joined, not won by the test output: each lists what its own compilation
+     * found, and is read line by line. The Foy class index of the test output alone hid the application's classes from
+     * a {@code @HandlesTypes} initializer, such as cassini-servlet's (BUG-20261210-123); a data source a test class
+     * declares hid those of the application. The definitions are keyed by class: no key is in both outputs.
      */
-    private static final Set<String> JOINED = Set.of("META-INF/foy/class-index.list");
+    private static final Set<String> JOINED = Set.of("META-INF/foy/class-index.list",
+            "META-INF/vidocq/datasources.list", "META-INF/vidocq/datasource-definitions.properties",
+            "META-INF/vidocq/jndi-links.properties");
 
     private TestLayerDirectory() {}
 
     /**
      * Merges {@code roots} into a directory of {@code merges}: a file of an earlier root wins over the same path in a
      * later one, except a services file ({@code META-INF/services}), which lists the providers of every root, and the
-     * Foy class index, which joins the lines of every root, the earlier root's first; a root that does not exist (no
+     * lists of {@link #JOINED}, which join the lines of every root, the earlier root's first; a root that does not exist (no
      * test output yet) is skipped.
      *
      * @param merges the directory that holds the merges, one per content

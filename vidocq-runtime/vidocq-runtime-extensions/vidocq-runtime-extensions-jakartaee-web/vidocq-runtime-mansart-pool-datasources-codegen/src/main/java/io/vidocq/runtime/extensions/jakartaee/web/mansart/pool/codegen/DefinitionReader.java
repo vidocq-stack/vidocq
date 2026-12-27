@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 /**
  * Reads the {@code @DataSourceDefinition}s of the compiled classes (Jakarta Annotations 3.0) through their mirrors:
@@ -49,12 +50,17 @@ final class DefinitionReader {
     /** How a message names an annotation: its name follows. */
     private static final String WRITTEN = "@DataSourceDefinition ";
 
+    private static final String PASSWORD = "password";
+    /** {@code ;password=x}, {@code ?password=x}, {@code //user:x@host}, or Oracle's {@code thin:user/x@host}. */
+    private static final Pattern PASSWORD_IN_URL =
+            Pattern.compile("(?i)[;?&]password=|//[^/@:]*:[^/@]*@|thin:[^/@]+/[^@]+@");
+
     private static final String JAVA = "java:";
     private static final String ENVIRONMENT = "java:comp/env/";
     /** Where a name may be; what follows is the name of the pool. */
     private static final List<String> NAMESPACES = List.of(ENVIRONMENT, "java:module/", "java:app/", "java:global/");
 
-    private static final Set<String> TEXTS = Set.of("url", "user", "password");
+    private static final Set<String> TEXTS = Set.of("url", "user", PASSWORD);
     private static final Set<String> NUMBERS = Set.of("minPoolSize", "maxPoolSize", "maxIdleTime");
     /** Read apart, or of no use: the driver comes from the URL. */
     private static final Set<String> SILENT = Set.of("name", "className", "description", "properties");
@@ -75,13 +81,21 @@ final class DefinitionReader {
      * @param values     what the source sets among the URL, the user, the password and the sizes, by member name
      * @param properties its driver properties
      * @param origin     the class that carries it
+     * @param id         that class and the number of the definition on it, such as {@code app/Orders#1}: its key,
+     *                   without a dot, which no definition of another compilation has
      */
     record Definition(String name, String pool, Map<String, String> values, Map<String, String> properties,
-                      Element origin) {
+                      Element origin, String id) {
 
         /** Whether a component of another namespace than {@code java:comp/env} looks it up. */
         boolean needsLink() {
             return !name.startsWith(ENVIRONMENT);
+        }
+
+        /** Whether the source writes a password: the member, a driver property or a part of the URL. */
+        boolean hasPassword() {
+            return values.containsKey(PASSWORD) || properties.keySet().stream().anyMatch(PASSWORD::equalsIgnoreCase)
+                    || PASSWORD_IN_URL.matcher(values.getOrDefault("url", "")).find();
         }
 
         String poolName() {
@@ -99,8 +113,9 @@ final class DefinitionReader {
     Collection<Definition> read(RoundEnvironment round) {
         Map<String, Definition> byPool = new TreeMap<>();
         for (Element type : annotated(round)) {
+            int number = 0;
             for (AnnotationMirror mirror : definitions(type)) {
-                Definition definition = definition(mirror, type);
+                Definition definition = definition(mirror, type, type.toString().replace('.', '/') + "#" + ++number);
                 if (definition != null) {
                     Definition other = byPool.putIfAbsent(definition.pool(), definition);
                     if (other != null) {
@@ -140,7 +155,7 @@ final class DefinitionReader {
         return found;
     }
 
-    private Definition definition(AnnotationMirror mirror, Element type) {
+    private Definition definition(AnnotationMirror mirror, Element type, String id) {
         Map<String, AnnotationValue> written = written(mirror);
         String declared = text(written.get("name"));
         String name = declared.startsWith(JAVA) ? declared : ENVIRONMENT + declared;
@@ -162,21 +177,24 @@ final class DefinitionReader {
                 ignored.add(member);
             }
         });
-        warn(pool, name, values, ignored, type);
-        return new Definition(name, pool, values, properties(written.get("properties")), type);
+        Definition definition = new Definition(name, pool, values, properties(written.get("properties")), type, id);
+        warn(definition, ignored);
+        return definition;
     }
 
-    private void warn(String pool, String name, Map<String, String> values, Set<String> ignored, Element type) {
-        String key = "vidocq.pool." + pool;
+    private void warn(Definition definition, Set<String> ignored) {
+        String name = definition.name();
+        Element type = definition.origin();
+        String key = "vidocq.pool." + definition.pool();
         if (!ignored.isEmpty()) {
             messager.printMessage(Diagnostic.Kind.WARNING, WRITTEN + name + ": the pool does not apply "
                     + String.join(", ", ignored), type);
         }
-        if (!values.containsKey("url")) {
+        if (!definition.values().containsKey("url")) {
             messager.printMessage(Diagnostic.Kind.WARNING, WRITTEN + name + " has no url: no pool opens"
                     + " unless the configuration sets " + key + ".url", type);
         }
-        if (values.containsKey("password")) {
+        if (definition.hasPassword()) {
             messager.printMessage(Diagnostic.Kind.WARNING, WRITTEN + name + " has a password, which"
                     + " the packaged application holds in clear: set " + key + ".password in the configuration instead",
                     type);

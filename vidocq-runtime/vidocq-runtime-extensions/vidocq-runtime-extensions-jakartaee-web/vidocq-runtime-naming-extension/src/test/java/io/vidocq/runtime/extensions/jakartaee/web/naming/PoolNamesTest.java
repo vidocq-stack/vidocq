@@ -98,6 +98,32 @@ class PoolNamesTest {
     @AfterEach
     void clear() {
         ConfiguredNames.declare(Map.of());
+        BuiltLinks.declare(Map.of());
+    }
+
+    @Test
+    void aNameTheBuildLinksIsItsPool() {
+        BuiltLinks.declare(Map.of("java:app/jdbc/billing", "java:comp/env/jdbc/billing"));
+        PoolNames names = new PoolNames(ALL, PoolNamesTest::enlisting);
+
+        assertEquals(new Source("enlisting jdbc/billing"), lookup(names, "java:app/jdbc/billing").orElseThrow());
+        assertTrue(names.answers(name("java:app/jdbc/billing")));
+        assertTrue(names.isContext(name("java:app/jdbc")));
+    }
+
+    /** The name of the pool under java:comp/env may be a link of its own, to that very name or to another pool. */
+    @Test
+    void aConfiguredNameNeverMovesTheNameTheBuildLinks() {
+        BuiltLinks.declare(Map.of("java:app/jdbc/billing", "java:comp/env/jdbc/billing"));
+        PoolNames names = new PoolNames(ALL, UnaryOperator.identity());
+
+        ConfiguredNames.declare(Map.of("java:comp/env/jdbc/billing", "java:app/jdbc/billing"));
+        assertSame(BILLING, lookup(names, "java:comp/env/jdbc/billing").orElseThrow());
+        assertSame(BILLING, lookup(names, "java:app/jdbc/billing").orElseThrow());
+
+        ConfiguredNames.declare(Map.of("java:comp/env/jdbc/billing", "java:comp/env/orders"));
+        assertSame(ORDERS, lookup(names, "java:comp/env/jdbc/billing").orElseThrow());
+        assertSame(BILLING, lookup(names, "java:app/jdbc/billing").orElseThrow());
     }
 
     @Test

@@ -432,8 +432,13 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
         if (definition == null || cfg.getValue(prefix + "url").isPresent()) {
             return buildPoolConfig(prefix, key -> cfg.getValue(prefix + key), Map.of());
         }
-        return buildPoolConfig(prefix, key -> cfg.getValue(prefix + key)
-                .or(() -> Optional.ofNullable(definition.settings().get(key))), definition.driverProperties());
+        try {
+            return buildPoolConfig(prefix, definition.under(key -> cfg.getValue(prefix + key)),
+                    definition.driverProperties());
+        } catch (IllegalArgumentException refused) {
+            throw new IllegalArgumentException("The pool of @DataSourceDefinition " + definition.name()
+                    + " cannot be set up: " + refused.getMessage(), refused);
+        }
     }
 
     private static PoolConfig buildPoolConfig(String prefix, Function<String, Optional<String>> settings,

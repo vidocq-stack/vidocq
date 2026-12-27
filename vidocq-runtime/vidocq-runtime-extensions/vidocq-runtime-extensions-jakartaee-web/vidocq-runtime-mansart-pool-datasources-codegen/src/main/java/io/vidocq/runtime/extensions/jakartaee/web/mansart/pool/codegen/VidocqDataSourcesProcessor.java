@@ -58,6 +58,8 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * APT processor that generates one {@code @Named @Singleton} {@link javax.sql.DataSource} holder per
@@ -102,6 +104,8 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
     private static final String MARKER_QUALIFIER =
             "io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.ManagedDataSource";
 
+    private static final String EXTENSION_MODULE = "io.vidocq.runtime.extensions.jakartaee.web.mansart.pool";
+
     private static final String POOL_PREFIX = "vidocq.pool.";
     private static final String URL_SUFFIX  = ".url";
     /** Read by {@code DeclaredDataSources} of the pool extension. */
@@ -116,6 +120,10 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
     private Messager messager;
     private Elements elements;
     private boolean generated;
+    /** Whether this compilation is of the whole module: the module declaration is among its sources. */
+    private boolean moduleCompiled;
+    /** The lists this compilation wrote. */
+    private final Set<String> written = new HashSet<>();
 
     @Override
     public synchronized void init(ProcessingEnvironment env) {
@@ -127,11 +135,20 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
 
     @Override
     public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
-        if (roundEnv.processingOver() || generated) {
+        if (roundEnv.processingOver()) {
+            if (moduleCompiled) {
+                Stream.of(DEFINITIONS, LINKS).filter(name -> !written.contains(name)).forEach(this::emptyWhatIsGone);
+            }
             return false;
         }
-        TypeElement annType = elements.getTypeElement(ANNOTATION);
+        if (generated) {
+            return false;
+        }
+        moduleCompiled |= declaredModule(roundEnv) != null;
+        Collection<DefinitionReader.Definition> definitions = new DefinitionReader(elements, messager).read(roundEnv);
+        TypeElement annType = poolExtension(roundEnv, definitions);
         if (annType == null) {
+            definitions.forEach(this::withoutTheExtension);
             return false;
         }
         Set<? extends Element> anchors = roundEnv.getElementsAnnotatedWith(annType);
@@ -139,7 +156,6 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
         for (Element e : anchors) {
             names.addAll(readAnnotationNames(e));
         }
-        Collection<DefinitionReader.Definition> definitions = new DefinitionReader(elements, messager).read(roundEnv);
         definitions.forEach(definition -> names.add(definition.pool()));
 
         Element anchor = anchors.isEmpty() ? declaredModule(roundEnv) : anchorOf(anchors);
@@ -172,13 +188,49 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
         return false;
     }
 
+    /**
+     * The annotation of the pool extension, as the compiled module sees it, or {@code null}: a module of the graph
+     * this one does not read is of no use to the generated holders.
+     */
+    private TypeElement poolExtension(RoundEnvironment round, Collection<DefinitionReader.Definition> definitions) {
+        Element compiled = declaredModule(round);
+        if (compiled == null && !definitions.isEmpty()) {
+            compiled = elements.getModuleOf(definitions.iterator().next().origin());
+        }
+        return compiled instanceof ModuleElement module ? elements.getTypeElement(module, ANNOTATION)
+                : elements.getTypeElement(ANNOTATION);
+    }
+
+    /** Nothing opens the pool of a definition when the compilation does not see the pool extension. */
+    private void withoutTheExtension(DefinitionReader.Definition definition) {
+        messager.printMessage(Diagnostic.Kind.WARNING, "@DataSourceDefinition " + definition.name()
+                + " opens no pool: this compilation does not see the pool extension. Depend on"
+                + " vidocq-runtime-mansart-pool-extension, and add \"requires " + EXTENSION_MODULE
+                + "\" to module-info.java", definition.origin());
+    }
+
+    /**
+     * Empties a list an earlier compilation of this module wrote and this one does not: a definition that is gone
+     * would still open its pool, and leave its password in the application. A compilation without the module
+     * declaration may be of a few classes, and empties nothing. Not a deletion: javac's {@code Filer} refuses one.
+     */
+    private void emptyWhatIsGone(String name) {
+        try (InputStream in = filer.getResource(StandardLocation.CLASS_OUTPUT, "", name).openInputStream()) {
+            if (in.read() < 0) {
+                return;
+            }
+        } catch (IOException _) {
+            return; // no earlier compilation wrote it
+        }
+        write(name, "");
+    }
+
     /** The values of the definitions, for the pool extension, and the names it leaves to a naming service. */
     private void writeDefinitions(Collection<DefinitionReader.Definition> definitions, Element origin) {
         Map<String, String> values = new TreeMap<>();
         Map<String, String> links = new TreeMap<>();
-        int number = 0;
         for (DefinitionReader.Definition definition : definitions) {
-            String prefix = ++number + ".";
+            String prefix = definition.id() + ".";
             values.put(prefix + "name", definition.name());
             definition.values().forEach((member, value) -> values.put(prefix + member, value));
             definition.properties().forEach((key, value) -> values.put(prefix + "property." + key, value));
@@ -195,12 +247,17 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
         if (values.isEmpty()) {
             return;
         }
+        written.add(name);
+        write(name, values.entrySet().stream()
+                .map(value -> escaped(value.getKey()) + "=" + escaped(value.getValue()) + "\n")
+                .collect(Collectors.joining()), origin);
+    }
+
+    private void write(String name, String content, Element... origin) {
         try {
             FileObject file = filer.createResource(StandardLocation.CLASS_OUTPUT, "", name, origin);
             try (Writer out = file.openWriter()) {
-                for (Map.Entry<String, String> value : values.entrySet()) {
-                    out.write(escaped(value.getKey()) + "=" + escaped(value.getValue()) + "\n");
-                }
+                out.write(content);
             }
         } catch (IOException e) {
             messager.printMessage(Diagnostic.Kind.ERROR, "Failed to write " + name + ": " + e.getMessage());
@@ -386,7 +443,7 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
                 pw.println("import jakarta.inject.Singleton;");
                 pw.println();
                 pw.println("/** Generated by " + getClass().getName() + " — do not edit. */");
-                pw.println("@Named(\"" + name + "\")");
+                pw.println("@Named(" + elements.getConstantExpression(name) + ")");
                 // Marker qualifier: keeps this @Named holder out of the @Default candidate set, so an
                 // unqualified @Inject DataSource still resolves to the @Default pool alone.
                 pw.println("@" + MARKER_QUALIFIER);
@@ -403,7 +460,7 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
                 pw.println("public class " + className + " extends " + BASE_HOLDER
                         + " implements javax.sql.DataSource {");
                 pw.println("    public " + className + "() {");
-                pw.println("        super(\"" + name + "\");");
+                pw.println("        super(" + elements.getConstantExpression(name) + ");");
                 pw.println("    }");
                 pw.println("}");
             }

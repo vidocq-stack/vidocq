@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.web.naming;
 
+import io.vidocq.vauban.naming.JndiName;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,9 +32,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -93,7 +94,7 @@ class BuiltLinksTest {
         Map<String, String> built = Map.of(NAME, POOL);
 
         assertEquals(Map.of(NAME, POOL), BuiltLinks.under(built, Map.of(), DescriptorEnvironment.EMPTY));
-        assertEquals(Map.of(NAME, "java:comp/env/audit"),
+        assertEquals(Map.of(),
                 BuiltLinks.under(built, Map.of(NAME, "java:comp/env/audit"), DescriptorEnvironment.EMPTY));
         var descriptors = DescriptorEnvironment.of(List.of(new DescriptorEnvironment.Declared("resource-ref", NAME,
                 null, null, "java:comp/env/audit")), deployment);
@@ -101,15 +102,15 @@ class BuiltLinksTest {
     }
 
     @Test
-    void theExtensionDeclaresThem() throws IOException {
+    void theExtensionDeclaresThem() throws Exception {
         link(application, POOL);
         var extension = new NamingExtension();
 
         extension.configure(null);
-        assertTrue(ConfiguredNames.declares(NAME));
-        assertEquals(POOL, ConfiguredNames.linkedTo(NAME).orElseThrow().toString());
+        assertEquals(POOL, BuiltLinks.poolOf(JndiName.parse(NAME)).orElseThrow().toString());
+        assertEquals(Set.of(NAME), BuiltLinks.names());
 
         extension.onStop();
-        assertFalse(ConfiguredNames.declares(NAME));
+        assertEquals(Set.of(), BuiltLinks.names());
     }
 }

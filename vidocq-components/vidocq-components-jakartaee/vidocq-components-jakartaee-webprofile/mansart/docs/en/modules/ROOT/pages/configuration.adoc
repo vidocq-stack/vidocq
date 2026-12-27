@@ -257,7 +257,7 @@ public class Orders {
 }
 ----
 
-It is a named pool like the others, and needs the same generator on the annotation processor path (<<named-explained>>). The name of the pool is the JNDI name without `java:comp/env/`, `java:module/`, `java:app/` or `java:global/`; a name without `java:` is under `java:comp/env`. With the naming extension, a lookup of `java:app/jdbc/orders` and `@Resource(lookup = "java:app/jdbc/orders")` give the pool too, and its connections join the current transaction when the application has Mansart Transactions.
+It is a named pool like the others, and needs the same generator on the annotation processor path (<<named-explained>>). The module must also read the pool extension, or the compilation warns that no pool opens: `requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;`. The name of the pool is the JNDI name without `java:comp/env/`, `java:module/`, `java:app/` or `java:global/`; a name without `java:` is under `java:comp/env`. With the naming extension, a lookup of `java:app/jdbc/orders` and `@Resource(lookup = "java:app/jdbc/orders")` give the pool too, and its connections join the current transaction when the application has Mansart Transactions.
 
 *The configuration has the last word.* The keys of the pool are `vidocq.pool.jdbc/orders.*`, and the environment variables `VIDOCQ_POOL_JDBC_ORDERS_*`:
 
@@ -272,7 +272,7 @@ It is a named pool like the others, and needs the same generator on the annotati
 | What the configuration says alone. The annotation is left out whole, so that the credentials of one database never go to another.
 
 | Another key, such as `password` or `maxSize`
-| What the annotation says, that key replaced.
+| What the annotation says, that key replaced. A bound of the annotation that contradicts it follows: `maxSize=5` over `minPoolSize = 20` gives a minimum of 5.
 |===
 
 [cols="2,3"]
@@ -282,12 +282,12 @@ It is a named pool like the others, and needs the same generator on the annotati
 | `url`, `user`, `password` | `url`, `username`, `password`
 | `minPoolSize`, `maxPoolSize` | `minIdle`, `maxSize`
 | `maxIdleTime`, in seconds | `idleTimeout`
-| `properties` | The properties of the driver
+| `properties` | The properties of the driver; `user` and `password` among them are those of the pool, unless their members set them
 | `className` | Nothing: the driver comes from the URL. For XA, set `vidocq.pool.<name>.xa`.
 | `serverName`, `portNumber`, `databaseName`, `initialPoolSize`, `maxStatements`, `loginTimeout`, `isolationLevel`, `transactional` | Nothing: the compilation warns.
 |===
 
-WARNING: A password in the annotation is in clear in the packaged application, and the compilation says so. Leave it out, and set `VIDOCQ_POOL_JDBC_ORDERS_PASSWORD` where the application runs.
+WARNING: A password in the annotation, in its member, its `properties` or its `url`, is in clear in the packaged application, and the compilation says so. Leave it out, and set `VIDOCQ_POOL_JDBC_ORDERS_PASSWORD` where the application runs. One in the `url` stays part of it: only the configured `url` replaces it.
 
 *What it does not cover.*
 

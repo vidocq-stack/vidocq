@@ -239,4 +239,61 @@ class DefinedDataSourcesTest {
         }
         assertTrue(shown.contains("java:app/jdbc/orders"), shown);
     }
+
+    /** The driver takes its properties after the user and the password: the configured ones must win. */
+    @Test
+    void theCredentialsAmongThePropertiesAreTheCredentials() throws IOException {
+        define(application, "1.name=java:app/jdbc/orders", "1.url=jdbc:h2:mem:o", "1.property.user=sa",
+                "1.property.password=" + PASSWORD, "1.property.MODE=PostgreSQL");
+
+        PoolConfig config = configured();
+        assertEquals("sa", config.username());
+        assertEquals(PASSWORD, config.password());
+        assertEquals(Map.of("MODE", "PostgreSQL"), config.driverProperties());
+
+        config = configured("vidocq.pool.jdbc/orders.password", "other");
+        assertEquals("other", config.password());
+        assertEquals(Map.of("MODE", "PostgreSQL"), config.driverProperties());
+    }
+
+    /** One configured bound moves the other one of the definition. */
+    @Test
+    void aConfiguredBoundWinsOverTheOtherBoundOfTheDefinition() throws IOException {
+        define(application, "1.name=java:app/jdbc/orders", "1.url=jdbc:h2:mem:o", "1.minPoolSize=20",
+                "1.maxPoolSize=30", "1.maxIdleTime=3600");
+
+        PoolConfig config = configured("vidocq.pool.jdbc/orders.maxSize", "5",
+                "vidocq.pool.jdbc/orders.maxLifetime", "PT20M");
+        assertEquals(5, config.minIdle());
+        assertEquals(5, config.maxSize());
+        assertEquals(Duration.ofMinutes(20), config.idleTimeout());
+
+        config = configured("vidocq.pool.jdbc/orders.minIdle", "40");
+        assertEquals(40, config.minIdle());
+        assertEquals(40, config.maxSize());
+    }
+
+    @Test
+    void aDefinitionThePoolRefusesIsNamed() throws IOException {
+        define(application, "1.name=java:app/jdbc/orders", "1.url=jdbc:h2:mem:o", "1.minPoolSize=9",
+                "1.maxPoolSize=3");
+        var configuration = TestContexts.config();
+
+        String message = assertThrows(IllegalArgumentException.class, () -> extension.configure(configuration))
+                .getMessage();
+
+        assertTrue(message.contains("java:app/jdbc/orders") && message.contains("minIdle"), message);
+    }
+
+    @Test
+    void aListTheBuildDidNotWriteSoAsksForABuild() throws IOException {
+        var configuration = TestContexts.config();
+        for (String line : List.of("nodot=x", "1.url=jdbc:h2:mem:o", "1.maxPoolSize=many")) {
+            define(application, line.startsWith("1.max") ? "1.name=java:app/a" : "", line);
+
+            String message = assertThrows(IllegalStateException.class, () -> extension.configure(configuration))
+                    .getMessage();
+            assertTrue(message.contains("datasource-definitions.properties") && message.contains("build"), message);
+        }
+    }
 }

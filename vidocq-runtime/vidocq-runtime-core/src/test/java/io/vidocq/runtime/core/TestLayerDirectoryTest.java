@@ -94,6 +94,20 @@ class TestLayerDirectoryTest {
     }
 
     @Test
+    @DisplayName("the data sources of the application stay when a test class declares one")
+    void theDataSourcesOfBothRootsAreJoined() throws IOException {
+        for (String file : List.of("META-INF/vidocq/datasources.list", "META-INF/vidocq/datasource-definitions.properties",
+                "META-INF/vidocq/jndi-links.properties")) {
+            write(dir.resolve("main"), file, "app\n");
+            write(dir.resolve("test"), file, "test\n");
+
+            var target = TestLayerDirectory.merge(List.of(dir.resolve("test"), dir.resolve("main")), dir.resolve("merged"));
+
+            assertEquals("test\napp\n", Files.readString(target.resolve(file)), file);
+        }
+    }
+
+    @Test
     @DisplayName("services files and the Foy class index of the same roots are merged each its own way")
     void servicesAndClassIndexMergeEachItsOwnWay() throws IOException {
         String services = "META-INF/services/io.vidocq.cassini.spi.gen.ApplicationDescriptor";

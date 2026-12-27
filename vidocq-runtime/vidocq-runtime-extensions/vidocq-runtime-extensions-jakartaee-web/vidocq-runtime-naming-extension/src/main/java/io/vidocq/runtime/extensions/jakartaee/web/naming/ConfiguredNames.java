@@ -44,8 +44,7 @@ import java.util.function.Predicate;
  * {@code vidocq.naming.comp/env/jdbc/orders = java:comp/env/orders}: such a link, or a chain of links of
  * {@code vidocq.properties} that ends on such a name, is left to {@link PoolNames}, which answers it with the data
  * source of that name, through the transactions of the application (Vidocq/vidocq#831). Any other link is bound, and
- * Vauban fails the start when it names a name nothing declares. The links the build wrote ({@link BuiltLinks}) are
- * among them, those {@code vidocq.properties} declares too left out.
+ * Vauban fails the start when it names a name nothing declares.
  *
  * <p>The bean is in the module's build-time index and created by its generated provider; {@link NamingExtension}
  * publishes the declarations before the container starts. Without {@code vidocq.naming.*} keys it binds nothing.

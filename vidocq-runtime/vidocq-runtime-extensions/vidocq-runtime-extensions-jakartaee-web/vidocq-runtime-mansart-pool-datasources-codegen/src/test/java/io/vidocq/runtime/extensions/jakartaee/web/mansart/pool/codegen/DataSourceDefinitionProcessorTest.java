@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.TreeMap;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -50,6 +51,9 @@ class DataSourceDefinitionProcessorTest {
                     url = "jdbc:h2:mem:orders", user = "sa", password = "s3cret", maxPoolSize = 4,
                     properties = {"MODE=PostgreSQL"})
             """;
+
+    /** The keys of a definition start with its class: the lists of two compilations join without a clash. */
+    private static final String KEY = "app/App#1.";
 
     @TempDir
     private Path root;
@@ -119,8 +123,9 @@ class DataSourceDefinitionProcessorTest {
         String holder = compiled.holder("_jdbc_orders$DataSource.java");
         assertTrue(holder.contains("@Named(\"jdbc/orders\")"), holder);
         assertTrue(holder.contains("pool.ManagedDataSource"), holder);
-        assertEquals(Map.of("1.name", "java:app/jdbc/orders", "1.url", "jdbc:h2:mem:orders", "1.user", "sa",
-                "1.password", "s3cret", "1.maxPoolSize", "4", "1.property.MODE", "PostgreSQL"),
+        assertEquals(Map.of(KEY + "name", "java:app/jdbc/orders", KEY + "url", "jdbc:h2:mem:orders",
+                KEY + "user", "sa", KEY + "password", "s3cret", KEY + "maxPoolSize", "4",
+                KEY + "property.MODE", "PostgreSQL"),
                 compiled.resource(DEFINITIONS));
         assertEquals(Map.of("java:app/jdbc/orders", "java:comp/env/jdbc/orders"), compiled.resource(LINKS));
         assertEquals(List.of("jdbc/orders"),
@@ -133,7 +138,8 @@ class DataSourceDefinitionProcessorTest {
                 "@DataSourceDefinition(name = \"jdbc/orders\", className = \"x.Y\", url = \"jdbc:h2:mem:o\")");
 
         assertTrue(compiled.ok(), compiled.diagnostics().toString());
-        assertEquals(Map.of("1.name", "java:comp/env/jdbc/orders", "1.url", "jdbc:h2:mem:o"),
+        assertEquals(Map.of(KEY + "name", "java:comp/env/jdbc/orders",
+                        KEY + "url", "jdbc:h2:mem:o"),
                 compiled.resource(DEFINITIONS));
         assertFalse(Files.exists(compiled.classes().resolve(LINKS)));
     }
@@ -149,8 +155,8 @@ class DataSourceDefinitionProcessorTest {
 
             assertTrue(compiled.ok(), compiled.diagnostics().toString());
             assertEquals(List.of("_a$DataSource.java", "_b$DataSource.java"), compiled.holders());
-            assertEquals("java:app/a", compiled.resource(DEFINITIONS).get("1.name"));
-            assertEquals("java:global/b", compiled.resource(DEFINITIONS).get("2.name"));
+            assertEquals(Set.of(KEY + "name", KEY + "url", "app/App#2.name", "app/App#2.url"),
+                    compiled.resource(DEFINITIONS).keySet());
         }
     }
 
@@ -226,7 +232,7 @@ class DataSourceDefinitionProcessorTest {
         assertTrue(compiled.messages(Diagnostic.Kind.WARNING).stream()
                 .anyMatch(message -> message.contains("vidocq.pool.jdbc/orders.url")),
                 compiled.diagnostics().toString());
-        assertEquals(Map.of("1.name", "java:comp/env/jdbc/orders"), compiled.resource(DEFINITIONS));
+        assertEquals(Map.of(KEY + "name", "java:comp/env/jdbc/orders"), compiled.resource(DEFINITIONS));
     }
 
     /** The tests of a module: the holders of its configured names are in the module already. */
@@ -254,10 +260,94 @@ class DataSourceDefinitionProcessorTest {
 
         assertTrue(compiled.ok(), compiled.diagnostics().toString());
         Map<String, String> values = compiled.resource(DEFINITIONS);
-        assertEquals("java:app/été", values.get("1.name"));
-        assertEquals("jdbc:h2:mem:o;INIT=SET A=1\\;SET B=2", values.get("1.url"));
-        assertEquals(" #a:b=c!", values.get("1.user"));
-        assertEquals("a=b", values.get("1.property.k"));
-        assertEquals("", values.get("1.property.flag"));
+        assertEquals("java:app/été", values.get(KEY + "name"));
+        assertEquals("jdbc:h2:mem:o;INIT=SET A=1\\;SET B=2", values.get(KEY + "url"));
+        assertEquals(" #a:b=c!", values.get(KEY + "user"));
+        assertEquals("a=b", values.get(KEY + "property.k"));
+        assertEquals("", values.get(KEY + "property.flag"));
+    }
+
+    @Test
+    void aNameMayHaveADot() throws IOException {
+        Compiled compiled = compile("dotted",
+                "@DataSourceDefinition(name = \"java:app/v1.2/orders\", className = \"x.Y\", url = \"jdbc:h2:mem:o\")");
+
+        assertTrue(compiled.ok(), compiled.diagnostics().toString());
+        assertEquals("java:app/v1.2/orders", compiled.resource(DEFINITIONS).get(KEY + "name"));
+    }
+
+    /** The name goes into generated Java. */
+    @Test
+    void aNameWithAQuoteOrABackslashCompiles() throws IOException {
+        Compiled compiled = compile("quoted", """
+                @DataSourceDefinition(name = "jdbc\\\\or\\"ders", className = "x.Y", url = "jdbc:h2:mem:o")
+                """);
+
+        assertTrue(compiled.ok(), compiled.diagnostics().toString());
+    }
+
+    @Test
+    void aPasswordAmongThePropertiesOrInTheUrlIsAWarningToo() throws IOException {
+        int number = 0;
+        for (String member : List.of("url = \"jdbc:h2:mem:o\", properties = \"password=s3cret\"",
+                "url = \"jdbc:h2:mem:o;PASSWORD=s3cret\"", "url = \"jdbc:postgresql://u:s3cret@db/o\"")) {
+            Compiled compiled = compile("secret" + number++,
+                    "@DataSourceDefinition(name = \"jdbc/orders\", className = \"x.Y\", " + member + ")");
+
+            String warnings = compiled.messages(Diagnostic.Kind.WARNING).toString();
+            assertTrue(warnings.contains("vidocq.pool.jdbc/orders.password"), member + warnings);
+            assertFalse(warnings.contains("s3cret"), warnings);
+        }
+    }
+
+    /** The class is compiled again without its annotation: its password must not stay in the application. */
+    @Test
+    void theValuesOfADefinitionThatIsGoneAreGone() throws IOException {
+        Path resource = compile("gone", ORDERS).classes().resolve(DEFINITIONS);
+        assertTrue(Files.exists(resource));
+        Files.writeString(root.resolve("gone").resolve("module-info.java"), "module gone { }");
+
+        compileModule(root.resolve("gone"));
+
+        assertEquals("", Files.readString(resource));
+        assertEquals("", Files.readString(root.resolve("gone/classes").resolve(LINKS)));
+    }
+
+    /** Neither the pool extension nor what opens the pool is in the module graph. */
+    @Test
+    void aModuleWithoutThePoolExtensionIsTold() throws IOException {
+        Path directory = Files.createDirectories(root.resolve("alone"));
+        Files.writeString(directory.resolve("module-info.java"),
+                "module alone { requires java.sql; requires jakarta.annotation; }");
+        Files.writeString(directory.resolve("App.java"), """
+                package app;
+                import jakarta.annotation.sql.DataSourceDefinition;
+                %s
+                public class App {}
+                """.formatted(ORDERS));
+
+        String messages = compileModule(directory, "App.java").toString();
+
+        assertTrue(messages.contains("java:app/jdbc/orders")
+                && messages.contains("requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool"), messages);
+    }
+
+    /** Compiles {@code module-info.java} and {@code sources} of a directory; the messages. */
+    private static List<String> compileModule(Path directory, String... sources) throws IOException {
+        Path classes = Files.createDirectories(directory.resolve("classes"));
+        Path generated = Files.createDirectories(directory.resolve("generated"));
+        List<Path> files = new ArrayList<>(List.of(directory.resolve("module-info.java")));
+        for (String source : sources) {
+            files.add(directory.resolve(source));
+        }
+        String path = System.getProperty("java.class.path");
+        List<Diagnostic<?>> diagnostics = new ArrayList<>();
+        var compiler = ToolProvider.getSystemJavaCompiler();
+        try (var manager = compiler.getStandardFileManager(null, null, null)) {
+            compiler.getTask(null, manager, diagnostics::add, List.of("--module-path", path, "-processorpath", path,
+                    "-processor", VidocqDataSourcesProcessor.class.getName(), "-d", classes.toString(), "-s",
+                    generated.toString()), null, manager.getJavaFileObjectsFromPaths(files)).call();
+        }
+        return diagnostics.stream().map(d -> d.getMessage(null)).toList();
     }
 }

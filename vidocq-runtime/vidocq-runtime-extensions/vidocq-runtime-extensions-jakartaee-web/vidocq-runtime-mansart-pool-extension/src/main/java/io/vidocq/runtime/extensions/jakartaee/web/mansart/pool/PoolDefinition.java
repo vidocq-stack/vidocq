@@ -23,6 +23,8 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * A data source the application itself declares, in the terms of the pool.
@@ -47,9 +49,15 @@ record PoolDefinition(String name, Map<String, String> settings, Map<String, Str
      * The definition whose members have {@code values}, by the names Jakarta Annotations gives them, such as
      * {@code maxPoolSize}. A size or a time that means nothing is left to the pool, and a default of the pool the
      * definition contradicts gives way: a server accepts a minimum of 20 connections without a maximum.
+     *
+     * <p>A user or a password among the driver properties is the one of the pool, unless the member sets it: the driver
+     * reads its properties last, and would prefer it to the configured one.
      */
     static PoolDefinition of(String name, Map<String, String> values, Map<String, String> driverProperties) {
         Map<String, String> settings = new HashMap<>();
+        Map<String, String> properties = new HashMap<>(driverProperties);
+        move(properties, "user", settings, "username");
+        move(properties, "password", settings, "password");
         copy(values, "url", settings, "url");
         copy(values, "user", settings, "username");
         copy(values, "password", settings, "password");
@@ -71,7 +79,7 @@ record PoolDefinition(String name, Map<String, String> settings, Map<String, Str
                 settings.put("maxLifetime", idle.toString());
             }
         }
-        return new PoolDefinition(name, settings, driverProperties);
+        return new PoolDefinition(name, settings, properties);
     }
 
     private static void copy(Map<String, String> values, String member, Map<String, String> settings, String key) {
@@ -79,6 +87,33 @@ record PoolDefinition(String name, Map<String, String> settings, Map<String, Str
         if (value != null) {
             settings.put(key, value);
         }
+    }
+
+    private static void move(Map<String, String> properties, String property, Map<String, String> settings,
+                             String key) {
+        String value = properties.remove(property);
+        if (value != null) {
+            settings.put(key, value);
+        }
+    }
+
+    /**
+     * What the pool is set to: the {@code configured} keys, then those of the definition. A bound of the definition
+     * that contradicts the other bound, configured, follows it: {@code maxSize=5} makes a minimum of 20 a minimum of 5.
+     */
+    Function<String, Optional<String>> under(Function<String, Optional<String>> configured) {
+        Map<String, String> own = new HashMap<>(settings);
+        bound(own, configured, "minIdle", "maxSize", Integer::valueOf);
+        bound(own, configured, "idleTimeout", "maxLifetime", Duration::parse);
+        return key -> configured.apply(key).or(() -> Optional.ofNullable(own.get(key)));
+    }
+
+    private static <T extends Comparable<T>> void bound(Map<String, String> own,
+            Function<String, Optional<String>> configured, String low, String high, Function<String, T> parsed) {
+        configured.apply(high).map(parsed).ifPresent(limit -> own.computeIfPresent(low,
+                (_, value) -> parsed.apply(value).compareTo(limit) > 0 ? limit.toString() : value));
+        configured.apply(low).map(parsed).ifPresent(limit -> own.computeIfPresent(high,
+                (_, value) -> parsed.apply(value).compareTo(limit) < 0 ? limit.toString() : value));
     }
 
     private static int positive(Map<String, String> values, String member) {

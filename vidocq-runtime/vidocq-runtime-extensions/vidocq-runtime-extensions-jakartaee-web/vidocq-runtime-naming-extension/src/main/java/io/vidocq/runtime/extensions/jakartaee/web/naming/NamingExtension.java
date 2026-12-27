@@ -61,6 +61,7 @@ public final class NamingExtension implements VidocqExtension, StartupReportCont
 
     private volatile boolean installed;
     private volatile String kept;
+    /** The names of the configuration and those the build links, for the report. */
     private final AtomicReference<Map<String, String>> declared = new AtomicReference<>(Map.of());
     /** What the web descriptors of the application declare. */
     private final AtomicReference<DescriptorEnvironment> descriptors =
@@ -109,8 +110,13 @@ public final class NamingExtension implements VidocqExtension, StartupReportCont
         descriptors.set(readsDescriptors(application) ? DescriptorReader.read(application)
                 : DescriptorEnvironment.EMPTY);
         DescriptorNames.declare(descriptors.get());
-        declared.set(BuiltLinks.under(BuiltLinks.read(application), declarations(config), descriptors.get()));
-        ConfiguredNames.declare(declared.get());
+        Map<String, String> configured = declarations(config);
+        ConfiguredNames.declare(configured);
+        Map<String, String> built = BuiltLinks.under(BuiltLinks.read(application), configured, descriptors.get());
+        BuiltLinks.declare(built);
+        Map<String, String> reported = new TreeMap<>(built);
+        reported.putAll(configured);
+        declared.set(reported);
         // What an unbound @Resource name does: fail (the default) or inject null. Read where the application
         // runs, never at build; an unknown value refuses the boot with its message.
         if (config != null) {
@@ -168,6 +174,7 @@ public final class NamingExtension implements VidocqExtension, StartupReportCont
         kept = null;
         declared.set(Map.of());
         ConfiguredNames.declare(Map.of());
+        BuiltLinks.declare(Map.of());
         descriptors.set(DescriptorEnvironment.EMPTY);
         DescriptorNames.declare(DescriptorEnvironment.EMPTY);
         unanswered.set(Map.of());
