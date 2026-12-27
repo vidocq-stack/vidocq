@@ -106,6 +106,9 @@ class ExtensionsAtStartIT {
     private static final Pattern FROZEN_AND_RAN = Pattern
             .compile("(\\d+) extensions? frozen at build, (\\d+) run at start: (.+)");
 
+    /** {@code vidocq.resources.unbound=null}: an unbound {@code @Resource} name injects null instead of failing. */
+    private static final String NULL_UNBOUND = " -Dvidocq.resources.unbound=null";
+
     /** The line Chappe logs once the default listener listens, with the port it bound. */
     private static final Pattern LISTENING = Pattern
             .compile("Chappe listener 'default' started on http://[^/]+:(\\d+)/");
@@ -121,12 +124,12 @@ class ExtensionsAtStartIT {
             "InterceptorPriorityExtension");
 
     /** How many build compatible extensions the bricks of the application bring, at least, the two above included. */
-    private static final int EXTENSIONS_OF_THE_BRICKS = 17;
+    private static final int EXTENSIONS_OF_THE_BRICKS = 18;
 
     @Test
     void onlyTheExtensionsThatNeedTheStartRunAtStart(@TempDir Path dir) throws Exception {
         Path key = publicKey(dir);
-        Launch launch = launch(distribution(), key);
+        Launch launch = launch(distribution(), key, ON_THE_RECORD + NULL_UNBOUND);
         try {
             String boot = launch.untilStarted();
             Files.writeString(logs().resolve("extensions-at-start-run.log"), boot);
@@ -158,6 +161,30 @@ class ExtensionsAtStartIT {
             assertEquals("401 ", get(root + "/api/ping/admin", null).substring(0, 4), "Cervantes: no token");
             assertEquals("401 ", get(root + "/whoami", null).substring(0, 4), "Kerckhoffs: no credentials");
             assertEquals("200 alice", get(root + "/whoami", "alice:wonderland"), "Kerckhoffs: BASIC");
+            assertEquals("200 pooled", get(root + "/api/pool", null),
+                    "vauban-resources: the @Resource field injected from the frozen record");
+            assertEquals("200 null", get(root + "/api/pool/absent", null),
+                    "vidocq.resources.unbound=null: the unbound name injects null");
+        } finally {
+            launch.stop();
+        }
+    }
+
+    /**
+     * The default {@code vidocq.resources.unbound=fail}: the same packaged application, whose {@code @Resource}
+     * site names a name nothing binds, is refused at start, and the refusal names the site.
+     */
+    @Test
+    void anUnboundNameFailsThePackagedStartByDefault(@TempDir Path dir) throws Exception {
+        Launch launch = launch(distribution(), publicKey(dir), ON_THE_RECORD);
+        try {
+            String out = launch.untilEnd();
+            Files.writeString(logs().resolve("extensions-at-start-unbound-fail.log"), out);
+            assertTrue(launch.process.waitFor(30, TimeUnit.SECONDS), "the launch must end:\n" + out);
+            assertNotEquals(0, launch.process.exitValue(), "the launch must fail:\n" + out);
+            assertTrue(out.contains("@Resource names that do not resolve") && out.contains("java:comp/env/jdbc/absent"),
+                    "the refusal names the unbound @Resource name:\n" + out);
+            assertFalse(out.contains(STARTED), out);
         } finally {
             launch.stop();
         }
@@ -176,7 +203,7 @@ class ExtensionsAtStartIT {
             Files.delete(zip.getPath(FROZEN_RECORD));
         }
 
-        Launch launch = launch(copy, publicKey(dir));
+        Launch launch = launch(copy, publicKey(dir), ON_THE_RECORD + NULL_UNBOUND);
         try {
             String out = launch.untilEnd();
             Files.writeString(logs().resolve("extensions-at-start-no-record.log"), out);
@@ -213,11 +240,11 @@ class ExtensionsAtStartIT {
         return Files.createDirectories(Path.of(System.getProperty("it.logs")));
     }
 
-    /** The launch of what the build packaged, under {@link #ON_THE_RECORD}. */
-    private static Launch launch(Path distribution, Path key) throws IOException {
+    /** The launch of what the build packaged, with the given {@code JDK_JAVA_OPTIONS}. */
+    private static Launch launch(Path distribution, Path key, String options) throws IOException {
         ProcessBuilder command = new ProcessBuilder(launcher(distribution).toString()).redirectErrorStream(true);
         command.environment().put("JAVA_HOME", System.getProperty("java.home"));
-        command.environment().put("JDK_JAVA_OPTIONS", ON_THE_RECORD);
+        command.environment().put("JDK_JAVA_OPTIONS", options);
         command.environment().remove("JAVA_OPTS");
         command.environment().put("MP_JWT_VERIFY_PUBLICKEY_LOCATION", key.toUri().toString());
         return new Launch(command.start());

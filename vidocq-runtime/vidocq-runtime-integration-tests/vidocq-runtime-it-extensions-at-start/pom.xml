@@ -76,6 +76,10 @@
         </dependency>
         <dependency>
             <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <artifactId>vidocq-runtime-naming-extension</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
             <artifactId>vidocq-runtime-noether-persistence-extension</artifactId>
         </dependency>
         <dependency>
