@@ -44,14 +44,19 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
 import java.io.StringReader;
+import java.io.Writer;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
@@ -60,11 +65,13 @@ import java.util.TreeSet;
  * {@code @Repository(dataStore="X")} resolve at runtime to the pool registered under that name in
  * {@code NamedDataSourceRegistry}.
  *
- * <p>Datasource names are discovered from two build-visible sources, merged and deduplicated:
+ * <p>Datasource names are discovered from three build-visible sources, merged and deduplicated:
  * <ol>
  *   <li>the {@code @VidocqDataSources({...})} annotation (always build-visible);</li>
  *   <li>{@code vidocq.pool.<name>.url} keys parsed from the static {@code vidocq.properties} /
  *       {@code application.properties} on the build output (the Vidocq config convention).</li>
+ *   <li>the {@code @DataSourceDefinition}s of the compiled classes, whose values are written for the pool extension
+ *       too ({@link DefinitionReader}).</li>
  * </ol>
  *
  * <p>Generation follows the Quarkus split: the <em>structure</em> (which datasources exist) is fixed
@@ -99,6 +106,10 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
     private static final String URL_SUFFIX  = ".url";
     /** Read by {@code DeclaredDataSources} of the pool extension. */
     private static final String NAMES_LIST = "META-INF/vidocq/datasources.list";
+    /** Read by {@code DefinedDataSources} of the pool extension: the values of each {@code @DataSourceDefinition}. */
+    private static final String DEFINITIONS = "META-INF/vidocq/datasource-definitions.properties";
+    /** Read by {@code BuiltLinks} of the naming extension: the names of the definitions outside java:comp/env. */
+    private static final String LINKS = "META-INF/vidocq/jndi-links.properties";
     private static final List<String> CONFIG_FILES = List.of("vidocq.properties", "application.properties");
 
     private Filer filer;
@@ -128,9 +139,16 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
         for (Element e : anchors) {
             names.addAll(readAnnotationNames(e));
         }
-        names.addAll(readConfigNames());
+        Collection<DefinitionReader.Definition> definitions = new DefinitionReader(elements, messager).read(roundEnv);
+        definitions.forEach(definition -> names.add(definition.pool()));
 
         Element anchor = anchors.isEmpty() ? declaredModule(roundEnv) : anchorOf(anchors);
+        if (anchor != null) {
+            names.addAll(readConfigNames());
+        } else if (!definitions.isEmpty()) {
+            // The definitions of a compilation without a module: the names of the properties are not its own.
+            anchor = definitions.iterator().next().origin();
+        }
         if (anchor == null || (names.isEmpty() && anchors.isEmpty())) {
             return false;
         }
@@ -145,11 +163,61 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
             }
             return false;
         }
+        Set<String> classNames = new HashSet<>();
         for (String name : names) {
-            generateHolder(targetPackage, name, anchor);
+            generateHolder(targetPackage, name, classNames, anchor);
         }
         writeNames(names, anchor);
+        writeDefinitions(definitions, anchor);
         return false;
+    }
+
+    /** The values of the definitions, for the pool extension, and the names it leaves to a naming service. */
+    private void writeDefinitions(Collection<DefinitionReader.Definition> definitions, Element origin) {
+        Map<String, String> values = new TreeMap<>();
+        Map<String, String> links = new TreeMap<>();
+        int number = 0;
+        for (DefinitionReader.Definition definition : definitions) {
+            String prefix = ++number + ".";
+            values.put(prefix + "name", definition.name());
+            definition.values().forEach((member, value) -> values.put(prefix + member, value));
+            definition.properties().forEach((key, value) -> values.put(prefix + "property." + key, value));
+            if (definition.needsLink()) {
+                links.put(definition.name(), definition.poolName());
+            }
+        }
+        writeProperties(DEFINITIONS, values, origin);
+        writeProperties(LINKS, links, origin);
+    }
+
+    /** Written by hand: {@code Properties.store} dates the file, and the same sources must give the same bytes. */
+    private void writeProperties(String name, Map<String, String> values, Element origin) {
+        if (values.isEmpty()) {
+            return;
+        }
+        try {
+            FileObject file = filer.createResource(StandardLocation.CLASS_OUTPUT, "", name, origin);
+            try (Writer out = file.openWriter()) {
+                for (Map.Entry<String, String> value : values.entrySet()) {
+                    out.write(escaped(value.getKey()) + "=" + escaped(value.getValue()) + "\n");
+                }
+            }
+        } catch (IOException e) {
+            messager.printMessage(Diagnostic.Kind.ERROR, "Failed to write " + name + ": " + e.getMessage());
+        }
+    }
+
+    /** As {@code Properties} reads it, in ASCII: every other character than a letter, a digit or {@code . / _ -}. */
+    private static String escaped(String text) {
+        StringBuilder out = new StringBuilder(text.length());
+        for (char c : text.toCharArray()) {
+            if ((c < 128 && Character.isLetterOrDigit(c)) || "./_-".indexOf(c) >= 0) {
+                out.append(c);
+            } else {
+                out.append("\\u").append(HexFormat.of().toHexDigits(c));
+            }
+        }
+        return out.toString();
     }
 
     /**
@@ -300,8 +368,12 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
         return name.indexOf('.') < 0 ? name : null;
     }
 
-    private void generateHolder(String pkg, String name, Element origin) {
-        String className = "_" + sanitize(name) + "$DataSource";
+    private void generateHolder(String pkg, String name, Set<String> taken, Element origin) {
+        String base = "_" + sanitize(name);
+        String className = base + "$DataSource";
+        for (int other = 2; !taken.add(className); other++) { // jdbc/orders and jdbc_orders
+            className = base + "_" + other + "$DataSource";
+        }
         String fqcn = pkg.isEmpty() ? className : pkg + "." + className;
         try {
             JavaFileObject jfo = filer.createSourceFile(fqcn, origin);
