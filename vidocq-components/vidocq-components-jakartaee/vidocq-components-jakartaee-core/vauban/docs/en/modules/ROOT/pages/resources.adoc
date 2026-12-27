@@ -119,6 +119,30 @@ problem, as an unsatisfied injection point would:
 The check runs against the environment the application starts with, whether the container runs the extension
 then or loaded what the build froze.
 
+== When a name nothing binds
+
+The `vidocq.resources.unbound` property chooses what an unbound name does:
+
+[cols="1,3",options="header"]
+|===
+| Value | Behaviour
+
+| `fail` (default)
+| The start fails, naming every unbound site, and the injection fails too.
+| `null`
+| The start proceeds and the site injects `null`. A bound name still injects its resource.
+|===
+
+[source,properties]
+----
+vidocq.resources.unbound = null
+----
+
+The property is runtime configuration, read where the application runs, never at build: the system property of
+the same name wins, then the value the runtime published from `vidocq.properties` (the Vidocq naming extension
+publishes it), then `fail`. An unknown value refuses the start, naming the property. A `type()` mismatch and a
+broken naming table fail in both modes: only the *unbound* case changes.
+
 == Build and start
 
 The work is a build compatible extension, `ResourcesExtension`, discovered through the standard

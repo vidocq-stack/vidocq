@@ -73,6 +73,24 @@ Vauban checks every declared name when the container starts, as it checks an inj
 Wrong java: names: java:comp/env/x (declared by io.vidocq.runtime.extensions.jakartaee.web.naming.ConfiguredNames) is bound to java.lang.Runnable, which no bean matches
 ----
 
+[#naming-resources]
+=== `@Resource` injection
+
+The extension also brings xref:resources.adoc[`vauban-resources`]: the `@Resource` fields, setters and class-level
+references of the application's beans are injected with what their `java:` name answers here — the pools above,
+the names `vidocq.properties` declares, the beans `JndiBindings` binds. A name nothing binds fails the start by
+default; one key changes that:
+
+[source,properties]
+----
+# inject null into the @Resource sites whose name nothing binds, instead of failing the start
+vidocq.resources.unbound = null
+----
+
+`fail` is the default and refuses the start, naming every unbound site. The system property
+`vidocq.resources.unbound` overrides the file, as the MicroProfile Config sources order it. A `type()` mismatch
+and a broken naming table fail in both modes. The name rules are in xref:resources.adoc[@Resource injection].
+
 [#naming-factory]
 === Which factory answers
 
