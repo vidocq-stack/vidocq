@@ -50,6 +50,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -104,6 +105,10 @@ import java.util.stream.Collectors;
  * {@code @Repository(dataStore = "<name>")} to it. The same {@code vidocq.pool.*} suffixes apply,
  * prefixed {@code vidocq.pool.<name>.}.</p>
  *
+ * <p><b>{@code @DataSourceDefinition}.</b> The codegen lists the ones of the application ({@link DefinedDataSources}):
+ * each is a named pool, {@code jdbc/orders} for {@code java:app/jdbc/orders}, which the keys of that pool complete or
+ * replace one by one. A configured {@code url} leaves the definition out whole.</p>
+ *
  * <p><b>Startup report and dev console.</b> The extension writes its {@code mansart-pool} section of the
  * startup report; the {@code vidocq-runtime-mansart-pool-extension-dev} companion, which only {@code vidocq:dev}
  * adds, makes that section live by reading {@link MansartPoolsLive}, the holder this extension publishes.
@@ -116,7 +121,8 @@ import java.util.stream.Collectors;
  *       XA class and, in {@code dev}, the dev service that provided it; whether a password and URL
  *       credentials are configured, never what they are. {@link PoolConfig#toString()} prints the
  *       password: it is never rendered nor logged. Anomalies {@code MANSART-POOL-001} (the {@code minIdle}
- *       pre-fill opened nothing) and {@code MANSART-POOL-002} (a named pool with no bean).</li>
+ *       pre-fill opened nothing) and {@code MANSART-POOL-002} (a named pool with no bean) and
+ *       {@code MANSART-POOL-003} (a {@code @DataSourceDefinition} without a URL).</li>
  *   <li><b>Live values</b>, read by the {@code -dev} panel from {@link MansartDataSource#snapshot()},
  *       lock-free and without I/O — the {@code active} and {@code idle} connections out of {@code maxSize},
  *       the borrowers {@code waiting} (an estimate), the {@code borrows}, {@code timeouts} and {@code leaks}
@@ -157,6 +163,8 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
     private Map<String, PoolConfig> namedConfigs = Map.of();
     /** The named datasources the application declared at build time, kept for a restore. */
     private Set<String> declared = Set.of();
+    /** The {@code @DataSourceDefinition}s of the application by pool name, kept for a restore. */
+    private Map<String, PoolDefinition> definitions = Map.of();
     /** Open named pools, keyed by datasource name. */
     private final Map<String, MansartDataSource> namedPools = new LinkedHashMap<>();
     /** The dev service that provided a pool's URL, keyed by the pool's key prefix, {@code vidocq.pool[.<name>].}. */
@@ -217,8 +225,10 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
     public void configure(VidocqConfig vidocqConfig) {
         this.configuration = vidocqConfig;
         this.declared     = DeclaredDataSources.names(Thread.currentThread().getContextClassLoader());
-        this.poolConfig   = buildPoolConfig(vidocqConfig, PREFIX);   // @Default (null if no url)
-        this.namedConfigs = discoverNamedConfigs(vidocqConfig, declared);   // vidocq.pool.<name>.*
+        this.definitions  = DefinedDataSources.read(Thread.currentThread().getContextClassLoader());
+        this.poolConfig   = buildPoolConfig(vidocqConfig, PREFIX, null);   // @Default (null if no url)
+        // vidocq.pool.<name>.* and the @DataSourceDefinitions
+        this.namedConfigs = discoverNamedConfigs(vidocqConfig, declared, definitions);
         this.devServices  = devServices(vidocqConfig);               // vidocq.dev.provided.vidocq.pool[.<name>].url
         PoolKeys.ignored(vidocqConfig.getPropertyNames()).forEach(key -> LOG.log(System.Logger.Level.WARNING, key));
         if (poolConfig == null && namedConfigs.isEmpty()) {
@@ -346,12 +356,12 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
         // The environment of a restored process can differ (another database, other credentials): read it again.
         // Which pools exist stays what the start decided: a pool is neither added nor dropped by a restore.
         if (poolConfig != null) {
-            this.poolConfig = reread(buildPoolConfig(configuration, PREFIX), poolConfig);
+            this.poolConfig = reread(buildPoolConfig(configuration, PREFIX, null), poolConfig);
             this.pool = MansartDataSource.of(poolConfig);
             MansartPoolHolder.INSTANCE.set(this.pool);
             opened.add(view(DEFAULT_LABEL, true, PREFIX, pool));
         }
-        Map<String, PoolConfig> fresh = discoverNamedConfigs(configuration, declared);
+        Map<String, PoolConfig> fresh = discoverNamedConfigs(configuration, declared, definitions);
         Map<String, PoolConfig> reread = new LinkedHashMap<>();
         for (Map.Entry<String, PoolConfig> e : namedConfigs.entrySet()) {
             reread.put(e.getKey(), reread(fresh.get(e.getKey()), e.getValue()));
@@ -378,6 +388,7 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
         views.set(List.of());
         namedWithoutBean.set(Set.of());
         prefillFailed.set(Set.of());
+        definitions = Map.of();
         closePools();
     }
 
@@ -416,29 +427,40 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
      * {@code <prefix>url} is absent. The validation rules of {@link PoolConfig.Builder#build()}
      * surface eagerly, so a misconfiguration fails during {@code configure}.
      */
-    private static PoolConfig buildPoolConfig(VidocqConfig cfg, String prefix) {
-        Optional<String> url = cfg.getValue(prefix + "url");
+    private static PoolConfig buildPoolConfig(VidocqConfig cfg, String prefix, PoolDefinition definition) {
+        // A configured URL leaves the definition out whole: its credentials are those of another database.
+        if (definition == null || cfg.getValue(prefix + "url").isPresent()) {
+            return buildPoolConfig(prefix, key -> cfg.getValue(prefix + key), Map.of());
+        }
+        return buildPoolConfig(prefix, key -> cfg.getValue(prefix + key)
+                .or(() -> Optional.ofNullable(definition.settings().get(key))), definition.driverProperties());
+    }
+
+    private static PoolConfig buildPoolConfig(String prefix, Function<String, Optional<String>> settings,
+                                              Map<String, String> driverProperties) {
+        Optional<String> url = settings.apply("url");
         if (url.isEmpty()) return null;
         PoolConfig.Builder b = PoolConfig.builder().jdbcUrl(url.get());
-        cfg.getValue(prefix + "username").ifPresent(b::username);
-        cfg.getValue(prefix + "password").ifPresent(b::password);
-        cfg.getValue(prefix + "minIdle").map(Integer::parseInt).ifPresent(b::minIdle);
-        cfg.getValue(prefix + "maxSize").map(Integer::parseInt).ifPresent(b::maxSize);
-        cfg.getValue(prefix + "acquireTimeout").map(Duration::parse).ifPresent(b::acquireTimeout);
-        cfg.getValue(prefix + "idleTimeout").map(Duration::parse).ifPresent(b::idleTimeout);
-        cfg.getValue(prefix + "maxLifetime").map(Duration::parse).ifPresent(b::maxLifetime);
-        cfg.getValue(prefix + "validationTimeout").map(Duration::parse).ifPresent(b::validationTimeout);
-        cfg.getValue(prefix + "validation").map(s -> ValidationMode.valueOf(s.trim().toUpperCase(Locale.ROOT)))
+        driverProperties.forEach(b::driverProperty);
+        settings.apply("username").ifPresent(b::username);
+        settings.apply("password").ifPresent(b::password);
+        settings.apply("minIdle").map(Integer::parseInt).ifPresent(b::minIdle);
+        settings.apply("maxSize").map(Integer::parseInt).ifPresent(b::maxSize);
+        settings.apply("acquireTimeout").map(Duration::parse).ifPresent(b::acquireTimeout);
+        settings.apply("idleTimeout").map(Duration::parse).ifPresent(b::idleTimeout);
+        settings.apply("maxLifetime").map(Duration::parse).ifPresent(b::maxLifetime);
+        settings.apply("validationTimeout").map(Duration::parse).ifPresent(b::validationTimeout);
+        settings.apply("validation").map(s -> ValidationMode.valueOf(s.trim().toUpperCase(Locale.ROOT)))
                 .ifPresent(b::validation);
-        cfg.getValue(prefix + "validationQuery").ifPresent(b::validationQuery);
-        cfg.getValue(prefix + "leakDetectionThreshold").map(Duration::parse)
+        settings.apply("validationQuery").ifPresent(b::validationQuery);
+        settings.apply("leakDetectionThreshold").map(Duration::parse)
                 .ifPresent(b::leakDetectionThreshold);
         // MANSART-007 phase 2 — `xa=true` exposes the driver's XADataSource through the pool
         // (unwrap), so the JTA bridge enlists real XA branches. The implementation class is
         // auto-detected from the JDBC URL for the bundled dialects and overridable with
         // `xaDataSourceClass` for any other driver.
-        String xaClass = cfg.getValue(prefix + "xaDataSourceClass").orElse(null);
-        boolean xa = cfg.getValue(prefix + "xa").map(Boolean::parseBoolean).orElse(xaClass != null);
+        String xaClass = settings.apply("xaDataSourceClass").orElse(null);
+        boolean xa = settings.apply("xa").map(Boolean::parseBoolean).orElse(xaClass != null);
         if (xa) {
             String resolved = xaClass != null ? xaClass : autoDetectXaDataSourceClass(url.get());
             if (resolved == null) {
@@ -466,14 +488,16 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
      * an environment variable may give. Names are processed in a stable, sorted order for deterministic startup and
      * logs.
      */
-    private static Map<String, PoolConfig> discoverNamedConfigs(VidocqConfig cfg, Set<String> declared) {
+    private static Map<String, PoolConfig> discoverNamedConfigs(VidocqConfig cfg, Set<String> declared,
+                                                                Map<String, PoolDefinition> definitions) {
         TreeSet<String> names = new TreeSet<>(declared);
+        names.addAll(definitions.keySet());
         for (String key : cfg.getPropertyNames()) {
             namedDatasourceOf(key).ifPresent(names::add);
         }
         LinkedHashMap<String, PoolConfig> out = new LinkedHashMap<>();
         for (String name : names) {
-            PoolConfig named = buildPoolConfig(cfg, PREFIX + name + ".");
+            PoolConfig named = buildPoolConfig(cfg, PREFIX + name + ".", definitions.get(name));
             if (named != null) {
                 out.put(name, named);
             }
@@ -537,6 +561,7 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
     @Override
     public void contribute(StartupReportContext context, StartupReportSection section) {
         List<PoolView> opened = views.get();
+        definitionsWithoutUrl(section, opened);
         if (opened.isEmpty()) {
             section.summary("idle: no vidocq.pool[.<name>].url");
             return;
@@ -549,6 +574,10 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
             boolean dev = context.launchMode() == LaunchMode.DEV;
             for (PoolView v : opened) {
                 rows(section, v, dev);
+                PoolDefinition definition = v.isDefault() ? null : definitions.get(v.label());
+                if (definition != null && v.pool().config().jdbcUrl().equals(definition.settings().get("url"))) {
+                    section.row(v.label() + " defined by", "@DataSourceDefinition " + definition.name());
+                }
             }
         }
         anomalies(section, opened);
@@ -580,6 +609,19 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
                                 + "\")");
             }
         }
+    }
+
+    /** The data sources the application defines without a URL, when the configuration gives none either. */
+    private void definitionsWithoutUrl(StartupReportSection section, List<PoolView> opened) {
+        Set<String> labels = opened.stream().filter(v -> !v.isDefault()).map(PoolView::label).collect(Collectors.toSet());
+        definitions.forEach((name, definition) -> {
+            if (!labels.contains(name)) {
+                section.anomaly("MANSART-POOL-003",
+                        "The @DataSourceDefinition " + definition.name() + " has no url: its pool is not open, and its"
+                                + " first use fails",
+                        "Set " + PREFIX + name + ".url in the configuration, or the url of the annotation");
+            }
+        });
     }
 
     /** The rows of one pool, each key starting with its label, which is how the dev console groups them. */
