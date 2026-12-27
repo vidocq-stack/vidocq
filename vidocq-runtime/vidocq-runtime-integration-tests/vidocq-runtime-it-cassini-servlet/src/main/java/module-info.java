@@ -33,11 +33,14 @@ module io.vidocq.runtime.it.restservlet {
     // beans (Vauban). The test boots the runtime without the application layer that `Vidocq.run` creates, so the
     // module declares the providers itself.
     provides io.vidocq.cassini.spi.gen.ResourceAdapter
-            with io.vidocq.runtime.it.restservlet.ItemsResource$$CassiniAdapter;
+            with io.vidocq.runtime.it.restservlet.BasketResource$$CassiniAdapter, io.vidocq.runtime.it.restservlet.ItemsResource$$CassiniAdapter;
     provides io.vidocq.cassini.spi.gen.ApplicationDescriptor
             with io.vidocq.runtime.it.restservlet.ItemsApplication$$CassiniApplication;
     provides io.vidocq.cassini.spi.gen.RouteProvider
-            with io.vidocq.runtime.it.restservlet.ItemsResource$$CassiniRoutes;
+            with io.vidocq.runtime.it.restservlet.BasketResource$$CassiniRoutes, io.vidocq.runtime.it.restservlet.ItemsResource$$CassiniRoutes;
+    // The servlet and the filter of the Foy deployment (foy-processor, through the Servlet codegen bundle).
+    provides io.vidocq.foy.spi.gen.WebComponent
+            with io.vidocq.runtime.it.restservlet.BasketServlet$$FoyComponent, io.vidocq.runtime.it.restservlet.RestPathFilter$$FoyComponent;
     provides io.vidocq.vauban.api.VaubanComponentProvider
             with io.vidocq.runtime.it.restservlet._VaubanComponents;
 }

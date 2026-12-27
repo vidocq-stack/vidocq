@@ -23,6 +23,7 @@ import io.vidocq.runtime.core.VidocqBootstrap;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.net.CookieManager;
 import java.net.URI;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -80,6 +81,9 @@ class RestfulMountInServletModeTest {
             "vidocq.http.mount.health.strip-prefix", "false",
             "vidocq.http.mount.health.include-packages", "io.vidocq.knock");
 
+    private static final String ALICE = "alice";
+
+    private final CookieManager cookies = new CookieManager();
     private final List<String> keys = new ArrayList<>();
     private VidocqBootstrap bootstrap;
     private ClassLoader previousLoader;
@@ -101,7 +105,7 @@ class RestfulMountInServletModeTest {
         boot(Map.of());
 
         assertEquals(401, get("/api/items", null).statusCode());
-        HttpResponse<String> admin = get("/api/items", "alice");
+        HttpResponse<String> admin = get("/api/items", ALICE);
         assertEquals(200, admin.statusCode(), admin.body());
         assertEquals("items for alice", admin.body());
     }
@@ -159,6 +163,45 @@ class RestfulMountInServletModeTest {
         assertEquals("items for anonymous", get("/api/items", null).body());
     }
 
+    /** Vidocq/vidocq#1174: a Foy filter on the REST path wraps the REST call, and can answer in its place. */
+    @Test
+    void aFilterOfFoyAppliesToARestCall() throws Exception {
+        boot(Map.of());
+
+        HttpResponse<String> filtered = get("/api/items", ALICE);
+        assertEquals(200, filtered.statusCode(), filtered.body());
+        assertEquals("items for alice", filtered.body());
+        assertEquals("before", filtered.headers().firstValue(RestPathFilter.MARK).orElse("not filtered"));
+
+        HttpResponse<String> blocked = send(request("/api/items", ALICE).header(RestPathFilter.BLOCK, "yes").GET());
+        assertEquals(409, blocked.statusCode(), "the filter answers, the resource is not called");
+    }
+
+    /** The counterpart: with the resources on a Chappe mount, Foy's filter is not on their way. */
+    @Test
+    void inChappeModeTheFilterOfFoyIsNotAsked() throws Exception {
+        Map<String, String> chappe = new HashMap<>(API_MOUNT);
+        chappe.put("vidocq.rest.mode", "chappe");
+
+        boot(chappe);
+
+        assertTrue(get("/api/items", null).headers().firstValue(RestPathFilter.MARK).isEmpty());
+    }
+
+    /** Vidocq/vidocq#1174: one {@code @SessionScoped} bean, whichever side writes it, and one per session. */
+    @Test
+    void aServletAndAResourceShareTheSessionScopedBean() throws Exception {
+        boot(Map.of());
+
+        assertEquals(204, post("/basket?item=servlet", ALICE).statusCode());
+        assertEquals("servlet", get("/api/basket", ALICE).body(), "written by the servlet, read by the resource");
+        assertEquals(204, post("/api/basket?item=rest", ALICE).statusCode());
+        assertEquals("servlet,rest", get("/basket", ALICE).body(), "written by the resource, read by the servlet");
+
+        cookies.getCookieStore().removeAll();
+        assertEquals("", get("/api/basket", ALICE).body(), "another session has a basket of its own");
+    }
+
     /** The messages of {@code failure} and of its causes, one per line. */
     private static String messages(Throwable failure) {
         StringBuilder all = new StringBuilder();
@@ -201,13 +244,28 @@ class RestfulMountInServletModeTest {
 
     /** A GET, as {@code user} (password {@code secret}) over BASIC, or anonymous when {@code user} is null. */
     private HttpResponse<String> get(String target, String user) throws Exception {
+        return send(request(target, user).GET());
+    }
+
+    /** A POST without a body, as {@code user}. */
+    private HttpResponse<String> post(String target, String user) throws Exception {
+        return send(request(target, user).POST(HttpRequest.BodyPublishers.noBody()));
+    }
+
+    private HttpRequest.Builder request(String target, String user) {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + target))
-                .timeout(Duration.ofSeconds(5)).GET();
+                .timeout(Duration.ofSeconds(5));
         if (user != null) {
             request.header("Authorization", "Basic " + Base64.getEncoder()
                     .encodeToString((user + ":secret").getBytes(StandardCharsets.UTF_8)));
         }
-        try (HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build()) {
+        return request;
+    }
+
+    /** Sends {@code request} with the cookies of the test, which keep its session. */
+    private HttpResponse<String> send(HttpRequest.Builder request) throws Exception {
+        try (HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3))
+                .cookieHandler(cookies).build()) {
             return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
         }
     }
