@@ -68,17 +68,25 @@ public record Verdict(Outcome outcome, List<String> failures, List<String> measu
      * is judged on fixed, narrow ones.
      */
     public enum Margins {
-        NIGHTLY("nightly margins: RSS +10 % + 48 MiB, live heap +10 % + 8 MiB",
-                new Bound(LIVE_HEAP, 0.10, 8 * MIB), new Bound("rss_kb", 0.10, 48 * KIB)),
-        RELEASE("release margins: RSS +16 MiB, live heap +2 MiB",
-                new Bound(LIVE_HEAP, 0, 2 * MIB), new Bound("rss_kb", 0, 16 * KIB));
+        NIGHTLY("nightly margins: RSS +10 % + 48 MiB, live heap +10 % + 8 MiB", 0.10, 8, 48),
+        RELEASE("release margins: RSS +16 MiB, live heap +2 MiB", 0, 2, 16);
 
         private final String label;
-        private final List<Bound> memory;
+        private final double share;
+        private final int heapMib;
+        private final int residentMib;
 
-        Margins(String label, Bound... memory) {
+        Margins(String label, double share, int heapMib, int residentMib) {
             this.label = label;
-            this.memory = List.of(memory);
+            this.share = share;
+            this.heapMib = heapMib;
+            this.residentMib = residentMib;
+        }
+
+        /** The bounds of the two memory measures; {@code rss_kb} is in KiB. */
+        private List<Bound> memory() {
+            return List.of(new Bound(LIVE_HEAP, share, heapMib * MIB),
+                    new Bound("rss_kb", share, residentMib * KIB));
         }
     }
 
@@ -119,7 +127,7 @@ public record Verdict(Outcome outcome, List<String> failures, List<String> measu
             floor(judged, failures, measures);
         }
         measures.add(margins.label);
-        for (Bound bound : margins.memory) {
+        for (Bound bound : margins.memory()) {
             growth(judged, bound, failures, measures);
         }
         for (Bound bound : OTHER_BOUNDS) {
