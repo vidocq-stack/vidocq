@@ -152,6 +152,7 @@ final class MansartTransaction implements Transaction {
     }
 
     @Override
+    @SuppressWarnings("java:S1181") // an Error is rethrown, once the transaction is rolled back
     public void commit() throws RollbackException, SystemException {
         if (status == Status.STATUS_MARKED_ROLLBACK) {
             doRollback();
@@ -171,6 +172,10 @@ final class MansartTransaction implements Transaction {
                     "Synchronization.beforeCompletion failed — transaction rolled back");
             rex.initCause(ex);
             throw rex;
+        } catch (Error error) {
+            // The caller gets the Error itself, and no resource stays enlisted in a transaction nobody ends.
+            doRollback();
+            throw error;
         }
         // A participant may mark the transaction rollback-only from beforeCompletion (a flush that
         // fails, typically): the mark is honoured, as it is when set before commit() (MANSART-051).
@@ -454,8 +459,9 @@ final class MansartTransaction implements Transaction {
 
     /**
      * After-completion callbacks run when the transaction is finalised — by spec they should
-     * never propagate an exception. We swallow each one so that one failing sync can't stop the
-     * others from observing the outcome. The interposed synchronizations run first.
+     * never propagate an exception. Each one, an Error included, is logged and goes no further, so that
+     * one failing sync can't stop the others from observing the outcome, nor hide it from the caller.
+     * The interposed synchronizations run first.
      */
     private void invokeAfterCompletion(int finalStatus) {
         if (reaper != null) reaper.interrupt();
@@ -463,12 +469,16 @@ final class MansartTransaction implements Transaction {
         afterCompletion(syncs, finalStatus);
     }
 
+    @SuppressWarnings("java:S1181") // the outcome is settled: an Error of one participant must not hide it
     private static void afterCompletion(List<Synchronization> participants, int finalStatus) {
         for (int i = 0; i < participants.size(); i++) {
             try {
                 participants.get(i).afterCompletion(finalStatus);
-            } catch (RuntimeException _) {
-                // spec §3.3.5 — afterCompletion exceptions are swallowed
+            } catch (RuntimeException | Error thrown) {
+                // spec §3.3.5 — an exception of afterCompletion changes nothing for the transaction
+                LOG.log(System.Logger.Level.WARNING, "A synchronization threw after the completion of its"
+                        + " transaction (" + statusName(finalStatus) + "). The outcome does not change, and the"
+                        + " other synchronizations are told.", thrown);
             }
         }
     }

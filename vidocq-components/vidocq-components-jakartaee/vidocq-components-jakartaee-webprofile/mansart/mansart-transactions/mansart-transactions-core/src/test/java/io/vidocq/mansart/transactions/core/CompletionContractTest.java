@@ -116,6 +116,36 @@ class CompletionContractTest {
     }
 
     @Test
+    void anErrorInBeforeCompletionRollsBackAndReachesTheCaller() throws Exception {
+        tm.begin();
+        enlist("r");
+        tm.getTransaction().registerSynchronization(after());
+        tm.getTransaction().registerSynchronization(before(() -> {
+            throw new AssertionError("expected by the test");
+        }));
+
+        assertThatThrownBy(tm::commit).isInstanceOf(AssertionError.class).hasMessage("expected by the test");
+
+        assertThat(log).contains("r.rollback", "after(" + Status.STATUS_ROLLEDBACK + ")")
+                .doesNotContain("r.commit(onePhase=true)");
+        assertThat(tm.getStatus()).isEqualTo(Status.STATUS_NO_TRANSACTION);
+    }
+
+    @Test
+    void anErrorInAfterCompletionStillReachesTheOtherParticipantsAndLeavesTheOutcome() throws Exception {
+        tm.begin();
+        tm.getTransaction().registerSynchronization(new Synchronization() {
+            @Override public void beforeCompletion() { /* nothing */ }
+            @Override public void afterCompletion(int status) { throw new AssertionError("expected by the test"); }
+        });
+        tm.getTransaction().registerSynchronization(after());
+
+        assertThatCode(tm::commit).doesNotThrowAnyException();
+
+        assertThat(log).containsExactly("after(" + Status.STATUS_COMMITTED + ")");
+    }
+
+    @Test
     void aRollbackOnlyMarkSetInBeforeCompletionRollsBack() throws Exception {
         tm.begin();
         var resource = new RecordingXAResource("r", log);
