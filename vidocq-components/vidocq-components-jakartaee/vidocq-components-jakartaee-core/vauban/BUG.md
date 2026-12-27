@@ -64,6 +64,9 @@ suspected cause, status. Updated on every investigation.
 - **Date**: 2026-12-26
 - **Status**: FIXED in Vauban (`feat/vauban-transactional-observers`, Vidocq/vidocq#1239). An application sees the fix once
   its transaction provider implements `TransactionNotifier`: Mansart Transactions follows in its own pull request.
+- **Severity**: high, for an application whose transactional observers act outside the database: a mail or a message
+  leaves for a transaction that then rolls back.
+- **Issue**: Vidocq/vidocq#1239
 - **Module**: `vauban-core` (`EventDispatcher`, `VaubanSyntheticObserverBuilder`, `SyntheticMetadataSerializer`,
   `SyntheticComponentRegistrar`, `SyntheticObservers`), `vauban-api` (`TransactionNotifier`, new)
 - **Symptom**: an `@Observes(during = AFTER_SUCCESS)` method runs inside the transaction, before the commit, and runs too
@@ -87,6 +90,7 @@ suspected cause, status. Updated on every investigation.
 
 - **Date**: 2026-12-26
 - **Status**: FIXED (`feat/vauban-transactional-observers`)
+- **Severity**: low: only a conditional observer of a scope that is not active where the event is fired.
 - **Module**: `vauban-core` (`EventDispatcher.lacksContextualInstance`)
 - **Symptom**: an event observed by an `@Observes(notifyObserver = IF_EXISTS)` method of a `@RequestScoped` bean, fired outside
   a request, throws `ContextNotActiveException: Context not active for scope: jakarta.enterprise.context.RequestScoped`.

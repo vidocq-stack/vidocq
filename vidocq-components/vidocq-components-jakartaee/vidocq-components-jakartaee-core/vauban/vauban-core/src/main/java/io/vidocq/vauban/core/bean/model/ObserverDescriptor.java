@@ -51,11 +51,14 @@ public record ObserverDescriptor(
         BiConsumer<Object, java.lang.annotation.Annotation[]> syntheticInvoker,
         List<String> parameterTypes
 ) {
+    /** The phase of an observer that is not transactional, the default of {@code @Observes}. */
+    private static final String IN_PROGRESS = "IN_PROGRESS";
+
     public ObserverDescriptor {
         qualifiers = List.copyOf(qualifiers);
         parameterTypes = parameterTypes == null ? List.of() : List.copyOf(parameterTypes);
         if (reception == null) reception = "ALWAYS";
-        if (transactionPhase == null) transactionPhase = "IN_PROGRESS";
+        if (transactionPhase == null) transactionPhase = IN_PROGRESS;
     }
 
     public ObserverDescriptor(DotName declaringClass, String methodName, TypeInfo eventType,
@@ -74,7 +77,7 @@ public record ObserverDescriptor(
 
     public ObserverDescriptor(DotName declaringClass, String methodName, TypeInfo eventType,
             List<QualifierInstance> qualifiers, boolean async, int priority) {
-        this(declaringClass, methodName, eventType, qualifiers, async, priority, "ALWAYS", "IN_PROGRESS");
+        this(declaringClass, methodName, eventType, qualifiers, async, priority, "ALWAYS", IN_PROGRESS);
     }
 
     public boolean isSynthetic() {
@@ -83,6 +86,6 @@ public record ObserverDescriptor(
 
     /** Whether it is notified in a phase of the current transaction, when there is one (CDI 4.1 §9.4.5). */
     public boolean isTransactional() {
-        return !"IN_PROGRESS".equals(transactionPhase);
+        return !IN_PROGRESS.equals(transactionPhase);
     }
 }
