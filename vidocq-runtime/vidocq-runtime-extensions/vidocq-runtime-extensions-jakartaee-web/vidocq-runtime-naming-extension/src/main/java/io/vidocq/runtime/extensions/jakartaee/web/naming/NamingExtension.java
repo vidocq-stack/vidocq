@@ -105,12 +105,12 @@ public final class NamingExtension implements VidocqExtension, StartupReportCont
 
     @Override
     public void configure(VidocqConfig config) {
-        declared.set(declarations(config));
-        ConfiguredNames.declare(declared.get());
         ClassLoader application = Thread.currentThread().getContextClassLoader();
         descriptors.set(readsDescriptors(application) ? DescriptorReader.read(application)
                 : DescriptorEnvironment.EMPTY);
         DescriptorNames.declare(descriptors.get());
+        declared.set(BuiltLinks.under(BuiltLinks.read(application), declarations(config), descriptors.get()));
+        ConfiguredNames.declare(declared.get());
         // What an unbound @Resource name does: fail (the default) or inject null. Read where the application
         // runs, never at build; an unknown value refuses the boot with its message.
         if (config != null) {
