@@ -544,8 +544,12 @@ The roles are application role names, used as they are by the constraints and by
 | exposed through `ServletContext.getJspConfigDescriptor()` for a page engine; see <<jsp-engine>>
 
 | `<resource-ref>`, `<env-entry>` and the other Jakarta EE environment elements
-| ignored
-| no naming environment in Foy
+| read, not acted upon
+| merged with those of the fragments (§8.2.3), but Foy binds no name and creates no resource. One warning at deployment lists them, the persistence references aside: the persistence provider reads those. Two fragments that declare one name with different contents fail the deployment, and so does an element without its name
+
+| `<injection-target>`
+| refused
+| the deployment fails: annotate the field or the setter with `@Resource` instead
 |===
 
 The `version` and `metadata-complete` attributes of `<web-app>` and `<web-fragment>` are honoured. A DOCTYPE (Servlet 2.2 and 2.3 descriptors) is accepted without being resolved: the public id sets the version, a version before 2.5 implies `metadata-complete`, and an entity reference is rejected (see xref:usage.adoc#legacy-deployment-descriptors[Legacy deployment descriptors]).

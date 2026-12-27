@@ -155,6 +155,7 @@ public final class FragmentMerger {
                 .withSecurityConstraints(securityConstraints)
                 .withLoginConfig(loginConfig.value())
                 .withSecurityRoles(List.copyOf(securityRoles))
+                .withEnvironment(EnvironmentElements.merge(webXml, ordered))
                 .withJspConfigDescriptor(JspDescriptors.merge(webXml.jspConfigDescriptor(),
                         ordered.stream().map(fragment -> fragment.descriptor().jspConfigDescriptor()).toList()));
     }

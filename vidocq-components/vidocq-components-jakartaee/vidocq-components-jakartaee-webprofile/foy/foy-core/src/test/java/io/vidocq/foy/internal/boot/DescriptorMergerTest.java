@@ -811,4 +811,44 @@ class DescriptorMergerTest {
         assertEquals(Set.of("init:ann", "init:dyn", "destroy:ann", "destroy:dyn"), Set.copyOf(FILTER_EVENTS),
                 "both are initialised and destroyed, neither is applied: " + FILTER_EVENTS);
     }
+
+    // ---- environment elements: read, never acted upon ----------------------------------------------
+
+    private static List<String> mergeWarnings(String body) throws Exception {
+        try (var log = io.vidocq.foy.internal.LogCapture.of(DescriptorMerger.class.getName())) {
+            merge(HEAD + ">" + body + "</web-app>", AnnotatedComponents.none());
+            return log.warnings();
+        }
+    }
+
+    @Test
+    void anInjectionTargetFailsTheDeployment() {
+        String xml = HEAD + """
+                ><env-entry><env-entry-name>limit</env-entry-name><injection-target>
+                  <injection-target-class>a.B</injection-target-class>
+                  <injection-target-name>limit</injection-target-name></injection-target></env-entry></web-app>""";
+        var none = AnnotatedComponents.none();
+        var e = assertThrows(ServletException.class, () -> merge(xml, none));
+        assertTrue(e.getMessage().contains("<env-entry> 'limit'"), e.getMessage());
+        assertTrue(e.getMessage().contains("a.B.limit"), e.getMessage());
+        assertTrue(e.getMessage().contains("@Resource"), e.getMessage());
+    }
+
+    @Test
+    void oneWarningListsTheEnvironmentElementsFoyLeavesAlone() throws Exception {
+        var warnings = mergeWarnings("""
+                <env-entry><env-entry-name>limit</env-entry-name></env-entry>
+                <resource-ref><res-ref-name>jdbc/orders</res-ref-name></resource-ref>""");
+        assertEquals(1, warnings.size(), warnings::toString);
+        assertTrue(warnings.getFirst().contains("<env-entry> 'limit', <resource-ref> 'jdbc/orders'"),
+                warnings.getFirst());
+    }
+
+    @Test
+    void thePersistenceReferencesGiveNoWarning() throws Exception {
+        assertEquals(List.of(), mergeWarnings("""
+                <persistence-unit-ref><persistence-unit-ref-name>u</persistence-unit-ref-name></persistence-unit-ref>
+                <persistence-context-ref><persistence-context-ref-name>c</persistence-context-ref-name>
+                </persistence-context-ref>"""));
+    }
 }

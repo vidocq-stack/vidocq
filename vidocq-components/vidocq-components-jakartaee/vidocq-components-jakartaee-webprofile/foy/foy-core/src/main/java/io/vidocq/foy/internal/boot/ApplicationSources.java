@@ -19,7 +19,10 @@
  */
 package io.vidocq.foy.internal.boot;
 
+import io.vidocq.foy.internal.webxml.EnvironmentElement;
 import io.vidocq.foy.internal.webxml.Fragment;
+import io.vidocq.foy.internal.webxml.FragmentMerger;
+import io.vidocq.foy.internal.webxml.FragmentOrderer;
 import io.vidocq.foy.internal.webxml.WebAppDescriptor;
 import io.vidocq.foy.internal.webxml.WebXmlParser;
 import jakarta.servlet.ServletContainerInitializer;
@@ -94,6 +97,44 @@ public final class ApplicationSources {
             out.add(new Fragment(id, toUrl(key, e.getValue()), descriptor));
         }
         return List.copyOf(out);
+    }
+
+    /**
+     * The Jakarta EE environment elements the application of {@code loader} declares: those of its {@code web.xml} and
+     * of its web fragments, ordered and merged as a deployment does (Servlet 6.1 §8.2). It needs no deployment: the
+     * container binds its names before Foy deploys the application.
+     *
+     * @throws ServletException when a descriptor cannot be read or is malformed, or when the fragments conflict
+     */
+    public static List<EnvironmentElement> environment(ClassLoader loader) throws ServletException {
+        WebAppDescriptor webXml = webXml(loader);
+        return FragmentMerger.merge(webXml, FragmentOrderer.order(webXml.absoluteOrdering(), fragments(loader)))
+                .environment();
+    }
+
+    /**
+     * The {@code web.xml} of the application of {@code loader}: {@code WEB-INF/web.xml}, else
+     * {@code META-INF/web.xml}; {@link WebAppDescriptor#empty()} without either.
+     *
+     * @throws ServletException when it cannot be read or is malformed
+     */
+    public static WebAppDescriptor webXml(ClassLoader loader) throws ServletException {
+        InputStream found = loader.getResourceAsStream("WEB-INF/web.xml");
+        if (found == null) found = loader.getResourceAsStream("META-INF/web.xml");
+        return found == null ? WebAppDescriptor.empty() : webXml(found);
+    }
+
+    /**
+     * The {@code web.xml} read from {@code content}, which this method closes.
+     *
+     * @throws ServletException when it cannot be read or is malformed
+     */
+    public static WebAppDescriptor webXml(InputStream content) throws ServletException {
+        try (InputStream in = content) {
+            return WebXmlParser.parse(in);
+        } catch (IOException e) {
+            throw new ServletException("Cannot read web.xml", e);
+        }
     }
 
     /**

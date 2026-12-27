@@ -197,6 +197,7 @@ public final class WebXmlParser {
         private SecurityDefs.LoginConfigDef loginConfig;
         private final List<String> securityRoles = new ArrayList<>();
         private final Map<String, String> localeEncodingMappings = new LinkedHashMap<>();
+        private final EnvironmentElements environment = new EnvironmentElements();
         private String displayName;
         private String fragmentName;
         private Ordering ordering = Ordering.NONE;
@@ -238,7 +239,7 @@ public final class WebXmlParser {
                 case "login-config" -> loginConfig = WebXmlSecurityParser.parseLoginConfig(e);
                 case "security-role" -> securityRole(e);
                 case "locale-encoding-mapping-list" -> localeEncodingMappings(e);
-                default -> { /* ignore unrecognized elements */ }
+                default -> environment.accept(e); // which ignores any other element
             }
         }
 
@@ -337,6 +338,7 @@ public final class WebXmlParser {
                     .withLoginConfig(loginConfig)
                     .withSecurityRoles(securityRoles)
                     .withJspConfigDescriptor(JspDescriptors.parse(root))
+                    .withEnvironment(environment.read())
                     .withAbsoluteOrdering(absoluteOrdering)
                     .withMetadataComplete(isPre25(version) || xsdBooleanValue(
                             root.hasAttribute("metadata-complete") ? root.getAttribute("metadata-complete") : null,

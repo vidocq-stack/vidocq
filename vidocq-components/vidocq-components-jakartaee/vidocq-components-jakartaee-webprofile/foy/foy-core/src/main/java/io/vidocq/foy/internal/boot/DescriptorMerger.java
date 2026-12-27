@@ -25,6 +25,7 @@ import io.vidocq.foy.internal.boot.WebAppModel.ListenerDecl;
 import io.vidocq.foy.internal.boot.WebAppModel.ServletDecl;
 import io.vidocq.foy.internal.error.ErrorPageRegistry;
 import io.vidocq.foy.internal.gen.ClassFileDescriptorReader;
+import io.vidocq.foy.internal.webxml.EnvironmentElement;
 import io.vidocq.foy.internal.webxml.Fragment;
 import io.vidocq.foy.internal.webxml.FragmentMerger;
 import io.vidocq.foy.internal.webxml.WebAppDescriptor;
@@ -68,6 +69,10 @@ import java.util.function.Supplier;
 public final class DescriptorMerger {
 
     private static final String SERVLET = "servlet";
+
+    private static final System.Logger LOG = System.getLogger(DescriptorMerger.class.getName());
+    private static final Set<String> PERSISTENCE_REFERENCES =
+            Set.of("persistence-context-ref", "persistence-unit-ref");
 
     private DescriptorMerger() {}
 
@@ -302,6 +307,7 @@ public final class DescriptorMerger {
             throws ServletException {
         AnnotatedComponents ann = webXml.metadataComplete() ? AnnotatedComponents.none() : annotated;
 
+        leaveEnvironment(webXml.environment());
         effectiveVersion(webXml.version(), target);
         webXml.contextParams().forEach(target::contextParam);
         if (webXml.displayName() != null) target.displayName(webXml.displayName());
@@ -327,6 +333,31 @@ public final class DescriptorMerger {
 
         mergeFilters(webXml, ann, factory, target);
         mergeListeners(webXml, ann, factory, target);
+    }
+
+    /**
+     * Foy acts on no Jakarta EE environment element: it refuses the injection targets, whose fields would stay
+     * {@code null}, and names the other elements in one warning. The persistence references are left out of it: the
+     * persistence provider reads them.
+     *
+     * @throws ServletException when an element has an {@code <injection-target>}
+     */
+    private static void leaveEnvironment(List<EnvironmentElement> environment) throws ServletException {
+        var left = new ArrayList<String>();
+        for (EnvironmentElement e : environment) {
+            String declared = "<" + e.element() + "> '" + e.name() + "'";
+            if (!e.injectionTargets().isEmpty()) {
+                var target = e.injectionTargets().getFirst();
+                throw new ServletException("the " + declared + " has an <injection-target>, which is not supported: "
+                        + "remove it and annotate " + target.className() + "." + target.member() + " with @Resource");
+            }
+            if (!PERSISTENCE_REFERENCES.contains(e.element())) left.add(declared);
+        }
+        if (!left.isEmpty()) {
+            LOG.log(System.Logger.Level.WARNING, "Foy does not act on the environment elements of the descriptors; "
+                    + "an application that uses them needs something else to provide them: {0}",
+                    String.join(", ", left));
+        }
     }
 
     /**

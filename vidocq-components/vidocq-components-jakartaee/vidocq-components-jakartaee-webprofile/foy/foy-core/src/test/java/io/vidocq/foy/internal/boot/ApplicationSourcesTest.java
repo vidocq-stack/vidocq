@@ -323,4 +323,55 @@ class ApplicationSourcesTest {
                 URI.create("jrt:/java.logging/").toURL(), URI.create("jrt:/java.logging/java/util").toURL()));
         assertEquals(List.of("/modules/java.logging"), roots.stream().map(Path::toString).toList());
     }
+
+    // ---- environment ------------------------------------------------------------------------------
+
+    private static String entry(String name) {
+        return "<env-entry><env-entry-name>" + name + "</env-entry-name></env-entry>";
+    }
+
+    private static byte[] fragmentWithEntry(String name) {
+        return ("<web-fragment version=\"6.1\"><name>" + name + "</name>" + entry(name) + "</web-fragment>")
+                .getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static List<String> environmentNames(ClassLoader loader) throws Exception {
+        return ApplicationSources.environment(loader).stream()
+                .map(io.vidocq.foy.internal.webxml.EnvironmentElement::name).toList();
+    }
+
+    @Test
+    void environmentMergesWebXmlAndTheFragmentsItsOrderingKeeps(@TempDir Path dir) throws Exception {
+        Path app = jar(dir, "app.jar", entries("WEB-INF/web.xml", "<web-app version=\"6.1\"><absolute-ordering><name>B"
+                + "</name></absolute-ordering>" + entry("web") + "</web-app>"));
+        Path a = jar(dir, "a.jar", Map.of("META-INF/web-fragment.xml", fragmentWithEntry("A")));
+        Path b = jar(dir, "b.jar", Map.of("META-INF/web-fragment.xml", fragmentWithEntry("B")));
+        try (var l = loader(app, a, b)) {
+            assertEquals(List.of("web", "B"), environmentNames(l));
+        }
+    }
+
+    @Test
+    void environmentReadsAWebXmlUnderMetaInf(@TempDir Path dir) throws Exception {
+        Path app = jar(dir, "app.jar", entries("META-INF/web.xml",
+                "<web-app version=\"6.1\">" + entry("web") + "</web-app>"));
+        try (var l = loader(app)) {
+            assertEquals(List.of("web"), environmentNames(l));
+        }
+    }
+
+    @Test
+    void environmentIsEmptyWithoutDescriptor(@TempDir Path dir) throws Exception {
+        try (var l = loader(dir)) {
+            assertEquals(List.of(), environmentNames(l));
+        }
+    }
+
+    @Test
+    void environmentRefusesAMalformedWebXml(@TempDir Path dir) throws Exception {
+        Path app = jar(dir, "app.jar", entries("WEB-INF/web.xml", "<web-app>"));
+        try (var l = loader(app)) {
+            assertThrows(ServletException.class, () -> ApplicationSources.environment(l));
+        }
+    }
 }

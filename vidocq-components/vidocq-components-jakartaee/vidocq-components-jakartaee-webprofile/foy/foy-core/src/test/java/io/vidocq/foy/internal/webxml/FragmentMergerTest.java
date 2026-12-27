@@ -701,4 +701,58 @@ class FragmentMergerTest {
         assertEquals(xml.contextParams(), m.contextParams());
         assertEquals(xml.welcomeFiles(), m.welcomeFiles());
     }
+
+    // ---- environment elements (§8.2.3) ------------------------------------------------------------
+
+    private static String resourceRef(String name, String type, String... targets) {
+        var s = new StringBuilder("<resource-ref><res-ref-name>" + name + "</res-ref-name><res-type>" + type
+                + "</res-type>");
+        for (String t : targets) {
+            s.append("<injection-target><injection-target-class>").append(t)
+                    .append("</injection-target-class><injection-target-name>f</injection-target-name></injection-target>");
+        }
+        return s.append("</resource-ref>").toString();
+    }
+
+    private static List<String> targets(EnvironmentElement e) {
+        return e.injectionTargets().stream().map(EnvironmentElement.InjectionTarget::className).toList();
+    }
+
+    @Test
+    void inheritsTheEnvironmentElementsOfAFragment() throws Exception {
+        var m = FragmentMerger.merge(web(resourceRef("a", "T")), List.of(frag("A", resourceRef("b", "U"))));
+        assertEquals(List.of("a", "b"), m.environment().stream().map(EnvironmentElement::name).toList());
+    }
+
+    @Test
+    void webXmlWinsOnAnEnvironmentElementButForTheInjectionTargets() throws Exception {
+        var m = FragmentMerger.merge(web(resourceRef("r", "T", "Web")), List.of(
+                frag("A", resourceRef("r", "U", "A")), frag("B", resourceRef("r", "V", "B"))));
+        assertEquals(1, m.environment().size());
+        assertEquals("T", m.environment().getFirst().value("res-type").orElseThrow());
+        assertEquals(List.of("Web", "A", "B"), targets(m.environment().getFirst()));
+    }
+
+    @Test
+    void identicalEnvironmentElementsOfTwoFragmentsMergeAndAddTheirInjectionTargets() throws Exception {
+        var m = FragmentMerger.merge(web(""), List.of(
+                frag("A", resourceRef("r", "T", "A")), frag("B", resourceRef("r", "T", "B", "A"))));
+        assertEquals(1, m.environment().size());
+        assertEquals(List.of("A", "B"), targets(m.environment().getFirst()));
+    }
+
+    @Test
+    void differentEnvironmentElementsOfTwoFragmentsConflict() throws Exception {
+        var fragments = List.of(frag("A", resourceRef("r", "T")), frag("B", resourceRef("r", "U")));
+        var webXml = web("");
+        var e = assertThrows(ServletException.class, () -> FragmentMerger.merge(webXml, fragments));
+        assertEquals("conflicting <resource-ref> 'r' in web fragments A and B", e.getMessage());
+    }
+
+    @Test
+    void aMetadataCompleteWebXmlInheritsNoEnvironmentElement() throws Exception {
+        var m = FragmentMerger.merge(web(" metadata-complete=\"true\"", resourceRef("a", "T")),
+                List.of(frag("A", resourceRef("b", "U"))));
+        assertEquals(List.of("a"), m.environment().stream().map(EnvironmentElement::name).toList());
+    }
 }

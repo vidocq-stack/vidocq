@@ -252,6 +252,15 @@ public final class WebAppDescriptor {
         return this;
     }
 
+    private List<EnvironmentElement> environment = List.of();
+
+    /** The Jakarta EE environment elements, in declaration order; Foy does not act on them. */
+    public List<EnvironmentElement> environment() { return environment; }
+    public WebAppDescriptor withEnvironment(List<EnvironmentElement> v) {
+        this.environment = List.copyOf(v);
+        return this;
+    }
+
     /**
      * The components a descriptor declares, in declaration order: servlets and their mappings,
      * filters and their mappings, listener classes.

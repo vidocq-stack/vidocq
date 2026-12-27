@@ -42,7 +42,6 @@ import io.vidocq.foy.internal.webxml.Fragment;
 import io.vidocq.foy.internal.webxml.FragmentMerger;
 import io.vidocq.foy.internal.webxml.FragmentOrderer;
 import io.vidocq.foy.internal.webxml.WebAppDescriptor;
-import io.vidocq.foy.internal.webxml.WebXmlParser;
 import io.vidocq.foy.internal.listener.CdiRequestScopeListener;
 import io.vidocq.foy.internal.listener.ListenerRegistry;
 import io.vidocq.foy.internal.session.SessionImportScope;
@@ -875,15 +874,7 @@ public final class FoyChappeBoot {
         }
 
         private WebAppDescriptor loadDescriptor(ClassLoader loader) throws ServletException {
-            InputStream found = webXml;
-            if (found == null) found = loader.getResourceAsStream("WEB-INF/web.xml");
-            if (found == null) found = loader.getResourceAsStream("META-INF/web.xml");
-            if (found == null) return WebAppDescriptor.empty();
-            try (InputStream in = found) {
-                return WebXmlParser.parse(in);
-            } catch (IOException e) {
-                throw new ServletException("Cannot read web.xml", e);
-            }
+            return webXml != null ? ApplicationSources.webXml(webXml) : ApplicationSources.webXml(loader);
         }
     }
 }
