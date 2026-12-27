@@ -5,6 +5,49 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261227-70 — A `@Resource` site without a name never gets the platform default resource of its type
+
+- **Date**: 2026-12-27
+- **Status**: FIXED (`fix/resource-platform-defaults`)
+- **Module**: `vauban-resources` (`ResourcesExtension`, `ResourceDefaultsCreator`)
+- **Symptom**: `@Resource UserTransaction tx;` fails the start with `@Resource names that do not resolve:
+  java:comp/env/<class>/tx`, although `java:comp/UserTransaction` is bound. Found by the Jakarta Concurrency 3.1 TCK,
+  whose servlets declare it so.
+- **Repro**: `ResourcePlatformDefaultTest`, with a `DataSource` and `java:comp/DefaultDataSource`.
+- **Cause**: the derived name was the only one tried; the type played no role. Jakarta EE Platform 11 maps such a
+  reference to the default resource of its type "in the absence of such a binding" (§5.19, §5.21), and injects the
+  transaction objects by type (§5.10, §5.11).
+- **Fix**: a synthetic `JndiNameProvider` answers the derived names nothing binds with the platform default name of
+  the type. The naming service asks providers after the declared names, so a bound derived name wins.
+
+## BUG-20261227-71 — The derived name of a `@Resource` setter uses the method name, not the property name
+
+- **Date**: 2026-12-27
+- **Status**: FIXED (`fix/resource-platform-defaults`)
+- **Module**: `vauban-resources` (`ResourcesExtension`, `ResourceNames`)
+- **Symptom**: `@Resource void setOrders(DataSource d)` denotes `java:comp/env/<class>/setOrders`; an application that
+  binds `java:comp/env/<class>/orders`, the name a server uses, does not start.
+- **Repro**: `ResourceNamesTest.aSetterIsNamedAfterItsProperty`,
+  `ResourceInjectionTest.aSetterWithoutANameIsInjectedByItsPropertyName`.
+- **Cause**: the extension passed the method name. Jakarta EE Platform 11 §5.2.5: "The JavaBeans property name (not
+  the method name) is used as the default JNDI name."
+- **Fix**: `ResourceNames.propertyName`.
+
+## BUG-20261227-72 — A `@Resource` field of type `Object` is ambiguous
+
+- **Date**: 2026-12-27
+- **Status**: OPEN
+- **Module**: `vauban-resources` (`ResourcesExtension`), `vauban-core` (typesafe resolution of the built-in `Event`)
+- **Symptom**: `@Resource(type = DataSource.class) Object ds;` next to a `@Resource` of another type fails the start:
+  `Ambiguous dependency: field ... of type ClassType[name=java.lang.Object]. Matching beans: [java.lang.Object,
+  java.lang.Object]`. Declaring the field with the type of the resource avoids it.
+- **Minimal repro**: a bean with that field and a `@Resource DataSource` field.
+- **Suspected cause**: one synthetic bean per required type, each of which also has the type `Object`. One bean of
+  every type passes the validation, then the injection fails: the built-in `Event` bean matches `Object` with the
+  `@ResourceName` qualifier too (`AmbiguousResolutionException: 2 beans match`).
+
+---
+
 ## BUG-20261226-20 — A parallel build fails `vidocq:generate` with "Failed to scan classpath for vauban-beans.list: Stream closed"
 
 - **Date**: 2026-12-26

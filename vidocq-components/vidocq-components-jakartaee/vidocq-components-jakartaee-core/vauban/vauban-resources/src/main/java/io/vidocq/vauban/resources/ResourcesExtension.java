@@ -20,6 +20,7 @@
 package io.vidocq.vauban.resources;
 
 import io.vidocq.vauban.naming.JndiBindings;
+import io.vidocq.vauban.naming.JndiNameProvider;
 import jakarta.annotation.Resource;
 import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.event.Startup;
@@ -41,6 +42,7 @@ import jakarta.enterprise.lang.model.declarations.MethodInfo;
 import jakarta.enterprise.lang.model.types.ClassType;
 import jakarta.enterprise.lang.model.types.Type;
 import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -55,8 +57,9 @@ import java.util.Map;
  * injection points that qualifier marks — so a {@code @Resource} site of a class that is no bean injects nothing
  * and checks nothing — and the class-level references. {@code @Synthesis} registers one synthetic bean per
  * required type, whose creator looks the name of the current injection point up in the running naming service,
- * the links of the class-level references, and a {@link Startup} check that fails the start on every name nothing
- * binds.
+ * the links of the class-level references, the provider that answers the derived name of a site that gives none
+ * with the platform default resource of its type ({@link ResourcePlatformDefaults}) when nothing binds it, and a
+ * {@link Startup} check that fails the start on every name nothing binds.
  *
  * <p>The extension reads no configuration: the names come from the annotations of the deployment's classes only,
  * and what the start must check travels as plain text in the parameters of the synthetic beans and of the
@@ -81,6 +84,9 @@ public final class ResourcesExtension implements BuildCompatibleExtension {
 
     /** The types a synthetic bean must answer, deduplicated by their text. */
     private final Map<String, Type> types = new LinkedHashMap<>();
+
+    /** The derived name of each site that gives none, and the platform default name of its type. */
+    private final Map<String, String> platformDefaults = new LinkedHashMap<>();
 
     /** An injection point to satisfy and to check at start. */
     private record Ref(String name, String site, String type) {
@@ -127,7 +133,8 @@ public final class ResourcesExtension implements BuildCompatibleExtension {
         var resource = resources.iterator().next();
         String name = ResourceNames.injectionName(
                 stringMember(resource, NAME), stringMember(resource, LOOKUP), stringMember(resource, MAPPED_NAME),
-                method.info().declaringClass().name(), method.info().name());
+                method.info().declaringClass().name(),
+                ResourceNames.propertyName(method.info().name()));
         method.addAnnotation(Inject.class);
         parameters.getFirst().addAnnotation(new ResourceNameLiteral(name));
     }
@@ -156,6 +163,23 @@ public final class ResourcesExtension implements BuildCompatibleExtension {
             types.putIfAbsent(type.toString(), type);
             String site = site(injectionPoint.declaration());
             injections.putIfAbsent(name + "@" + site, new Ref(name, site, typeOf(injectionPoint.declaration())));
+            collectPlatformDefault(name, injectionPoint);
+        }
+    }
+
+    /** The platform default of a site that gives no name: of the type it declares, else of the type it injects. */
+    private void collectPlatformDefault(String name, InjectionPointInfo injectionPoint) {
+        AnnotationInfo resource = resourceOf(injectionPoint.declaration());
+        if (resource == null || !stringMember(resource, NAME).isEmpty() || !stringMember(resource, LOOKUP).isEmpty()
+                || !stringMember(resource, MAPPED_NAME).isEmpty()) {
+            return;
+        }
+        String declared = typeMember(resource);
+        String type = declared.isEmpty() || declared.equals(Object.class.getName())
+                ? className(injectionPoint.type()) : declared;
+        String platformDefault = ResourcePlatformDefaults.nameOf(type);
+        if (!platformDefault.isEmpty()) {
+            platformDefaults.putIfAbsent(name, platformDefault);
         }
     }
 
@@ -169,6 +193,7 @@ public final class ResourcesExtension implements BuildCompatibleExtension {
                     .createWith(ResourceSyntheticCreator.class);
         }
         registerReferences(components);
+        registerPlatformDefaults(components);
         registerStartCheck(components);
     }
 
@@ -185,6 +210,20 @@ public final class ResourcesExtension implements BuildCompatibleExtension {
                 .withParam(ResourceReferencesCreator.NAMES, linked.stream().map(ClassRef::name).toArray(String[]::new))
                 .withParam(ResourceReferencesCreator.TARGETS,
                         linked.stream().map(ClassRef::target).toArray(String[]::new));
+    }
+
+    /** The provider that answers the derived names nothing binds with the platform defaults. */
+    private void registerPlatformDefaults(SyntheticComponents components) {
+        if (platformDefaults.isEmpty()) {
+            return;
+        }
+        // @Singleton: one instance for every lookup, and no client proxy to generate
+        components.addBean(JndiNameProvider.class)
+                .type(JndiNameProvider.class)
+                .scope(Singleton.class)
+                .createWith(ResourceDefaultsCreator.class)
+                .withParam(ResourceDefaultsCreator.NAMES, platformDefaults.keySet().toArray(String[]::new))
+                .withParam(ResourceDefaultsCreator.DEFAULTS, platformDefaults.values().toArray(String[]::new));
     }
 
     /** The check that every name the deployment denotes is bound, run when the application starts. */
@@ -244,7 +283,12 @@ public final class ResourcesExtension implements BuildCompatibleExtension {
         if (type == null || !type.isClass()) {
             return "";
         }
-        return type.asType() instanceof ClassType classType ? classType.declaration().name() : "";
+        return className(type.asType());
+    }
+
+    /** The binary name of a class type, or empty for any other type. */
+    private static String className(Type type) {
+        return type instanceof ClassType classType ? classType.declaration().name() : "";
     }
 
     private static String stringMember(AnnotationInfo annotation, String member) {

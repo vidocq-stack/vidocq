@@ -57,6 +57,21 @@ class ResourceNamesTest {
                 ResourceNames.injectionName("", "", "", "com.acme.Foo", "ds"));
     }
 
+    /** Jakarta EE Platform 11 §5.2.5: "The JavaBeans property name (not the method name) is used". */
+    @Test
+    void aSetterIsNamedAfterItsProperty() {
+        assertEquals("myDatabase", ResourceNames.propertyName("setMyDatabase"));
+        assertEquals("x", ResourceNames.propertyName("setX"));
+        assertEquals("URL", ResourceNames.propertyName("setURL"));
+    }
+
+    @Test
+    void aMethodThatIsNoSetterKeepsItsName() {
+        assertEquals("set", ResourceNames.propertyName("set"));
+        assertEquals("settle", ResourceNames.propertyName("settle"));
+        assertEquals("orders", ResourceNames.propertyName("orders"));
+    }
+
     @Test
     void aClassLevelReferenceNamesItsEnvironmentEntry() {
         assertEquals("java:comp/env/jdbc/alias", ResourceNames.referenceName("jdbc/alias", "com.acme.Foo"));

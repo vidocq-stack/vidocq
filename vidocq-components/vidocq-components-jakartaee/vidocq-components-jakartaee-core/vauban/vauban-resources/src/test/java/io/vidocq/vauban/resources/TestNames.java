@@ -36,6 +36,9 @@ public class TestNames implements JndiBindings {
                 .bind("java:comp/env/jdbc/audit", JndiTarget.bean(DataSource.class, NamedLiteral.of("audit")))
                 // the derived default name of ResourceBean#byConvention
                 .bind("java:comp/env/io.vidocq.vauban.resources.ResourceBean/byConvention",
+                        JndiTarget.bean(DataSource.class, NamedLiteral.of("orders")))
+                // the derived default name of ResourceBean#setProperty
+                .bind("java:comp/env/io.vidocq.vauban.resources.ResourceBean/property",
                         JndiTarget.bean(DataSource.class, NamedLiteral.of("orders")));
     }
 }

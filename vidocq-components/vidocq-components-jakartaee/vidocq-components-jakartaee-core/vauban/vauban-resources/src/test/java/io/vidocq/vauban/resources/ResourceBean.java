@@ -52,4 +52,15 @@ public class ResourceBean {
     DataSource setter() {
         return setter;
     }
+
+    private DataSource property;
+
+    @Resource
+    void setProperty(DataSource property) {
+        this.property = property;
+    }
+
+    DataSource property() {
+        return property;
+    }
 }

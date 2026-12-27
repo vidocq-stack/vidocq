@@ -271,7 +271,7 @@ and take a `JndiName` in your providers.
 == Not covered yet
 
 * literal values bound to a name (`env-entry`, such as a timeout);
-* `@Resource` injection, and `resource-ref` in a deployment descriptor;
+* `resource-ref` in a deployment descriptor (`@Resource` injection is xref:resources.adoc[`vauban-resources`]);
 * `@DataSourceDefinition`;
 * listing a context.
 

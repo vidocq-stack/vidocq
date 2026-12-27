@@ -79,7 +79,9 @@ A field or a setter denotes one absolute `java:` name, after the naming rules of
 | `mappedName()`
 | As it is: Vidocq reads the product-specific member as an absolute name, after `name()`.
 | none
-| The derived default: `java:comp/env/<binary class name>/<field or method name>`.
+| The derived default: `java:comp/env/<binary class name>/<field or property name>`. `setOrders` sets the property
+  `orders`: a setter and a field of the same name denote the same resource. When nothing binds that name, the
+  <<platform-defaults,default resource of the type>>.
 |===
 
 `type()` declares the resource type; the start check verifies the object the name answers is one, walking the
@@ -89,6 +91,46 @@ setter (one parameter), is a definition error.
 
 A `@Resource` site of a class that is no bean injects nothing and checks nothing: only the injection points of
 the beans themselves are collected.
+
+[#platform-defaults]
+== The default resource of a type
+
+A site that gives no `lookup()`, `name()` or `mappedName()` often means the resource the platform provides by default:
+
+[source,java]
+----
+@Resource
+private UserTransaction tx; // java:comp/UserTransaction
+----
+
+Its derived name comes first. When nothing binds it, the site gets the default resource of its type, as Jakarta EE
+Platform 11 asks (§5.10, §5.11, §5.19 and §5.21):
+
+[cols="1,1",options="header"]
+|===
+| Type | Default name
+
+| `jakarta.transaction.UserTransaction`
+| `java:comp/UserTransaction`
+| `jakarta.transaction.TransactionSynchronizationRegistry`
+| `java:comp/TransactionSynchronizationRegistry`
+| `javax.sql.DataSource`
+| `java:comp/DefaultDataSource`
+| `jakarta.enterprise.concurrent.ContextService`
+| `java:comp/DefaultContextService`
+| `jakarta.enterprise.concurrent.ManagedExecutorService`
+| `java:comp/DefaultManagedExecutorService`
+| `jakarta.enterprise.concurrent.ManagedScheduledExecutorService`
+| `java:comp/DefaultManagedScheduledExecutorService`
+| `jakarta.enterprise.concurrent.ManagedThreadFactory`
+| `java:comp/DefaultManagedThreadFactory`
+|===
+
+The type is the one `type()` declares, otherwise the type of the field or of the setter's parameter. This module binds
+none of the default names: the runtime does. When the default name is unbound too, the start fails and names both.
+
+NOTE: A name the site gives never falls back to the default, although the platform allows it for a reference nobody
+maps: a misspelt `name = "jdbc/ordres"` fails the start instead of reaching the default database.
 
 == Class-level references
 
@@ -113,7 +155,7 @@ When the container starts, an observer of `Startup` looks up every name the depl
 injection point, each class-level reference — and fails the start with one `DeploymentException` listing every
 problem, as an unsatisfied injection point would:
 
-* a name nothing binds;
+* a name nothing binds, unless the <<platform-defaults,default resource of the type>> answers it;
 * a name whose object is not the `type()` the annotation declares.
 
 The check runs against the environment the application starts with, whether the container runs the extension
@@ -154,8 +196,8 @@ The work is a build compatible extension, `ResourcesExtension`, discovered throu
   references.
 * `@Synthesis` registers one synthetic bean per required type, `@Dependent` and qualified by `@ResourceName`
   whose value is `@Nonbinding`: the creator reads the name of the *current* injection point and looks it up.
-  It also registers the links of the class-level references and the `Startup` check, with what to check as
-  plain text parameters.
+  It also registers the links of the class-level references, the `JndiNameProvider` that answers a derived name nothing
+  binds with the platform default, and the `Startup` check, with their names as plain text parameters.
 
 No class is generated: the added annotations travel as a patch on the classes, and the executable code is a
 fixed set of hand-written classes the container instantiates. `vidocq:generate` freezes all of it — the patch,

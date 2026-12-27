@@ -26,7 +26,8 @@ package io.vidocq.vauban.resources;
  * <p>Precedence, for an injection point (a field or a setter): {@code lookup()} as it is, then {@code name()}
  * — relative names go into {@code java:comp/env}, an absolute {@code java:} name stays as it is —, then
  * {@code mappedName()} as it is (Vidocq reads the product-specific attribute as an absolute name), then the
- * derived default: {@code java:comp/env/<binary class name>/<field or method name>}.
+ * derived default: {@code java:comp/env/<binary class name>/<field or property name>}. When nothing binds that
+ * derived name, it answers the platform default resource of the type ({@link ResourcePlatformDefaults}).
  *
  * <p>A class-level {@code @Resource} declares a reference instead: its name is {@code name()} in
  * {@code java:comp/env} or the derived default {@code java:comp/env/<binary class name>}, and {@code lookup()}
@@ -46,7 +47,7 @@ final class ResourceNames {
      * @param lookup     the {@code lookup()} member, empty when absent
      * @param mappedName the {@code mappedName()} member, empty when absent
      * @param className  the binary name of the class that declares the field or method
-     * @param memberName the field or method name
+     * @param memberName the field name, or the property name of a setter
      * @return the absolute {@code java:} name
      */
     static String injectionName(String name, String lookup, String mappedName, String className, String memberName) {
@@ -60,6 +61,22 @@ final class ResourceNames {
             return mappedName;
         }
         return ENVIRONMENT + className + "/" + memberName;
+    }
+
+    /**
+     * The JavaBeans property a setter sets, which its derived default name ends with (Jakarta EE Platform 11
+     * §5.2.5): {@code setMyDatabase} sets {@code myDatabase}, and {@code setURL} sets {@code URL}.
+     *
+     * @param method the method name
+     * @return the property name, or the method name when it is not a setter's
+     */
+    static String propertyName(String method) {
+        if (method.length() < 4 || !method.startsWith("set") || Character.isLowerCase(method.charAt(3))) {
+            return method;
+        }
+        String property = method.substring(3);
+        boolean acronym = property.length() > 1 && Character.isUpperCase(property.charAt(1));
+        return acronym ? property : Character.toLowerCase(property.charAt(0)) + property.substring(1);
     }
 
     /**

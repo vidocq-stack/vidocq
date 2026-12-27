@@ -85,6 +85,11 @@ class ResourceInjectionTest {
     }
 
     @Test
+    void aSetterWithoutANameIsInjectedByItsPropertyName() {
+        assertSame(named("orders"), CDI.current().select(ResourceBean.class).get().property());
+    }
+
+    @Test
     void aStaticFieldIsLeftAlone() {
         assertNull(ResourceBean.staticField);
     }

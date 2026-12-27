@@ -116,7 +116,7 @@ naming        Naming (JNDI) | 0 ms
 [#naming-limits]
 === Not covered yet
 
-Literal values (`env-entry`), `@Resource` injection, `resource-ref` in `web.xml`, `@DataSourceDefinition`, and the `jms/` names of Tassis, which will come as a `JndiNameProvider` of its extension (vidocq#297).
+Literal values (`env-entry`), `resource-ref` in `web.xml`, `@DataSourceDefinition`, and the `jms/` names of Tassis, which will come as a `JndiNameProvider` of its extension (vidocq#297).
 
 [#cdi-report]
 == CDI in the startup report
