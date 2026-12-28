@@ -67,13 +67,15 @@ import java.util.stream.Stream;
  * {@code @Repository(dataStore="X")} resolve at runtime to the pool registered under that name in
  * {@code NamedDataSourceRegistry}.
  *
- * <p>Datasource names are discovered from three build-visible sources, merged and deduplicated:
+ * <p>Datasource names are discovered from four build-visible sources, merged and deduplicated:
  * <ol>
  *   <li>the {@code @VidocqDataSources({...})} annotation (always build-visible);</li>
  *   <li>{@code vidocq.pool.<name>.url} keys parsed from the static {@code vidocq.properties} /
  *       {@code application.properties} on the build output (the Vidocq config convention).</li>
  *   <li>the {@code @DataSourceDefinition}s of the compiled classes, whose values are written for the pool extension
  *       too ({@link DefinitionReader}).</li>
+ *   <li>the {@code <data-source>}s of the web descriptors on the build output ({@link DescriptorReader}), when the
+ *       compilation sees the extension that opens their pools.</li>
  * </ol>
  *
  * <p>Generation follows the Quarkus split: the <em>structure</em> (which datasources exist) is fixed
@@ -105,6 +107,10 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
             "io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.ManagedDataSource";
 
     private static final String EXTENSION_MODULE = "io.vidocq.runtime.extensions.jakartaee.web.mansart.pool";
+
+    /** A class of the extension that opens the pools of the web descriptors, found by its name: no module requires it. */
+    private static final String WEB_XML_POOLS =
+            "io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.webxml.WebXmlPools";
 
     private static final String POOL_PREFIX = "vidocq.pool.";
     private static final String URL_SUFFIX  = ".url";
@@ -159,6 +165,7 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
         Element anchor = anchors.isEmpty() ? declaredModule(roundEnv) : anchorOf(anchors);
         if (anchor != null) {
             names.addAll(readConfigNames());
+            names.addAll(descriptorNames(names, anchor));
         } else if (!definitions.isEmpty()) {
             // The definitions of a compilation without a module: the names of the properties are not its own.
             anchor = definitions.iterator().next().origin();
@@ -197,6 +204,27 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
         }
         return compiled instanceof ModuleElement module ? elements.getTypeElement(module, ANNOTATION)
                 : elements.getTypeElement(ANNOTATION);
+    }
+
+    /**
+     * The pools of the {@code <data-source>}s this module's web descriptors declare. Without the extension that reads
+     * them at start, each one no other source names is a warning: its holder would only fail on first use. A name in no
+     * namespace is left to the start, which refuses it.
+     */
+    private Set<String> descriptorNames(Set<String> others, Element anchor) {
+        boolean opened = elements.getTypeElement(WEB_XML_POOLS) != null;
+        Set<String> pools = new TreeSet<>();
+        for (String declared : new DescriptorReader(filer, messager).dataSources()) {
+            String name = DefinitionReader.absolute(declared);
+            String pool = DefinitionReader.pool(name);
+            if (opened && !pool.isBlank()) {
+                pools.add(pool);
+            } else if (!opened && !others.contains(pool)) {
+                messager.printMessage(Diagnostic.Kind.WARNING, "The <data-source> " + name + " of the web descriptors"
+                        + " opens no pool: depend on vidocq-runtime-mansart-pool-webxml-extension", anchor);
+            }
+        }
+        return pools;
     }
 
     /** Nothing opens the pool of a definition when the compilation does not see the pool extension. */

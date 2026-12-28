@@ -19,11 +19,12 @@
  */
 /**
  * APT processor that generates {@code @Named @Singleton} {@link javax.sql.DataSource} holders for an
- * application's named datasources at compile time (AOT-safe), from {@code @VidocqDataSources} and
- * {@code vidocq.pool.<name>.url} config keys. Emits plain Java sources through {@code Filer}.
+ * application's named datasources at compile time (AOT-safe), from {@code @VidocqDataSources},
+ * {@code vidocq.pool.<name>.url} config keys, {@code @DataSourceDefinition} and the {@code <data-source>}s of web.xml. Emits plain Java sources through {@code Filer}.
  */
 module io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.codegen {
     requires java.compiler;
+    requires java.xml; // the web descriptors
 
     exports io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.codegen;
 

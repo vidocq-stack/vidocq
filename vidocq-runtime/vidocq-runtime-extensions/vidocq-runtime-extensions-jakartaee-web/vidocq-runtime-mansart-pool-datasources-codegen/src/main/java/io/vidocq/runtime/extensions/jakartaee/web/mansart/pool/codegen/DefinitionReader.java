@@ -158,9 +158,8 @@ final class DefinitionReader {
     private Definition definition(AnnotationMirror mirror, Element type, String id) {
         Map<String, AnnotationValue> written = written(mirror);
         String declared = text(written.get("name"));
-        String name = declared.startsWith(JAVA) ? declared : ENVIRONMENT + declared;
-        String pool = NAMESPACES.stream().filter(name::startsWith).map(space -> name.substring(space.length()))
-                .findFirst().orElse("");
+        String name = absolute(declared);
+        String pool = pool(name);
         if (pool.isBlank()) {
             messager.printMessage(Diagnostic.Kind.ERROR, "@DataSourceDefinition '" + declared + "' names no data source:"
                     + " a name is relative to java:comp/env, such as jdbc/orders, or starts with java:comp/env/,"
@@ -180,6 +179,17 @@ final class DefinitionReader {
         Definition definition = new Definition(name, pool, values, properties(written.get("properties")), type, id);
         warn(definition, ignored);
         return definition;
+    }
+
+    /** A name as a lookup writes it: relative to {@code java:comp/env} unless it starts with {@code java:}. */
+    static String absolute(String declared) {
+        return declared.startsWith(JAVA) ? declared : ENVIRONMENT + declared;
+    }
+
+    /** The name of the pool of a data source, empty when its name is in none of the four namespaces. */
+    static String pool(String absolute) {
+        return NAMESPACES.stream().filter(absolute::startsWith).map(space -> absolute.substring(space.length()))
+                .findFirst().orElse("");
     }
 
     private void warn(Definition definition, Set<String> ignored) {
