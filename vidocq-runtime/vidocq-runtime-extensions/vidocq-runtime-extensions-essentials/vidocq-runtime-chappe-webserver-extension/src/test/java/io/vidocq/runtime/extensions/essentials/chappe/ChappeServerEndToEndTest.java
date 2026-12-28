@@ -224,7 +224,7 @@ class ChappeServerEndToEndTest {
 
         CompletableFuture<String> received = new CompletableFuture<>();
         java.net.http.WebSocket client = HttpClient.newHttpClient().newWebSocketBuilder()
-                .connectTimeout(Duration.ofSeconds(3))
+                .connectTimeout(Duration.ofSeconds(30))
                 .buildAsync(URI.create("ws://127.0.0.1:" + port(ChappeListener.DEFAULT) + "/echo"),
                         new java.net.http.WebSocket.Listener() {
                             @Override
@@ -454,9 +454,9 @@ class ChappeServerEndToEndTest {
 
     private static HttpResponse<String> get(String url) throws Exception {
         HttpClient client = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(2)).build();
+                .connectTimeout(Duration.ofSeconds(30)).build();
         return client.send(HttpRequest.newBuilder(URI.create(url))
-                .timeout(Duration.ofSeconds(3))
+                .timeout(Duration.ofSeconds(30))
                 .GET().build(), HttpResponse.BodyHandlers.ofString());
     }
 

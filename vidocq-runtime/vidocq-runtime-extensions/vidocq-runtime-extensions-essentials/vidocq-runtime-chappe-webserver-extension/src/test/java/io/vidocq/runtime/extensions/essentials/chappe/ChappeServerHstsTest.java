@@ -287,10 +287,10 @@ class ChappeServerHstsTest {
 
     private HttpResponse<String> get(String scheme, String listener, String target) throws Exception {
         int port = bootstrap.boundAddresses().get(listener).getPort();
-        try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3))
+        try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(30))
                 .sslContext(files.anonymousClient()).followRedirects(HttpClient.Redirect.NEVER).build()) {
             return client.send(HttpRequest.newBuilder(URI.create(scheme + "://127.0.0.1:" + port + target))
-                    .timeout(Duration.ofSeconds(5)).GET().build(), HttpResponse.BodyHandlers.ofString());
+                    .timeout(Duration.ofSeconds(30)).GET().build(), HttpResponse.BodyHandlers.ofString());
         }
     }
 }

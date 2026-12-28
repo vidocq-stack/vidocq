@@ -1423,6 +1423,10 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   only turn a slow runner into a failure.
 - **Fix**: 30 s for the connection and for each request, in the three tests. The test that expects an untrusted
   certificate to fail the handshake still gets the handshake's error, which does not wait for the bound.
+- **Update 2026-12-28**: the tests of `vidocq-runtime-chappe-webserver-extension` had the same bounds.
+  `ChappeServerForwardedTest.theHttpsListenerTrustsTheSameProxiesAndStillShowsItsTlsSession` failed the same way in
+  the CI of Vidocq/vidocq#1491: 31 s for its class on that runner, 1.4 s on a laptop. The same 30 s now, in its
+  seven test classes that send requests.
 ## BUG-20261215-08 — The shown JDBC URL keeps the tail of a password that holds `&` or `?`
 
 - **Date**: 2026-12-15

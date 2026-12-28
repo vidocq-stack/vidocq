@@ -306,11 +306,11 @@ class ChappeServerForwardedTest {
     private HttpResponse<String> get(String scheme, String listener, String target, String... headers)
             throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(scheme + "://127.0.0.1:" + port(listener)
-                + target)).timeout(Duration.ofSeconds(5)).GET();
+                + target)).timeout(Duration.ofSeconds(30)).GET();
         for (int i = 0; i < headers.length; i += 2) {
             request.header(headers[i], headers[i + 1]);
         }
-        try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3))
+        try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(30))
                 .sslContext(files.anonymousClient()).followRedirects(HttpClient.Redirect.NEVER).build()) {
             return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
         }

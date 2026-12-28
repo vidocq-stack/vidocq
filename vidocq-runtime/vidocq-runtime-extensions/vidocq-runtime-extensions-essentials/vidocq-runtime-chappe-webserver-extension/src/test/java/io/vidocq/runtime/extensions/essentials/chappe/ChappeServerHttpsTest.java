@@ -346,10 +346,10 @@ class ChappeServerHttpsTest {
 
     /** {@code GET /who} on the {@code https} listener, by a client that speaks {@code parameters} only. */
     private HttpResponse<String> get(SSLContext tls, SSLParameters parameters) throws IOException, InterruptedException {
-        try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).sslContext(tls)
+        try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(30)).sslContext(tls)
                 .sslParameters(parameters).build()) {
             return client.send(HttpRequest.newBuilder(URI.create("https://127.0.0.1:" + port("https") + "/who"))
-                    .timeout(Duration.ofSeconds(5)).GET().build(), HttpResponse.BodyHandlers.ofString());
+                    .timeout(Duration.ofSeconds(30)).GET().build(), HttpResponse.BodyHandlers.ofString());
         }
     }
 
@@ -378,13 +378,13 @@ class ChappeServerHttpsTest {
     /** {@code GET /who} on {@code listener}, with {@code tls} as the client's context when it is not {@code null}. */
     private HttpResponse<String> get(SSLContext tls, String scheme, String listener)
             throws IOException, InterruptedException {
-        HttpClient.Builder builder = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3));
+        HttpClient.Builder builder = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(30));
         if (tls != null) {
             builder.sslContext(tls);
         }
         try (HttpClient client = builder.build()) {
             return client.send(HttpRequest.newBuilder(URI.create(scheme + "://127.0.0.1:" + port(listener) + "/who"))
-                    .timeout(Duration.ofSeconds(5)).GET().build(), HttpResponse.BodyHandlers.ofString());
+                    .timeout(Duration.ofSeconds(30)).GET().build(), HttpResponse.BodyHandlers.ofString());
         }
     }
 

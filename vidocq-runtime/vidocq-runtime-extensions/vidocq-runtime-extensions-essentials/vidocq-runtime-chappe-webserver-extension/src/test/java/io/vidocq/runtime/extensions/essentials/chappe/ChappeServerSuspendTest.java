@@ -105,9 +105,9 @@ class ChappeServerSuspendTest {
 
     /** {@code GET /hello} on the port the listener bound last. */
     private HttpResponse<String> get() throws Exception {
-        return HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build().send(
+        return HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(30)).build().send(
                 HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port() + "/hello"))
-                        .timeout(Duration.ofSeconds(2)).GET().build(),
+                        .timeout(Duration.ofSeconds(30)).GET().build(),
                 HttpResponse.BodyHandlers.ofString());
     }
 

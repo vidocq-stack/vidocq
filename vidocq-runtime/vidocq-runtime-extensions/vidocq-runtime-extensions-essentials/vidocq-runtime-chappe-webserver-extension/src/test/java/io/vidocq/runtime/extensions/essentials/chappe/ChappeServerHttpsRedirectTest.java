@@ -219,12 +219,12 @@ class ChappeServerHttpsRedirectTest {
 
     private HttpRequest.Builder request(String scheme, String listener, String target) {
         return HttpRequest.newBuilder(URI.create(scheme + "://127.0.0.1:" + port(listener) + target))
-                .timeout(Duration.ofSeconds(5));
+                .timeout(Duration.ofSeconds(30));
     }
 
     private static HttpResponse<String> send(HttpClient.Redirect redirect, HttpRequest.Builder request)
             throws Exception {
-        try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3))
+        try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(30))
                 .sslContext(files.anonymousClient()).followRedirects(redirect).build()) {
             return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
         }
