@@ -6,6 +6,27 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261228-91 — Tests: the allocation checks fail when the JIT spends a one-off cost in their measured round
+
+- **Date**: 2026-12-28
+- **Status**: FIXED (fix/champollion-allocation-test-under-load)
+- **Module**: tests of `champollion-jsonb` (`ToJsonOnStreamTest`, `FromJsonOnStreamTest`) and `champollion-jsonp`
+  (`SmallBodyReadingTest`, `Utf8StreamGeneratorTest`); no production code.
+- **Symptom**: the pull request build of Vidocq/vidocq#1474, which changed only `vidocq-parent` and so ran every test,
+  failed in `ToJsonOnStreamTest.aListOfAHundredTodosOnAStreamAllocatesNoBufferPerCall`: "toJson of 100 todos on a
+  stream allocates 5245 bytes per call" (bound 1 024). The same commit passed on the next run.
+- **Minimal reproduction**: from the monorepo root, run the whole suite of `champollion-jsonb` in random order,
+  `./mvnw -o -pl vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/champollion/champollion-jsonb
+  -Dsurefire.runOrder=random -Dsurefire.runOrder.random.seed=6 test`, many times. The test alone, the suite in file
+  order, and the suite with every CPU of the machine busy all passed.
+- **Cause**: each test measures the bytes allocated by 5 000 calls after 2 000 calls of warm-up, once. With a probe that
+  printed twelve rounds of 5 000 calls, 26 runs of the suite in random order gave a steady 352 to 456 bytes per call in
+  every round but one: the first round of run 26 gave 2 064 bytes, the next 451, then 424. A one-off cost of the JIT
+  (a recompilation or a deoptimization, not identified) fell in the only measured round. A buffer allocated per call,
+  what the tests guard against, shows in every round.
+- **Fix**: the four `bytesPerCall` helpers return the least of five rounds. Not reproduced deterministically: the fix
+  rests on the probe's figures above, not on a test that fails before it.
+
 ## BUG-20261223-71 — JSON-B: `fromJson` accepts content after the value
 
 - **Date**: 2026-12-23

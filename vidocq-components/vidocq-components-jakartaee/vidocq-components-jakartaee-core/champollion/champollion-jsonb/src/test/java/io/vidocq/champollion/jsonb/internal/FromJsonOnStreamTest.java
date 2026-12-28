@@ -198,9 +198,9 @@ class FromJsonOnStreamTest {
         assertEquals(new Envelope("n", new TodoInput("inner", true), 3), envelope);
     }
 
-    /** Mean bytes the current thread allocates per call, after a warm-up. HotSpot accounts them
-     *  exactly; {@code com.sun.management} is reached through reflection because the module
-     *  under test reads neither {@code java.management} nor {@code jdk.management}. */
+    /** Mean bytes the current thread allocates per call, after a warm-up, in the best of five rounds.
+     *  HotSpot accounts them exactly; {@code com.sun.management} is reached through reflection because
+     *  the module under test reads neither {@code java.management} nor {@code jdk.management}. */
     private static long bytesPerCall(Runnable call) {
         try {
             Object threads = Class.forName("java.lang.management.ManagementFactory")
@@ -208,9 +208,17 @@ class FromJsonOnStreamTest {
             Method allocated = Class.forName("com.sun.management.ThreadMXBean")
                     .getMethod("getCurrentThreadAllocatedBytes");
             for (int i = 0; i < 2_000; i++) call.run();
-            long before = (Long) allocated.invoke(threads);
-            for (int i = 0; i < 5_000; i++) call.run();
-            return ((Long) allocated.invoke(threads) - before) / 5_000;
+            // The least of five rounds: one round can carry a one-off cost of the JIT (a recompilation, a
+            // deoptimization) that the next does not, while a buffer allocated per call shows in every round.
+            // Measured on 2026-12-28 in the whole suite of champollion-jsonb, in random order: one run in 26
+            // gave 2 064 bytes in its first round, then 451 and 424 (BUG-20261228-91).
+            long least = Long.MAX_VALUE;
+            for (int round = 0; round < 5; round++) {
+                long before = (Long) allocated.invoke(threads);
+                for (int i = 0; i < 5_000; i++) call.run();
+                least = Math.min(least, ((Long) allocated.invoke(threads) - before) / 5_000);
+            }
+            return least;
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("com.sun.management.ThreadMXBean is not available", e);
         }
