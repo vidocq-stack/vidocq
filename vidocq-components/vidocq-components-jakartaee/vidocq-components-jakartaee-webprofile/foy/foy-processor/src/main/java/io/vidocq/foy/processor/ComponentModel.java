@@ -58,6 +58,7 @@ import java.util.Optional;
  * @param declaredRoles    the declared security roles
  * @param runAs            the run-as role, or {@code null}
  * @param handlesTypes     the binary names handled by an initializer
+ * @param endpoint         the annotated WebSocket endpoint the class is, or {@code null}
  */
 record ComponentModel(String packageName,
                       String binarySimpleName,
@@ -75,7 +76,8 @@ record ComponentModel(String packageName,
                       String security,
                       List<String> declaredRoles,
                       String runAs,
-                      List<String> handlesTypes) {
+                      List<String> handlesTypes,
+                      EndpointModel endpoint) {
 
     /** Component kinds, mirroring {@code WebComponentDescriptor.Kind} by constant name. */
     enum Kind { SERVLET, FILTER, LISTENER, INITIALIZER, PLAIN }
@@ -89,11 +91,14 @@ record ComponentModel(String packageName,
     static final String FILTER = PKG + "Filter";
     static final String INITIALIZER = PKG + "ServletContainerInitializer";
     /**
-     * A programmatic WebSocket endpoint, its encoders and its decoders: the application names them in a
-     * {@code ServerEndpointConfig} at run time, and the container creates them (BUG-20261223-40).
+     * What the WebSocket container creates besides the annotated endpoints: the programmatic ones, the encoders, the
+     * decoders and the configurators, which the application names at run time or in {@code @ServerEndpoint}
+     * (BUG-20261223-40), and the classes that choose the endpoints to deploy.
      */
     static final List<String> WEBSOCKET_COMPONENTS = List.of("jakarta.websocket.Endpoint",
-            "jakarta.websocket.Encoder", "jakarta.websocket.Decoder");
+            "jakarta.websocket.Encoder", "jakarta.websocket.Decoder",
+            "jakarta.websocket.server.ServerEndpointConfig.Configurator",
+            "jakarta.websocket.server.ServerApplicationConfig");
 
     /** The listener interfaces a {@code @WebListener} class must implement at least one of. */
     static final List<String> LISTENERS = List.of(
@@ -104,7 +109,7 @@ record ComponentModel(String packageName,
 
     /**
      * Extracts a model from a class: annotated components, then unannotated concrete servlets,
-     * filters, listeners, initializers, and programmatic WebSocket endpoints with their coders. Misuse of the annotations is
+     * filters, listeners, initializers, and what the WebSocket container creates. Misuse of the annotations is
      * reported as a compile error.
      *
      * @return the model, or empty when the class is not a web component or is invalid
@@ -112,8 +117,13 @@ record ComponentModel(String packageName,
     static Optional<ComponentModel> from(TypeElement type, ProcessingEnvironment env) {
         AnnotationMirror main = mainAnnotation(type);
         boolean initializer = is(type, INITIALIZER, env);
-        Kind kind = kind(type, main, initializer, env);
+        boolean endpoint = EndpointReader.isAnnotated(type) && EndpointReader.isDeployable(type, env);
+        Kind kind = kind(type, main, initializer, endpoint, env);
         if (kind == null) {
+            return Optional.empty();
+        }
+        Optional<EndpointModel> endpointModel = endpoint ? EndpointReader.read(type, env) : Optional.empty();
+        if (endpoint && endpointModel.isEmpty()) {
             return Optional.empty();
         }
         String fqcn = env.getElementUtils().getBinaryName(type).toString();
@@ -134,7 +144,7 @@ record ComponentModel(String packageName,
                 security == null ? null : AnnotationReader.securityExpression(security, env),
                 roles == null ? List.of() : AnnotationReader.strings(AnnotationReader.values(roles, env).get(VALUE)),
                 runAs == null ? null : (String) AnnotationReader.values(runAs, env).get(VALUE).getValue(),
-                handlesTypes(type, initializer, env)));
+                handlesTypes(type, initializer, env), endpointModel.orElse(null)));
     }
 
     /**
@@ -170,12 +180,13 @@ record ComponentModel(String packageName,
      * one); {@code null} when it is not a web component, or when it misuses {@code main}: a compile
      * error is then reported.
      */
-    private static Kind kind(TypeElement type, AnnotationMirror main, boolean initializer, ProcessingEnvironment env) {
+    private static Kind kind(TypeElement type, AnnotationMirror main, boolean initializer, boolean endpoint,
+                             ProcessingEnvironment env) {
         boolean servlet = is(type, SERVLET, env);
         boolean filter = is(type, FILTER, env);
         boolean listener = LISTENERS.stream().anyMatch(l -> is(type, l, env));
         if (main == null) {
-            return plainKind(type, initializer, servlet || filter || listener
+            return plainKind(type, initializer, servlet || filter || listener || endpoint
                     || WEBSOCKET_COMPONENTS.stream().anyMatch(c -> is(type, c, env)));
         }
         String annotation = ((TypeElement) main.getAnnotationType().asElement()).getQualifiedName().toString();
