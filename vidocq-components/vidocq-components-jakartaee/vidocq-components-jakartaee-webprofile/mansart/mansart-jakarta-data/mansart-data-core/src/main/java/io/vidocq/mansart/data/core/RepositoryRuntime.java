@@ -657,12 +657,18 @@ public final class RepositoryRuntime {
 
     /**
      * Strict update by id (and version, if {@code @Version} is present). Increments the version
-     * field on success; throws {@link OptimisticLockingFailureException} if no row matched.
+     * field on success; throws {@link OptimisticLockingFailureException} if no row matched. An entity with only
+     * an id has no column to update: its row only has to exist.
      */
     public <E> E updateStrict(EntityModel<E> model, E entity) {
         Object id = readId(model, entity);
         if (id == null) {
             throw new OptimisticLockingFailureException("Cannot update entity without id");
+        }
+        if (hasOnlyAnId(model)) {
+            // Not SET id = id: PostgreSQL refuses it on a GENERATED ALWAYS identity column.
+            if (existsById(model, id)) return entity;
+            throw new OptimisticLockingFailureException(noRowMatched(model, id, null, null));
         }
         VersionAttribute<E, ?> ver = model.version().orElse(null);
         Object oldVersion = ver == null ? null : bumpVersion(model, ver, entity);
@@ -735,6 +741,13 @@ public final class RepositoryRuntime {
         return "No row matched id=" + id
                 + (ver != null ? " and version=" + version : "")
                 + " for " + model.entityClass().getSimpleName();
+    }
+
+    private static <E> boolean hasOnlyAnId(EntityModel<E> model) {
+        for (Attribute<E, ?> a : model.attributes()) {
+            if (!a.equals(model.id())) return false;
+        }
+        return true;
     }
 
     /** Binds every attribute but the id, from index 1, and returns the next free index. */

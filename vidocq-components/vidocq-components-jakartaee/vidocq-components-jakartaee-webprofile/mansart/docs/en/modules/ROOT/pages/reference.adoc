@@ -187,6 +187,9 @@ The storage applies wherever Mansart knows which attribute a value belongs to: i
 [#plural-attributes]
 A plural attribute — `@ElementCollection`, `@OneToMany`, `@ManyToMany`, or a field whose type is a `Collection` or a `Map` — is not a column of the entity's table, and Mansart leaves it to the persistence provider: it is not in `_Book`, a Mansart repository neither reads nor writes it (an entity it loads keeps the field's initial value), and a derived query on it (`findByTags`) is a method no query derives from (xref:usage.adoc#unresolved-methods[a build error naming it]). The processor says so in a compiler note per attribute. An entity can therefore carry collections that xref:noether::index.adoc[Noether] maps, and still be served by Mansart repositories for its columns. Before, the processor treated such a field as a column, and the generated `_Book` did not compile.
 
+[#id-only-entities]
+An entity whose table has no column but its id is saved, inserted and updated like any other [.tag-new]#NEW#: `Keyword { @Id String word; }`, or a `Cart` whose only other field is a plural attribute. `save` inserts the row when it does not exist and leaves it as it is when it does, `save` and `insert` generate the id when the entity has `@GeneratedValue`, and `update`, which has nothing to write, only checks that the row exists: it throws an `OptimisticLockingFailureException` when it does not.
+
 [#nested-entities]
 An entity may be a static nested class. The metamodel of `shop.Library.Shelf` is `shop._Library_Shelf`: in the entity's package, named after the entity's binary name with `_` where it has `$` — the rule the implementation of a nested repository follows — so that `Library.Shelf` and `Archive.Shelf` each have their own (MANSART-050). Application code that uses the metamodel writes `_Library_Shelf.name`.
 
@@ -232,7 +235,6 @@ An entity may be a static nested class. The metamodel of `shop.Library.Shelf` is
 
 Every method of the builder, its default and what happens when the value is wrong: xref:configuration.adoc#pool-config[Configuration, the pool]. The same settings in a Vidocq application: xref:configuration.adoc#with-vidocq[`vidocq.pool.*`].
 
-[#dialects]
 == Pluggable dialects
 
 [cols="2,1,3"]
@@ -240,7 +242,7 @@ Every method of the builder, its default and what happens when the value is wron
 | Dialect | Status | Notes
 
 | H2 | ✅ Delivered | Test reference + embedded. `MERGE INTO` upsert, `LIMIT/OFFSET` pagination.
-| PostgreSQL | ✅ Delivered | Production target. `ON CONFLICT` upsert, `RETURNING`, `UUID`/`JSONB` types. Saving an entity whose only attribute is its id leaves an existing row as it is: `ON CONFLICT … DO NOTHING` [.tag-new]#NEW#.
+| PostgreSQL | ✅ Delivered | Production target. `ON CONFLICT`, `RETURNING`, `UUID`/`JSONB` types.
 | MariaDB / MySQL | ❌ Backlog | —
 | SQL Server | ❌ Backlog | —
 | Oracle | ❌ Backlog | —

@@ -1859,26 +1859,28 @@ completes as for any other resource error.
 - **Cause**: the context checked that a transaction was bound to the thread, not that it was still active.
 - **Fix**: it checks the status too, as `isActive()` does.
 
-## BUG-20261227-76 — `save` of an entity with only an id failed on PostgreSQL
+## BUG-20261227-76 — `save`, `insert` and `update` of an entity with only an id sent invalid SQL
 
-- **Date**: 2026-12-27 — **Status**: FIXED (`fix/mansart-id-only-upsert`) for `save` with the id set; the two statements
-  under Investigations are still OPEN.
-- **Severity**: medium: no entity whose only column is its id could be saved with its id set, on PostgreSQL only.
-- **Issue**: Vidocq/vidocq#1471, which covers the three statements.
-- **Module**: `mansart-data-dialect-postgresql` (`PostgresqlDialect`)
-- **Symptom**: `MansartDataException: SQL error`, caused by `PSQLException: ERROR: syntax error at end of input`, from
-  `BasicRepository.save`, whether the row exists or not. H2 is not affected: its `MERGE INTO … KEY (…)` names no column
-  to update.
-- **Minimal repro**: `PostgresqlUpsertTest#anEntityWithOnlyAnIdLeavesTheExistingRowAsItIs` for the SQL, and
-  `PostgresqlCrudIntegrationTest#anEntityWithOnlyAnIdIsSavedTwice` on a database (`-Ppg-it`, needs Docker).
-- **Cause**: `merge` wrote `ON CONFLICT (id) DO UPDATE SET ` and then every column but the id: nothing, for such an
-  entity.
-- **Fix**: `ON CONFLICT (id) DO NOTHING` when there is no column to update. PostgreSQL then reports 0 updated rows for a
-  row that exists; `RepositoryRuntime.save`, the only caller, does not read that count and returns the entity.
+- **Date**: 2026-12-27 — **Status**: FIXED (`fix/mansart-id-only-upsert`, Vidocq/vidocq#1471)
+- **Severity**: medium: an entity whose table has no column but its id could not be written on PostgreSQL. On H2 only
+  `update` failed, so tests on H2 did not show it.
+- **Issue**: Vidocq/vidocq#1471
+- **Module**: `mansart-data-dialect-postgresql` (`PostgresqlDialect`), `mansart-data-dialect-spi` (`AbstractSqlDialect`),
+  `mansart-data-core` (`RepositoryRuntime`)
+- **Symptom**: a `MansartDataException` caused by a syntax error:
+  - `save` with the id set, on PostgreSQL: `INSERT INTO t (id) VALUES (?) ON CONFLICT (id) DO UPDATE SET `;
+  - `save` or `insert` with a generated id not set yet, on PostgreSQL: `INSERT INTO t () VALUES ()`, which H2 accepts;
+  - `update`, on both: `UPDATE t SET  WHERE id = ?`.
+- **Minimal repro**: `IdOnlyEntityTest` on H2 and `PostgresqlIdOnlyEntityTest` (`-Ppg-it`, needs Docker), which run the
+  tests of `IdOnlyEntityContract`. For the SQL alone, `PostgresqlUpsertTest#anEntityWithOnlyAnIdLeavesTheExistingRowAsItIs`
+  and `DialectBindingTest#insertsTheDefaultValuesWhenOnlyTheIdIsGenerated`.
+- **Cause**: each statement lists every column but the id, and that list is empty. A field that is no column, such as a
+  `@OneToMany` list, does not fill it.
+- **Fix**: `ON CONFLICT (id) DO NOTHING` when there is no column to update; PostgreSQL then reports 0 updated rows for a
+  row that exists, and `RepositoryRuntime.save`, the only caller, does not read that count. `INSERT INTO t DEFAULT VALUES`
+  when only the id is generated. `updateStrict` checks that the row exists instead of sending an `UPDATE`.
 - **Investigations**:
-  - 2026-12-27: two other statements of the same entity are invalid, and this fix does not change them. `save` with a
-    generated id not set yet sends `INSERT INTO t () VALUES ()`, which PostgreSQL refuses and H2 accepts. `update` sends
-    `UPDATE t SET  WHERE id = ?`, which both refuse. Both come from `AbstractSqlDialect`.
-  - 2026-12-28: `insert` with a generated id fails as `save` does. An entity whose other fields are no columns is
-    affected too: a `Cart` with an id and a `@OneToMany` list has the id as its only mapped attribute. Both databases
-    accept `INSERT INTO t DEFAULT VALUES`.
+  - 2026-12-27: found with `save` on PostgreSQL. A probe of the other statements of the same entity showed that `insert`
+    and `update` are invalid too.
+  - 2026-12-28: `UPDATE t SET id = id` was not kept for `update`: PostgreSQL refuses it on a `GENERATED ALWAYS` identity
+    column (`column "id" can only be updated to DEFAULT`).

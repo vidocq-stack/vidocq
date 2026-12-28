@@ -133,4 +133,11 @@ class DialectBindingTest {
                 "INSERT INTO authors (id, name) VALUES (?, ?) "
                         + "ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name");
     }
+
+    /** H2 also accepts an empty column list, PostgreSQL does not: the statement is checked, not only its effect. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("dialects")
+    void insertsTheDefaultValuesWhenOnlyTheIdIsGenerated(String name, Dialect dialect) {
+        assertThat(dialect.insert(_Cart.$MODEL, true).sql()).as(name).isEqualTo("INSERT INTO carts DEFAULT VALUES");
+    }
 }

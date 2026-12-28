@@ -126,8 +126,9 @@ public abstract class AbstractSqlDialect implements Dialect {
             vals.append('?');
             first = false;
         }
-        String sql = "INSERT INTO " + qualified(model) + " (" + cols + ") VALUES (" + vals + ")";
-        return new SqlFragment(sql, List.of());
+        // Only a generated id: no column to give a value to, and an empty column list is not standard SQL.
+        String values = cols.isEmpty() ? " DEFAULT VALUES" : " (" + cols + ") VALUES (" + vals + ")";
+        return new SqlFragment("INSERT INTO " + qualified(model) + values, List.of());
     }
 
     @Override

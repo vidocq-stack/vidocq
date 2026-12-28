@@ -7,7 +7,7 @@ New in the `{project-version}` development line — everything listed here lande
 In Mansart Data:
 
 * xref:usage.adoc#caller-sorts[A `Sort`, `Sort[]` or `Order` argument] of a derived query or of a `@Query` method orders the result in the repository the annotation processor generates too, and a sort whose property is no attribute of the entity is refused with a `MansartDataException`. The generated class ignored these arguments; the repository generated at run time already applied them (BUG-20261224-56).
-* xref:reference.adoc#dialects[`save` on PostgreSQL of an entity whose only attribute is its id]: an entity whose id is set is inserted when its row does not exist, and left as it is when it does. It failed with `ERROR: syntax error at end of input` (BUG-20261227-76).
+* xref:reference.adoc#id-only-entities[An entity whose table has no column but its id] is saved, inserted and updated. `update` failed on every database, and `save` and `insert` on PostgreSQL, with a syntax error in the generated SQL (BUG-20261227-76, Vidocq/vidocq#1471).
 
 In Mansart Transactions:
 
