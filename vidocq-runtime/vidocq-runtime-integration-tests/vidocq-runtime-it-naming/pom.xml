@@ -70,6 +70,11 @@
             <groupId>io.vidocq.foy</groupId>
             <artifactId>foy-core</artifactId>
         </dependency>
+        <!-- The <data-source>s of META-INF/web.xml. No module requires it: Maven leaves it on the class path. -->
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <artifactId>vidocq-runtime-mansart-pool-webxml-extension</artifactId>
+        </dependency>
         <dependency>
             <groupId>jakarta.persistence</groupId>
             <artifactId>jakarta.persistence-api</artifactId>
@@ -152,6 +157,8 @@
                     <environmentVariables>
                         <!-- Completes the @DataSourceDefinition of ShippingDesk. -->
                         <VIDOCQ_POOL_JDBC_SHIPPING_PASSWORD>it-only</VIDOCQ_POOL_JDBC_SHIPPING_PASSWORD>
+                        <!-- Completes the <data-source> of META-INF/web.xml. -->
+                        <VIDOCQ_POOL_JDBC_WAREHOUSE_PASSWORD>it-only-too</VIDOCQ_POOL_JDBC_WAREHOUSE_PASSWORD>
                     </environmentVariables>
                 </configuration>
             </plugin>

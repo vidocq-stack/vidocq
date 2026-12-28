@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A pool named under java:comp/env by a web fragment (WebXmlDataSourceModulePathTest). -->
+<web-fragment xmlns="https://jakarta.ee/xml/ns/jakartaee" version="6.1">
+    <data-source>
+        <name>jdbc/returns</name>
+        <url>jdbc:h2:mem:vidocq-it-naming-returns;DB_CLOSE_DELAY=-1</url>
+        <user>sa</user>
+    </data-source>
+</web-fragment>

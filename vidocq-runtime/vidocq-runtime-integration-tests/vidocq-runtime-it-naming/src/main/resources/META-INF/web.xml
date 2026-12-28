@@ -6,4 +6,16 @@
         <env-entry-type>java.lang.Integer</env-entry-type>
         <env-entry-value>42</env-entry-value>
     </env-entry>
+    <!-- The pool of WarehouseDesk: it replaces the @DataSourceDefinition of that name, and the environment has its password. -->
+    <data-source>
+        <name>java:app/jdbc/warehouse</name>
+        <class-name>org.h2.jdbcx.JdbcDataSource</class-name>
+        <url>jdbc:h2:mem:vidocq-it-naming-warehouse</url>
+        <user>sa</user>
+        <property>
+            <name>DB_CLOSE_DELAY</name>
+            <value>-1</value>
+        </property>
+        <max-pool-size>3</max-pool-size>
+    </data-source>
 </web-app>
