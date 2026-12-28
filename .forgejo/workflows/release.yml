@@ -209,7 +209,7 @@ jobs:
 
       - name: Notify Slack, release success
         if: success() && inputs.dry_run != 'true'
-        uses: https://codefloe.com/Vidocq/ci/notify-slack@f79ddba722c722227e6d5b013d4b94a39c68009b
+        uses: https://codefloe.com/Vidocq/ci/notify-slack@0ce155979cd1abb26a8ddfed18961d2e70440e4e
         with:
           webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
           status: release-success
@@ -222,7 +222,7 @@ jobs:
 
       - name: Notify Slack, release failure
         if: failure()
-        uses: https://codefloe.com/Vidocq/ci/notify-slack@f79ddba722c722227e6d5b013d4b94a39c68009b
+        uses: https://codefloe.com/Vidocq/ci/notify-slack@0ce155979cd1abb26a8ddfed18961d2e70440e4e
         with:
           webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
           status: release-failure

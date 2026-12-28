@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ci_sha=dd499341341b0f2788cf0c234bf1fae1293b37b2
+          ci_sha=0ce155979cd1abb26a8ddfed18961d2e70440e4e
           for attempt in 1 2 3 4 5; do
             rm -rf .ci-action
             if git clone --quiet --branch main https://codefloe.com/Vidocq/ci.git .ci-action; then break; fi
@@ -69,7 +69,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ci_sha=dd499341341b0f2788cf0c234bf1fae1293b37b2
+          ci_sha=0ce155979cd1abb26a8ddfed18961d2e70440e4e
           for attempt in 1 2 3 4 5; do
             rm -rf .ci-action
             if git clone --quiet --branch main https://codefloe.com/Vidocq/ci.git .ci-action; then break; fi
