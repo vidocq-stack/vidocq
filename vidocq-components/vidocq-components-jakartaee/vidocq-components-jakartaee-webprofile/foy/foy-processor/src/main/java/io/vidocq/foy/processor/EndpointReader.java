@@ -307,7 +307,7 @@ final class EndpointReader {
         Set<Modifier> modifiers = element.getModifiers();
         PackageElement own = elements.getPackageOf(type);
         return modifiers.contains(Modifier.PUBLIC)
-                || !modifiers.contains(Modifier.PRIVATE) && elements.getPackageOf(element).equals(own);
+                || (!modifiers.contains(Modifier.PRIVATE) && elements.getPackageOf(element).equals(own));
     }
 
     /** Refuses a method with a type the companion could not write. */
