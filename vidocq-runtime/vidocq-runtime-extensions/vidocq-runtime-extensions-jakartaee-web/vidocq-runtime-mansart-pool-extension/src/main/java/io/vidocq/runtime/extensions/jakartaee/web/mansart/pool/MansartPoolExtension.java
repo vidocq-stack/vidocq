@@ -626,7 +626,8 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
                         "Named pool '" + label + "' is open, but no @Named(\"" + label + "\") DataSource bean serves"
                                 + " it: an injection or a repository routed to it fails on first use",
                         declaredElsewhere(label)
-                                ? "Build the module that has " + definitions.get(label).written() + " again, with"
+                                ? "Build the module that has " + definitions.get(label).written() + " again from a clean output"
+                                + " (mvn clean), with"
                                 + " vidocq-runtime-mansart-pool-datasources-codegen in its annotationProcessorPaths. For"
                                 + " a library built without it, put @VidocqDataSources(\"" + label + "\") in the"
                                 + " application"

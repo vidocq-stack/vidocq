@@ -221,7 +221,8 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
                 pools.add(pool);
             } else if (!opened && !others.contains(pool)) {
                 messager.printMessage(Diagnostic.Kind.WARNING, "The <data-source> " + name + " of the web descriptors"
-                        + " opens no pool: depend on vidocq-runtime-mansart-pool-webxml-extension", anchor);
+                        + " opens no pool: depend on vidocq-runtime-mansart-pool-webxml-extension,"
+                        + " and add it to the module graph when no build tool does", anchor);
             }
         }
         return pools;

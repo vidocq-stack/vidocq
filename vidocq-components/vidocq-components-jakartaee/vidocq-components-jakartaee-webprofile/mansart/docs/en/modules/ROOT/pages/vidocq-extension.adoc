@@ -184,7 +184,7 @@ A named pool is open, but no `@Named("<name>") DataSource` bean serves it: the b
 [MANSART-POOL-002] Named pool 'ghost' is open, but no @Named("ghost") DataSource bean serves it: an injection or a repository routed to it fails on first use. Add vidocq-runtime-mansart-pool-datasources-codegen to the annotationProcessorPaths of the application, and declare 'ghost' where the build sees it: vidocq.pool.ghost.url in vidocq.properties, or @VidocqDataSources("ghost")
 ----
 
-For a pool a xref:configuration.adoc#web-xml-data-source[`<data-source>`] declares [.tag-new]#NEW#, the advice is to build again the module that has the element, or to put `@VidocqDataSources("<name>")` in the application when the element is in a library built without the processor.
+For a pool a xref:configuration.adoc#web-xml-data-source[`<data-source>`] declares [.tag-new]#NEW#, the advice is to build again, with `mvn clean`, the module that has the element, or to put `@VidocqDataSources("<name>")` in the application when the element is in a library built without the processor.
 
 When the container cannot say which beans it has, no pool is flagged: the report never guesses.
 

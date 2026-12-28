@@ -133,6 +133,16 @@ class PoolDeclarationsTest {
         assertEquals(0, config.minIdle());
     }
 
+    /** Whole even then: the URL of the annotation would come with credentials the element does not have. */
+    @Test
+    void aDeclarationWithoutAUrlReplacesTheAnnotationToo() throws IOException {
+        annotate();
+        declared.add(declaration(NAME, Map.of("user", "sa")));
+
+        assertNull(configured());
+        assertTrue(report().anomalies().toString().contains("MANSART-POOL-003"));
+    }
+
     @Test
     void theConfigurationWins() throws IOException {
         annotate();
@@ -186,7 +196,7 @@ class PoolDeclarationsTest {
 
         String anomalies = report().anomalies().toString();
         assertTrue(anomalies.contains("MANSART-POOL-002") && anomalies.contains("Build the module that has " + ELEMENT + " " + NAME)
-                && anomalies.contains("@VidocqDataSources(\"" + POOL + "\")"), anomalies);
+                && anomalies.contains("mvn clean") && anomalies.contains("@VidocqDataSources(\"" + POOL + "\")"), anomalies);
         assertFalse(anomalies.contains(POOL + ".url") || anomalies.contains(PASSWORD), anomalies);
     }
 

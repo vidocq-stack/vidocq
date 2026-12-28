@@ -317,7 +317,7 @@ Three things to add:
 * the generator of named pools on the annotation processor path (<<named-explained>>), which writes the bean of each one;
 * the module of the application reads the pool extension: `requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;`.
 
-It is then a named pool like the others: `@Inject @Named("jdbc/orders")`, and with the naming extension a lookup of `java:app/jdbc/orders` or a `@Resource` of that name. The names, the keys and what the configuration replaces are those of <<data-source-definition>>. *A `<data-source>` replaces the `@DataSourceDefinition` of the same pool whole*, and `web.xml` replaces the element of that name in a web fragment.
+It is then a named pool like the others: `@Inject @Named("jdbc/orders")`, and with the naming extension a lookup of `java:app/jdbc/orders` or a `@Resource` of that name. The names, the keys and what the configuration replaces are those of <<data-source-definition>>. *A `<data-source>` replaces the `@DataSourceDefinition` of the same pool whole*, and `web.xml` replaces the element of that name in a web fragment. An element without a `<url>` replaces the annotation too, and its pool waits for a configured URL.
 
 [cols="2,3"]
 |===
@@ -336,8 +336,8 @@ WARNING: A password in the element is in clear in the packaged application, and 
 *What it does not cover.*
 
 * The generator reads the `WEB-INF/web.xml`, else the `META-INF/web.xml`, and the `META-INF/web-fragment.xml` of the module it compiles. The `<data-source>` of a library that was built without it opens its pool, but has no bean: the start logs xref:vidocq-extension.adoc#mansart-pool-002[`MANSART-POOL-002`], and `@VidocqDataSources("<name>")` in the application adds it.
-* A name in none of the four namespaces, a size that is no number, or two names of one pool refuse the start.
-* Build again after a change of name in `web.xml`. A change of another value needs no generation.
+* A name in none of the four namespaces, a size that is no number, a name that ends with a slash, or two names of one pool refuse the start. `jdbc/orders` in `web.xml` and `java:comp/env/jdbc/orders` in a web fragment are two: write them the same way for `web.xml` to replace the fragment.
+* After a change of name in `web.xml`, build with `mvn clean`: Maven compiles nothing again when only a resource changes, under `vidocq:dev` too. A change of another value needs no generation.
 
 [#pool-size-keys]
 === Size of the pool, and how long to wait

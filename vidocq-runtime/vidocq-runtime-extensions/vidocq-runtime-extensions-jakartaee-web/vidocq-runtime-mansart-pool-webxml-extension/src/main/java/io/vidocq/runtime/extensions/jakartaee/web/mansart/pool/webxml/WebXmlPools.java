@@ -24,6 +24,7 @@ import io.vidocq.foy.internal.webxml.EnvironmentElement;
 import io.vidocq.foy.internal.webxml.EnvironmentElement.Child;
 import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.PoolDeclarations;
 import jakarta.servlet.ServletException;
+import org.xml.sax.SAXParseException;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -83,14 +84,24 @@ public final class WebXmlPools implements PoolDeclarations {
             return ApplicationSources.environment(application).stream()
                     .filter(element -> element.element().equals(ELEMENT)).map(this::declaration).toList();
         } catch (ServletException unreadable) {
+            // Without the cause: the message of the parser may quote a part of a password.
             throw new IllegalStateException("The <data-source>s of the web descriptors cannot be read: "
-                    + unreadable.getMessage(), unreadable);
+                    + unreadable.getMessage() + line(unreadable));
         }
+    }
+
+    private static String line(Throwable unreadable) {
+        for (Throwable cause = unreadable; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SAXParseException at) {
+                return " (line " + at.getLineNumber() + ")";
+            }
+        }
+        return "";
     }
 
     private Declaration declaration(EnvironmentElement element) {
         String name = element.name().startsWith("java:") ? element.name() : ENVIRONMENT + element.name();
-        String pool = NAMESPACES.stream().filter(name::startsWith).map(space -> name.substring(space.length()))
+        String pool = NAMESPACES.stream().filter(space -> name.startsWith(space) && !name.endsWith("/")).map(space -> name.substring(space.length()))
                 .findFirst().orElse("");
         if (pool.isBlank()) {
             throw new IllegalStateException(written(name) + " names no data source: a name is relative to"

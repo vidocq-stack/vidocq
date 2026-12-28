@@ -180,6 +180,39 @@ class DescriptorDataSourcesTest {
         assertTrue(messages(Diagnostic.Kind.WARNING).toString().contains(WEB_XML), diagnostics.toString());
     }
 
+    /** The parser quotes what follows a bare ampersand: the message says where, not what. */
+    @Test
+    void theWarningOfAnUnreadableDescriptorQuotesNothingOfIt() throws IOException {
+        descriptor(WEB_XML, "<data-source><name>jdbc/o</name><password>ab&s3cret</password></data-source>");
+
+        assertTrue(compile("", true), diagnostics.toString());
+
+        String warning = messages(Diagnostic.Kind.WARNING).toString();
+        assertTrue(warning.contains(WEB_XML) && warning.contains("line 2"), warning);
+        assertFalse(warning.contains("s3cret"), warning);
+    }
+
+    /** Foy then reads no fragment, and nothing would open the pool. */
+    @Test
+    void aMetadataCompleteWebXmlLeavesTheFragmentOut() throws IOException {
+        descriptor("META-INF/web-fragment.xml", dataSource("jdbc/fragment"));
+        Files.writeString(classes.resolve(WEB_XML), "<web-app metadata-complete=\"true\">" + ORDERS + "</web-app>");
+
+        assertTrue(compile("", true), diagnostics.toString());
+
+        assertEquals(List.of("_jdbc_orders$DataSource.java"), holders());
+    }
+
+    /** A lookup never has the slash at the end: the start refuses the name. */
+    @Test
+    void aNameThatEndsWithASlashHasNoHolder() throws IOException {
+        descriptor(WEB_XML, dataSource("jdbc/orders/"));
+
+        assertTrue(compile("", true), diagnostics.toString());
+
+        assertEquals(List.of(), holders());
+    }
+
     /** A descriptor of the application is no reason to read a file of the build machine. */
     @Test
     void anExternalEntityIsNotRead() throws IOException {

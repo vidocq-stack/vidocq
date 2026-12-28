@@ -27,6 +27,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -172,6 +174,23 @@ class WebXmlPoolsTest {
     @Test
     void aDescriptorThatCannotBeReadRefusesTheStart() {
         assertTrue(refused("<data-source>").contains("web descriptors"));
+    }
+
+    /** The parser quotes what follows a bare ampersand: neither the message nor a cause repeats it. */
+    @Test
+    void theRefusalOfAnUnreadableDescriptorQuotesNothingOfIt() {
+        var refusal = assertThrows(IllegalStateException.class, () -> declared(
+                dataSource("jdbc/orders", "<password>ab&" + SECRET + "</password>")));
+
+        var trace = new StringWriter();
+        refusal.printStackTrace(new PrintWriter(trace));
+        assertFalse(trace.toString().contains(SECRET), trace.toString());
+        assertTrue(refusal.getMessage().contains("line 1"), refusal.getMessage());
+    }
+
+    @Test
+    void aNameThatEndsWithASlashRefusesTheStart() {
+        assertTrue(refused(dataSource("jdbc/orders/", URL_ORDERS)).contains("java:comp/env/jdbc/orders/"));
     }
 
     /** The class path ignores the {@code provides} of the module. */

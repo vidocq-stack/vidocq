@@ -984,7 +984,7 @@ Each component has a page with all its keys. `vidocq extension list` shows the e
 | the standard tags of the pages
 | xref:{page-component-version}@bodoni::configuration.adoc#with-vidocq[Bodoni]
 
-| `pool-mansart`, `data-mansart`, `transactions-mansart`, `jdbc-telemetry`
+| `pool-mansart`, `data-mansart`, `transactions-mansart`, `jdbc-telemetry`, `datasource-webxml`
 | datasources, pool sizes, repositories, transactions
 | xref:{page-component-version}@mansart::configuration.adoc#with-vidocq[Mansart]
 

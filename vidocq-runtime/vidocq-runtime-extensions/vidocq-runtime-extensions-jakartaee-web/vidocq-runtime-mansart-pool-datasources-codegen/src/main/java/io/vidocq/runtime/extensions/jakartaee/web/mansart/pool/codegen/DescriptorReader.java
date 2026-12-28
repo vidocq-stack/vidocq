@@ -38,6 +38,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -65,40 +66,47 @@ final class DescriptorReader {
     /** The JNDI names, as the descriptors write them. */
     Set<String> dataSources() {
         Set<String> names = new TreeSet<>();
-        for (String file : WEB_XML) {
-            byte[] content = content(file);
-            if (content != null) {
-                names.addAll(names(file, content));
-                break;
-            }
-        }
-        byte[] fragment = content(FRAGMENT);
-        if (fragment != null) {
-            names.addAll(names(FRAGMENT, fragment));
+        Optional<Element> webXml = WEB_XML.stream().filter(this::exists).findFirst().flatMap(this::root);
+        webXml.ifPresent(root -> names.addAll(names(root)));
+        // Foy leaves the fragments of such a descriptor out: no pool would open.
+        if (webXml.filter(root -> root.getAttribute("metadata-complete").equals("true")).isEmpty()) {
+            root(FRAGMENT).ifPresent(root -> names.addAll(names(root)));
         }
         return names;
     }
 
-    /** The bytes of a file of the output, or {@code null} without it. */
-    private byte[] content(String file) {
-        try (InputStream in = filer.getResource(StandardLocation.CLASS_OUTPUT, "", file).openInputStream()) {
-            return in.readAllBytes();
+    private boolean exists(String file) {
+        try (InputStream _ = filer.getResource(StandardLocation.CLASS_OUTPUT, "", file).openInputStream()) {
+            return true;
         } catch (IOException _) {
-            return null;
+            return false;
         }
     }
 
-    private List<String> names(String file, byte[] content) {
-        List<String> names = new ArrayList<>();
+    /** The root of a descriptor of the output, empty without the file, or with one that cannot be read. */
+    private Optional<Element> root(String file) {
+        byte[] content;
+        try (InputStream in = filer.getResource(StandardLocation.CLASS_OUTPUT, "", file).openInputStream()) {
+            content = in.readAllBytes();
+        } catch (IOException _) {
+            return Optional.empty();
+        }
         try {
-            Element root = parser().parse(new ByteArrayInputStream(content)).getDocumentElement();
-            for (Element source : children(root, DATA_SOURCE)) {
-                children(source, NAME).stream().map(name -> name.getTextContent().strip())
-                        .filter(name -> !name.isEmpty()).findFirst().ifPresent(names::add);
-            }
+            return Optional.of(parser().parse(new ByteArrayInputStream(content)).getDocumentElement());
         } catch (SAXException | IOException | ParserConfigurationException unreadable) {
-            messager.printMessage(Diagnostic.Kind.WARNING, file + " cannot be read, and no bean is generated for the"
-                    + " <data-source>s it may have: " + unreadable.getMessage());
+            // Where, not the message of the parser: it may quote a part of a password.
+            messager.printMessage(Diagnostic.Kind.WARNING, file + " cannot be read"
+                    + (unreadable instanceof SAXParseException at ? " at line " + at.getLineNumber() : "")
+                    + ", and no bean is generated for the <data-source>s it may have");
+            return Optional.empty();
+        }
+    }
+
+    private static List<String> names(Element root) {
+        List<String> names = new ArrayList<>();
+        for (Element source : children(root, DATA_SOURCE)) {
+            children(source, NAME).stream().map(name -> name.getTextContent().strip())
+                    .filter(name -> !name.isEmpty()).findFirst().ifPresent(names::add);
         }
         return names;
     }

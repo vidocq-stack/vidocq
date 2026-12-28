@@ -26,6 +26,7 @@
 module io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.webxml {
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
     requires io.vidocq.foy.core;
+    requires java.xml; // the line of a descriptor that cannot be read
 
     provides io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.PoolDeclarations
             with io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.webxml.WebXmlPools;

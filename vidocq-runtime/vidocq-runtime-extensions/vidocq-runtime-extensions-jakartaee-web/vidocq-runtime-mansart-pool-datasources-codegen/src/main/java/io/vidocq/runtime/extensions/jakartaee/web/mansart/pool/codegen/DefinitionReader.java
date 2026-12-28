@@ -186,9 +186,12 @@ final class DefinitionReader {
         return declared.startsWith(JAVA) ? declared : ENVIRONMENT + declared;
     }
 
-    /** The name of the pool of a data source, empty when its name is in none of the four namespaces. */
+    /**
+     * The name of the pool of a data source, empty when its name is in none of the four namespaces or ends with a
+     * slash, which no lookup has.
+     */
     static String pool(String absolute) {
-        return NAMESPACES.stream().filter(absolute::startsWith).map(space -> absolute.substring(space.length()))
+        return NAMESPACES.stream().filter(space -> absolute.startsWith(space) && !absolute.endsWith("/")).map(space -> absolute.substring(space.length()))
                 .findFirst().orElse("");
     }
 
