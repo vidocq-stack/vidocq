@@ -36,14 +36,20 @@ import java.util.stream.Stream;
  *
  * @param values     the value of each {@code <env-entry>} that has one, by name
  * @param links      the {@code <lookup-name>} of each reference that has one, by name
+ * @param pools      the name under {@code java:comp/env} of the pool of each {@code <data-source>} named elsewhere, by
+ *                   that name: a link as {@link BuiltLinks} has, which the pool answers
  * @param references every element that declares a name, for the check at start
  * @param callbacks  the {@code <post-construct>} and {@code <pre-destroy>} methods, which nothing runs
  */
-record DescriptorEnvironment(Map<String, Object> values, Map<String, String> links, List<Reference> references,
-                             List<Reference> callbacks) {
+record DescriptorEnvironment(Map<String, Object> values, Map<String, String> links, Map<String, String> pools,
+                             List<Reference> references, List<Reference> callbacks) {
 
     private static final String ENTRY = "env-entry";
+    /** The element whose resource is a pool. */
+    static final String DATA_SOURCE = "data-source";
     private static final String ENVIRONMENT = "java:comp/env/";
+    /** Where else a data source may be; what follows is the name of its pool. */
+    private static final List<String> NAMESPACES = List.of("java:module/", "java:app/", "java:global/");
 
     /** The elements whose {@code <lookup-name>} is answered. */
     private static final Set<String> LINKED = Set.of(ENTRY, "resource-ref", "resource-env-ref",
@@ -54,7 +60,7 @@ record DescriptorEnvironment(Map<String, Object> values, Map<String, String> lin
             "message-destination");
 
     static final DescriptorEnvironment EMPTY =
-            new DescriptorEnvironment(Map.of(), Map.of(), List.of(), List.of());
+            new DescriptorEnvironment(Map.of(), Map.of(), Map.of(), List.of(), List.of());
 
     /**
      * An element and what it names.
@@ -91,6 +97,7 @@ record DescriptorEnvironment(Map<String, Object> values, Map<String, String> lin
     static DescriptorEnvironment of(List<Declared> elements, ClassLoader loader) {
         Map<String, Object> values = new LinkedHashMap<>();
         Map<String, String> links = new LinkedHashMap<>();
+        Map<String, String> pools = new LinkedHashMap<>();
         List<Reference> references = new ArrayList<>();
         List<Reference> callbacks = new ArrayList<>();
         for (Declared declared : elements) {
@@ -103,11 +110,14 @@ record DescriptorEnvironment(Map<String, Object> values, Map<String, String> lin
                     values.put(name, value(declared, loader));
                 } else if (LINKED.contains(declared.element()) && declared.lookupName() != null) {
                     links.put(name, declared.lookupName());
+                } else if (declared.element().equals(DATA_SOURCE)) {
+                    NAMESPACES.stream().filter(name::startsWith)
+                            .forEach(space -> pools.put(name, ENVIRONMENT + name.substring(space.length())));
                 }
             }
         }
         links.keySet().forEach(name -> refuseLoop(name, links));
-        return new DescriptorEnvironment(values, links, List.copyOf(references), List.copyOf(callbacks));
+        return new DescriptorEnvironment(values, links, pools, List.copyOf(references), List.copyOf(callbacks));
     }
 
     private static String absolute(Declared declared) {

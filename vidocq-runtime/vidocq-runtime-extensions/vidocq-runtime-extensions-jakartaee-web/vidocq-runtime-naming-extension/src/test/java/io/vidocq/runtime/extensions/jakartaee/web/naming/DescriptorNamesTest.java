@@ -203,6 +203,32 @@ class DescriptorNamesTest {
     }
 
     @Test
+    void aDataSourceOutsideCompEnvIsItsPool() throws Exception {
+        configure("<web-app version=\"6.1\"><data-source><name>java:app/orders</name></data-source></web-app>");
+        try (var _ = container()) {
+            assertInstanceOf(PoolNamesContainerTest.OrdersPool.class, lookup("java:app/orders"));
+        }
+    }
+
+    /** vidocq.naming would name the data source, and open no pool. */
+    @Test
+    void aDataSourceNothingOpensNamesTheExtensionThatDoes() throws Exception {
+        configure("<web-app version=\"6.1\"><data-source><name>java:app/jdbc/lost</name></data-source></web-app>");
+        try (var _ = container()) {
+            extension.onStart(null);
+        }
+        var section = new Section();
+        extension.contribute(null, section);
+
+        assertEquals(1, section.anomalies.size(), section.anomalies::toString);
+        String anomaly = section.anomalies.getFirst();
+        assertTrue(anomaly.startsWith("NAMING-001 ") && anomaly.contains("java:app/jdbc/lost"), anomaly);
+        assertTrue(anomaly.contains("vidocq-runtime-mansart-pool-webxml-extension")
+                && anomaly.contains("vidocq-runtime-mansart-pool-datasources-codegen"), anomaly);
+        assertFalse(anomaly.contains("vidocq.naming."), anomaly);
+    }
+
+    @Test
     void aWrongEntryFailsTheStart() {
         String wrong = WEB_XML.replace(">42<", ">many<");
         var e = assertThrows(IllegalStateException.class, () -> configure(wrong));

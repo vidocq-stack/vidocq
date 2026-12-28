@@ -96,6 +96,17 @@ class DescriptorEnvironmentTest {
         assertTrue(environment.answers("java:comp/env/jdbc/orders"));
     }
 
+    /** The pool is under java:comp/env by its name without the namespace: any other name of it is a link there. */
+    @Test
+    void aDataSourceOutsideCompEnvIsALinkToItsPool() {
+        var environment = of(link("data-source", "java:app/jdbc/orders", null), link("data-source", "jdbc/audit", null),
+                link("data-source", "java:comp/env/jdbc/main", null), link("mail-session", "java:app/mail", null));
+
+        assertEquals(Map.of("java:app/jdbc/orders", "java:comp/env/jdbc/orders"), environment.pools());
+        assertFalse(environment.answers("java:app/jdbc/orders"), "the pool answers it, through the transactions");
+        assertEquals(4, environment.references().size(), "each is looked up at start");
+    }
+
     @Test
     void anElementOfAnotherKindIsCheckedOnly() {
         var environment = of(link("ejb-ref", "ejb/cart", "java:global/cart"));

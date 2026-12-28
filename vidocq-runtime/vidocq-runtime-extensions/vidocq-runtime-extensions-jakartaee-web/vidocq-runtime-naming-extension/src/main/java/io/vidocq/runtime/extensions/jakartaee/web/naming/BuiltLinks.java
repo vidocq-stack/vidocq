@@ -38,7 +38,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * The links between {@code java:} names that the build wrote: the name of a {@code @DataSourceDefinition}, such as
  * {@code java:app/jdbc/orders}, to the name of its pool, {@code java:comp/env/jdbc/orders}, which {@link PoolNames}
  * answers through the transactions of the application. Such a name is its pool, whatever another declaration makes of
- * the name of that pool: it is no link of {@link ConfiguredNames}, which could then loop or lead to another pool.
+ * the name of that pool. The {@code <data-source>}s of the web descriptors join them at start
+ * ({@link DescriptorEnvironment#pools}). Such a link is no link of {@link ConfiguredNames}, which could then loop or
+ * lead to another pool.
  */
 final class BuiltLinks {
 

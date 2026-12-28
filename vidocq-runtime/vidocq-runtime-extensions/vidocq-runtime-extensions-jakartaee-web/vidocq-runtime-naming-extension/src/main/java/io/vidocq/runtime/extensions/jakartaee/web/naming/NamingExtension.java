@@ -112,7 +112,10 @@ public final class NamingExtension implements VidocqExtension, StartupReportCont
         DescriptorNames.declare(descriptors.get());
         Map<String, String> configured = declarations(config);
         ConfiguredNames.declare(configured);
-        Map<String, String> built = BuiltLinks.under(BuiltLinks.read(application), configured, descriptors.get());
+        // The <data-source>s of the descriptors are pools, as the data sources the build found: the same links.
+        Map<String, String> pools = new TreeMap<>(descriptors.get().pools());
+        pools.putAll(BuiltLinks.read(application));
+        Map<String, String> built = BuiltLinks.under(pools, configured, descriptors.get());
         BuiltLinks.declare(built);
         Map<String, String> reported = new TreeMap<>(built);
         reported.putAll(configured);
@@ -181,6 +184,15 @@ public final class NamingExtension implements VidocqExtension, StartupReportCont
         ResourceUnbound.reset();
     }
 
+    private static String advice(DescriptorEnvironment.Reference reference) {
+        return reference.element().equals(DescriptorEnvironment.DATA_SOURCE)
+                ? "Depend on vidocq-runtime-mansart-pool-webxml-extension, which opens its pool, and add"
+                        + " vidocq-runtime-mansart-pool-datasources-codegen to the annotationProcessorPaths, which"
+                        + " generates its bean; or remove the element"
+                : "Declare vidocq.naming." + reference.name().substring("java:".length()) + " in vidocq.properties, as"
+                        + " a bean or as a link to another name, or remove the element";
+    }
+
     @Override
     public void contribute(StartupReportContext context, StartupReportSection section) {
         section.summary("JNDI java: namespace");
@@ -200,8 +212,7 @@ public final class NamingExtension implements VidocqExtension, StartupReportCont
         unanswered.get().forEach((reference, reason) -> section.anomaly("NAMING-001",
                 "The web descriptors declare <" + reference.element() + "> " + reference.name()
                         + ", but its lookup fails: " + reason,
-                "Declare vidocq.naming." + reference.name().substring("java:".length()) + " in vidocq.properties, as"
-                        + " a bean or as a link to another name, or remove the element"));
+                advice(reference)));
         for (DescriptorEnvironment.Reference callback : descriptors.get().callbacks()) {
             section.anomaly("NAMING-002", "The <" + callback.element() + "> method " + callback.name()
                     + " of the web descriptors is never called",
