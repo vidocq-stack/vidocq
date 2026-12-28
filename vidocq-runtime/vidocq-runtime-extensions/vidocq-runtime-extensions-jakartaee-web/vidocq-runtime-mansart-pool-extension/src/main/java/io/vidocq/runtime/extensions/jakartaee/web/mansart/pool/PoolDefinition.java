@@ -29,11 +29,16 @@ import java.util.function.Function;
 /**
  * A data source the application itself declares, in the terms of the pool.
  *
+ * @param origin           what declares it, such as {@code @DataSourceDefinition} or {@code <data-source>}
  * @param name             its JNDI name, such as {@code java:app/jdbc/orders}
  * @param settings         what it sets, by the key a pool has after {@code vidocq.pool.<name>.}, such as {@code url}
  * @param driverProperties the properties of its driver
  */
-record PoolDefinition(String name, Map<String, String> settings, Map<String, String> driverProperties) {
+record PoolDefinition(String origin, String name, Map<String, String> settings,
+                      Map<String, String> driverProperties) {
+
+    /** The origin of a definition the build listed. */
+    static final String ANNOTATION = "@DataSourceDefinition";
 
     private static final List<String> NAMESPACES =
             List.of("java:comp/env/", "java:module/", "java:app/", "java:global/");
@@ -55,7 +60,8 @@ record PoolDefinition(String name, Map<String, String> settings, Map<String, Str
      * <p>A user or a password among the driver properties is the one of the pool, unless the member sets it: the driver
      * reads its properties last, and would prefer it to the configured one.
      */
-    static PoolDefinition of(String name, Map<String, String> values, Map<String, String> driverProperties) {
+    static PoolDefinition of(String origin, String name, Map<String, String> values,
+                             Map<String, String> driverProperties) {
         Map<String, String> settings = new HashMap<>();
         Map<String, String> properties = new HashMap<>(driverProperties);
         move(properties, "user", settings, "username");
@@ -81,7 +87,7 @@ record PoolDefinition(String name, Map<String, String> settings, Map<String, Str
                 settings.put("maxLifetime", idle.toString());
             }
         }
-        return new PoolDefinition(name, settings, properties);
+        return new PoolDefinition(origin, name, settings, properties);
     }
 
     private static void copy(Map<String, String> values, String member, Map<String, String> settings, String key) {
@@ -128,10 +134,15 @@ record PoolDefinition(String name, Map<String, String> settings, Map<String, Str
                 .map(namespace -> name.substring(namespace.length())).orElse(name);
     }
 
+    /** What declares it and its name, as a message says it. */
+    String written() {
+        return origin + " " + name;
+    }
+
     /** The name and what is set, never a value: a password, or one in the URL or in a driver property. */
     @Override
     public String toString() {
-        return "PoolDefinition[" + name + ", " + settings.keySet().stream().sorted().toList() + ", "
+        return "PoolDefinition[" + written() + ", " + settings.keySet().stream().sorted().toList() + ", "
                 + driverProperties.keySet().stream().sorted().toList() + "]";
     }
 }

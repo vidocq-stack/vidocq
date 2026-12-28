@@ -47,10 +47,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -107,7 +109,9 @@ import java.util.stream.Collectors;
  *
  * <p><b>{@code @DataSourceDefinition}.</b> The codegen lists the ones of the application ({@link DefinedDataSources}):
  * each is a named pool, {@code jdbc/orders} for {@code java:app/jdbc/orders}, which the keys of that pool complete or
- * replace one by one. A configured {@code url} leaves the definition out whole.</p>
+ * replace one by one. A configured {@code url} leaves the definition out whole. So are the pools another extension
+ * declares ({@link PoolDeclarations}), the {@code <data-source>}s of {@code web.xml} for one, which replace the
+ * annotation of the same pool.</p>
  *
  * <p><b>Startup report and dev console.</b> The extension writes its {@code mansart-pool} section of the
  * startup report; the {@code vidocq-runtime-mansart-pool-extension-dev} companion, which only {@code vidocq:dev}
@@ -122,7 +126,7 @@ import java.util.stream.Collectors;
  *       credentials are configured, never what they are. {@link PoolConfig#toString()} prints the
  *       password: it is never rendered nor logged. Anomalies {@code MANSART-POOL-001} (the {@code minIdle}
  *       pre-fill opened nothing) and {@code MANSART-POOL-002} (a named pool with no bean) and
- *       {@code MANSART-POOL-003} (a {@code @DataSourceDefinition} without a URL).</li>
+ *       {@code MANSART-POOL-003} (a {@code @DataSourceDefinition} or another declaration without a URL).</li>
  *   <li><b>Live values</b>, read by the {@code -dev} panel from {@link MansartDataSource#snapshot()},
  *       lock-free and without I/O — the {@code active} and {@code idle} connections out of {@code maxSize},
  *       the borrowers {@code waiting} (an estimate), the {@code borrows}, {@code timeouts} and {@code leaks}
@@ -163,13 +167,15 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
     private Map<String, PoolConfig> namedConfigs = Map.of();
     /** The named datasources the application declared at build time, kept for a restore. */
     private Set<String> declared = Set.of();
-    /** The {@code @DataSourceDefinition}s of the application by pool name, kept for a restore. */
+    /** The {@code @DataSourceDefinition}s and {@link PoolDeclarations} of the application by pool name, kept for a restore. */
     private Map<String, PoolDefinition> definitions = Map.of();
     /** Open named pools, keyed by datasource name. */
     private final Map<String, MansartDataSource> namedPools = new LinkedHashMap<>();
     /** The dev service that provided a pool's URL, keyed by the pool's key prefix, {@code vidocq.pool[.<name>].}. */
     private Map<String, String> devServices = Map.of();
     private boolean suspended;
+    /** What gives the pools other extensions declare, at each start. */
+    private final Supplier<List<PoolDeclarations>> declarations;
     /** Kept to read the settings again at a restore: the environment of the restored process can differ. */
     private VidocqConfig configuration;
 
@@ -201,6 +207,17 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
     private record PoolView(String label, boolean isDefault, MansartDataSource pool, String safeUrl, String kind,
                             boolean urlCredentials, String devService) {}
 
+    /** The extension, with the pools the {@link PoolDeclarations} providers of the application declare. */
+    public MansartPoolExtension() {
+        this(() -> ServiceLoader.load(PoolDeclarations.class, PoolDeclarations.class.getClassLoader()).stream()
+                .map(ServiceLoader.Provider::get).toList());
+    }
+
+    /** For the tests, where the module's own {@code provides} is not read. */
+    MansartPoolExtension(Supplier<List<PoolDeclarations>> declarations) {
+        this.declarations = declarations;
+    }
+
     @Override
     public String name() {
         return "mansart-pool";
@@ -225,9 +242,9 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
     public void configure(VidocqConfig vidocqConfig) {
         this.configuration = vidocqConfig;
         this.declared     = DeclaredDataSources.names(Thread.currentThread().getContextClassLoader());
-        this.definitions  = DefinedDataSources.read(Thread.currentThread().getContextClassLoader());
+        this.definitions  = DefinedDataSources.read(Thread.currentThread().getContextClassLoader(), declarations.get());
         this.poolConfig   = buildPoolConfig(vidocqConfig, PREFIX, null);   // @Default (null if no url)
-        // vidocq.pool.<name>.* and the @DataSourceDefinitions
+        // vidocq.pool.<name>.*, the @DataSourceDefinitions and the PoolDeclarations
         this.namedConfigs = discoverNamedConfigs(vidocqConfig, declared, definitions);
         this.devServices  = devServices(vidocqConfig);               // vidocq.dev.provided.vidocq.pool[.<name>].url
         PoolKeys.ignored(vidocqConfig.getPropertyNames()).forEach(key -> LOG.log(System.Logger.Level.WARNING, key));
@@ -436,7 +453,7 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
             return buildPoolConfig(prefix, definition.under(key -> cfg.getValue(prefix + key)),
                     definition.driverProperties());
         } catch (IllegalArgumentException refused) {
-            throw new IllegalArgumentException("The pool of @DataSourceDefinition " + definition.name()
+            throw new IllegalArgumentException("The pool of " + definition.written()
                     + " cannot be set up: " + refused.getMessage(), refused);
         }
     }
@@ -581,7 +598,7 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
                 rows(section, v, dev);
                 PoolDefinition definition = v.isDefault() ? null : definitions.get(v.label());
                 if (definition != null && v.pool().config().jdbcUrl().equals(definition.settings().get("url"))) {
-                    section.row(v.label() + " defined by", "@DataSourceDefinition " + definition.name());
+                    section.row(v.label() + " defined by", definition.written());
                 }
             }
         }
@@ -608,12 +625,22 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
                 section.anomaly("MANSART-POOL-002",
                         "Named pool '" + label + "' is open, but no @Named(\"" + label + "\") DataSource bean serves"
                                 + " it: an injection or a repository routed to it fails on first use",
-                        "Add vidocq-runtime-mansart-pool-datasources-codegen to the annotationProcessorPaths of the"
+                        declaredElsewhere(label)
+                                ? "Build the application again, with the -codegen module of the extension that reads "
+                                + definitions.get(label).written() + " in the annotationProcessorPaths: the build adds"
+                                + " the bean"
+                                : "Add vidocq-runtime-mansart-pool-datasources-codegen to the annotationProcessorPaths of the"
                                 + " application, and declare '" + label + "' where the build sees it: "
                                 + PREFIX + label + ".url in vidocq.properties, or @VidocqDataSources(\"" + label
                                 + "\")");
             }
         }
+    }
+
+    /** Whether another extension declares this pool, and so adds its bean at build. */
+    private boolean declaredElsewhere(String pool) {
+        PoolDefinition definition = definitions.get(pool);
+        return definition != null && !definition.origin().equals(PoolDefinition.ANNOTATION);
     }
 
     /** The data sources the application defines without a URL, when the configuration gives none either. */
@@ -622,9 +649,8 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
         definitions.forEach((name, definition) -> {
             if (!labels.contains(name)) {
                 section.anomaly("MANSART-POOL-003",
-                        "The @DataSourceDefinition " + definition.name() + " has no url: its pool is not open, and its"
-                                + " first use fails",
-                        "Set " + PREFIX + name + ".url in the configuration, or the url of the annotation");
+                        "The " + definition.written() + " has no url: its pool is not open, and its first use fails",
+                        "Set " + PREFIX + name + ".url in the configuration, or its url");
             }
         });
     }

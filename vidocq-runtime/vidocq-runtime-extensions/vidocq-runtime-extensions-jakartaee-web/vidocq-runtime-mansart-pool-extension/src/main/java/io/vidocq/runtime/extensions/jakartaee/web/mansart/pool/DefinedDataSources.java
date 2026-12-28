@@ -31,8 +31,9 @@ import java.util.Properties;
 import java.util.TreeMap;
 
 /**
- * The {@code @DataSourceDefinition}s of the application, which {@code vidocq-runtime-mansart-pool-datasources-codegen}
- * writes in each module it compiles: the start reads no annotation.
+ * The pools the application itself declares: its {@code @DataSourceDefinition}s, which
+ * {@code vidocq-runtime-mansart-pool-datasources-codegen} writes in each module it compiles, so that the start reads no
+ * annotation, and what other extensions declare ({@link PoolDeclarations}).
  */
 final class DefinedDataSources {
 
@@ -69,12 +70,29 @@ final class DefinedDataSources {
         return byPool;
     }
 
+    /**
+     * The definitions of the application, by the name of their pool: a declaration replaces the annotation of its pool
+     * whole, as a deployment descriptor does.
+     *
+     * @throws IllegalStateException when two annotations or two declarations are of one pool
+     */
+    static Map<String, PoolDefinition> read(ClassLoader loader, List<PoolDeclarations> providers) {
+        Map<String, PoolDefinition> declared = new TreeMap<>();
+        for (PoolDeclarations provider : providers) {
+            provider.declared(loader).forEach(pool -> add(
+                    PoolDefinition.of(pool.origin(), pool.name(), pool.values(), pool.properties()), declared));
+        }
+        Map<String, PoolDefinition> byPool = read(loader);
+        byPool.putAll(declared);
+        return byPool;
+    }
+
     private static void add(PoolDefinition definition, Map<String, PoolDefinition> byPool) {
         PoolDefinition other = byPool.putIfAbsent(definition.pool(), definition);
         // The same one: a module that is in two layers.
         if (other != null && !other.equals(definition)) {
-            throw new IllegalStateException("Two @DataSourceDefinition of the application, " + other.name() + " and "
-                    + definition.name() + ", are different and both the pool " + definition.pool()
+            throw new IllegalStateException("Two data sources of the application, " + other.written() + " and "
+                    + definition.written() + ", are different and both the pool " + definition.pool()
                     + ": rename or remove one of them");
         }
     }
@@ -112,7 +130,8 @@ final class DefinedDataSources {
                 values.computeIfAbsent(id, _ -> new HashMap<>()).put(member, lines.getProperty(key));
             }
         }
-        return values.entrySet().stream().map(definition -> PoolDefinition.of(name(definition), definition.getValue(),
+        return values.entrySet().stream().map(definition -> PoolDefinition.of(PoolDefinition.ANNOTATION,
+                name(definition), definition.getValue(),
                 properties.getOrDefault(definition.getKey(), Map.of()))).toList();
     }
 
