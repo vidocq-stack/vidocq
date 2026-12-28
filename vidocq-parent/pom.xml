@@ -866,6 +866,37 @@
             </build>
         </profile>
         <profile>
+            <!-- IntelliJ IDEA's Maven import leaves the repackaged API projects (ravel-mp-config-api,
+                 knock-mp-health-api, the humboldt-otel-* ones, ...) out of the reactor: their profile
+                 repackaged-api is active only without idea.maven.embedder.version, which only that import sets.
+                 The import then resolves their jars like any other dependency, so it needs the repository the
+                 SNAPSHOTs are published to: without it in the developer's settings, every project that depends
+                 on one of them is red after the first sync. Only the import reads this repository: a Maven
+                 build, also one started from the IDE, is unchanged. -->
+            <id>intellij-import-snapshots</id>
+            <activation>
+                <property>
+                    <name>idea.maven.embedder.version</name>
+                </property>
+            </activation>
+            <repositories>
+                <repository>
+                    <id>vidocq-snapshots</id>
+                    <name>Vidocq Snapshots</name>
+                    <url>https://maven.vidocq.dev/snapshots/</url>
+                    <releases><enabled>false</enabled></releases>
+                    <snapshots><enabled>true</enabled></snapshots>
+                </repository>
+                <repository>
+                    <id>vidocq-snapshots-bak</id>
+                    <name>Vidocq Snapshots (mirror)</name>
+                    <url>https://maven.bak.vidocq.dev/snapshots/</url>
+                    <releases><enabled>false</enabled></releases>
+                    <snapshots><enabled>true</enabled></snapshots>
+                </repository>
+            </repositories>
+        </profile>
+        <profile>
             <!-- A module with code is installed and published with a flattened pom: no parent, every dependency
                  with its version resolved, and what Maven Central requires (name, description, url, licenses,
                  developers, scm). A patch release (x.y.Z) publishes only the modules that changed: a module at
