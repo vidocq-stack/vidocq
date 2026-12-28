@@ -29,6 +29,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import javax.naming.InitialContext;
 import javax.naming.NameNotFoundException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
@@ -249,5 +251,18 @@ class DescriptorNamesTest {
         assertTrue(DescriptorNames.declares("java:comp/env/a"));
         ConfiguredNames.declare(Map.of("java:comp/env/a", "java:comp/env/b"));
         assertFalse(DescriptorNames.declares("java:comp/env/a"));
+    }
+
+    /** The start fails with the place of the error, and with none of the text of the descriptor. */
+    @Test
+    void aMalformedDescriptorFailsTheStartAndQuotesNothing() {
+        var refusal = assertThrows(IllegalStateException.class, () -> configure("""
+                <web-app><env-entry><env-entry-name>k</env-entry-name>
+                <env-entry-value>ab&quoted-text</env-entry-value></env-entry></web-app>"""));
+
+        var trace = new StringWriter();
+        refusal.printStackTrace(new PrintWriter(trace));
+        assertFalse(trace.toString().contains("quoted-text"), trace.toString());
+        assertTrue(refusal.getMessage().contains("line 2"), refusal.getMessage());
     }
 }

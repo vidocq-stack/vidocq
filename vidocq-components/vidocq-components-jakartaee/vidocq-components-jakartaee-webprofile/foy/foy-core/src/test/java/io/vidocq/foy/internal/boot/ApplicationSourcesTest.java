@@ -374,4 +374,14 @@ class ApplicationSourcesTest {
             assertThrows(ServletException.class, () -> ApplicationSources.environment(l));
         }
     }
+
+    @Test
+    void theErrorOfAMalformedWebXmlSaysWhere(@TempDir Path dir) throws Exception {
+        Path a = jar(dir, "a.jar", entries("WEB-INF/web.xml", "<web-app>\n<servlet></web-app>"));
+        try (var l = loader(a)) {
+            var error = assertThrows(ServletException.class, () -> ApplicationSources.webXml(l));
+            assertTrue(error.getMessage().startsWith("Cannot read web.xml: ") && error.getMessage().contains("line 2"),
+                    error.getMessage());
+        }
+    }
 }

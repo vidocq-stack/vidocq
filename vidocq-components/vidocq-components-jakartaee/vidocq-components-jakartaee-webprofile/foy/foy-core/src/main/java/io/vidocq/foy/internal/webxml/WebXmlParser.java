@@ -96,6 +96,11 @@ public final class WebXmlParser {
             });
             builder.setEntityResolver((publicId, systemId) -> new InputSource(new StringReader("")));
             doc = builder.parse(in);
+        } catch (org.xml.sax.SAXParseException e) {
+            // Neither its message nor the exception as a cause: the parser quotes the text around the error, which
+            // may be a value of the descriptor.
+            throw new IOException("invalid " + what + ": not well-formed XML at line " + e.getLineNumber()
+                    + ", column " + e.getColumnNumber());
         } catch (Exception e) {
             throw new IOException("invalid " + what, e);
         }

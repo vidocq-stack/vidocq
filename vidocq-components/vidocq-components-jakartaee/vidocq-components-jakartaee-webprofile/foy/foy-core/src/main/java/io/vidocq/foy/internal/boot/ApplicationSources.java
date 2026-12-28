@@ -133,7 +133,7 @@ public final class ApplicationSources {
         try (InputStream in = content) {
             return WebXmlParser.parse(in);
         } catch (IOException e) {
-            throw new ServletException("Cannot read web.xml", e);
+            throw new ServletException("Cannot read web.xml: " + e.getMessage(), e);
         }
     }
 

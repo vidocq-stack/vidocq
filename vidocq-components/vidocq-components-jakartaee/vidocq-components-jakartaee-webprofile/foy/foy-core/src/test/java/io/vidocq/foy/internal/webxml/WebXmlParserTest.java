@@ -21,9 +21,13 @@ package io.vidocq.foy.internal.webxml;
 
 import jakarta.servlet.DispatcherType;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -182,5 +186,21 @@ class WebXmlParserTest {
         var d = WebXmlParser.parse(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
         assertEquals(java.util.List.of("/a"), d.patternsFor("a"));
         assertEquals(java.util.List.of("/b"), d.patternsFor("b"));
+    }
+
+    /** The XML parser quotes the text around what it refuses: the error gives the place, and none of the text. */
+    @ParameterizedTest
+    @ValueSource(strings = {"ab&quoted-text", "ab&quoted-text;", "ab<quoted-text"})
+    void theErrorOfAMalformedDescriptorSaysWhereAndQuotesNothing(String text) {
+        byte[] xml = ("<web-app>\n<context-param><param-name>k</param-name>\n<param-value>" + text
+                + "</param-value></context-param></web-app>").getBytes(StandardCharsets.UTF_8);
+        var in = new ByteArrayInputStream(xml);
+        var error = assertThrows(IOException.class, () -> WebXmlParser.parse(in));
+
+        var trace = new StringWriter();
+        error.printStackTrace(new PrintWriter(trace));
+        assertFalse(trace.toString().contains("quoted-text"), trace.toString());
+        assertTrue(error.getMessage().startsWith("invalid web.xml: ") && error.getMessage().contains("line 3, column "),
+                error.getMessage());
     }
 }
