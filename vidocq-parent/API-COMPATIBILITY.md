@@ -105,7 +105,9 @@ exists on Central, in one pull request on `main`:
 2. In the same file, set `<japicmp.fail-on-incompatible>true</japicmp.fail-on-incompatible>`.
 3. Check the whole reactor, as the CI does, and read the comment:
    `./mvnw -Dgib.disable=true -P '!incubator' -Pquality verify -DskipTests`.
-4. Title of the pull request: `[PARENT] build(parent): the API compatibility gate fails the build (#288)`.
+4. In the same file, remove from `ignoreMissingClassesByRegularExpressions` the two patterns of the names up to 0.5
+   (#1477): no baseline mentions them any more.
+5. Title of the pull request: `[PARENT] build(parent): the API compatibility gate fails the build (#288)`.
 
 Released 1.0.0: empty `japicmp.baseline` again, the latest release is 1.0.0. A patch release line
 (`maintenance/1.0`) builds against the latest release of the line, the same way.

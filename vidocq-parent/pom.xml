@@ -769,6 +769,10 @@
                                     <ignoreMissingClassesByRegularExpression>jakarta\..*</ignoreMissingClassesByRegularExpression>
                                     <ignoreMissingClassesByRegularExpression>javax\..*</ignoreMissingClassesByRegularExpression>
                                     <ignoreMissingClassesByRegularExpression>org\.eclipse\.microprofile\..*</ignoreMissingClassesByRegularExpression>
+                                    <!-- The names up to 0.5 (#1477), which the released jar of a module that kept its
+                                         coordinates mentions. Remove at the 1.0.0-RC1 baseline. -->
+                                    <ignoreMissingClassesByRegularExpression>io\.vidocq\.(vauban|champollion|cassini|foy|peano|ibarra|bodoni|mansart|noether|kerckhoffs|ravel|knock|dirac|heisenberg|cervantes|cyrano|humboldt|grimm|chappe)\..*</ignoreMissingClassesByRegularExpression>
+                                    <ignoreMissingClassesByRegularExpression>io\.vidocq\.runtime\.extensions\.jakartaee\.(web|core\.peano)\..*</ignoreMissingClassesByRegularExpression>
                                 </ignoreMissingClassesByRegularExpressions>
                                 <includes>
                                     <include>${vidocq.japicmp.includes}</include>
