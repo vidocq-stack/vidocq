@@ -785,7 +785,15 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
             // machinery). A servlet that threw after upgrade() gets the regular error handling instead.
             HttpUpgradeHandler upgradeHandler = req.upgradeHandler();
             if (upgradeHandler != null && thrown == null) return upgraded(req, res, upgradeHandler, listeners);
+            abandon(upgradeHandler, req);
             return afterDispatch(req, res, thrown, target.servletName(), listeners);
+        }
+    }
+
+    /** The upgrade is not performed: a WebSocket handler, {@code null} for none, releases what it prepared. */
+    private static void abandon(HttpUpgradeHandler handler, HttpServletRequestImpl req) {
+        if (handler instanceof WebSocketUpgradeHandler ws) {
+            WebSocketTakeover.abandon(ws, req.applicationClassLoader());
         }
     }
 
@@ -989,6 +997,7 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         if (res.isStreaming()) {
             LOG.log(System.Logger.Level.WARNING,
                     "the response was committed before the upgrade could be sent; upgrade not performed");
+            abandon(handler, req);
             return completed(req, res);
         }
         maybeAttachSessionCookie(req, res);
@@ -1009,6 +1018,7 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
                 LOG.log(System.Logger.Level.WARNING,
                         "WebSocket upgrade to {0} not performed, the upgrade response is invalid: {1}",
                         handler.getClass().getName(), e.getMessage());
+                abandon(handler, req);
                 return plainInternalServerError();
             }
         }

@@ -81,6 +81,10 @@ class WebSocketTakeoverEndToEndTest {
         final AtomicInteger closeCode = new AtomicInteger(-1);
         final AtomicReference<String> closeReason = new AtomicReference<>();
         volatile boolean failOpen;
+        /** The servlet throws once it called {@code upgrade}. */
+        volatile boolean failAfterTheUpgrade;
+        /** The subprotocol of the handler. */
+        volatile String subprotocol;
         /** The listener's {@code onText} throws an {@code Error}. */
         volatile boolean failTextWithError;
         volatile boolean failOpenWithError;
@@ -1050,19 +1054,44 @@ class WebSocketTakeoverEndToEndTest {
     }
 
     /**
-     * A registration refused after undeploy: the client gets 1001, the handler never started, so its
-     * listener hears nothing and {@code destroy()} is not called (like {@code WebConnectionImpl}).
+     * A registration refused after undeploy: the client gets 1001 and the handler never started, so its
+     * listener hears nothing; {@code destroy()} is called, since the handshake created the endpoint.
      */
     @Test
-    void aRegistrationRefusedAfterUndeployClosesWith1001WithoutDestroy() throws Exception {
+    void aRegistrationRefusedAfterUndeployClosesWith1001AndDestroys() throws Exception {
         start(new VidocqServletContext("/"));
         closeConnections();
         var closedByServer = new CompletableFuture<Integer>();
         connectWithoutOpen(closedByServer);
         assertEquals(1001, closedByServer.get(5, TimeUnit.SECONDS));
-        assertEquals(0, probe.destroyCalls.get());
-        assertEquals(List.of(), probe.events);
+        assertTrue(probe.destroyed.await(5, TimeUnit.SECONDS));
+        assertEquals(1, probe.destroyCalls.get());
+        assertEquals(List.of("destroy"), probe.events);
         assertEquals(0, registeredConnections());
+    }
+
+    /** The application failed after {@code upgrade()}, in a filter or the servlet: no 101, the handler is destroyed. */
+    @Test
+    void aFailureAfterTheUpgradeDestroysTheHandler() throws Exception {
+        probe.failAfterTheUpgrade = true;
+        assertNoUpgradeAndOneDestroy();
+    }
+
+    @Test
+    void anUpgradeResponseChappeRefusesDestroysTheHandler() throws Exception {
+        probe.subprotocol = "not a token";
+        assertNoUpgradeAndOneDestroy();
+    }
+
+    private void assertNoUpgradeAndOneDestroy() throws Exception {
+        start(new VidocqServletContext("/"));
+        try (var client = new RawClient(port)) {
+            client.send(handshake("/ws"));
+            String head = client.readHead();
+            assertTrue(head.startsWith("HTTP/1.1 500 "), head);
+        }
+        assertEquals(1, probe.destroyCalls.get());
+        assertEquals(List.of("destroy"), probe.events);
     }
 
     // ---- helpers ----
@@ -1173,6 +1202,7 @@ class WebSocketTakeoverEndToEndTest {
                 resp.addHeader("Set-Cookie", "a=b");
                 if (req.getQueryString() != null) req.getSession();
                 req.upgrade(EchoTakeover.class);
+                if (probe.failAfterTheUpgrade) throw new ServletException("after the upgrade");
             }
         };
         var bridge = new ChappeServletBridge(new ServletDispatcher(
@@ -1213,7 +1243,7 @@ class WebSocketTakeoverEndToEndTest {
         private final Probe probe = current;
         private final AtomicReference<WebSocketPeer> peer = new AtomicReference<>();
 
-        @Override public String subprotocol() { return null; }
+        @Override public String subprotocol() { return probe.subprotocol; }
 
         @Override
         public WebSocketListener listener() {

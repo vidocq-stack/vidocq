@@ -36,7 +36,7 @@ You need the server engine too, `chappe-core`, on the path when the program runs
 | The factories of the routes: `webSocket(pattern, handler)` and `webSocket(pattern, handler, origins)`. Each returns a `Routes` for `Router.Builder#add(Routes)`.
 
 | `WebSocketHandler`
-| What your code implements: `onOpen`, `onText`, `onBinary`, `onPing`, `onPong`, `onClose` and `onError`, all with an empty default. The callbacks of one connection run one at a time, on its virtual thread.
+| What your code implements: `onOpen`, `onText`, `onBinary`, `onPing`, `onPong`, `onClose` and `onError`, all with an empty default, and `onHandshakeFailed` [.tag-new]#NEW#, called instead of `onOpen` when the `101` could not be written. The callbacks of one connection run one at a time, on its virtual thread.
 
 | `WebSocket`
 | The connection handed to each callback: `sendText`, `sendBinary`, `sendPing`, `sendPong`, `close`, `sendClose`, `abort`, `isOpen`, `remoteAddress`, `isSecure`, `subprotocol`, `attribute`, `maxMessageSize` and `idleTimeout` (readable and settable).

@@ -37,6 +37,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The asynchronous remote of a session (WEBSOCKET.md section 5.4). Sends join a FIFO that one
@@ -65,6 +66,8 @@ final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Asyn
 
     private final Queue<Send> queue = new ConcurrentLinkedQueue<>();
     private final AtomicBoolean draining = new AtomicBoolean();
+    /** What {@link #sessionClosed} runs after the last send, until it runs. */
+    private final AtomicReference<Runnable> afterLastSend = new AtomicReference<>();
     private final AtomicLong sendIds = new AtomicLong();
     /** The sends in {@link #queue}, and the bytes they hold. */
     private final AtomicInteger queuedSends = new AtomicInteger();
@@ -155,10 +158,26 @@ final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Asyn
         return message instanceof String text ? text.length() : ((ByteBuffer) message).remaining();
     }
 
-    /** The session closed: every queued send fails, and so does every later one. */
-    void sessionClosed() {
+    /**
+     * The session closed: every queued send fails, and so does every later one. {@code last} runs once, after the
+     * result of the send in progress, on the thread that writes it, or here when there is none.
+     */
+    void sessionClosed(Runnable last) {
         closed = true;
         failQueued();
+        afterLastSend.set(last);
+        runAfterLastSend();
+    }
+
+    /** Called by the close and by each drainer that ends: the first that finds the close and no drainer runs it. */
+    private void runAfterLastSend() {
+        if (draining.get()) {
+            return;
+        }
+        Runnable last = afterLastSend.getAndSet(null);
+        if (last != null) {
+            session.inRequestContext(last);
+        }
     }
 
     private Future<Void> enqueue(FoySession.Frame frame, long weight) {
@@ -262,6 +281,7 @@ final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Asyn
             if (!queue.isEmpty() && draining.compareAndSet(false, true)) {
                 startDrainer();
             }
+            runAfterLastSend();
         }
     }
 

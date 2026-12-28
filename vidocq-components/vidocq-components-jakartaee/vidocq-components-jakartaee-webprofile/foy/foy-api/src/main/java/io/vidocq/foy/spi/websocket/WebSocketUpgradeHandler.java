@@ -46,6 +46,14 @@ public interface WebSocketUpgradeHandler extends HttpUpgradeHandler {
     WebSocketListener listener();
 
     /**
+     * The end of the connection, called once: after the listener's {@code onClose}, or alone when the connection never
+     * opened (the request failed after {@code upgrade}, the handshake could not be answered, the application stopped
+     * meanwhile).
+     */
+    @Override
+    void destroy();
+
+    /**
      * Not used: the transport takes the connection over without handing a raw connection.
      *
      * @param connection ignored

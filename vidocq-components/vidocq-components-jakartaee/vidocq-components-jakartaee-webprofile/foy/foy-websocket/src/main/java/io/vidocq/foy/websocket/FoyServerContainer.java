@@ -450,7 +450,14 @@ final class FoyServerContainer implements ServerContainer {
         // Foy installs no extension: whatever the configurator answers, none is negotiated.
         configurator.getNegotiatedExtensions(List.of(), request.requestedExtensions());
         configurator.modifyHandshake(config, request, response);
-        Object instance = configurator.getEndpointInstance(config.getEndpointClass());
+        Object instance;
+        try {
+            instance = configurator.getEndpointInstance(config.getEndpointClass());
+        } finally {
+            if (EndpointOwnership.isOf(configurator)) {
+                scope.leaveInstances();
+            }
+        }
         AnnotatedEndpointConfig annotated = config.registered() instanceof AnnotatedEndpointConfig a ? a : null;
         Class<?> expected = annotated == null ? Endpoint.class : annotated.getEndpointClass();
         if (!expected.isInstance(instance)) {

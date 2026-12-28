@@ -129,6 +129,15 @@ public final class Upgrade implements WebSocketUpgrade, Http1Takeover {
         return new Upgrade(handler, subprotocol, handshakeRequest, headers);
     }
 
+    /** Tells the handler, whose own failure must not hide the one of the handshake. */
+    private void handshakeFailed(Exception cause) {
+        try {
+            handler.onHandshakeFailed(cause);
+        } catch (RuntimeException e) {
+            cause.addSuppressed(e);
+        }
+    }
+
     /**
      * Writes the {@code 101} and runs the session on the connection's thread (RFC 6455). Every write, the {@code 101}
      * included, is bounded by {@code writeTimeout} (CHAPPE-055); each read inside a frame, once its first byte
@@ -138,13 +147,17 @@ public final class Upgrade implements WebSocketUpgrade, Http1Takeover {
     @Override
     public void takeOver(Http1Handover connection) throws IOException {
         var request = connection.request();
-        var key = request.headers().firstOrNull("Sec-WebSocket-Key");
-        WebSocketHandshake.writeResponse(
-                connection.writeChannel(),
-                key,
-                subprotocol,
-                headers,
-                connection.config().exposeBuildInfo());
+        try {
+            WebSocketHandshake.writeResponse(
+                    connection.writeChannel(),
+                    request.headers().firstOrNull("Sec-WebSocket-Key"),
+                    subprotocol,
+                    headers,
+                    connection.config().exposeBuildInfo());
+        } catch (IOException | RuntimeException e) {
+            handshakeFailed(e);
+            throw e;
+        }
         // Prefer the matched handshake request (carries route pathParams) over the raw one.
         var handshake = handshakeRequest != null ? handshakeRequest : request;
         new WebSocketConnection(

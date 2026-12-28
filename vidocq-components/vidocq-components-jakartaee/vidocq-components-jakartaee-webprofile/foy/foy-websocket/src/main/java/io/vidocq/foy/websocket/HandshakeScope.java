@@ -70,6 +70,11 @@ record HandshakeScope(ComponentInstantiator instantiator, OriginPolicy origins, 
         return origins.refusesOnlyForTheScheme(origin, host, secure);
     }
 
+    /** Leaves what {@link #newInstance} created so far to the application, which may share it between connections. */
+    void leaveInstances() {
+        created.clear();
+    }
+
     /**
      * Destroys what {@link #newInstance} created, the last one first: with the connection, or with a handshake that
      * opens none. One that fails is logged and the others are destroyed. Nothing is destroyed twice.

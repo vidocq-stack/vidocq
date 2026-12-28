@@ -22,13 +22,22 @@ package io.vidocq.chappe.websocket;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.lang.reflect.Proxy;
+import java.nio.ByteBuffer;
+import java.nio.channels.WritableByteChannel;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import io.vidocq.chappe.api.Headers;
+import io.vidocq.chappe.api.Request;
+import io.vidocq.chappe.api.ServerConfig;
+import io.vidocq.chappe.http.takeover.Http1Handover;
 import io.vidocq.chappe.http.takeover.Http1Takeover;
 import io.vidocq.chappe.http.takeover.Http2Takeover;
 
@@ -104,6 +113,59 @@ class WebSocketUpgradeTest {
 
         assertFalse(e.getMessage().contains("\r") || e.getMessage().contains("\n"), "raw CR or LF in the message");
         assertTrue(e.getMessage().contains("X-Evil\\u000D\\u000AInjected"), e.getMessage());
+    }
+
+    @Test
+    void theHandlerHearsAHandshakeThatWasNotWritten() {
+        var reset = new IOException("reset");
+        var heard = new ArrayList<Object>();
+        var handler = new WebSocketHandler() {
+            @Override
+            public void onOpen(WebSocket ws, Request handshake) {
+                heard.add("open");
+            }
+
+            @Override
+            public void onHandshakeFailed(Throwable cause) {
+                heard.add(cause);
+                throw new IllegalStateException("handler");
+            }
+        };
+        var upgrade = (Http1Takeover) WebSocketUpgrade.of(handler);
+        var connection = brokenConnection(reset);
+
+        assertSame(reset, assertThrows(IOException.class, () -> upgrade.takeOver(connection)));
+        assertEquals(List.of(reset), heard);
+    }
+
+    /** The connection of a valid handshake, whose writes all fail with {@code failure}. */
+    private static Http1Handover brokenConnection(IOException failure) {
+        var request =
+                proxy(Request.class, Map.of("headers", Headers.of("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")));
+        var channel = new WritableByteChannel() {
+            @Override
+            public int write(ByteBuffer src) throws IOException {
+                throw failure;
+            }
+
+            @Override
+            public boolean isOpen() {
+                return true;
+            }
+
+            @Override
+            public void close() {
+                // nothing to close
+            }
+        };
+        return proxy(
+                Http1Handover.class,
+                Map.of("request", request, "config", ServerConfig.DEFAULT, "writeChannel", channel));
+    }
+
+    private static <T> T proxy(Class<T> type, Map<String, Object> answers) {
+        return type.cast(Proxy.newProxyInstance(
+                type.getClassLoader(), new Class<?>[] {type}, (_, method, _) -> answers.get(method.getName())));
     }
 
     private static List<String> lines(Headers headers) {

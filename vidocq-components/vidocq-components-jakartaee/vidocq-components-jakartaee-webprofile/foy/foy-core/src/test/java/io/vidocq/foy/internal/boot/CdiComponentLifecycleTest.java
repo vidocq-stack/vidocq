@@ -19,12 +19,16 @@
  */
 package io.vidocq.foy.internal.boot;
 
+import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.context.control.RequestContextController;
 import jakarta.enterprise.context.spi.CreationalContext;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
 import org.junit.jupiter.api.Test;
+import jakarta.inject.Singleton;
+import jakarta.servlet.ServletException;
 
+import java.lang.annotation.Annotation;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
@@ -47,6 +51,8 @@ class CdiComponentLifecycleTest {
 
     private final List<String> calls = new ArrayList<>();
     private final Component component = new Component();
+    private Class<? extends Annotation> scope = Dependent.class;
+    private boolean creationFails;
     private boolean hasController = true;
     private boolean alreadyActive;
     private boolean activationFails;
@@ -60,6 +66,23 @@ class CdiComponentLifecycleTest {
         assertEquals(List.of(), calls);
 
         created.destroy();
+
+        assertEquals(List.of("release"), calls);
+    }
+
+    /** CDI registers the dependent objects of a {@code @Singleton} in the context of the first caller. */
+    @Test
+    void anInstanceOfAnotherScopeIsLeftToItsContext() throws Exception {
+        scope = Singleton.class;
+        factory.createInstance(Component.class).destroy();
+
+        assertEquals(List.of(), calls);
+    }
+
+    @Test
+    void aFailedCreationDestroysWhatCdiCreatedForIt() {
+        creationFails = true;
+        assertThrows(ServletException.class, () -> factory.createInstance(Component.class));
 
         assertEquals(List.of("release"), calls);
     }
@@ -127,9 +150,16 @@ class CdiComponentLifecycleTest {
                 calls.add(call);
                 return null;
             });
-            case "getReference" -> args[1] == Component.class ? component : controller();
+            case "getReference" -> args[1] == Component.class ? created() : controller();
             default -> throw new UnsupportedOperationException(name);
         });
+    }
+
+    private Component created() {
+        if (creationFails) {
+            throw new IllegalStateException("no component");
+        }
+        return component;
     }
 
     private RequestContextController controller() {
@@ -142,9 +172,10 @@ class CdiComponentLifecycleTest {
         });
     }
 
-    private static Bean<?> bean(Class<?> type) {
+    private Bean<?> bean(Class<?> type) {
         return proxy(Bean.class, (name, args) -> switch (name) {
             case "getBeanClass" -> type;
+            case "getScope" -> scope;
             case "hashCode" -> type.hashCode();
             case "equals" -> args[0] instanceof Bean<?> other && other.getBeanClass() == type;
             default -> throw new UnsupportedOperationException(name);

@@ -39,7 +39,7 @@ public class FoyWebSocketCdiExtension implements BuildCompatibleExtension {
     }
 
     /** @param type a class annotated with {@code @ServerEndpoint} */
-    @Enhancement(types = Object.class, withAnnotations = ServerEndpoint.class)
+    @Enhancement(types = Object.class, withSubtypes = true, withAnnotations = ServerEndpoint.class)
     public void annotatedEndpoint(ClassConfig type) {
         DefaultScope.dependent(type);
     }

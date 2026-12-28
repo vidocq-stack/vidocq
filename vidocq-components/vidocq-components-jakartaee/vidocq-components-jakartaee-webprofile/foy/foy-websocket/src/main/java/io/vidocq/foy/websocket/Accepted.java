@@ -27,7 +27,7 @@ import jakarta.websocket.Endpoint;
  * @param subprotocol the negotiated subprotocol, {@code ""} for none
  * @param endpoint    the endpoint instance of this connection
  * @param coders      the encoders and the decoders of this connection, not initialized yet
- * @param destruction destroys the instances of this connection, after its last callback
+ * @param destruction destroys the instances this connection owns, after its last callback
  */
 record Accepted(String subprotocol, Endpoint endpoint, Coders coders, Runnable destruction) {
 }

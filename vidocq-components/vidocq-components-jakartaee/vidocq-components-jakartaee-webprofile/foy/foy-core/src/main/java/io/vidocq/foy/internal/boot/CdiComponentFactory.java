@@ -24,6 +24,7 @@ import io.vidocq.foy.spi.cdi.CdiContextListeners;
 import io.vidocq.foy.spi.gen.AnnotatedEndpoint;
 import io.vidocq.foy.spi.gen.ComponentInstance;
 import io.vidocq.foy.spi.gen.WebComponentDescriptor;
+import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.context.spi.CreationalContext;
 import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.spi.Bean;
@@ -85,8 +86,10 @@ public final class CdiComponentFactory implements ComponentFactory {
     }
 
     /**
-     * As {@link #newInstance}; the destruction releases the creational context: it destroys a {@code @Dependent} bean
-     * and its dependent objects, and leaves the instance of another scope to its context.
+     * As {@link #newInstance}; the destruction of a {@code @Dependent} bean releases the creational context, which
+     * destroys the bean and its dependent objects. The instance of another scope belongs to its context, and its
+     * destruction does nothing: the dependent objects of a {@code @Singleton} this call created are in the creational
+     * context too, and serve the next callers.
      */
     @Override
     public <T> ComponentInstance<T> createInstance(Class<T> type) throws ServletException {
@@ -95,7 +98,16 @@ public final class CdiComponentFactory implements ComponentFactory {
             return delegate.createInstance(type);
         }
         CreationalContext<?> creation = beanManager.createCreationalContext(bean);
-        return new ComponentInstance<>(reference(bean, type, creation), creation::release);
+        T instance;
+        try {
+            instance = reference(bean, type, creation);
+        } catch (ServletException e) {
+            // The dependent objects created before the failure.
+            creation.release();
+            throw e;
+        }
+        return bean.getScope() == Dependent.class ? new ComponentInstance<>(instance, creation::release)
+                : ComponentInstance.of(instance);
     }
 
     private <T> T reference(Bean<?> bean, Class<T> type, CreationalContext<?> creation) throws ServletException {

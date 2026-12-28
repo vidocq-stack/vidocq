@@ -243,15 +243,73 @@ class EndpointCdiTest {
     }
 
     @Test
-    void aScopeOfTheApplicationIsKept() throws Exception {
+    void aSingletonEndpointKeepsItsDependentObjectsWhenAConnectionEnds() throws Exception {
         try (var application = application(Map.of("One", """
                 @ServerEndpoint("/one") @Singleton public class One {
                     private final int id = Events.id();
-                    @OnMessage public String message(String text) { return text + id; }
+                    @Inject Helper helper;
+                    @OnMessage public String message(String text) { return id + helper.shout(text); }
+                    @OnClose public void close() { Events.add("closed"); }
+                    @PreDestroy void end() { Events.add("destroyed"); }
                 }
                 """))) {
-            assertEquals("a1", application.connect("/one").ask("a"));
-            assertEquals("b1", application.connect("/one").ask("b"));
+            var first = application.connect("/one");
+            assertEquals("1A", first.ask("a"));
+            first.close();
+            assertEquals(List.of("closed"), Events.next(1));
+
+            assertEquals("1B", application.connect("/one").ask("b"));
+            assertEquals(List.of(), Events.left());
+        }
+    }
+
+    @Test
+    void anEndpointItsConfiguratorSharesOutlivesAConnection() throws Exception {
+        try (var application = application(Map.of("One", """
+                @ServerEndpoint(value = "/one", configurator = Sharing.class) public class One {
+                    private final int id = Events.id();
+                    @Inject Helper helper;
+                    @OnMessage public String message(String text) { return id + helper.shout(text); }
+                    @OnClose public void close() { Events.add("closed"); }
+                    @PreDestroy void end() { Events.add("destroyed"); }
+                }
+                """, "Sharing", """
+                public class Sharing extends ServerEndpointConfig.Configurator {
+                    private Object shared;
+                    @Override public synchronized <T> T getEndpointInstance(Class<T> type)
+                            throws InstantiationException {
+                        if (shared == null) shared = super.getEndpointInstance(type);
+                        return type.cast(shared);
+                    }
+                }
+                """))) {
+            var first = application.connect("/one");
+            assertEquals("1A", first.ask("a"));
+            first.close();
+            assertEquals(List.of("closed"), Events.next(1));
+
+            assertEquals("1B", application.connect("/one").ask("b"));
+            assertEquals(List.of(), Events.left());
+        }
+    }
+
+    @Test
+    void aConfiguratorThatLeavesTheInstancesToFoyDoesNotChangeTheirEnd() throws Exception {
+        try (var application = application(Map.of("Echo", """
+                @ServerEndpoint(value = "/echo", configurator = Naming.class) public class Echo {
+                    @OnMessage public String message(String text) { return text; }
+                    @PreDestroy void end() { Events.add("destroyed"); }
+                }
+                """, "Naming", """
+                public class Naming extends ServerEndpointConfig.Configurator {
+                    @Override public void modifyHandshake(ServerEndpointConfig config, HandshakeRequest request,
+                            HandshakeResponse response) { Events.add("handshake"); }
+                }
+                """))) {
+            var client = application.connect("/echo");
+            assertEquals("a", client.ask("a"));
+            client.close();
+            assertEquals(List.of("handshake", "destroyed"), Events.next(2));
         }
     }
 }

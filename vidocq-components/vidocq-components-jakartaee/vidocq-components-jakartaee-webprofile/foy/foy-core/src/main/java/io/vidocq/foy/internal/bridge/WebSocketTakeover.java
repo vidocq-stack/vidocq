@@ -234,6 +234,32 @@ final class WebSocketTakeover implements WebSocketHandler {
         }
     }
 
+    /** The 101 was not written: the connection never opens, and the handler is destroyed. */
+    @Override
+    public void onHandshakeFailed(Throwable cause) {
+        neverOpened();
+    }
+
+    /** The end of a takeover whose listener never started, once: {@code destroy()} alone. */
+    private void neverOpened() {
+        if (closed.compareAndSet(false, true)) {
+            abandon(handler, applicationLoader);
+            ended.countDown();
+        }
+    }
+
+    /**
+     * Destroys the handler of a connection that never opens, so that it releases what the handshake prepared. A
+     * failure is logged: the answer to the client does not depend on it.
+     */
+    static void abandon(WebSocketUpgradeHandler handler, ClassLoader applicationLoader) {
+        try (var _ = ContextLoaderScope.enter(applicationLoader)) {
+            handler.destroy();
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "the destroy() of a WebSocket upgrade handler failed", e);
+        }
+    }
+
     /**
      * Registers the connection with the context, then opens the listener. Runs under {@link #events}: an
      * undeploy meanwhile ends the takeover only once {@code onOpen} returned.
@@ -242,9 +268,9 @@ final class WebSocketTakeover implements WebSocketHandler {
         AutoCloseable hook = () -> undeploy(ws);
         undeployHook.set(hook);
         if (context != null && !context.registerUpgradedConnection(hook)) {
-            // Undeployed meanwhile: the handler never starts, so it is not destroyed either. No send of
-            // the application can hold the write lock yet.
+            // Undeployed meanwhile: the listener never starts. No send of the application can hold the write lock yet.
             closeQuietly(ws, GOING_AWAY, STOPPING);
+            neverOpened();
             return;
         }
         registered = true;
@@ -440,7 +466,7 @@ final class WebSocketTakeover implements WebSocketHandler {
     /**
      * The end of the takeover, once (also when {@code onOpen} failed): {@code listener.onClose}, then the
      * connection is unregistered and {@code destroy()} runs. A refused registration (undeployed
-     * meanwhile) never started the handler: no {@code onClose}, no {@code destroy()}.
+     * meanwhile) ended in {@link #neverOpened} already: no {@code onClose}.
      */
     private void finish(int code, String reason) {
         if (!registered || !closed.compareAndSet(false, true)) return;

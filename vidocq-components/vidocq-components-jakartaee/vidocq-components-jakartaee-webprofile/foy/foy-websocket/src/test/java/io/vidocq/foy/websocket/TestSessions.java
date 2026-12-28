@@ -91,6 +91,14 @@ final class TestSessions {
         return new Accepted("", endpoint, coders(config), () -> { });
     }
 
+    /** A session of {@code endpoint}, not opened yet, whose instances {@code destruction} destroys. */
+    static FoySession session(Endpoint endpoint, Runnable destruction) {
+        ServerEndpointConfig registered = ServerEndpointConfig.Builder.create(endpoint.getClass(), "/chat").build();
+        return new FoySession(new FoyServerContainer(OriginPolicy.parse(null), null), new ConnectionConfig(registered),
+                new Accepted("", endpoint, coders(registered), destruction), new HandshakeRequestImpl(request()),
+                Map.of());
+    }
+
     /** New coders of {@code config}. */
     static Coders coders(EndpointConfig config) {
         try {

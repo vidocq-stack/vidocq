@@ -238,9 +238,11 @@ public class OrdersEndpoint {
 ----
 
 * **An annotated endpoint is a bean.** Without a scope, it becomes `@Dependent`: it is injected and intercepted, and there is one instance per connection. Its `@PreDestroy` runs after `onClose`, then its dependent objects are destroyed. This is the work of the build compatible extension of `foy-websocket-cdi`: on the `annotationProcessorPaths`, next to `vauban-processor` and `foy-processor`, or in the codegen bundle of the Vidocq extension. An endpoint of a jar built without it is injected only if it declares a scope.
+* **A configurator that overrides `getEndpointInstance` owns the instances it returns**: it may share them, so Foy destroys none, even one `super.getEndpointInstance` created. Without the override, the instance ends with its connection.
 * **`@ApplicationScoped` or `@Singleton`** gives one instance for all the connections: several threads call it at the same time, so its fields must allow it.
 * **A programmatic endpoint declares its scope itself**, `@Dependent` for one instance per connection: CDI does not discover a class without an annotation. So do an encoder and a decoder that have injection points.
 * **Each callback has a request context of its own**: `onOpen`, each message, `onClose`, an `onError` that comes on its own, and a `SendHandler`. A `@RequestScoped` bean lives for that callback; the error of a message is heard in the context of the message. A callback that runs within another, on the same thread, shares its context. This holds for the programmatic endpoints too.
+* **On another CDI container**, such as Weld, the endpoints follow its discovery: with `bean-discovery-mode="annotated"`, give each one a scope, as for the servlets.
 * **No session context**: the `HttpSession` of the handshake may have ended. A `@SessionScoped` bean, and the `HttpServletRequest` bean, are out of reach in a callback; take what you need from them in `Configurator.modifyHandshake`.
 
 [#websocket-programmatic]

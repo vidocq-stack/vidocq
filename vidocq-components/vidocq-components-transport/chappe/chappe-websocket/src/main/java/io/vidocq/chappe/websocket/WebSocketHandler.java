@@ -49,6 +49,12 @@ public interface WebSocketHandler {
     default void onOpen(WebSocket ws, Request handshake)
             throws Exception {} // NOSONAR java:S112 - an application callback may throw anything
 
+    /**
+     * The {@code 101} could not be written: the connection never opened. Called once, instead of {@link #onOpen}, and
+     * no other callback follows: a handler releases here what it prepared for the connection.
+     */
+    default void onHandshakeFailed(Throwable cause) {}
+
     /** Complete text message (TEXT + CONTINUATION frames reassembled, UTF-8 validated). */
     default void onText(WebSocket ws, String message)
             throws Exception {} // NOSONAR java:S112 - an application callback may throw anything

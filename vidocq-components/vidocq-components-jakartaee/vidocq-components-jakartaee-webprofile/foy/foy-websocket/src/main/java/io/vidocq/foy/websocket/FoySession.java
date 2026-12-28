@@ -167,7 +167,6 @@ final class FoySession implements Session, WebSocketListener {
     private final InetSocketAddress localAddress;
     private final Coders coders;
     private final Runnable destruction;
-    private final AtomicBoolean destroyed = new AtomicBoolean();
     private final MessageHandlers handlers;
     private final SessionTimer timer;
     private final BasicRemote basicRemote;
@@ -393,9 +392,9 @@ final class FoySession implements Session, WebSocketListener {
         container.inRequestContext(callback);
     }
 
-    /** Destroys the endpoint, the encoders and the decoders of this connection, unless it is done already. */
-    void destroyInstances() {
-        if (destroyed.compareAndSet(false, true)) {
+    /** The connection ended before it opened, unless {@link #onClose} ran: destroys the instances of the handshake. */
+    void neverOpened() {
+        if (closed.compareAndSet(false, true)) {
             destruction.run();
         }
     }
@@ -404,7 +403,8 @@ final class FoySession implements Session, WebSocketListener {
      * Runs {@code Endpoint.onClose} once, with the local reason when this side closed first (the application's,
      * or 1006 for a close of the container), else the transport's: the peer's code, or 1006 for a close the
      * transport initiated or a cut connection; then the session leaves the open sessions, its timer stops, its
-     * queued sends fail, and its encoders, its decoders and its endpoint are destroyed.
+     * queued sends fail, and its encoders, its decoders and its endpoint are destroyed, once the
+     * {@code SendHandler} of the send in progress, if any, was called.
      *
      * <p>This side closed first when the transport answered that its Close frame went out ({@link #keepsLocalReason}).
      * A close of this side whose write failed closed first too, unless the transport reports a Close of the peer (a
@@ -443,11 +443,10 @@ final class FoySession implements Session, WebSocketListener {
         } finally {
             container.closed(this);
             timer.stop();
-            asyncRemote.sessionClosed();
             try {
                 coders.destroy();
             } finally {
-                destroyInstances();
+                asyncRemote.sessionClosed(destruction);
             }
         }
     }

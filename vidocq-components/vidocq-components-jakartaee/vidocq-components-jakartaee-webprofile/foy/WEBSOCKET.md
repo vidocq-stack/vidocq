@@ -636,7 +636,11 @@ companion. The session, its threads, its closes and its limits stay those of §5
   `BeanManager`, provides it through a hook of `foy-api` (`inRequestContext`); without CDI, there is none. A
   `SendHandler` has one too. A callback within another, on the same thread, shares its context.
 - **A programmatic endpoint declares its scope itself**: CDI does not discover a class without an annotation, and no
-  extension can add one. An endpoint that a handshake created and that no connection took is destroyed too.
+  extension can add one. An endpoint that a handshake created is destroyed too when the
+  connection never opens: a request that failed after `upgrade`, a 101 that was not written
+  (`WebSocketHandler.onHandshakeFailed` of Chappe), an undeploy meanwhile.
+- **Foy destroys only what the connection owns**: a `@Dependent` instance, and not one that a configurator overriding
+  `getEndpointInstance` returned, which it may share. It does so after the `SendHandler` of the send in progress.
 
 ### 9.9 Pull requests
 
