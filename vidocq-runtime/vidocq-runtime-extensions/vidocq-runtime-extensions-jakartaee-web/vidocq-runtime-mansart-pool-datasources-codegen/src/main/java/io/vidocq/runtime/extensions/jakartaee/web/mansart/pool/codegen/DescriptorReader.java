@@ -76,7 +76,7 @@ final class DescriptorReader {
     }
 
     private boolean exists(String file) {
-        try (InputStream _ = filer.getResource(StandardLocation.CLASS_OUTPUT, "", file).openInputStream()) {
+        try (var _ = filer.getResource(StandardLocation.CLASS_OUTPUT, "", file).openInputStream()) {
             return true;
         } catch (IOException _) {
             return false;

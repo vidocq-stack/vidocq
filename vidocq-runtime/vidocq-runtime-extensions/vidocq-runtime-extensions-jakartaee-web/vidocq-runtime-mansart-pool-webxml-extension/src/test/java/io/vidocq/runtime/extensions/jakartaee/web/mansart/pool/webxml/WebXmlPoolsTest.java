@@ -179,8 +179,8 @@ class WebXmlPoolsTest {
     /** The parser quotes what follows a bare ampersand: neither the message nor a cause repeats it. */
     @Test
     void theRefusalOfAnUnreadableDescriptorQuotesNothingOfIt() {
-        var refusal = assertThrows(IllegalStateException.class, () -> declared(
-                dataSource("jdbc/orders", "<password>ab&" + SECRET + "</password>")));
+        String element = dataSource("jdbc/orders", "<password>ab&" + SECRET + "</password>");
+        var refusal = assertThrows(IllegalStateException.class, () -> declared(element));
 
         var trace = new StringWriter();
         refusal.printStackTrace(new PrintWriter(trace));
