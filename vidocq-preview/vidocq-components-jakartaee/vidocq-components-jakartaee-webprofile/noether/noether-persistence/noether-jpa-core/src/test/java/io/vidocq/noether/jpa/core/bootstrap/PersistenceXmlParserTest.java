@@ -27,11 +27,17 @@ import jakarta.persistence.PersistenceUnitTransactionType;
 import jakarta.persistence.SharedCacheMode;
 import jakarta.persistence.ValidationMode;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import javax.xml.stream.XMLStreamException;
+import org.assertj.core.util.Throwables;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Jakarta Persistence 3.2, chapter 8.2: the persistence.xml file. */
 class PersistenceXmlParserTest {
@@ -184,5 +190,35 @@ class PersistenceXmlParserTest {
             .isEqualTo(URI.create("file:/lib/app.jar").toURL());
         assertThat(PersistenceXmlParser.rootOf(URI.create("file:/app/classes/META-INF/persistence.xml").toURL()))
             .isEqualTo(URI.create("file:/app/classes/").toURL());
+    }
+
+    /** The XML parser quotes the text around what it refuses: the error gives the place, and none of the text. */
+    @ParameterizedTest
+    @ValueSource(strings = {"ab&quoted-text", "ab&quoted-text;", "ab<quoted-text"})
+    void theErrorOfAMalformedFileSaysWhereAndQuotesNothing(String text) {
+        String unit = "\n<persistence-unit name=\"u\"><description>" + text + "</description></persistence-unit>";
+        assertThatThrownBy(() -> single(unit)).isInstanceOf(PersistenceException.class)
+            .hasMessageContaining("not well-formed XML at line 2, column ")
+            .satisfies(error -> assertThat(Throwables.getStackTrace(error)).doesNotContain("quoted-text"));
+    }
+
+    /** A stream that fails has no place in the text: its own error stays the cause. */
+    @Test
+    void aStreamThatFailsKeepsItsError() throws Exception {
+        var unitRoot = root();
+        var loader = getClass().getClassLoader();
+        var failing = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("the disk is gone");
+            }
+
+            @Override
+            public int read(byte[] bytes, int offset, int length) throws IOException {
+                return read();
+            }
+        };
+        assertThatThrownBy(() -> PersistenceXmlParser.parse(failing, unitRoot, loader))
+            .isInstanceOf(PersistenceException.class).hasMessageContaining("the disk is gone").hasCauseInstanceOf(XMLStreamException.class);
     }
 }

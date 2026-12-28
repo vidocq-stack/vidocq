@@ -21,6 +21,7 @@ package io.vidocq.noether.jpa.core.spi;
 
 import io.vidocq.noether.jpa.core.spi.PersistenceDescriptors.DescriptorReference;
 import io.vidocq.noether.jpa.core.spi.PersistenceDescriptors.ReferenceKind;
+import io.vidocq.noether.jpa.core.bootstrap.MalformedDescriptor;
 import jakarta.persistence.PersistenceContextType;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.SynchronizationType;
@@ -104,7 +105,7 @@ final class WebXmlReferences {
                 reader.close();
             }
         } catch (XMLStreamException e) {
-            throw new PersistenceException("Unable to parse " + source + ": " + e.getMessage(), e);
+            throw MalformedDescriptor.error(source, e);
         }
     }
 

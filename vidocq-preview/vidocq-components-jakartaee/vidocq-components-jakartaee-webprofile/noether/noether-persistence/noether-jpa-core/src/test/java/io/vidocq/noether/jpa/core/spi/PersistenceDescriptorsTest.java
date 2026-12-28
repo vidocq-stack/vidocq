@@ -34,6 +34,7 @@ import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import org.assertj.core.util.Throwables;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -267,6 +268,17 @@ class PersistenceDescriptorsTest {
         try (var loader = new URLClassLoader(new URL[] {root.toUri().toURL()}, null)) {
             assertThatThrownBy(() -> PersistenceDescriptors.references(loader)).isInstanceOf(PersistenceException.class)
                 .hasMessageContaining("WEB-INF/web.xml");
+        }
+    }
+
+    /** The XML parser quotes the text around what it refuses: the error gives the place, and none of the text. */
+    @Test
+    void theErrorOfAMalformedWebXmlSaysWhereAndQuotesNothing() throws IOException {
+        String malformed = "\n<description>ab&quoted-text</description>";
+        try (var loader = new URLClassLoader(new URL[] {web("war", "WEB-INF/web.xml", malformed)}, null)) {
+            assertThatThrownBy(() -> PersistenceDescriptors.references(loader)).isInstanceOf(PersistenceException.class)
+                .hasMessageContaining("WEB-INF/web.xml: not well-formed XML at line 2, column ")
+                .satisfies(error -> assertThat(Throwables.getStackTrace(error)).doesNotContain("quoted-text"));
         }
     }
 }

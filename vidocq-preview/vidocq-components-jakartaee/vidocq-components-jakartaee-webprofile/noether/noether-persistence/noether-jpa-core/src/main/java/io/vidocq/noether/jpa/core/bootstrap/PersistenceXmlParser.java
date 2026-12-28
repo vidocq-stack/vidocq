@@ -69,7 +69,7 @@ public final class PersistenceXmlParser {
                 reader.close();
             }
         } catch (XMLStreamException e) {
-            throw new PersistenceException("Unable to parse persistence.xml at " + rootUrl + ": " + e.getMessage(), e);
+            throw MalformedDescriptor.error("persistence.xml at " + rootUrl, e);
         }
     }
 
