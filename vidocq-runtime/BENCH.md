@@ -6,6 +6,51 @@
 
 ---
 
+## BENCH-20261228-01 — 12 h release soak of the assembled runtime (#272)
+
+- **Date**: 2026-12-27 19:22:28 to 2026-12-28 07:22 CET
+- **Commit**: `d0b3d04331` on `main`; image tag `soak-20261227-d0b3d04331-amd64` (`vidocq/soak-app`,
+  `vidocq/soak-driver`)
+- **JVM**: Temurin 25.0.5.1+2, `-Xms256m -Xmx256m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError -XX:+AlwaysPreTouch
+  -XX:NativeMemoryTracking=summary`, GC log on. **A full GC is forced every 120 s**
+- **Hardware**: Intel Core i7-8700B, 12 threads, 31 GB RAM, governor `powersave`
+- **OS**: Linux 5.15.0-191 (amd64), Docker 29.9.2
+- **Load**: 32 users, 50 ms think time, HTTP/1.1, HTTPS and HTTP/2, the driver on the same host
+- **Command** (beside `compose.yml`, from
+  `vidocq-runtime-integration-tests/vidocq-runtime-soak-driver/soak/` of that commit):
+  ```bash
+  SOAK_RELEASE=true ./run.sh soak-20261227-d0b3d04331-amd64 PT12H results
+  ```
+- **Results**: **PASSED** with the release margins (RSS +16 MiB, live heap +2 MiB). 38,148,112 requests, 0 errors, no
+  `ANOMALY` line in `watch.log`.
+
+  | Measure (median) | First third | Last third |
+  |---|---|---|
+  | live heap, B | 11,748,488 | 10,710,600 |
+  | RSS, kB | 515,984 | 516,408 |
+  | threads | 45 | 45 |
+  | descriptors | 56 | 56 |
+  | sockets | 37 | 37 |
+  | classes | 6976 | 6977 |
+  | direct buffers, B | 1,507,328 | 1,523,712 |
+  | p99, µs | 2854 | 2836 |
+
+  Hourly medians: RSS 510,084 kB at hour 0, 515,984 at hour 2, 516,440 at hour 12 (+6.2 MiB from hour 0).
+  Slopes from +4 h (indicators only): RSS +0.028 MiB/h (upper 95 % bound 0.031), live heap -0.073 MiB/h.
+  NMT committed total: 437,624 kB at the first hourly probe, 417,803 kB at the end.
+
+- **Delta vs BENCH-20261227-01** (not the same code nor the same JVM options):
+  - **p99 is no longer bimodal**: no 10 s sample above 20 ms (27.9 % before); largest p99 18.6 ms, in the first
+    sample; the only p999 above 100 ms is that sample too (634 ms). The run holds the fix of Chappe BUG-20261226-92
+    (#1450), which the earlier commit did not: consistent with it, not an isolated experiment.
+  - RSS starts higher (about 498 MiB against 411) with `AlwaysPreTouch`, and rises less (+6.2 MiB against +13.6).
+- **Notes**:
+  - **The host was not idle**: CI jobs ran on its runners (pull request builds between 20:24 and 23:06, the TCK
+    nightly from 04:00 to 04:17) and the fuzz nightly from 07:00 to the end. Largest 10 s p99 in the job windows 7.8
+    to 13.0 ms, against 4.9 ms outside them after the warm-up. The harness's verdict on the samples up to 07:00 is
+    **PASSED** too.
+  - Raw series (`samples.csv`, `verdict.txt`, `run.txt`, `app.log`, hourly NMT) are kept with the run.
+
 ## BENCH-20261227-01 — 24 h soak of the assembled runtime (#272)
 
 - **Date**: 2026-12-26 13:07:39 to 2026-12-27 13:07:58 CET
