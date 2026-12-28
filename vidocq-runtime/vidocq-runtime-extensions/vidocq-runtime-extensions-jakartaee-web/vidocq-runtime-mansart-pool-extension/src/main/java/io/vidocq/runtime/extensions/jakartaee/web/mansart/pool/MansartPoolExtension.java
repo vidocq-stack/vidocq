@@ -626,9 +626,10 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
                         "Named pool '" + label + "' is open, but no @Named(\"" + label + "\") DataSource bean serves"
                                 + " it: an injection or a repository routed to it fails on first use",
                         declaredElsewhere(label)
-                                ? "Build the application again, with the -codegen module of the extension that reads "
-                                + definitions.get(label).written() + " in the annotationProcessorPaths: the build adds"
-                                + " the bean"
+                                ? "Build the module that has " + definitions.get(label).written() + " again, with"
+                                + " vidocq-runtime-mansart-pool-datasources-codegen in its annotationProcessorPaths. For"
+                                + " a library built without it, put @VidocqDataSources(\"" + label + "\") in the"
+                                + " application"
                                 : "Add vidocq-runtime-mansart-pool-datasources-codegen to the annotationProcessorPaths of the"
                                 + " application, and declare '" + label + "' where the build sees it: "
                                 + PREFIX + label + ".url in vidocq.properties, or @VidocqDataSources(\"" + label
@@ -637,7 +638,7 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
         }
     }
 
-    /** Whether another extension declares this pool, and so adds its bean at build. */
+    /** Whether another extension declares this pool, which the application then does not list itself. */
     private boolean declaredElsewhere(String pool) {
         PoolDefinition definition = definitions.get(pool);
         return definition != null && !definition.origin().equals(PoolDefinition.ANNOTATION);

@@ -43,6 +43,7 @@ class ExtensionIdsTest {
             "config-ravel", "ravel-config",
             "crac", "crac",
             "data-mansart", "mansart-data",
+            "datasource-webxml", "datasource-webxml",
             "el-peano", "peano-el",
             "fault-tolerance-heisenberg", "heisenberg-fault-tolerance",
             "health-knock", "knock-health",

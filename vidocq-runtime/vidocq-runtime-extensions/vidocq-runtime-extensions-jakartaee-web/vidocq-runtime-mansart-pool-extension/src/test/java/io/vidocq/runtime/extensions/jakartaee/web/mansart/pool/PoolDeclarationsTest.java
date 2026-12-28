@@ -175,7 +175,7 @@ class PoolDeclarationsTest {
         assertTrue(message.contains(ELEMENT + " " + NAME), message);
     }
 
-    /** The descriptor changed after the build: the processor of the holders would not add this bean. */
+    /** The descriptor changed after the build: its url is there already, only its bean is missing. */
     @Test
     void aDeclaredPoolWithoutItsBeanAdvisesToBuildAgain() {
         declared.add(ORDERS);
@@ -185,9 +185,9 @@ class PoolDeclarationsTest {
         extension.onStart(StartContext.withNamedBeans());
 
         String anomalies = report().anomalies().toString();
-        assertTrue(anomalies.contains("MANSART-POOL-002") && anomalies.contains("Build the application again")
-                && anomalies.contains(ELEMENT + " " + NAME), anomalies);
-        assertFalse(anomalies.contains("datasources-codegen") || anomalies.contains(PASSWORD), anomalies);
+        assertTrue(anomalies.contains("MANSART-POOL-002") && anomalies.contains("Build the module that has " + ELEMENT + " " + NAME)
+                && anomalies.contains("@VidocqDataSources(\"" + POOL + "\")"), anomalies);
+        assertFalse(anomalies.contains(POOL + ".url") || anomalies.contains(PASSWORD), anomalies);
     }
 
     @Test

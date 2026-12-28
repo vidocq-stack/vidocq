@@ -31,7 +31,8 @@ import java.util.Map;
  * {@code vidocq.pool.<name>.url} leaves the declaration out whole, any other key replaces that value alone. A
  * declaration leaves the {@code @DataSourceDefinition} of the same pool out whole.
  *
- * <p>The provider also gives the {@code @Named} {@link javax.sql.DataSource} bean of the pool, at build.
+ * <p>The {@code @Named} {@link javax.sql.DataSource} bean of the pool is not the provider's to give at start: the
+ * processor {@code vidocq-runtime-mansart-pool-datasources-codegen} generates it at build.
  */
 @FunctionalInterface
 public interface PoolDeclarations {
