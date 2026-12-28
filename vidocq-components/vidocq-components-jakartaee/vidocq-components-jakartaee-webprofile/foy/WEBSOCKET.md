@@ -622,18 +622,21 @@ companion. The session, its threads, its closes and its limits stay those of §5
 
 ### 9.8 CDI
 
-- **Injection and interceptors are required** (WSC-7.1.1-1). A build compatible extension gives an endpoint class
-  without a scope `@Dependent`, as `FoyWebExtension` does for a servlet. It names `jakarta.websocket`, so it lives in a
+- **Injection and interceptors are required** (WSC-7.1.1-1). A build compatible extension gives a `@ServerEndpoint`
+  class without a scope `@Dependent`, as `FoyWebExtension` does for a servlet. It names `jakarta.websocket`, so it lives in a
   new module, `foy-websocket-cdi`: an application without WebSocket must not load that API. It reaches the processor
   path through a new bundle, `vidocq-runtime-foy-websocket-extension-codegen`.
 - **Scopes**: a `@Dependent` endpoint is one instance per connection, destroyed after `onClose`, `@PreDestroy`
   included. Foy drops the creational context today, so `ComponentInstantiator` gains a method that returns the instance
-  with what destroys it; the existing method stays. An `@ApplicationScoped` endpoint is one instance for all the
+  with what destroys it (`createInstance`); the existing method stays. An `@ApplicationScoped` endpoint is one instance for all the
   connections, called by several threads, which the documentation says.
 - **Contexts during a callback**: the specification says nothing. **A request context is active during each callback**,
   a new one each time, so that `@RequestScoped` beans, and what builds on them, work as in a servlet. No session
   context: the `HttpSession` may have ended. It applies to the programmatic endpoints too. `foy-core`, which has the
-  `BeanManager`, provides it through a hook of `foy-api`; without CDI, there is none.
+  `BeanManager`, provides it through a hook of `foy-api` (`inRequestContext`); without CDI, there is none. A
+  `SendHandler` has one too. A callback within another, on the same thread, shares its context.
+- **A programmatic endpoint declares its scope itself**: CDI does not discover a class without an annotation, and no
+  extension can add one. An endpoint that a handshake created and that no connection took is destroyed too.
 
 ### 9.9 Pull requests
 
@@ -654,8 +657,8 @@ In `BENCH.md`, before and after:
 
 - the start of a Vaadin application, where `@HandlesTypes` may scan more jars (pull request 2): done, no difference
   seen (`vidocq-runtime/BENCH.md`, 2026-12-28);
-- the cost of the request context on small messages (pull request 4). If it is high, it becomes a setting, still on by
-  default.
+- the cost of the request context on small messages (pull request 4): done, about 0.1 µs for each callback and no
+  difference in throughput (`vidocq-runtime/BENCH.md`, 2026-12-28). It does not become a setting.
 
 ### 9.11 Decisions made by the designer (approved on 2026-12-28)
 

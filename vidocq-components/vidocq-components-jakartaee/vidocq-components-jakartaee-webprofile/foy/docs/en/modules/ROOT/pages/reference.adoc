@@ -332,7 +332,7 @@ A session id change (`changeSessionId`, a login) keeps the count. A session whos
 | Record of a validated caller: its `Principal` and its application roles (`Identity.of(name, roles)`).
 
 | `io.vidocq.foy.spi.gen.ComponentInstantiator`
-| Creates a component through Foy's component factory (CDI injection included). Foy publishes one as the `ServletContext` attribute `io.vidocq.foy.spi.gen.ComponentInstantiator`, so an add-on module such as `foy-websocket` instantiates endpoints without reaching into `foy-core`.
+| Creates a component through Foy's component factory (CDI injection included), with what destroys it (`createInstance`), and runs a callback in a CDI request context (`inRequestContext`). Foy publishes one as the `ServletContext` attribute `io.vidocq.foy.spi.gen.ComponentInstantiator`, so an add-on module such as `foy-websocket` instantiates endpoints without reaching into `foy-core`.
 |===
 
 [#websocket-spi]
@@ -354,6 +354,9 @@ The server API of Jakarta WebSocket 2.2, programmatic and annotated. How to use 
 
 | Annotated endpoints [.tag-new]#NEW#
 | Found at start by `@HandlesTypes` (`ServerEndpoint`, `Endpoint`, `ServerApplicationConfig`), called through the companion `foy-processor` generates (`io.vidocq.foy.spi.gen.AnnotatedEndpoint`); for a class compiled without it, through a hidden class generated at start from its class file.
+
+| CDI [.tag-new]#NEW#
+| `foy-websocket-cdi` makes a `@ServerEndpoint` class without a scope a `@Dependent` bean at build. A request context for each callback, no session context. See xref:usage.adoc#websocket-cdi[CDI in the endpoints].
 
 | Endpoint instances
 | Foy's component factory, unless the endpoint's `Configurator` overrides `getEndpointInstance`. An `Endpoint` subclass compiled with `foy-processor` has a generated companion and needs no `opens`; one the processor did not see needs `opens <package> to io.vidocq.foy.core` on the module path. An endpoint no tier can create makes the handshake answer `500`. See xref:usage.adoc#websocket[WebSocket].

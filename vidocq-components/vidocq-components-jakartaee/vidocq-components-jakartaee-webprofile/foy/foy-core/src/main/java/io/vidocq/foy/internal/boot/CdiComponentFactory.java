@@ -19,9 +19,12 @@
  */
 package io.vidocq.foy.internal.boot;
 
+import io.vidocq.foy.internal.listener.RequestContexts;
 import io.vidocq.foy.spi.cdi.CdiContextListeners;
 import io.vidocq.foy.spi.gen.AnnotatedEndpoint;
+import io.vidocq.foy.spi.gen.ComponentInstance;
 import io.vidocq.foy.spi.gen.WebComponentDescriptor;
+import jakarta.enterprise.context.spi.CreationalContext;
 import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
@@ -47,6 +50,7 @@ public final class CdiComponentFactory implements ComponentFactory {
     private final BeanManager beanManager;
     private final ComponentFactory delegate;
     private final List<CdiContextListeners> adapters;
+    private final RequestContexts requestContexts;
 
     /**
      * @param beanManager the container the beans come from
@@ -65,6 +69,7 @@ public final class CdiComponentFactory implements ComponentFactory {
         this.beanManager = Objects.requireNonNull(beanManager, "beanManager");
         this.delegate = Objects.requireNonNull(delegate, "delegate");
         this.adapters = List.copyOf(adapters);
+        this.requestContexts = new RequestContexts(beanManager);
     }
 
     @Override
@@ -75,14 +80,35 @@ public final class CdiComponentFactory implements ComponentFactory {
     @Override
     public <T> T newInstance(Class<T> type) throws ServletException {
         Bean<?> bean = ownBean(type);
+        return bean == null ? delegate.newInstance(type)
+                : reference(bean, type, beanManager.createCreationalContext(bean));
+    }
+
+    /**
+     * As {@link #newInstance}; the destruction releases the creational context: it destroys a {@code @Dependent} bean
+     * and its dependent objects, and leaves the instance of another scope to its context.
+     */
+    @Override
+    public <T> ComponentInstance<T> createInstance(Class<T> type) throws ServletException {
+        Bean<?> bean = ownBean(type);
         if (bean == null) {
-            return delegate.newInstance(type);
+            return delegate.createInstance(type);
         }
+        CreationalContext<?> creation = beanManager.createCreationalContext(bean);
+        return new ComponentInstance<>(reference(bean, type, creation), creation::release);
+    }
+
+    private <T> T reference(Bean<?> bean, Class<T> type, CreationalContext<?> creation) throws ServletException {
         try {
-            return type.cast(beanManager.getReference(bean, type, beanManager.createCreationalContext(bean)));
+            return type.cast(beanManager.getReference(bean, type, creation));
         } catch (RuntimeException e) {
             throw new ServletException("cannot create " + type.getName() + " through CDI: " + e, e);
         }
+    }
+
+    @Override
+    public void inRequestContext(Runnable callback) {
+        requestContexts.run(callback);
     }
 
     @Override

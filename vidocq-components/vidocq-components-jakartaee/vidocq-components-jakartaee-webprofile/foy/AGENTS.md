@@ -70,7 +70,7 @@ Test-scope libraries are never shipped: **JUnit**, and **ArchUnit**
 library of `vidocq-parent`), used only by the test-only module
 `foy-architecture-tests` from plain JUnit tests (Vidocq/vidocq#289). Its
 `ArchitectureRules` turns these rules into tests on the classes of every shipped
-module (`foy-api`, `foy-processor`, `foy-core`, `foy-cdi-vauban`, `foy-chappe`, `foy-websocket`):
+module (`foy-api`, `foy-processor`, `foy-core`, `foy-cdi-vauban`, `foy-chappe`, `foy-websocket`, `foy-websocket-cdi`):
 the dependencies of each module, the layers between them, no reflection outside
 the documented fallbacks, no platform thread, no `ThreadLocal`.
 `ArchitectureRulesTest` applies them to the shipped classes,

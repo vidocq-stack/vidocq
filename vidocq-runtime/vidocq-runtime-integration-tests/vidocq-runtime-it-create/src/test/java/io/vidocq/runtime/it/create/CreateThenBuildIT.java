@@ -558,7 +558,7 @@ class CreateThenBuildIT {
         Files.writeString(pom, edited.pom());
         addTheEchoEndpointAndTheCartPage(project);
 
-        build(project, "brought-extensions.log", "verify");
+        build(project, "brought-extensions.log", "verify", "vidocq:jlink");
 
         Path launcher = project.resolve("target/demo-app-1.0.0-SNAPSHOT/bin/demo-app.sh");
         Path log = logs().resolve("brought-extensions-run.log");
@@ -567,20 +567,43 @@ class CreateThenBuildIT {
         try (HttpClient client = HttpClient.newHttpClient()) {
             String authority = "127.0.0.1:" + boundPort(awaitStarted(application, log));
             assertEquals("total=42", get(client, URI.create("http://" + authority + "/cart.jsp"), "nobody").strip());
-            CompletableFuture<String> echoed = new CompletableFuture<>();
-            WebSocket socket = client.newWebSocketBuilder().buildAsync(URI.create("ws://" + authority + "/echo"),
-                    new WebSocket.Listener() {
-                        @Override
-                        public CompletionStage<?> onText(WebSocket from, CharSequence data, boolean last) {
-                            echoed.complete(data.toString());
-                            return null;
-                        }
-                    }).get(START_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
-            socket.sendText("hi", true).get(START_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
-            assertEquals("echo hi", echoed.get(START_TIMEOUT.toSeconds(), TimeUnit.SECONDS));
-            socket.abort();
+            assertEquals("echo hi", ask(client, authority, "/echo"));
+            assertEquals("cart 42 hi", ask(client, authority, "/cart"));
         } finally {
             stop(launcher, application);
+        }
+        theImageServesTheInjectedEndpoint(project);
+    }
+
+    /** The {@code jlink} image: the endpoint is a bean there too, without an extension that runs at start. */
+    private static void theImageServesTheInjectedEndpoint(Path project) throws Exception {
+        Path launcher = project.resolve("target/dist/bin/demo-app");
+        Path log = logs().resolve("brought-extensions-image-run.log");
+        Process application = launch(launcher, "-Dvidocq.http.host=127.0.0.1 -Dvidocq.http.port=0 " + ON_THE_RECORD)
+                .redirectOutput(log.toFile()).start();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            assertEquals("cart 42 hi", ask(client, "127.0.0.1:" + boundPort(awaitStarted(application, log)), "/cart"));
+        } finally {
+            stop(launcher, application);
+        }
+    }
+
+    /** Sends {@code hi} on a WebSocket and gives the answer. */
+    private static String ask(HttpClient client, String authority, String path) throws Exception {
+        CompletableFuture<String> answer = new CompletableFuture<>();
+        WebSocket socket = client.newWebSocketBuilder().buildAsync(URI.create("ws://" + authority + path),
+                new WebSocket.Listener() {
+                    @Override
+                    public CompletionStage<?> onText(WebSocket from, CharSequence data, boolean last) {
+                        answer.complete(data.toString());
+                        return null;
+                    }
+                }).get(START_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+        try {
+            socket.sendText("hi", true).get(START_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+            return answer.get(START_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+        } finally {
+            socket.abort();
         }
     }
 
@@ -677,6 +700,24 @@ class CreateThenBuildIT {
                 public class Cart {
                     public int getTotal() {
                         return 42;
+                    }
+                }
+                """);
+        Files.writeString(sources.resolve("CartEndpoint.java"), """
+                package com.acme.demo.app;
+
+                import jakarta.inject.Inject;
+                import jakarta.websocket.OnMessage;
+                import jakarta.websocket.server.ServerEndpoint;
+
+                @ServerEndpoint("/cart")
+                public class CartEndpoint {
+                    @Inject
+                    Cart cart;
+
+                    @OnMessage
+                    public String answer(String text) {
+                        return "cart " + cart.getTotal() + " " + text;
                     }
                 }
                 """);

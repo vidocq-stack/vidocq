@@ -52,10 +52,16 @@ public final class FoyUpgradeHandler implements WebSocketUpgradeHandler {
         return session();
     }
 
-    /** Nothing to release: the session ended with the connection's close event, which precedes this call. */
+    /**
+     * The session ended with the connection's close event, which precedes this call and destroyed its endpoint; this
+     * destroys the endpoint of a connection that ended before it opened.
+     */
     @Override
     public void destroy() {
-        // the session holds nothing beyond the connection
+        FoySession prepared = session.get();
+        if (prepared != null) {
+            prepared.destroyInstances();
+        }
     }
 
     private FoySession session() {

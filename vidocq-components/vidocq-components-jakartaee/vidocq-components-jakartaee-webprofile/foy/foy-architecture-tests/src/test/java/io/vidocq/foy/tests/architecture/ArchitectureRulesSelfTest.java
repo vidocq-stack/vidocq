@@ -38,6 +38,7 @@ import java.util.stream.Stream;
 import io.vidocq.foy.cdi.vauban.archfixture.CdiReachingIntoCore;
 import io.vidocq.foy.chappe.archfixture.AdapterReachingIntoTheChappeEngine;
 import io.vidocq.foy.internal.archfixture.CoreReachingIntoTheAdapter;
+import io.vidocq.foy.cdi.websocket.archfixture.WebSocketCdiReachingIntoCore;
 import io.vidocq.foy.internal.archfixture.CoreReachingIntoVauban;
 import io.vidocq.foy.processor.archfixture.ProcessorReachingIntoTheSpi;
 import io.vidocq.foy.spi.archfixture.SpiReachingIntoCore;
@@ -84,6 +85,10 @@ class ArchitectureRulesSelfTest {
                         "WEBSOCKET_DEPENDENCIES",
                         ArchitectureRules.WEBSOCKET_DEPENDENCIES,
                         WebSocketReachingIntoCore.class),
+                ruleWith(
+                        "WEBSOCKET_CDI_DEPENDENCIES",
+                        ArchitectureRules.WEBSOCKET_CDI_DEPENDENCIES,
+                        WebSocketCdiReachingIntoCore.class),
                 ruleWith("LAYERS", ArchitectureRules.LAYERS, WebSocketReachingIntoCore.class));
     }
 

@@ -62,6 +62,7 @@ The bundles and the bricks they serve:
 | `vidocq-runtime-cervantes-jwt-extension-codegen` | the extension of `cervantes-cdi-vauban`, and Ravel's bundle | xref:cervantes::internals.adoc#generated-code[Cervantes]
 | `vidocq-runtime-humboldt-telemetry-extension-codegen` | the extension of `humboldt-cdi`, which binds the `@WithSpan` interceptor | xref:humboldt::internals.adoc#generated-code[Humboldt]
 | `vidocq-runtime-foy-servlet-extension-codegen` | `foy-processor`, the extension of `foy-cdi-vauban` | xref:foy::internals.adoc#generated-code[Foy]
+| `vidocq-runtime-foy-websocket-extension-codegen` | the extension of `foy-websocket-cdi`, which makes the `@ServerEndpoint` classes beans | xref:foy::usage.adoc#websocket-cdi[Foy]
 | `vidocq-runtime-mansart-data-extension-codegen` | `mansart-data-processor`, the extension of `mansart-data-cdi` | xref:mansart::internals.adoc#generated-code[Mansart]
 | `vidocq-runtime-mansart-transactions-extension-codegen` | the extension of `mansart-transactions-cdi` | xref:mansart::internals.adoc#generated-code[Mansart]
 | `vidocq-runtime-mansart-pool-datasources-codegen` | `VidocqDataSourcesProcessor` | —

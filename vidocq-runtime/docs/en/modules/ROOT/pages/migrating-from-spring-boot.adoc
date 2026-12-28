@@ -77,7 +77,7 @@ Be ready for these before you start. Each one is a row of <<no-equivalent>>, wit
 * *Bean Validation* (`@Valid`, `@NotNull`): not available. Check the input by hand (<<validation>>).
 * *`@Scheduled`*: no scheduler. Start a `ScheduledExecutorService` yourself (<<no-equivalent>>).
 * *YAML configuration*, relaxed binding and `application-<profile>.properties` files, `@Cacheable`, the Micrometer API,
-  messaging, Spring Batch, Spring Cloud, WebFlux, Thymeleaf, annotated WebSocket endpoints, decorators.
+  messaging, Spring Batch, Spring Cloud, WebFlux, Thymeleaf, `@MessageMapping`, decorators.
 * *Automated rewrites.* `vidocq migrate analyze` reports what to change (<<analyze>>) and rewrites nothing; the rewrites
   are planned for 1.0.x (Vidocq/vidocq#1432). The <<checklist>> at the end of this page is the way to make the change.
 
@@ -1495,7 +1495,7 @@ adds `pool-mansart`, the connection pool it needs, and says so.
 | `springdoc-openapi-starter-webmvc-ui` | `openapi-grimm`, `openapi-ui-grimm`
 | `flyway-core` | `migration-vdsmlt` (<<schema-migrations>>)
 | `liquibase-core` | None in 1.0.0: `migration-vdsmlt`, or a `SchemaMigrator` (<<schema-migrations>>)
-| `spring-boot-starter-websocket` | `websocket-foy` (programmatic API only, Vidocq/vidocq#65)
+| `spring-boot-starter-websocket` | `websocket-foy` (server API, `@ServerEndpoint` included; the client API: Vidocq/vidocq#65)
 | `spring-boot-starter-validation` | None yet (Vidocq/vidocq#64)
 | `spring-boot-starter-cache` | None yet (Vidocq/vidocq#1285)
 | `spring-boot-starter-webflux` | None
@@ -1636,9 +1636,9 @@ What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap
 | An interceptor, or composition.
 | Vidocq/vidocq#691, CDI Full (1.1.0)
 
-| Annotated WebSocket endpoints (`@ServerEndpoint`), `@MessageMapping`
-| `websocket-foy`: the programmatic API only.
-| Vidocq/vidocq#65 (1.1.0)
+| `@MessageMapping`, STOMP
+| `websocket-foy`: a `@ServerEndpoint` class, with your own message format.
+| No ticket yet
 
 | Jakarta Security for REST resources, OAuth2 login, OpenID Connect login
 | `security-kerckhoffs` (preview) protects servlets only (<<security>>).

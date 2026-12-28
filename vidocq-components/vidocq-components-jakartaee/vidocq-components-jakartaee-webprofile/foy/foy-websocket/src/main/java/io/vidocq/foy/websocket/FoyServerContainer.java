@@ -328,9 +328,27 @@ final class FoyServerContainer implements ServerContainer {
         // This connection's view of the registered config, with its own user properties.
         var config = new ConnectionConfig(match.config());
         String origin = request.getHeader("Origin");
+        HandshakeScope scope = HandshakeScope.of(request, instantiator, origins);
+        boolean handedOver = false;
+        try {
+            handedOver = answer(scope, config, origin, request, response, handshakeRequest, match);
+        } finally {
+            if (!handedOver) {
+                scope.destroyInstances();
+            }
+        }
+    }
+
+    /**
+     * Negotiates, then answers.
+     *
+     * @return whether a session took the connection over, and with it the instances of {@code scope}
+     */
+    private boolean answer(HandshakeScope scope, ConnectionConfig config, String origin, HttpServletRequest request,
+                           HttpServletResponse response, HandshakeRequestImpl handshakeRequest, EndpointMatch match)
+            throws IOException, ServletException {
         var handshakeResponse = new HandshakeResponseImpl();
         Accepted accepted;
-        HandshakeScope scope = HandshakeScope.of(request, instantiator, origins);
         try {
             accepted = ScopedValue.where(HandshakeScope.CURRENT, scope)
                     .call(() -> negotiate(scope, config, origin, handshakeRequest, handshakeResponse));
@@ -339,13 +357,13 @@ final class FoyServerContainer implements ServerContainer {
                     + " failed (500): no instance of " + config.getEndpointClass().getName()
                     + ", or of an encoder or a decoder of it", e);
             response.setStatus(INTERNAL_SERVER_ERROR);
-            return;
+            return false;
         }
         if (accepted == null) {
             // The scheme hint holds only when the container's own check refused: an application's checkOrigin may not.
             refuseOrigin(request, response, origin, origins,
                     checksWithThePolicy(configuratorOf(config)) && scope.refusesOnlyForTheScheme(origin));
-            return;
+            return false;
         }
         handshakeResponse.getHeaders()
                 .forEach((name, values) -> values.forEach(value -> response.addHeader(name, value)));
@@ -353,6 +371,16 @@ final class FoyServerContainer implements ServerContainer {
         // The upgrade handler owns the session from here on: it is handed over, not closed.
         request.upgrade(FoyUpgradeHandler.class).prepare(new FoySession(this, config, accepted,
                 handshakeRequest, match.pathParameters()));
+        return true;
+    }
+
+    /** Runs a callback of an endpoint with a CDI request context of its own, if there is CDI. */
+    void inRequestContext(Runnable callback) {
+        if (instantiator == null) {
+            callback.run();
+        } else {
+            instantiator.inRequestContext(callback);
+        }
     }
 
     /** {@code value} cut to {@link #LOGGED_LENGTH} characters, with an ellipsis when it was longer. */
@@ -432,7 +460,7 @@ final class FoyServerContainer implements ServerContainer {
         Coders coders = Coders.of(config, scope::newInstance);
         Endpoint endpoint = annotated == null ? (Endpoint) instance
                 : new AnnotatedEndpointAdapter(annotated, instance, coders, endpointWarnings);
-        return new Accepted(subprotocol == null ? "" : subprotocol, endpoint, coders);
+        return new Accepted(subprotocol == null ? "" : subprotocol, endpoint, coders, scope::destroyInstances);
     }
 
     // ---------------------------------------------------------------- sessions

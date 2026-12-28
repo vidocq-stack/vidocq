@@ -20,14 +20,12 @@
 package io.vidocq.foy.internal.listener;
 
 import jakarta.enterprise.context.control.RequestContextController;
-import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletRequestEvent;
 import jakarta.servlet.ServletRequestListener;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Activates the CDI request context for each servlet request, through the standard
@@ -49,19 +47,18 @@ public final class CdiRequestScopeListener implements ServletRequestListener {
 
     private static final System.Logger LOG = System.getLogger(CdiRequestScopeListener.class.getName());
 
-    private final BeanManager beanManager;
+    private final RequestContexts contexts;
     private final Map<ServletRequest, RequestContextController> active = new ConcurrentHashMap<>();
-    private final AtomicReference<Bean<?>> controllerBean = new AtomicReference<>();
 
     public CdiRequestScopeListener(BeanManager beanManager) {
-        this.beanManager = beanManager;
+        this.contexts = new RequestContexts(beanManager);
     }
 
     @Override
     public void requestInitialized(ServletRequestEvent event) {
         RequestContextController controller;
         try {
-            controller = newController();
+            controller = contexts.newController();
         } catch (RuntimeException noController) {
             // A BeanManager that cannot supply one (a partial or test implementation): the request
             // runs without a CDI request context, as it did before this listener existed.
@@ -74,28 +71,6 @@ public final class CdiRequestScopeListener implements ServletRequestListener {
         if (controller.activate()) {
             active.put(event.getServletRequest(), controller);
         }
-    }
-
-    /**
-     * A controller for one request: the bean is {@code @Dependent}, and what {@code activate()} opened only the
-     * same instance closes. The bean itself is resolved by the first request that can: typesafe resolution on every
-     * request took close to half of the Java CPU samples of a small servlet.
-     *
-     * @return {@code null} when the container has no such bean
-     */
-    private RequestContextController newController() {
-        Bean<?> bean = controllerBean.get();
-        if (bean == null) {
-            var beans = beanManager.getBeans(RequestContextController.class);
-            if (beans.isEmpty()) {
-                return null;
-            }
-            // Two first requests may both resolve it: they get the same bean.
-            bean = beanManager.resolve(beans);
-            controllerBean.set(bean);
-        }
-        return (RequestContextController) beanManager.getReference(bean, RequestContextController.class,
-                beanManager.createCreationalContext(bean));
     }
 
     @Override

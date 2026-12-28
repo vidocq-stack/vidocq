@@ -96,6 +96,14 @@ class FoyWebSocketModulePathTest {
         assertEquals("blue:hi", echo("/annotated/blue", "hi"));
     }
 
+    /** An endpoint without a scope is a bean, and each message has a request context of its own. */
+    @Test
+    void anAnnotatedEndpointIsInjected() throws Exception {
+        boot(null);
+
+        assertEquals("hi1", echo("/injected", "hi"));
+    }
+
     @Test
     void anotherOriginIsRefusedUntilConfigured() throws Exception {
         // Default configurator: 403 proves Foy's DefaultConfigurator was found by ServiceLoader, since

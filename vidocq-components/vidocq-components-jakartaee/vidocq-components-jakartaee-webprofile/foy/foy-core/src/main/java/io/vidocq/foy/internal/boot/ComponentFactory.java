@@ -21,6 +21,7 @@ package io.vidocq.foy.internal.boot;
 
 import io.vidocq.foy.internal.gen.ClassFileDescriptorReader;
 import io.vidocq.foy.spi.gen.AnnotatedEndpoint;
+import io.vidocq.foy.spi.gen.ComponentInstance;
 import io.vidocq.foy.spi.gen.WebComponentDescriptor;
 import jakarta.servlet.ServletException;
 
@@ -42,6 +43,16 @@ public interface ComponentFactory {
 	Class<?> load(String className) throws ClassNotFoundException, ServletException;
 
 	<T> T newInstance(Class<T> type) throws ServletException;
+
+	/** As {@link #newInstance}, with what destroys the instance: nothing by default. */
+	default <T> ComponentInstance<T> createInstance(Class<T> type) throws ServletException {
+		return ComponentInstance.of(newInstance(type));
+	}
+
+	/** Runs {@code callback} with a CDI request context active: without any by default. */
+	default void inRequestContext(Runnable callback) {
+		callback.run();
+	}
 
 	/**
 	 * False for dynamically registered classes the deployment must ignore (TCK war isolation).

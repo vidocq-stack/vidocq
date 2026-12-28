@@ -88,7 +88,7 @@ dependency | org.springframework.cloud:spring-cloud-starter-openfeign | all | CH
 dependency | org.springdoc:springdoc-openapi-starter-webmvc-ui | all | CHANGE | migrating-from-spring-boot.adoc#starters | `openapi-grimm`, `openapi-ui-grimm`
 dependency | org.flywaydb:flyway-core | all | CHANGE | migrating-from-spring-boot.adoc#starters | `migration-vdsmlt`
 dependency | org.liquibase:liquibase-core | all | NONE_YET | migrating-from-spring-boot.adoc#starters | None in 1.0.0: `migration-vdsmlt`, or a `SchemaMigrator` of your own
-dependency | org.springframework.boot:spring-boot-starter-websocket | all | CHANGE | migrating-from-spring-boot.adoc#starters | `websocket-foy` (programmatic API only, Vidocq/vidocq#65)
+dependency | org.springframework.boot:spring-boot-starter-websocket | all | CHANGE | migrating-from-spring-boot.adoc#starters | `websocket-foy` (server API, `@ServerEndpoint` included; the client API: Vidocq/vidocq#65)
 dependency | org.springframework.boot:spring-boot-starter-validation | all | NONE_YET | migrating-from-spring-boot.adoc#starters | None yet (Vidocq/vidocq#64)
 dependency | org.springframework.boot:spring-boot-starter-cache | all | NONE_YET | migrating-from-spring-boot.adoc#starters | None yet (Vidocq/vidocq#1285)
 dependency | org.springframework.boot:spring-boot-starter-webflux | all | NONE_YET | migrating-from-spring-boot.adoc#starters | None

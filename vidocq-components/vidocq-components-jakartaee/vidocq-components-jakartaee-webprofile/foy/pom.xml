@@ -106,6 +106,7 @@
         <module>foy-cdi-vauban</module>
         <module>foy-chappe</module>
         <module>foy-websocket</module>
+        <module>foy-websocket-cdi</module>
         <module>foy-it-other-containers</module>
         <module>foy-architecture-tests</module>
         <!-- The target of the nightly ZAP scan (zap-nightly-foy.yml): a test vehicle, never published. -->
@@ -210,6 +211,11 @@
             <dependency>
                 <groupId>io.vidocq.foy</groupId>
                 <artifactId>foy-websocket</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.vidocq.foy</groupId>
+                <artifactId>foy-websocket-cdi</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>

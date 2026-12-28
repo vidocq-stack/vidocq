@@ -46,6 +46,30 @@ public interface ComponentInstantiator {
     <T> T newInstance(Class<T> type) throws ServletException;
 
     /**
+     * Creates an instance of {@code type} that ends before the application does, such as an endpoint, which ends with
+     * its connection.
+     *
+     * @param type the component class
+     * @param <T>  the component type
+     * @return a new, injected instance, with what destroys it
+     * @throws ServletException when the instance cannot be created
+     */
+    default <T> ComponentInstance<T> createInstance(Class<T> type) throws ServletException {
+        return ComponentInstance.of(newInstance(type));
+    }
+
+    /**
+     * Runs {@code callback}, a call into the application outside a servlet request, with a CDI request context of its
+     * own; with the one of the calling thread when it is active already, and without any when there is no CDI
+     * container. What {@code callback} throws propagates.
+     *
+     * @param callback the call
+     */
+    default void inRequestContext(Runnable callback) {
+        callback.run();
+    }
+
+    /**
      * What calls the annotated methods of a WebSocket endpoint.
      *
      * @param type the endpoint class

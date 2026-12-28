@@ -31,6 +31,7 @@ module io.vidocq.runtime.it.foywebsocket {
             with io.vidocq.runtime.it.foywebsocket.AnnotatedEcho$$FoyComponent,
                     io.vidocq.runtime.it.foywebsocket.EchoEndpoint$$FoyComponent,
                     io.vidocq.runtime.it.foywebsocket.EndpointRegistrar$$FoyComponent,
+                    io.vidocq.runtime.it.foywebsocket.InjectedEcho$$FoyComponent,
                     io.vidocq.runtime.it.foywebsocket.ViewEndpoint$$FoyComponent;
     provides io.vidocq.vauban.api.VaubanComponentProvider
             with io.vidocq.runtime.it.foywebsocket._VaubanComponents;

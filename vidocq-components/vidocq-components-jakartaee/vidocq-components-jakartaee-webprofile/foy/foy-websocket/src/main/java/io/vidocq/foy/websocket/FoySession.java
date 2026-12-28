@@ -166,6 +166,8 @@ final class FoySession implements Session, WebSocketListener {
     private final String subprotocol;
     private final InetSocketAddress localAddress;
     private final Coders coders;
+    private final Runnable destruction;
+    private final AtomicBoolean destroyed = new AtomicBoolean();
     private final MessageHandlers handlers;
     private final SessionTimer timer;
     private final BasicRemote basicRemote;
@@ -237,6 +239,7 @@ final class FoySession implements Session, WebSocketListener {
         this.config = config;
         this.endpoint = accepted.endpoint();
         this.coders = accepted.coders();
+        this.destruction = accepted.destruction();
         this.handlers = new MessageHandlers(coders);
         this.id = container.nextSessionId();
         this.requestUri = request.getRequestURI();
@@ -300,7 +303,7 @@ final class FoySession implements Session, WebSocketListener {
         }
         boolean returned = false;
         try {
-            openEndpoint();
+            container.inRequestContext(this::openEndpoint);
             returned = true;
         } finally {
             if (!returned) {
@@ -382,14 +385,26 @@ final class FoySession implements Session, WebSocketListener {
                     + " is closed: its endpoint does not hear this error", error);
             return;
         }
-        endpoint.onError(this, error);
+        container.inRequestContext(() -> endpoint.onError(this, error));
+    }
+
+    /** Runs a callback of the application with a CDI request context of its own. */
+    void inRequestContext(Runnable callback) {
+        container.inRequestContext(callback);
+    }
+
+    /** Destroys the endpoint, the encoders and the decoders of this connection, unless it is done already. */
+    void destroyInstances() {
+        if (destroyed.compareAndSet(false, true)) {
+            destruction.run();
+        }
     }
 
     /**
      * Runs {@code Endpoint.onClose} once, with the local reason when this side closed first (the application's,
      * or 1006 for a close of the container), else the transport's: the peer's code, or 1006 for a close the
      * transport initiated or a cut connection; then the session leaves the open sessions, its timer stops, its
-     * queued sends fail, and its encoders and decoders are destroyed.
+     * queued sends fail, and its encoders, its decoders and its endpoint are destroyed.
      *
      * <p>This side closed first when the transport answered that its Close frame went out ({@link #keepsLocalReason}).
      * A close of this side whose write failed closed first too, unless the transport reports a Close of the peer (a
@@ -418,13 +433,22 @@ final class FoySession implements Session, WebSocketListener {
             closeLock.unlock();
         }
         open = false;
+        CloseReason heard = local != null ? local : new CloseReason(closeCode(code), reason);
+        container.inRequestContext(() -> closeEndpoint(heard));
+    }
+
+    private void closeEndpoint(CloseReason reason) {
         try {
-            endpoint.onClose(this, local != null ? local : new CloseReason(closeCode(code), reason));
+            endpoint.onClose(this, reason);
         } finally {
             container.closed(this);
             timer.stop();
             asyncRemote.sessionClosed();
-            coders.destroy();
+            try {
+                coders.destroy();
+            } finally {
+                destroyInstances();
+            }
         }
     }
 
@@ -998,6 +1022,10 @@ final class FoySession implements Session, WebSocketListener {
      * open.
      */
     private void deliver(Delivery delivery) {
+        container.inRequestContext(() -> run(delivery));
+    }
+
+    private void run(Delivery delivery) {
         try {
             delivery.run();
         } catch (DecodeException | IOException | RuntimeException e) {

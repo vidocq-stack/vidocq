@@ -35,6 +35,13 @@
             <groupId>io.vidocq.foy</groupId>
             <artifactId>foy-websocket</artifactId>
         </dependency>
+        <!-- Runtime only: the extension that makes the endpoints beans, for a deployment that runs it at start. An
+             application built with the codegen bundle has its work frozen. -->
+        <dependency>
+            <groupId>io.vidocq.foy</groupId>
+            <artifactId>foy-websocket-cdi</artifactId>
+            <scope>runtime</scope>
+        </dependency>
         <dependency>
             <groupId>io.vidocq.chappe</groupId>
             <artifactId>chappe-api</artifactId>

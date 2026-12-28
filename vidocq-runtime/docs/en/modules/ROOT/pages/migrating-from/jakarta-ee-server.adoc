@@ -119,7 +119,7 @@ the Web Profile. An application that needs a missing part either waits for its r
 | WebSocket 2.2
 | Foy
 | `websocket-foy`
-| The programmatic server API only. Annotated endpoints and the client come in 1.1.0.
+| The server API, annotated endpoints and CDI included. The client comes in 1.1.0.
 
 | Validation 3.1
 | —
@@ -687,9 +687,9 @@ or security context into its tasks.
 | 1.3.0
 | Pages with the Standard Tag Library, or a REST API behind a front end.
 
-| WebSocket annotated endpoints (`@ServerEndpoint`), WebSocket client
+| WebSocket client (`@ClientEndpoint`, `connectToServer`)
 | 1.1.0
-| The programmatic API: `ServerContainer.addEndpoint(ServerEndpointConfig)` from a `ServletContextListener`
+| The `java.net.http.WebSocket` client of the JDK. The server side is there
 (xref:modules/vidocq-runtime-extensions.adoc#foy-websocket[Jakarta WebSocket]).
 
 | CDI Full

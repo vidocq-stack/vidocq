@@ -6,6 +6,28 @@
 
 ---
 
+## BENCH-20261228-03 — Foy WebSocket: cost of the CDI request context of each callback (Vidocq/vidocq#65)
+
+Every callback of a WebSocket endpoint now runs in a CDI request context of its own. What does it cost on small messages?
+
+| Item | Value |
+|---|---|
+| Hardware | Apple M5 Max, macOS; load average 8 at the start, 15 at the end |
+| JVM | OpenJDK 25, default options |
+| Application | one annotated echo endpoint (`@OnMessage String`), Foy on Chappe with Vauban, on the class path, no bean of the request scope |
+| Client | the JDK's `java.net.http.WebSocket`, in the same JVM: 16 connections, each sends 5 bytes when it gets the previous answer |
+| Without / with | the same classes; "without" replaces `RequestContexts` by one that only runs the callback |
+| Command | a `main` that boots the application, times 2 000 000 calls of `RequestContexts.run` (3 rounds after 3 discarded), then counts the echoes for 4 s, 3 times, after 5 s of warm-up; each variant run twice, in turn |
+
+| | Context alone, ns per call | Echoes per second |
+|---|---|---|
+| Without | 1, 3, 1, 1, 3, 1 | 106980, 102369, 97757, 114683, 114178, 105303 |
+| With | 111, 115, 116, 87, 84, 80 | 99005, 102044, 115838, 107185, 103237, 106140 |
+
+**Reading**: about 0.1 µs for each callback. The throughput shows no difference (medians 106 142 without, 104 689 with,
+for a spread of 17 %). No setting is needed to turn the context off. Client and server share the JVM, so the echoes per
+second are no capacity figure. No previous run.
+
 ## BENCH-20261228-02 — Vaadin on Foy: startup with the scan of the WebSocket endpoints (Vidocq/vidocq#65)
 
 `foy-websocket` now asks for the classes of the application by `@HandlesTypes` (`ServerEndpoint`, `Endpoint`,

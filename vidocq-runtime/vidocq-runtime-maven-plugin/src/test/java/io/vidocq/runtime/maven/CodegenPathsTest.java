@@ -48,6 +48,7 @@ class CodegenPathsTest {
     private static final String WEB_GROUP = "io.vidocq.runtime.extensions.jakartaee.web";
     private static final String CORE_CODEGEN = "vidocq-runtime-core-codegen";
     private static final String SERVLET_CODEGEN = "vidocq-runtime-foy-servlet-extension-codegen";
+    private static final String WEBSOCKET_CODEGEN = "vidocq-runtime-foy-websocket-extension-codegen";
     private static final String EL_CODEGEN = "vidocq-runtime-peano-el-extension-codegen";
 
     @Test
@@ -90,8 +91,9 @@ class CodegenPathsTest {
     void theWebSocketExtensionGetsTheBundleOfTheServletOneItBrings() {
         Model model = application(dependency(WEB_GROUP, "vidocq-runtime-foy-websocket-extension", null));
 
-        assertEquals(List.of(CORE_CODEGEN, SERVLET_CODEGEN), CodegenPaths.wire(model));
+        assertEquals(List.of(CORE_CODEGEN, WEBSOCKET_CODEGEN, SERVLET_CODEGEN), CodegenPaths.wire(model));
         assertEquals(List.of("io.vidocq.runtime:" + CORE_CODEGEN + ":" + VERSION,
+                WEB_GROUP + ":" + WEBSOCKET_CODEGEN + ":" + VERSION,
                 WEB_GROUP + ":" + SERVLET_CODEGEN + ":" + VERSION), paths((Xpp3Dom) compiler(model).getConfiguration()));
     }
 
@@ -117,6 +119,7 @@ class CodegenPathsTest {
         CodegenPaths.wire(model);
 
         assertEquals(List.of("io.vidocq.runtime:" + CORE_CODEGEN + ":" + VERSION,
+                WEB_GROUP + ":" + WEBSOCKET_CODEGEN + ":" + VERSION,
                 WEB_GROUP + ":" + SERVLET_CODEGEN + ":0.4.1"), paths((Xpp3Dom) compiler(model).getConfiguration()));
     }
 

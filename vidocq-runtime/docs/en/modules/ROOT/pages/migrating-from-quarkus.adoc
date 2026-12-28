@@ -1704,7 +1704,7 @@ Each Quarkus extension an application uses maps to a Vidocq runtime extension, o
 
 | `quarkus-websockets`
 | `websocket-foy`
-| The programmatic server API only; annotated `@ServerEndpoint` endpoints come later (Vidocq/vidocq#65).
+| The server API, annotated (`@ServerEndpoint`, with CDI) and programmatic. The client API comes later (Vidocq/vidocq#65).
 
 | `quarkus-elytron-security-*`, form login
 | `security-kerckhoffs` (preview)
@@ -2126,8 +2126,8 @@ A bug is tracked by its id in the `BUG.md` of its component.
 | A producer that reads the configuration (<<conditional-beans>>).
 | No ticket yet
 
-| Annotated WebSocket endpoints (`@ServerEndpoint`)
-| `websocket-foy`: the programmatic API only.
+| The WebSocket client API (`@ClientEndpoint`)
+| The `java.net.http.WebSocket` client of the JDK.
 | Vidocq/vidocq#65 (1.1.0)
 
 | `@Authenticated`, `@RolesAllowed("**")`, `SecurityIdentity`, `quarkus.http.auth.*`

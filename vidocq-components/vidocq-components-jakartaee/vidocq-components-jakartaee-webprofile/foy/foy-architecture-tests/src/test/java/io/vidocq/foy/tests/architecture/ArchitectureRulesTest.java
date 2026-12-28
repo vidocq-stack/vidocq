@@ -57,6 +57,7 @@ class ArchitectureRulesTest {
                 named("CDI_VAUBAN_DEPENDENCIES", ArchitectureRules.CDI_VAUBAN_DEPENDENCIES),
                 named("CHAPPE_ADAPTER_DEPENDENCIES", ArchitectureRules.CHAPPE_ADAPTER_DEPENDENCIES),
                 named("WEBSOCKET_DEPENDENCIES", ArchitectureRules.WEBSOCKET_DEPENDENCIES),
+                named("WEBSOCKET_CDI_DEPENDENCIES", ArchitectureRules.WEBSOCKET_CDI_DEPENDENCIES),
                 named("LAYERS", ArchitectureRules.LAYERS),
                 named("NO_REFLECTION", ArchitectureRules.NO_REFLECTION),
                 named("NO_PLATFORM_THREADS", ArchitectureRules.NO_PLATFORM_THREADS),

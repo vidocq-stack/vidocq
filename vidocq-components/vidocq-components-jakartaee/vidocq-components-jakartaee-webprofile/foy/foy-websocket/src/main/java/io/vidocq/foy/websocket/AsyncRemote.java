@@ -146,7 +146,7 @@ final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Asyn
             Object message = session.encode(data);
             enqueue(FoySession.Frame.of(message), weight(message), handler);
         } catch (EncodeException | IOException e) {
-            handler.onResult(new SendResult(session, e));
+            session.inRequestContext(() -> handler.onResult(new SendResult(session, e)));
         }
     }
 
@@ -353,7 +353,8 @@ final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Asyn
          */
         void deliver(Exception failure) {
             try {
-                handler.onResult(failure == null ? new SendResult(session) : new SendResult(session, failure));
+                var result = failure == null ? new SendResult(session) : new SendResult(session, failure);
+                session.inRequestContext(() -> handler.onResult(result));
             } catch (RuntimeException e) {
                 LOG.log(System.Logger.Level.WARNING, () -> "A SendHandler of the WebSocket session "
                         + session.getId() + " threw", e);

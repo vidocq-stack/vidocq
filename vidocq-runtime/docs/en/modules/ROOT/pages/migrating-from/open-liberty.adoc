@@ -156,7 +156,7 @@ where the rows of Open Liberty name it, and fails when they differ.
 | `pages` | `pages-ibarra` | Brings `el-peano`. Pages are compiled at build time.
 | `expressionLanguage` | `el-peano` |
 | JSTL, bundled with `pages` | `jstl-bodoni` |
-| `websocket` | `websocket-foy` | Programmatic API only.
+| `websocket` | `websocket-foy` | Server API, annotated and programmatic.
 | `jdbc` | `pool-mansart` | Plus the JDBC driver as a dependency.
 | `persistence`, `persistenceContainer` | `persistence-noether` | Preview, H2 and PostgreSQL.
 | `data` | `data-mansart` |
@@ -943,8 +943,8 @@ xref:{page-component-version}@noether::reference.adoc#server-deployment[Noether'
 | <<no-equivalent>>
 | Vidocq/vidocq#71, #66, #72, #64
 
-| WebSocket annotated endpoints
-| The programmatic API.
+| The WebSocket client API
+| The `java.net.http.WebSocket` client of the JDK.
 | Vidocq/vidocq#65
 
 | Security 4.0 complete

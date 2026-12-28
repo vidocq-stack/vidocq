@@ -184,12 +184,15 @@ class KnownExtensionsTest {
                 KnownExtensions.moduleDirectives("jstl-bodoni"));
     }
 
-    /** vidocq#65: the endpoints of the application read the WebSocket API; the extension has no codegen bundle. */
+    /** vidocq#65: the endpoints of the application read the WebSocket API, and its bundle makes them beans. */
     @Test
     void foyWebsocketRequiresTheWebSocketApiItsEndpointsRead() {
         assertEquals("io.vidocq.runtime.extensions.jakartaee.web", KnownExtensions.resolve("websocket-foy").groupId());
         assertEquals("vidocq-runtime-foy-websocket-extension", KnownExtensions.resolve("websocket-foy").artifactId());
-        assertEquals(java.util.Optional.empty(), KnownExtensions.codegenBundle("websocket-foy"));
+        assertEquals(java.util.Optional.of(new ExtensionCoordinate(
+                        "io.vidocq.runtime.extensions.jakartaee.web",
+                        "vidocq-runtime-foy-websocket-extension-codegen")),
+                KnownExtensions.codegenBundle("websocket-foy"));
         assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.web.websocket",
                         "requires jakarta.websocket"),
                 KnownExtensions.moduleDirectives("websocket-foy"));

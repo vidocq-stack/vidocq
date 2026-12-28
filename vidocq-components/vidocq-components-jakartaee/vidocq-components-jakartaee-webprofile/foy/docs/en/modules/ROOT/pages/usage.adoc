@@ -212,12 +212,36 @@ public class Chat {
 * **Checked at compile time.** A wrong path, two methods for the same event or the same kind of message, a parameter or a return type Jakarta WebSocket does not allow, or an object no decoder or encoder handles is a compile error that names the class, the method and the rule. For a class compiled without `foy-processor`, the same error stops the application when it starts.
 * **Deployment.** The endpoints are found when the application starts, in its classes and its jars. With no `ServerApplicationConfig`, every annotated endpoint is deployed, and no `Endpoint` subclass is; with one or more, each chooses among the endpoints of its own archive. Two equivalent paths stop the application. `ServerContainer.addEndpoint(Class)` adds one by code; a class already deployed is left as it is.
 * **Not public, not deployed.** A class that is not public and concrete is left out, with a warning at compile time and another at start.
-* **One instance per connection**, unless the `configurator` of the annotation overrides `getEndpointInstance`. The configurator itself is created once. The endpoint is created through CDI when its class is a bean, and by its constructor otherwise.
+* **One instance per connection**, unless the `configurator` of the annotation overrides `getEndpointInstance`. The configurator itself is created once. The endpoint is created through CDI when its class is a bean (<<websocket-cdi>>), and by its constructor otherwise.
 * **Superclasses.** A method annotated in a superclass counts, unless the subclass overrides it without the annotation.
 * **Messages.** A method takes a `String`, a `Reader`, a primitive or its boxed class (text), a `byte[]`, a `ByteBuffer` or an `InputStream` (binary), a `PongMessage`, or an object one of the `decoders` gives. A method with a `boolean` beside a `String`, a `byte[]` or a `ByteBuffer` takes the parts of a message; Foy gives it the whole message as its last part. What the method returns is sent before the next message is read; `null` sends nothing.
 * **`maxMessageSize`** replaces the limit of the session for the text or the binary messages, whichever the method takes: in bytes for the binary ones, in characters for the text ones. A larger message closes the session with 1009.
 * **Path parameters** are a `String`, a primitive or a boxed primitive. A name the path does not have gives `null`, and is a compile error for a primitive.
 * **Errors.** What a method throws, and a message, a path parameter or a return value that does not convert, reaches `@OnError`, and the session stays open, but for a failed opening, which closes it with 1011. Without `@OnError`, or when it fails too, the log has one `WARNING` a minute for the endpoint, the others at `DEBUG`.
+
+[#websocket-cdi]
+=== CDI in the endpoints
+
+[source,java]
+----
+@ServerEndpoint("/orders")
+public class OrdersEndpoint {
+
+    @Inject
+    Orders orders;
+
+    @OnMessage
+    public String message(String id) {
+        return orders.describe(id);
+    }
+}
+----
+
+* **An annotated endpoint is a bean.** Without a scope, it becomes `@Dependent`: it is injected and intercepted, and there is one instance per connection. Its `@PreDestroy` runs after `onClose`, then its dependent objects are destroyed. This is the work of the build compatible extension of `foy-websocket-cdi`: on the `annotationProcessorPaths`, next to `vauban-processor` and `foy-processor`, or in the codegen bundle of the Vidocq extension. An endpoint of a jar built without it is injected only if it declares a scope.
+* **`@ApplicationScoped` or `@Singleton`** gives one instance for all the connections: several threads call it at the same time, so its fields must allow it.
+* **A programmatic endpoint declares its scope itself**, `@Dependent` for one instance per connection: CDI does not discover a class without an annotation. So do an encoder and a decoder that have injection points.
+* **Each callback has a request context of its own**: `onOpen`, each message, `onClose`, an `onError` that comes on its own, and a `SendHandler`. A `@RequestScoped` bean lives for that callback; the error of a message is heard in the context of the message. A callback that runs within another, on the same thread, shares its context. This holds for the programmatic endpoints too.
+* **No session context**: the `HttpSession` of the handshake may have ended. A `@SessionScoped` bean, and the `HttpServletRequest` bean, are out of reach in a callback; take what you need from them in `Configurator.modifyHandshake`.
 
 [#websocket-programmatic]
 === Programmatic endpoints

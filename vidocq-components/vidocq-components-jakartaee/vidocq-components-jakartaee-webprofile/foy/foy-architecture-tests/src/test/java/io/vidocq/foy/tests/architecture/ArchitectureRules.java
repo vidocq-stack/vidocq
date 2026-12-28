@@ -47,12 +47,17 @@ final class ArchitectureRules {
 
     /**
      * README, Modules: foy-api holds the SPI interfaces, with no dependency beyond the Servlet API. Its module
-     * descriptor also reads the annotation and CDI APIs, statically.
+     * descriptor also reads the annotation and CDI APIs, statically; {@code jakarta.inject} is part of the latter.
      */
     static final ArchRule API_DEPENDENCIES = VidocqArchRules.dependOnlyOn(
             new String[] {"io.vidocq.foy.spi.."},
             Packages.of(
-                    Jdk.RUNTIME, "jakarta.servlet..", "jakarta.annotation..", "jakarta.enterprise..", "io.vidocq.foy.spi.."),
+                    Jdk.RUNTIME,
+                    "jakarta.servlet..",
+                    "jakarta.annotation..",
+                    "jakarta.enterprise..",
+                    "jakarta.inject..",
+                    "io.vidocq.foy.spi.."),
             README_MODULES + "; module-info.java of foy-api");
 
     /**
@@ -136,6 +141,20 @@ final class ArchitectureRules {
             "WEBSOCKET.md; module-info.java of foy-websocket");
 
     /**
+     * WEBSOCKET.md, CDI, and the module descriptor of foy-websocket-cdi: the extension that makes the endpoints beans
+     * runs in any CDI container, at the build of the applications too.
+     */
+    static final ArchRule WEBSOCKET_CDI_DEPENDENCIES = VidocqArchRules.dependOnlyOn(
+            new String[] {"io.vidocq.foy.cdi.websocket.."},
+            Packages.of(
+                    Jdk.RUNTIME,
+                    "jakarta.websocket..",
+                    "jakarta.enterprise..",
+                    "io.vidocq.foy.spi..",
+                    "io.vidocq.foy.cdi.websocket.."),
+            "WEBSOCKET.md; module-info.java of foy-websocket-cdi");
+
+    /**
      * README, Modules, and the module descriptors: foy-api is the bottom layer and reads no other Foy module;
      * foy-core builds on it; foy-cdi-vauban builds on foy-api alone, foy-chappe on foy-core; nothing builds on
      * the last two. foy-processor stands alone, a build-time tool.
@@ -147,7 +166,8 @@ final class ArchitectureRules {
             Layer.named("Core").in("io.vidocq.foy.internal..").accessibleOnlyBy("Chappe adapter"),
             Layer.named("CDI Vauban").in("io.vidocq.foy.cdi.vauban..").accessibleByNone(),
             Layer.named("Chappe adapter").in("io.vidocq.foy.chappe..").accessibleByNone(),
-            Layer.named("WebSocket").in("io.vidocq.foy.websocket..").accessibleByNone());
+            Layer.named("WebSocket").in("io.vidocq.foy.websocket..").accessibleByNone(),
+            Layer.named("WebSocket CDI").in("io.vidocq.foy.cdi.websocket..").accessibleByNone());
 
     /**
      * internals.adoc, Component resolution: the documented reflective fallbacks, each with its reason. The same

@@ -1,8 +1,7 @@
 Migration analysis: open-liberty (detected)
 
-== Blockers: NONE_YET (2)
+== Blockers: NONE_YET (1)
 src/main/java/org/acme/library/BookSocket.java:5  NONE_YET  import jakarta.validation.constraints.NotNull -> None yet  (migrating-from/jakarta-ee-server.adoc#no-equivalent-yet)
-src/main/java/org/acme/library/BookSocket.java:7  NONE_YET  annotation @jakarta.websocket.server.ServerEndpoint -> None yet: the programmatic API only  (migrating-from/jakarta-ee-server.adoc#no-equivalent-yet)
 
 == Changes: CHANGE (6)
 pom.xml:9  CHANGE  dependency jakarta.platform:jakarta.jakartaee-web-api -> Remove it. Each extension brings the API it implements.  (migrating-from/jakarta-ee-server.adoc#shape)
@@ -12,7 +11,8 @@ src/main/liberty/config/bootstrap.properties:0  CHANGE  file bootstrap.propertie
 src/main/liberty/config/jvm.options:0  CHANGE  file jvm.options -> `vidocq.jvmArgs` in the pom for every start, `JAVA_OPTS` (distribution) or `JDK_JAVA_OPTIONS` (jlink image) for one start  (migrating-from/open-liberty.adoc#server-xml)
 src/main/liberty/config/server.xml:0  CHANGE  file server.xml -> `vidocq.properties`; the features of `<featureManager>` become extensions  (migrating-from/open-liberty.adoc#server-xml)
 
-== Same: SAME (0)
+== Same: SAME (1)
+src/main/java/org/acme/library/BookSocket.java:7  SAME  annotation @jakarta.websocket.server.ServerEndpoint -> `websocket-foy`  (migrating-from/jakarta-ee-server.adoc#features)
 
 == Not read (0)
 
@@ -21,4 +21,4 @@ org.eclipse.microprofile:microprofile
 
 == Not in the table: configuration keys (0)
 
-Summary: 2 blockers, 6 changes, 0 same, 0 not read, 1 not in the table; 2 files read, 0 skipped
+Summary: 1 blockers, 6 changes, 1 same, 0 not read, 1 not in the table; 2 files read, 0 skipped

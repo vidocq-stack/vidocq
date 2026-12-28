@@ -88,7 +88,7 @@ final class TestSessions {
 
     /** What a handshake decides for {@code endpoint}; its coders come from their constructors. */
     private static Accepted accepted(Endpoint endpoint, ServerEndpointConfig config) {
-        return new Accepted("", endpoint, coders(config));
+        return new Accepted("", endpoint, coders(config), () -> { });
     }
 
     /** New coders of {@code config}. */

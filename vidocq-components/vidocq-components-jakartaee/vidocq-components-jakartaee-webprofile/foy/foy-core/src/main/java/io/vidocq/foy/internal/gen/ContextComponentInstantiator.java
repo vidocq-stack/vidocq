@@ -21,6 +21,7 @@ package io.vidocq.foy.internal.gen;
 
 import io.vidocq.foy.internal.container.VidocqServletContext;
 import io.vidocq.foy.spi.gen.AnnotatedEndpoint;
+import io.vidocq.foy.spi.gen.ComponentInstance;
 import io.vidocq.foy.spi.gen.ComponentInstantiator;
 import io.vidocq.foy.spi.gen.MethodCalls;
 import io.vidocq.foy.spi.gen.MethodReference;
@@ -45,6 +46,16 @@ public final class ContextComponentInstantiator implements ComponentInstantiator
     @Override
     public <T> T newInstance(Class<T> type) throws ServletException {
         return context.componentFactory().newInstance(type);
+    }
+
+    @Override
+    public <T> ComponentInstance<T> createInstance(Class<T> type) throws ServletException {
+        return context.componentFactory().createInstance(type);
+    }
+
+    @Override
+    public void inRequestContext(Runnable callback) {
+        context.componentFactory().inRequestContext(callback);
     }
 
     @Override
