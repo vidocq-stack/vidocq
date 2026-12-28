@@ -41,7 +41,7 @@ Web Profile is certified later, after the same audits and tests on the web tier.
 | **1.1.0 — Web Profile, part 1** | Persistence 3.2 (Noether): the official TCK run without a patched fixture, or with the challenges accepted by the Jakarta EE Platform project, and the move out of `vidocq-preview/`; Validation 3.1, Concurrency 3.1, WebSocket 2.2, Security 4.0 + Authentication 3.1 + Authorization 3.0, Transactions full TCK and XA, Debugging Support 2.0; CDI 4.1 Full groundwork (Vauban: Full runner, failure map, deployment and archive model) | S2 2027 |
 | **1.2.0 — Web Profile, part 2** | **CDI 4.1 Full**, Enterprise Beans Lite 4.0 | S1 2028 |
 | **1.3.0 — Web Profile, part 3** | Faces 4.1, written from scratch | S2 2028 |
-| **1.4.0** | Jakarta EE Web Profile 11 certification, after the security audit and the comparative performance tests of the web tier | S2 2028 |
+| **1.4.0** | Jakarta EE Web Profile 11 certification, after the security audit ([#1486](https://codefloe.com/Vidocq/vidocq/issues/1486)) and the comparative performance tests ([#1487](https://codefloe.com/Vidocq/vidocq/issues/1487)) of the web tier; deployment of a standard `.war` file ([#1482](https://codefloe.com/Vidocq/vidocq/issues/1482)), the Web Profile part of the Platform TCK ([#1483](https://codefloe.com/Vidocq/vidocq/issues/1483)), the certification file ([#1485](https://codefloe.com/Vidocq/vidocq/issues/1485)) | S2 2028 |
 
 **Why a narrow 1.0.0.** A 1.0 is a promise of stability, not the end of the feature
 list, and a rushed one would get Vidocq taken for a toy. What it certifies is kept narrow so the
@@ -78,15 +78,15 @@ included; it holds only with days dedicated to the campaign.
 Decided on 2026-10-19: Vauban implements **CDI 4.1 Full**, the version Jakarta EE Web Profile 11
 requires; **no move to CDI 5 for now** (CDI 5 belongs to Jakarta EE 12, and its API is not a
 superset of 4.1's). Study: [`vauban/docs/superpowers/plans/2026-10-19-cdi-4.1-full-study.md`](https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/vauban/docs/superpowers/plans/2026-10-19-cdi-4.1-full-study.md)
-([vauban#172](https://codefloe.com/Vidocq/vauban/pulls/172)): one shared engine with an optional
+(vauban#172, in the former repository): one shared engine with an optional
 `vauban-full` module, portable extensions in an opt-in module generating at run time with the
-Class-File API. The CDI 5 study ([vauban#171](https://codefloe.com/Vidocq/vauban/pulls/171)) stays
+Class-File API. The CDI 5 study (vauban#171, in the former repository) stays
 for later.
 
 | Stage | Content | Engineer-days | Version |
 |---|---|---|---|
 | F0–F1 | Full runner on the CDI 4.1 Full TCK and failure map; deployment and archive model, effective metadata, invalidation of generated code | 11–17 | 1.1.0 |
-| F2 | Portable extensions ([vauban#39](https://codefloe.com/Vidocq/vauban/issues/39)), `BeanManager` creation SPI | 18–30 | 1.2.0 |
+| F2 | Portable extensions ([#692](https://codefloe.com/Vidocq/vidocq/issues/692)), `BeanManager` creation SPI | 18–30 | 1.2.0 |
 | F3–F5 | XML and programmatic enablement, specialization, `InterceptionFactory`; decorators; passivation | 26–50 | 1.2.0 |
 | F6 | Cross-feature TCK failures, conformance evidence (CDI 4.1 Full TCK and signature test) | 10–20 | 1.2.0 |
 | Web/EE | Sessions, conversations, EL and transactions integration, over Foy and Mansart | 15–35 | 1.2.0 |
@@ -222,7 +222,7 @@ Gap analysis, per-spec status, and tracking issues: [`WEB-PROFILE.md`](WEB-PROFI
 (umbrella issue [vidocq#67](https://codefloe.com/Vidocq/vidocq/issues/67)). The pivotal
 gap is CDI 4.1 **Full** (Vauban implements Lite only), whose Portable Extensions
 sub-problem has a dedicated design doc: [`vauban/CDI-FULL.md`](https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/vauban/CDI-FULL.md)
-([vauban#38](https://codefloe.com/Vidocq/vauban/issues/38), [vauban#39](https://codefloe.com/Vidocq/vauban/issues/39)).
+([#691](https://codefloe.com/Vidocq/vidocq/issues/691), [#692](https://codefloe.com/Vidocq/vidocq/issues/692)).
 
 ## Reactor modules
 
