@@ -75,11 +75,10 @@ extension always bringing WebSocket as Tomcat and Jetty do, was declined.
 | Lot | Content | Exit |
 |---|---|---|
 | 1 | The programmatic server API Atmosphere uses, with the Chappe changes of §5.7; the runtime extension; a SNAPSHOT on maven.vidocq.dev | Vaadin `@Push(transport = WEBSOCKET_XHR)` in `vidocq:run`: a 101 on `/VAADIN/push`, the page stays connected more than 5 minutes without activity, then receives a push |
-| 2 | `@ServerEndpoint` endpoints generated at build time (APT) and at deployment (Class-File API) for jars compiled without the processor; encoders and decoders; `@PathParam`; CDI injection in endpoints under Vidocq | to be designed after lot 1 |
+| 2 | `@ServerEndpoint` endpoints generated at build time (APT) and at deployment (Class-File API) for jars compiled without the processor; encoders and decoders; `@PathParam`; CDI injection in endpoints under Vidocq. Design: §9 | The integration test of the assembled runtime with an annotated endpoint, compiled with and without the processor |
 | 3 | The client API (likely on `java.net.http.WebSocket`); what Chappe's WebSocket module (`chappe-websocket`, out of `chappe-api` since Vidocq/vidocq#685) must gain, if anything (§7); the official TCK runner under `-Ptck` and its convergence | official TCK green |
 
-This document designs lot 1 in full. Lots 2 and 3 get their own design sections when they
-start.
+This document designs lot 1 (§5) and lot 2 (§9). Lot 3 gets its own design section when it starts.
 
 ## 5. Lot 1 design
 
@@ -501,3 +500,153 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
   seen, and that WebSocket keeps its principal; a logout on another node of a clustered `SessionStore` is not
   seen here; a Jakarta Security `@AutoApplySession` mechanism that identifies another caller on a
   session keeping one (Kerckhoffs replaces its session attribute) tells Foy nothing.
+
+## 9. Lot 2 design
+
+Status: approach and split into four pull requests approved by the maintainer on 2026-12-28; this section waits for
+their approval. References are to the Jakarta WebSocket 2.2 specification, `WSC-x` being its assertions.
+
+### 9.1 Goals and limits
+
+A class annotated with `@ServerEndpoint` is found, checked, created with injection and called, with no reflection when
+Foy's processor compiled it, and through the Class-File API when it did not. Encoders and decoders serve the annotated
+and the programmatic endpoints.
+
+Not in lot 2: `@ClientEndpoint` and the client API, the official TCK (lot 3); messages larger than memory, or parts on
+the wire (a partial `@OnMessage` gets the whole message as one last part, as §5.4 says for handlers).
+
+### 9.2 Approaches considered
+
+| Approach | For | Against |
+|---|---|---|
+| **A. Companion at compile time, Class-File API at deployment** (chosen) | No reflection; the way Foy treats servlets | Two readers to keep in step (§9.4) |
+| B. Companion at compile time only | One reader | A jar compiled without the processor does not work, the archives of the TCK included |
+| C. Method handles found at start | One path | Against the rule of static generation |
+
+### 9.3 The companion
+
+`X$$FoyComponent`, which `foy-processor` already writes for a servlet, also implements a new interface of
+`io.vidocq.foy.spi.gen` for an annotated endpoint:
+
+```java
+public interface AnnotatedEndpoint {
+    EndpointDescriptor endpoint();
+    Object call(int method, Object target, Object[] arguments) throws Throwable;
+}
+```
+
+- `EndpointDescriptor` is a record of plain values: path, subprotocols, encoders, decoders, configurator, and the
+  methods. A method has a kind (open, message, close, error), its `maxMessageSize`, its return type, and its parameters
+  in order, each with a role (session, config, close reason, throwable, message, last part, path parameter and its
+  name) and a type.
+- `call` is a `switch` over the methods, each a direct call with casts. `foy-websocket` builds the arguments, so every
+  conversion lives in one place, whatever wrote the companion.
+- **`foy-api` names no type of `jakarta.websocket`**, and the application's module reads nothing new: it reads
+  `foy-api` for its servlets' companions already.
+- The processor also writes a plain companion for the encoders, the decoders, the configurators and the
+  `ServerApplicationConfig`s, which the container creates (as BUG-20261223-40 did for `Endpoint`).
+
+### 9.4 Two readers, one set of rules
+
+- `foy-processor` reads the source model; `ClassFileDescriptorReader` reads the class bytes, and a hidden class calls
+  the methods through constant method handles, as `HiddenFactoryEmitter` does for a constructor. A package that is not
+  open falls back to the logged reflective tier, as for a servlet.
+- A wrong endpoint is an error of the compilation in the first case, of the deployment in the second.
+- **One corpus of endpoints, valid and invalid, runs through both readers**, and each must give the same descriptor or
+  the same refusal. A rule added to one reader alone turns that test red.
+
+What is refused:
+
+- a path that is missing, malformed, or equivalent to another one (WSC-3.1.1-2, WSC-4.1.1-3);
+- two `@OnOpen`, `@OnClose` or `@OnError`, or two `@OnMessage` of the same native type (WSC-4.4-3, WSC-4.6-3,
+  WSC-4.7-4);
+- a parameter or a return type the API does not allow, an object without a decoder or an encoder (WSC-4.7-1);
+- a `@PathParam` that is neither a `String`, a primitive nor its boxed type (WSC-4.3-1), and a primitive one whose name
+  is not in the path: it cannot be `null`;
+- a `maxMessageSize` above `Integer.MAX_VALUE` (§4.7.1).
+
+### 9.5 Deployment
+
+- `WebSocketInitializer` handles `ServerEndpoint`, `Endpoint` and `ServerApplicationConfig` (`@HandlesTypes`), so the
+  class index and the scan of Foy find them.
+- Without a `ServerApplicationConfig`, every annotated endpoint found is deployed, and no programmatic one
+  (WSC-6.2-3). With one or more, each receives the classes of its own archive, and the union of the answers is
+  deployed (WSC-6.2-4, WSC-6.2-5).
+- **A malformed endpoint stops the application** (WSC-5.2.1-3), with a message that names the class, the method and the
+  rule. `addEndpoint` called later throws a `DeploymentException` and leaves the others in service.
+- The scan leaves out, with a WARNING, a class that is not public or that only inherits `@ServerEndpoint`
+  (WSC-4.8.2).
+- A method annotated in a superclass of an annotated endpoint counts, unless the subclass overrides it without the
+  annotation. §4.8 is not explicit on the first half: lot 3 checks it against the TCK.
+
+### 9.6 Calls
+
+An adapter, `AnnotatedEndpointAdapter extends Endpoint`, turns the callbacks of the session into calls of the
+companion. The session, its threads, its closes and its limits stay those of §5.4.
+
+- **Instance**: the configurator gives one per connection (WSC-3.1.7-1, WSC-5.1-1).
+- **Path parameters** are converted at each call. A value that does not convert gives a `DecodeException` to the
+  error method (WSC-4.3-6). An unknown name gives `null`.
+- **Message**: a primitive or boxed parameter is built from the text (WSC-4.7-2); an object, by the first decoder of
+  its type whose `willDecode` accepts. None accepts, or the decoder throws: `DecodeException` to the error method, and
+  the session stays open.
+- **`maxMessageSize`** bounds the messages of its native type for the session; a larger one closes with 1009
+  (WSC-4.7.1-1).
+- **Return value**: sent before the next message is read, through the encoder of its type if there is one, else as
+  §5.4 sends objects. A failure goes to the error method.
+- **Errors**: what a method throws goes to `@OnError` (WSC-5.2.2-2). Without one, or when it throws too, a WARNING
+  names the endpoint and the error, at most one a minute and the others at DEBUG, since a client can repeat it. No log
+  line quotes a message or a path parameter.
+
+### 9.7 Encoders and decoders
+
+- One instance per connection, created by Foy's component factory, `init` before `onOpen`, `destroy` after `onClose`.
+- An encoder serves its type and the subclasses (WSC-4.1.2-1); the first of the list wins. An encoder declared for
+  a primitive's boxed type replaces the default conversion.
+- **One call at a time per encoder** (WSC-4.1.2): the asynchronous sends of a session and its blocking ones take the
+  same lock while they encode, not while they write.
+- `sendObject`, on both remotes, and `addMessageHandler` of a decoded type use them; both refuse such a type today.
+- `HandlerTypes`, which reads the type argument of a handler from its class file, does it for the coders too.
+
+### 9.8 CDI
+
+- **Injection and interceptors are required** (WSC-7.1.1-1). A build compatible extension gives an endpoint class
+  without a scope `@Dependent`, as `FoyWebExtension` does for a servlet. It names `jakarta.websocket`, so it lives in a
+  new module, `foy-websocket-cdi`: an application without WebSocket must not load that API. It reaches the processor
+  path through a new bundle, `vidocq-runtime-foy-websocket-extension-codegen`.
+- **Scopes**: a `@Dependent` endpoint is one instance per connection, destroyed after `onClose`, `@PreDestroy`
+  included. Foy drops the creational context today, so `ComponentInstantiator` gains a method that returns the instance
+  with what destroys it; the existing method stays. An `@ApplicationScoped` endpoint is one instance for all the
+  connections, called by several threads, which the documentation says.
+- **Contexts during a callback**: the specification says nothing. **A request context is active during each callback**,
+  a new one each time, so that `@RequestScoped` beans, and what builds on them, work as in a servlet. No session
+  context: the `HttpSession` may have ended. It applies to the programmatic endpoints too. `foy-core`, which has the
+  `BeanManager`, provides it through a hook of `foy-api`; without CDI, there is none.
+
+### 9.9 Pull requests
+
+Each one can merge alone, and leaves `main` usable.
+
+| | Content | Proof |
+|---|---|---|
+| 1 | Encoders and decoders on the programmatic endpoints (§9.7) | Unit tests; round trips with the JDK client |
+| 2 | Companion, rules at compile time, scan, adapter (§9.3 to §9.6) | The corpus through the processor; end-to-end tests of each kind of method |
+| 3 | Endpoints compiled without the processor (§9.4) | The same corpus and the same end-to-end tests through the class files |
+| 4 | CDI, the Vidocq extension and its bundle, documentation, `WEB-PROFILE.md` (§9.8) | Integration test of the assembled runtime, and of its image |
+
+Until the pull request 3, an endpoint compiled without the processor is refused with a message that says so.
+
+### 9.10 To measure
+
+In `BENCH.md`, before and after:
+
+- the start of a Vaadin application, where `@HandlesTypes` may scan more jars (pull request 2);
+- the cost of the request context on small messages (pull request 4). If it is high, it becomes a setting, still on by
+  default.
+
+### 9.11 Decisions made by the designer (to check)
+
+- The request context during the callbacks, for the programmatic endpoints too, Vaadin's push included (§9.8).
+- An endpoint that is malformed stops the whole application, not only itself: the specification asks for it (§9.5).
+- The annotated methods of a superclass count (§9.5).
+- A message no decoder accepts leaves the session open (§9.6).
