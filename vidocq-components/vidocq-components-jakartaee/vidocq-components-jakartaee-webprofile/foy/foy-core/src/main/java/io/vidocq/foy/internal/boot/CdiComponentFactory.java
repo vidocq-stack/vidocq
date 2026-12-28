@@ -20,6 +20,7 @@
 package io.vidocq.foy.internal.boot;
 
 import io.vidocq.foy.spi.cdi.CdiContextListeners;
+import io.vidocq.foy.spi.gen.AnnotatedEndpoint;
 import io.vidocq.foy.spi.gen.WebComponentDescriptor;
 import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.spi.Bean;
@@ -92,6 +93,11 @@ public final class CdiComponentFactory implements ComponentFactory {
     @Override
     public WebComponentDescriptor descriptor(Class<?> type) {
         return delegate.descriptor(type);
+    }
+
+    @Override
+    public Optional<AnnotatedEndpoint> annotatedEndpoint(Class<?> type) {
+        return delegate.annotatedEndpoint(type);
     }
 
     /**

@@ -270,7 +270,7 @@ class HandshakeEndToEndTest {
         }
     }
 
-    /** Not an {@code Endpoint}: an annotated endpoint, which lot 2 brings. */
+    /** Not an {@code Endpoint}, and not annotated either. */
     public static final class NotAnEndpoint {
     }
 
@@ -819,7 +819,7 @@ class HandshakeEndToEndTest {
     }
 
     @Test
-    void annotatedEndpointsAndTheClientApiThrowDeploymentException() throws Exception {
+    void aClassThatIsNoEndpointAndTheClientApiThrowDeploymentException() throws Exception {
         server = WebSocketTestServer.start(endpoints());
         ServerContainer container = container(server.context());
         var notAnEndpoint = config(NotAnEndpoint.class, "/annotated");
@@ -828,9 +828,9 @@ class HandshakeEndToEndTest {
         URI uri = server.uri("ws", "/ws");
 
         assertTrue(assertThrows(DeploymentException.class, () -> container.addEndpoint(notAnEndpoint))
-                .getMessage().contains("lot 2"));
+                .getMessage().contains(NotAnEndpoint.class.getName()));
         assertTrue(assertThrows(DeploymentException.class, () -> container.addEndpoint(EchoEndpoint.class))
-                .getMessage().contains("lot 2"));
+                .getMessage().contains(EchoEndpoint.class.getName()));
         assertTrue(assertThrows(DeploymentException.class, () -> container.connectToServer(endpoint, uri))
                 .getMessage().contains("lot 3"));
         assertTrue(assertThrows(DeploymentException.class, () -> container.connectToServer(EchoEndpoint.class, uri))

@@ -20,10 +20,12 @@
 package io.vidocq.foy.internal.gen;
 
 import io.vidocq.foy.internal.boot.ComponentFactory;
+import io.vidocq.foy.spi.gen.AnnotatedEndpoint;
 import io.vidocq.foy.spi.gen.WebComponentDescriptor;
 import jakarta.servlet.ServletException;
 
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -83,6 +85,11 @@ public final class RegistryComponentFactory implements ComponentFactory {
     @Override
     public WebComponentDescriptor descriptor(Class<?> type) {
         return registry.lookup(type).descriptor();
+    }
+
+    @Override
+    public Optional<AnnotatedEndpoint> annotatedEndpoint(Class<?> type) {
+        return registry.annotatedEndpoint(type);
     }
 
     @Override

@@ -23,7 +23,11 @@ import io.vidocq.foy.internal.gen.WebComponentRegistry;
 import io.vidocq.foy.internal.gen.WebComponentRegistry.Tier;
 import io.vidocq.foy.spi.gen.WebComponent;
 import io.vidocq.foy.spi.gen.WebComponentDescriptor.Kind;
+import jakarta.servlet.annotation.HandlesTypes;
 import org.junit.jupiter.api.Test;
+
+import java.util.Arrays;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -43,6 +47,11 @@ class WebComponentProvidersTest {
         assertEquals(Tier.SERVICE_LOADER, registry.tierOf(WebSocketInitializer.class));
         assertEquals(Kind.INITIALIZER, component.descriptor().kind());
         assertInstanceOf(WebSocketInitializer.class, component.newInstance());
+        assertEquals(List.of("jakarta.websocket.server.ServerEndpoint", "jakarta.websocket.Endpoint",
+                "jakarta.websocket.server.ServerApplicationConfig"), component.descriptor().handlesTypes());
+        assertEquals(component.descriptor().handlesTypes(),
+                Arrays.stream(WebSocketInitializer.class.getAnnotation(HandlesTypes.class).value())
+                        .map(Class::getName).toList(), "what another container reads");
     }
 
     @Test

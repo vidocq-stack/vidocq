@@ -21,6 +21,8 @@ package io.vidocq.foy.internal.boot;
 
 import io.vidocq.foy.internal.Identity;
 import io.vidocq.foy.spi.cdi.CdiContextListeners;
+import io.vidocq.foy.spi.gen.AnnotatedEndpoint;
+import io.vidocq.foy.spi.gen.EndpointDescriptor;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.servlet.ServletException;
@@ -31,6 +33,7 @@ import java.lang.reflect.Proxy;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -43,6 +46,41 @@ class CdiComponentFactoryTest {
     public static final class Sub extends Component {}
 
     private final ComponentFactory reflective = ComponentFactory.reflective(getClass().getClassLoader());
+
+    /** A bean or not, the calls of an endpoint's methods are its companion's. */
+    @Test
+    void theCompanionOfAnEndpointIsTheDelegates() {
+        AnnotatedEndpoint companion = new AnnotatedEndpoint() {
+            @Override
+            public EndpointDescriptor endpoint() {
+                return null;
+            }
+
+            @Override
+            public Object call(int method, Object target, Object[] arguments) {
+                return null;
+            }
+        };
+        var delegate = new ComponentFactory() {
+            @Override
+            public Class<?> load(String className) throws ClassNotFoundException {
+                throw new ClassNotFoundException(className);
+            }
+
+            @Override
+            public <T> T newInstance(Class<T> type) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public Optional<AnnotatedEndpoint> annotatedEndpoint(Class<?> type) {
+                return Optional.of(companion);
+            }
+        };
+
+        assertSame(companion, new CdiComponentFactory(new Beans().manager(), delegate)
+                .annotatedEndpoint(Component.class).orElseThrow());
+    }
 
     @Test
     void theBeanOfTheClassCreatesTheComponent() throws Exception {

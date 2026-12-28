@@ -33,10 +33,12 @@ public final class WebSocketInitializerComponent implements WebComponent {
         return WebSocketInitializer.class;
     }
 
-    /** An initializer with no {@code @HandlesTypes}. */
+    /** An initializer, with the {@code @HandlesTypes} of its class. */
     @Override
     public WebComponentDescriptor descriptor() {
-        return WebComponentDescriptor.plain().withKind(WebComponentDescriptor.Kind.INITIALIZER);
+        return WebComponentDescriptor.plain().withKind(WebComponentDescriptor.Kind.INITIALIZER)
+                .withHandlesTypes("jakarta.websocket.server.ServerEndpoint", "jakarta.websocket.Endpoint",
+                        "jakarta.websocket.server.ServerApplicationConfig");
     }
 
     @Override

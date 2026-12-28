@@ -81,6 +81,12 @@ class PathTemplateTest {
     }
 
     @Test
+    void aDotSegmentIsRefused() {
+        assertThrows(DeploymentException.class, () -> PathTemplate.parse("/a/./b"));
+        assertThrows(DeploymentException.class, () -> PathTemplate.parse("/a/.."));
+    }
+
+    @Test
     void aRepeatedVariableNameIsRefused() {
         assertThrows(DeploymentException.class, () -> PathTemplate.parse("/{x}/{x}"));
     }

@@ -19,14 +19,18 @@
  */
 package io.vidocq.foy.websocket;
 
+import io.vidocq.foy.spi.gen.AnnotatedEndpoint;
 import io.vidocq.foy.spi.gen.ComponentInstantiator;
+import io.vidocq.foy.spi.gen.EndpointDescriptor;
 import io.vidocq.foy.spi.log.WarningLimiter;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import jakarta.websocket.ClientEndpointConfig;
+import jakarta.websocket.Decoder;
 import jakarta.websocket.DeploymentException;
+import jakarta.websocket.Encoder;
 import jakarta.websocket.Endpoint;
 import jakarta.websocket.Extension;
 import jakarta.websocket.Session;
@@ -36,8 +40,10 @@ import jakarta.websocket.server.ServerEndpointConfig;
 import java.io.IOException;
 import java.net.URI;
 import java.text.MessageFormat;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -47,9 +53,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * (WEBSOCKET.md section 5.3) and the defaults of its sessions. Endpoints may be added during the
  * deployment and afterwards, since Vaadin may start Atmosphere at its first request.
  *
- * <p>Lot 1 serves programmatic endpoints (subclasses of {@link Endpoint}); annotated endpoints
- * come with lot 2 and the client API with lot 3: their entry points throw
- * {@link DeploymentException}.
+ * <p>It serves programmatic endpoints (subclasses of {@link Endpoint}) and annotated ones, whose methods are called
+ * through the companion Foy's annotation processor generates. The client API comes with lot 3: its entry points
+ * throw {@link DeploymentException}.
  */
 final class FoyServerContainer implements ServerContainer {
 
@@ -68,10 +74,14 @@ final class FoyServerContainer implements ServerContainer {
     private static final int INTERNAL_SERVER_ERROR = 500;
 
     private final EndpointRegistry endpoints = new EndpointRegistry();
+    /** The classes of the annotated endpoints: one found by the scan and given by code is deployed once. */
+    private final Set<Class<?>> annotatedClasses = ConcurrentHashMap.newKeySet();
     private final ServerEndpointConfig.Configurator defaultConfigurator = new DefaultConfigurator();
     private final OriginPolicy origins;
     /** Holds back the WARNING lines of refused origins, which a client can repeat at will. */
     private final WarningLimiter refusalWarnings = new WarningLimiter();
+    /** Holds back the WARNING lines of the errors of the annotated endpoints, which a client can repeat at will. */
+    private final WarningLimiter endpointWarnings = new WarningLimiter();
     private final ComponentInstantiator instantiator;
     private final AtomicLong sessionIds = new AtomicLong();
     private final Map<ServerEndpointConfig, Set<FoySession>> openSessions = new ConcurrentHashMap<>();
@@ -128,11 +138,82 @@ final class FoyServerContainer implements ServerContainer {
 
     // ---------------------------------------------------------------- endpoints
 
-    /** Not in lot 1: annotated endpoints come with lot 2. */
+    /**
+     * Registers an annotated endpoint, during the deployment or later. A class already registered is left as it is
+     * (Jakarta WebSocket 2.2 section 6.4).
+     *
+     * @throws DeploymentException when Foy has no companion of the class, its configurator cannot be created, an
+     *                             encoder or a decoder does not tell its type, or the path is equivalent to one
+     *                             already registered
+     */
     @Override
     public void addEndpoint(Class<?> endpointClass) throws DeploymentException {
-        throw new DeploymentException("Annotated endpoints are not supported yet (Foy WebSocket lot 2): "
-                + endpointClass.getName());
+        if (!annotatedClasses.add(endpointClass)) {
+            return;
+        }
+        boolean added = false;
+        try {
+            AnnotatedEndpointConfig config = annotatedConfig(endpointClass);
+            checkCoders(config);
+            endpoints.add(config);
+            added = true;
+        } catch (DeploymentException e) {
+            throw new DeploymentException("The endpoint " + endpointClass.getName() + " is refused: "
+                    + e.getMessage(), e);
+        } finally {
+            if (!added) {
+                annotatedClasses.remove(endpointClass);
+            }
+        }
+    }
+
+    /** What the annotation of {@code type} says, with one configurator for all the connections. */
+    private AnnotatedEndpointConfig annotatedConfig(Class<?> type) throws DeploymentException {
+        AnnotatedEndpoint companion = companionOf(type)
+                .orElseThrow(() -> new DeploymentException(notAnAnnotatedEndpoint(type)));
+        EndpointDescriptor endpoint = companion.endpoint();
+        ServerEndpointConfig.Configurator configurator = null;
+        if (endpoint.configurator() != null) {
+            try {
+                configurator = newComponent(endpoint.configurator().asSubclass(ServerEndpointConfig.Configurator.class));
+            } catch (ServletException e) {
+                throw new DeploymentException(e.getMessage(), e);
+            }
+        }
+        List<Class<? extends Encoder>> encoders = new ArrayList<>();
+        endpoint.encoders().forEach(each -> encoders.add(each.asSubclass(Encoder.class)));
+        List<Class<? extends Decoder>> decoders = new ArrayList<>();
+        endpoint.decoders().forEach(each -> decoders.add(each.asSubclass(Decoder.class)));
+        return new AnnotatedEndpointConfig(ServerEndpointConfig.Builder.create(type, endpoint.path())
+                .subprotocols(endpoint.subprotocols()).encoders(encoders).decoders(decoders)
+                .configurator(configurator).build(), companion);
+    }
+
+    private Optional<AnnotatedEndpoint> companionOf(Class<?> type) {
+        return instantiator == null ? Optional.empty() : instantiator.annotatedEndpoint(type);
+    }
+
+    /** Whether Foy can call the annotated methods of {@code type}. */
+    boolean isAnnotatedEndpoint(Class<?> type) {
+        return companionOf(type).isPresent();
+    }
+
+    /** Why {@link #isAnnotatedEndpoint} answers {@code false} for {@code type}, as a message says it. */
+    static String notAnAnnotatedEndpoint(Class<?> type) {
+        return type.getName() + " is not a public concrete class annotated with @ServerEndpoint that foy-processor "
+                + "compiled (Foy needs its annotation processor to call the methods of an annotated endpoint)";
+    }
+
+    /**
+     * A class of the application the container creates once, by the component factory of the application.
+     *
+     * @throws ServletException when the factory cannot create it, or there is none
+     */
+    <T> T newComponent(Class<T> type) throws ServletException {
+        if (instantiator == null) {
+            throw new ServletException("no component instantiator in this web application for " + type.getName());
+        }
+        return instantiator.newInstance(type);
     }
 
     /**
@@ -181,8 +262,13 @@ final class FoyServerContainer implements ServerContainer {
     private static void requireEndpoint(ServerEndpointConfig config) throws DeploymentException {
         if (!Endpoint.class.isAssignableFrom(config.getEndpointClass())) {
             throw new DeploymentException(config.getEndpointClass().getName() + " does not extend "
-                    + Endpoint.class.getName() + ": annotated endpoints are not supported yet (Foy WebSocket lot 2)");
+                    + Endpoint.class.getName() + ": an annotated endpoint is deployed by its class, with the path of its "
+                    + "annotation");
         }
+        checkCoders(config);
+    }
+
+    private static void checkCoders(ServerEndpointConfig config) throws DeploymentException {
         try {
             Coders.check(config);
         } catch (IllegalStateException e) {
@@ -316,12 +402,16 @@ final class FoyServerContainer implements ServerContainer {
         configurator.getNegotiatedExtensions(List.of(), request.requestedExtensions());
         configurator.modifyHandshake(config, request, response);
         Object instance = configurator.getEndpointInstance(config.getEndpointClass());
-        if (!(instance instanceof Endpoint endpoint)) {
+        AnnotatedEndpointConfig annotated = config.registered() instanceof AnnotatedEndpointConfig a ? a : null;
+        Class<?> expected = annotated == null ? Endpoint.class : annotated.getEndpointClass();
+        if (!expected.isInstance(instance)) {
             throw new InstantiationException("the configurator of " + config.getPath() + " returned "
-                    + (instance == null ? "null" : instance.getClass().getName()) + ", not an Endpoint");
+                    + (instance == null ? "null" : instance.getClass().getName()) + ", not a " + expected.getName());
         }
-        return new Accepted(subprotocol == null ? "" : subprotocol, endpoint,
-                Coders.of(config, scope::newInstance));
+        Coders coders = Coders.of(config, scope::newInstance);
+        Endpoint endpoint = annotated == null ? (Endpoint) instance
+                : new AnnotatedEndpointAdapter(annotated, instance, coders, endpointWarnings);
+        return new Accepted(subprotocol == null ? "" : subprotocol, endpoint, coders);
     }
 
     // ---------------------------------------------------------------- sessions

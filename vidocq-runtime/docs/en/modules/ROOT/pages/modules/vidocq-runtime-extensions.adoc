@@ -55,7 +55,7 @@ How to add one: xref:integration.adoc#vidocq-add[Integration, Add an extension].
 
 | `vidocq-runtime-foy-websocket-extension`
 | `jakartaee-web`
-| Jakarta WebSocket 2.2 through xref:foy::index.adoc[Foy], programmatic server API. A Vaadin application gets it with the Vaadin extension (<<vaadin>>). See <<foy-websocket>>.
+| Jakarta WebSocket 2.2 through xref:foy::index.adoc[Foy], server API. A Vaadin application gets it with the Vaadin extension (<<vaadin>>). See <<foy-websocket>>.
 
 | `vidocq-runtime-ibarra-pages-extension`
 | `jakartaee-web`
@@ -220,7 +220,7 @@ The servlets, the filters and what they are mapped to, with a live panel in the 
 [[foy-websocket]]
 == Jakarta WebSocket (Foy)
 
-Jakarta WebSocket 2.2, the programmatic server API, on the Servlet extension: `vidocq extension add servlet-foy websocket-foy`, then xref:{page-component-version}@foy::integration.adoc#websocket[Foy, WebSocket in a Vidocq application]. The allowed origins: xref:{page-component-version}@foy::configuration.adoc#websocket-keys[`vidocq.websocket.allowed-origins`]. Annotated `@ServerEndpoint` endpoints and the client API come later (Vidocq/vidocq#65). The Vaadin extension depends on this extension, so a Vaadin application needs no dependency of its own (<<vaadin>>).
+Jakarta WebSocket 2.2, the server API, on the Servlet extension: `vidocq extension add servlet-foy websocket-foy`, then xref:{page-component-version}@foy::integration.adoc#websocket[Foy, WebSocket in a Vidocq application]. The allowed origins: xref:{page-component-version}@foy::configuration.adoc#websocket-keys[`vidocq.websocket.allowed-origins`]. A `@ServerEndpoint` class of the application is deployed at start; one of a jar compiled without `foy-processor` is not yet, and the client API comes later (Vidocq/vidocq#65). The Vaadin extension depends on this extension, so a Vaadin application needs no dependency of its own (<<vaadin>>).
 
 [[ibarra-pages]]
 == Jakarta Pages (Ibarra)

@@ -26,9 +26,10 @@ module io.vidocq.runtime.it.foywebsocket {
 
     // No exports, no opens. The test boots the runtime without the application layer that
     // `Vidocq.run` creates, so the module declares the generated providers itself: Foy creates the
-    // programmatic endpoints from the companions its processor generates (BUG-20261223-40).
+    // endpoints from the companions its processor generates (BUG-20261223-40).
     provides io.vidocq.foy.spi.gen.WebComponent
-            with io.vidocq.runtime.it.foywebsocket.EchoEndpoint$$FoyComponent,
+            with io.vidocq.runtime.it.foywebsocket.AnnotatedEcho$$FoyComponent,
+                    io.vidocq.runtime.it.foywebsocket.EchoEndpoint$$FoyComponent,
                     io.vidocq.runtime.it.foywebsocket.EndpointRegistrar$$FoyComponent,
                     io.vidocq.runtime.it.foywebsocket.ViewEndpoint$$FoyComponent;
     provides io.vidocq.vauban.api.VaubanComponentProvider

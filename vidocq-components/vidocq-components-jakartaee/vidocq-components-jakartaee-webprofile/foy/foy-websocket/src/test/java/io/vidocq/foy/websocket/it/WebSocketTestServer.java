@@ -30,6 +30,7 @@ import jakarta.servlet.ServletException;
 
 import java.io.ByteArrayInputStream;
 import java.net.URI;
+import java.net.URL;
 import java.time.Duration;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -99,6 +100,8 @@ final class WebSocketTestServer implements AutoCloseable {
         private final List<User> users = new ArrayList<>();
         private Duration idleTimeout;
         private Duration readTimeout;
+        private final List<URL> applicationRoots = new ArrayList<>();
+        private ClassLoader loader = WebSocketTestServer.class.getClassLoader();
 
         private Builder(ServletContextListener listener) {
             this.listener = listener;
@@ -106,6 +109,18 @@ final class WebSocketTestServer implements AutoCloseable {
 
         Builder contextPath(String path) {
             contextPath = path;
+            return this;
+        }
+
+        /** The loader of the application; the tests' one when not set. */
+        Builder classLoader(ClassLoader applicationLoader) {
+            loader = applicationLoader;
+            return this;
+        }
+
+        /** A jar or a directory that is the application's: scanned even without a class index. */
+        Builder applicationRoot(URL root) {
+            applicationRoots.add(root);
             return this;
         }
 
@@ -149,8 +164,9 @@ final class WebSocketTestServer implements AutoCloseable {
                       %s
                     </web-app>""".formatted(Bootstrap.class.getName(), descriptorElements);
             FoyChappeBoot.Builder boot = FoyChappeBoot.builder().contextPath(contextPath)
-                    .classLoader(WebSocketTestServer.class.getClassLoader())
+                    .classLoader(loader)
                     .webXml(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+            applicationRoots.forEach(boot::applicationRoot);
             initParameters.forEach(boot::initParameter);
             users.forEach(u -> boot.user(u.name(), u.password().toCharArray(), u.roles()));
             FoyChappeBoot.Mounted mounted = ScopedValue.where(LISTENER, listener)

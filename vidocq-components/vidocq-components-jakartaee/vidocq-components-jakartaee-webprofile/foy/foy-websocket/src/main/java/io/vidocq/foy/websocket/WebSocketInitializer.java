@@ -24,7 +24,12 @@ import jakarta.servlet.DispatcherType;
 import jakarta.servlet.FilterRegistration;
 import jakarta.servlet.ServletContainerInitializer;
 import jakarta.servlet.ServletContext;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.annotation.HandlesTypes;
+import jakarta.websocket.Endpoint;
+import jakarta.websocket.server.ServerApplicationConfig;
 import jakarta.websocket.server.ServerContainer;
+import jakarta.websocket.server.ServerEndpoint;
 
 import java.util.EnumSet;
 import java.util.Set;
@@ -34,7 +39,9 @@ import java.util.Set;
  * step 1): the {@code jakarta.websocket.server.ServerContainer} attribute, which Atmosphere looks
  * for, and the handshake filter on {@code /*}, after the application's own filters; and the listener that closes
  * the WebSocket sessions authenticated under an HTTP session when it ends ({@link HttpSessionWatch}).
+ * It deploys the endpoints the scan found ({@link ScannedEndpoints}).
  */
+@HandlesTypes({ServerEndpoint.class, Endpoint.class, ServerApplicationConfig.class})
 public final class WebSocketInitializer implements ServletContainerInitializer {
 
     /** The name of the handshake filter. */
@@ -46,9 +53,10 @@ public final class WebSocketInitializer implements ServletContainerInitializer {
      * @throws IllegalArgumentException when the init parameter
      *         {@code io.vidocq.foy.websocket.allowed-origins}, {@code io.vidocq.foy.websocket.require-same-scheme}
      *         or one of {@link SessionLimits} is malformed: it escapes on purpose, so the deployment stops
+     * @throws ServletException when an endpoint the scan found is refused: the deployment stops too
      */
     @Override
-    public void onStartup(Set<Class<?>> classes, ServletContext context) {
+    public void onStartup(Set<Class<?>> classes, ServletContext context) throws ServletException {
         OriginPolicy origins = OriginPolicy.parse(context.getInitParameter(OriginPolicy.INIT_PARAMETER),
                 context.getInitParameter(OriginPolicy.SETTING_NAME_PARAMETER));
         if (OriginPolicy.sameSchemeRequired(context.getInitParameter(OriginPolicy.SAME_SCHEME_PARAMETER))) {
@@ -63,5 +71,8 @@ public final class WebSocketInitializer implements ServletContainerInitializer {
         FilterRegistration.Dynamic filter = context.addFilter(FILTER_NAME, new HandshakeFilter(container));
         filter.setAsyncSupported(true);
         filter.addMappingForUrlPatterns(EnumSet.of(DispatcherType.REQUEST), true, "/*");
+        if (classes != null) {
+            new ScannedEndpoints(classes, container).deploy();
+        }
     }
 }

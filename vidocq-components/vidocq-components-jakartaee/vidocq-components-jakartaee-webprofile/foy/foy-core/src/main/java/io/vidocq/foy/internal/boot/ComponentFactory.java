@@ -20,9 +20,11 @@
 package io.vidocq.foy.internal.boot;
 
 import io.vidocq.foy.internal.gen.ClassFileDescriptorReader;
+import io.vidocq.foy.spi.gen.AnnotatedEndpoint;
 import io.vidocq.foy.spi.gen.WebComponentDescriptor;
 import jakarta.servlet.ServletException;
 
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -56,6 +58,13 @@ public interface ComponentFactory {
 	 */
 	default WebComponentDescriptor descriptor(Class<?> type) {
 		return ClassFileDescriptorReader.read(type).orElseGet(WebComponentDescriptor::plain);
+	}
+
+	/**
+	 * What calls the annotated methods of a WebSocket endpoint class: its generated companion, empty by default.
+	 */
+	default Optional<AnnotatedEndpoint> annotatedEndpoint(Class<?> type) {
+		return Optional.empty();
 	}
 
 	/**

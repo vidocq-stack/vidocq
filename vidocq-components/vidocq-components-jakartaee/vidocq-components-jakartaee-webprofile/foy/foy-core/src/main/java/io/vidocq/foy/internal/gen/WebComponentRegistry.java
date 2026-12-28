@@ -19,6 +19,7 @@
  */
 package io.vidocq.foy.internal.gen;
 
+import io.vidocq.foy.spi.gen.AnnotatedEndpoint;
 import io.vidocq.foy.spi.gen.WebComponent;
 import io.vidocq.foy.spi.gen.WebComponentDescriptor;
 import io.vidocq.foy.spi.gen.WebComponentDescriptor.Kind;
@@ -119,6 +120,20 @@ public final class WebComponentRegistry {
      */
     public WebComponent lookup(Class<?> type) {
         return entry(type).component();
+    }
+
+    /**
+     * What calls the annotated methods of a WebSocket endpoint: its component, when the annotation processor
+     * generated it for one.
+     *
+     * @param type the endpoint class
+     * @return its companion, empty when it has none
+     * @throws IllegalArgumentException if the class misuses the Servlet annotations
+     */
+    public Optional<AnnotatedEndpoint> annotatedEndpoint(Class<?> type) {
+        WebComponent component = lookup(type);
+        WebComponent generated = component instanceof SecuredComponent secured ? secured.origin() : component;
+        return generated instanceof AnnotatedEndpoint endpoint ? Optional.of(endpoint) : Optional.empty();
     }
 
     /**

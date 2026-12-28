@@ -85,6 +85,8 @@ final class PathTemplate {
             // A trailing '/' on a template without variables, as Tomcat's UriTemplate allows:
             // a literal empty last segment, matched only by a path ending in '/'.
             addLiteral(segment, literals, names);
+        } else if (segment.equals(".") || segment.equals("..")) {
+            throw new DeploymentException("An endpoint path has no '.' or '..' segment: " + path);
         } else if (segment.startsWith("{") && segment.endsWith("}")) {
             String name = variableName(segment, path);
             if (!seen.add(name)) {

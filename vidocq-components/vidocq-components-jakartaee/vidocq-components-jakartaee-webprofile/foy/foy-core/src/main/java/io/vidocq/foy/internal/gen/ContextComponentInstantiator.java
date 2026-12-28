@@ -20,10 +20,12 @@
 package io.vidocq.foy.internal.gen;
 
 import io.vidocq.foy.internal.container.VidocqServletContext;
+import io.vidocq.foy.spi.gen.AnnotatedEndpoint;
 import io.vidocq.foy.spi.gen.ComponentInstantiator;
 import jakarta.servlet.ServletException;
 
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Exposes a context's component factory as a {@link ComponentInstantiator}. It asks the context
@@ -40,5 +42,10 @@ public final class ContextComponentInstantiator implements ComponentInstantiator
     @Override
     public <T> T newInstance(Class<T> type) throws ServletException {
         return context.componentFactory().newInstance(type);
+    }
+
+    @Override
+    public Optional<AnnotatedEndpoint> annotatedEndpoint(Class<?> type) {
+        return context.componentFactory().annotatedEndpoint(type);
     }
 }

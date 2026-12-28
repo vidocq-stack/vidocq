@@ -6,6 +6,32 @@
 
 ---
 
+## BENCH-20261228-02 — Vaadin on Foy: startup with the scan of the WebSocket endpoints (Vidocq/vidocq#65)
+
+`foy-websocket` now asks for the classes of the application by `@HandlesTypes` (`ServerEndpoint`, `Endpoint`,
+`ServerApplicationConfig`). Does it slow the start of a Vaadin application, which brings many jars?
+
+| Item | Value |
+|---|---|
+| Hardware | Apple M5 Max, macOS; the machine was busy with other builds (load average 51 at the start, 27 at the end) |
+| JVM | OpenJDK 25 |
+| Application | `vaadin-on-vidocq-example` of `vidocq_vcu_extension_vaadin` `2d26762`, its `vidocq:package` distribution, production mode |
+| Before / after | the same distribution; only `foy-api`, `foy-core`, `foy-chappe` and `foy-websocket` differ: built from `26d73e5997`, then with the scan |
+| Command | `JDK_JAVA_OPTIONS="-Dvaadin.productionMode=true -Dvidocq.chappe.listener.default.port=<free port>" bin/vaadin-on-vidocq.sh`; `GET /` checked (200), then stopped |
+| Runs | 30 starts of each, one of each in turn, after 2 discarded pairs; time of the `Started in` line |
+
+| ms | Median | Min | Max |
+|---|---|---|---|
+| Before | 452 | 403 | 1722 |
+| After | 440 | 399 | 3032 |
+
+Raw, before: 468, 468, 556, 466, 460, 428, 443, 437, 514, 404, 477, 444, 1722, 1075, 583, 699, 911, 620, 409, 442, 462, 498, 411, 444, 414, 433, 405, 444, 403, 424.
+
+Raw, after: 528, 453, 518, 432, 449, 423, 453, 428, 556, 410, 431, 430, 3032, 723, 550, 461, 517, 458, 505, 412, 411, 525, 420, 509, 415, 429, 407, 406, 399, 405.
+
+**Reading**: no difference this measure can show; the 12 ms are within the noise of a loaded machine. To repeat on an
+idle one before quoting a figure. No previous run to compare with: the entry of 2026-10-15 measures another application.
+
 ## BENCH-20261228-01 — 12 h release soak of the assembled runtime (#272)
 
 - **Date**: 2026-12-27 19:22:28 to 2026-12-28 07:22 CET

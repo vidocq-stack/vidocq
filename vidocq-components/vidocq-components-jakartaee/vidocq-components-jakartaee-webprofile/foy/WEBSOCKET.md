@@ -562,7 +562,8 @@ What is refused:
 - a parameter or a return type the API does not allow, an object without a decoder or an encoder (WSC-4.7-1);
 - a `@PathParam` that is neither a `String`, a primitive nor its boxed type (WSC-4.3-1), and a primitive one whose name
   is not in the path: it cannot be `null`;
-- a `maxMessageSize` above `Integer.MAX_VALUE` (§4.7.1).
+- a `maxMessageSize` above `Integer.MAX_VALUE` (§4.7.1);
+- a method, or a type of its signature, that the package of the endpoint cannot use: the companion lives there.
 
 ### 9.5 Deployment
 
@@ -573,8 +574,10 @@ What is refused:
   deployed (WSC-6.2-4, WSC-6.2-5).
 - **A malformed endpoint stops the application** (WSC-5.2.1-3), with a message that names the class, the method and the
   rule. `addEndpoint` called later throws a `DeploymentException` and leaves the others in service.
-- The scan leaves out, with a WARNING, a class that is not public or that only inherits `@ServerEndpoint`
-  (WSC-4.8.2).
+- The scan leaves out, with a WARNING, a class that is not public and concrete (WSC-4.8.2); the processor warns of it
+  too. A class that only inherits `@ServerEndpoint` is not one the scan finds: the class index holds the annotations a
+  class declares.
+- A class found by the scan and given to `addEndpoint(Class)` too is deployed once (§6.4 of the specification).
 - A method annotated in a superclass of an annotated endpoint counts, unless the subclass overrides it without the
   annotation. §4.8 is not explicit on the first half: lot 3 checks it against the TCK.
 
@@ -640,13 +643,16 @@ Each one can merge alone, and leaves `main` usable.
 | 3 | Endpoints compiled without the processor (§9.4) | The same corpus and the same end-to-end tests through the class files |
 | 4 | CDI, the Vidocq extension and its bundle, documentation, `WEB-PROFILE.md` (§9.8) | Integration test of the assembled runtime, and of its image |
 
-Until the pull request 3, an endpoint compiled without the processor is refused with a message that says so.
+Until the pull request 3, an endpoint compiled without the processor is refused by `addEndpoint(Class)` with a message
+that says so. The scan leaves it out with a WARNING rather than stop an application that started so far with such a
+class in one of its jars.
 
 ### 9.10 To measure
 
 In `BENCH.md`, before and after:
 
-- the start of a Vaadin application, where `@HandlesTypes` may scan more jars (pull request 2);
+- the start of a Vaadin application, where `@HandlesTypes` may scan more jars (pull request 2): done, no difference
+  seen (`vidocq-runtime/BENCH.md`, 2026-12-28);
 - the cost of the request context on small messages (pull request 4). If it is high, it becomes a setting, still on by
   default.
 

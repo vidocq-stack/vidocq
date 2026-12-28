@@ -88,6 +88,14 @@ class FoyWebSocketModulePathTest {
         assertEquals("native:hi", echo(NATIVE_PATH, "hi"));
     }
 
+    /** In the application's Java module, which neither opens nor exports the endpoint to Foy. */
+    @Test
+    void anAnnotatedEndpointIsFoundAndCalled() throws Exception {
+        boot(null);
+
+        assertEquals("blue:hi", echo("/annotated/blue", "hi"));
+    }
+
     @Test
     void anotherOriginIsRefusedUntilConfigured() throws Exception {
         // Default configurator: 403 proves Foy's DefaultConfigurator was found by ServiceLoader, since

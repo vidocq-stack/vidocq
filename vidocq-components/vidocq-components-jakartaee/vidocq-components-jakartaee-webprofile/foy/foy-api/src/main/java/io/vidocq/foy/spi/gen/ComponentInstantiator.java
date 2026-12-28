@@ -21,6 +21,8 @@ package io.vidocq.foy.spi.gen;
 
 import jakarta.servlet.ServletException;
 
+import java.util.Optional;
+
 /**
  * Creates application components through Foy's component factory (with CDI injection when a
  * CDI container is present). Foy publishes one as the {@code ServletContext} attribute
@@ -41,4 +43,14 @@ public interface ComponentInstantiator {
      * @throws ServletException when the instance cannot be created
      */
     <T> T newInstance(Class<T> type) throws ServletException;
+
+    /**
+     * What calls the annotated methods of a WebSocket endpoint.
+     *
+     * @param type the endpoint class
+     * @return its generated companion, empty when it has none
+     */
+    default Optional<AnnotatedEndpoint> annotatedEndpoint(Class<?> type) {
+        return Optional.empty();
+    }
 }

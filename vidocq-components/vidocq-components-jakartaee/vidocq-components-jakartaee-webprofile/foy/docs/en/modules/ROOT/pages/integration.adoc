@@ -241,7 +241,7 @@ vidocq extension add servlet-foy websocket-foy
 
 Declare both. With `websocket-foy` alone the application starts, but the `@WebListener` below is never called, and the address is a `404`.
 
-An endpoint is a class, registered when the application starts. The classes annotated `@ServerEndpoint` are not supported yet.
+An endpoint is a class. One annotated `@ServerEndpoint` is deployed when the application starts (xref:usage.adoc#websocket-annotated[Annotated endpoints]); the one below is a subclass of `Endpoint`, which the application registers.
 
 [source,java]
 ----

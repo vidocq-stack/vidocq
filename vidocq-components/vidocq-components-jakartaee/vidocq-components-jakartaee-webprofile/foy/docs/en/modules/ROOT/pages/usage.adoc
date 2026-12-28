@@ -185,7 +185,42 @@ Jakarta WebSocket does not go through `HttpUpgradeHandler.init` and a raw connec
 [#websocket]
 == WebSocket
 
-Foy serves Jakarta WebSocket 2.2 through the optional `foy-websocket` module (xref:reference.adoc#websocket-module[reference]). Put it on the class path or the module path next to `foy-chappe`: its `ServletContainerInitializer` is found by the usual service lookup and needs no configuration. This first lot is the **programmatic server API**, enough for a framework that registers its endpoints itself (Atmosphere, hence Vaadin push).
+Foy serves Jakarta WebSocket 2.2 through the optional `foy-websocket` module (xref:reference.adoc#websocket-module[reference]). Put it on the class path or the module path next to `foy-chappe`: its `ServletContainerInitializer` is found by the usual service lookup and needs no configuration. An endpoint is a class annotated with `@ServerEndpoint`, or a subclass of `Endpoint` that the application, or a framework such as Atmosphere (hence Vaadin push), registers itself.
+
+[#websocket-annotated]
+=== Annotated endpoints [.tag-new]#NEW#
+
+[source,java]
+----
+@ServerEndpoint("/chat/{room}")
+public class Chat {
+
+    @OnOpen
+    public void open(Session session, @PathParam("room") String room) { /* ... */ }
+
+    @OnMessage
+    public String message(String text, @PathParam("room") String room) {
+        return room + ": " + text;
+    }
+
+    @OnError
+    public void error(Session session, Throwable error) { /* ... */ }
+}
+----
+
+* **Compile it with `foy-processor`**, as a servlet: the processor writes a companion that calls the methods, so there is no reflection and no `opens`. A public class compiled without it is not deployed yet: the scan says so with a `WARNING`, and `addEndpoint(Class)` throws `DeploymentException`.
+* **Checked at compile time.** A wrong path, two methods for the same event or the same kind of message, a parameter or a return type Jakarta WebSocket does not allow, or an object no decoder or encoder handles is a compile error that names the class, the method and the rule.
+* **Deployment.** The endpoints are found when the application starts, in its classes and its jars. With no `ServerApplicationConfig`, every annotated endpoint is deployed, and no `Endpoint` subclass is; with one or more, each chooses among the endpoints of its own archive. Two equivalent paths stop the application. `ServerContainer.addEndpoint(Class)` adds one by code; a class already deployed is left as it is.
+* **Not public, not deployed.** A class that is not public and concrete is left out, with a warning at compile time and another at start.
+* **One instance per connection**, unless the `configurator` of the annotation overrides `getEndpointInstance`. The configurator itself is created once. The endpoint is created through CDI when its class is a bean, and by its constructor otherwise.
+* **Superclasses.** A method annotated in a superclass counts, unless the subclass overrides it without the annotation.
+* **Messages.** A method takes a `String`, a `Reader`, a primitive or its boxed class (text), a `byte[]`, a `ByteBuffer` or an `InputStream` (binary), a `PongMessage`, or an object one of the `decoders` gives. A method with a `boolean` beside a `String`, a `byte[]` or a `ByteBuffer` takes the parts of a message; Foy gives it the whole message as its last part. What the method returns is sent before the next message is read; `null` sends nothing.
+* **`maxMessageSize`** replaces the limit of the session for the text or the binary messages, whichever the method takes: in bytes for the binary ones, in characters for the text ones. A larger message closes the session with 1009.
+* **Path parameters** are a `String`, a primitive or a boxed primitive. A name the path does not have gives `null`, and is a compile error for a primitive.
+* **Errors.** What a method throws, and a message, a path parameter or a return value that does not convert, reaches `@OnError`, and the session stays open, but for a failed opening, which closes it with 1011. Without `@OnError`, or when it fails too, the log has one `WARNING` a minute for the endpoint, the others at `DEBUG`.
+
+[#websocket-programmatic]
+=== Programmatic endpoints
 
 The container is the `ServerContainer`, published as the `ServletContext` attribute `jakarta.websocket.server.ServerContainer`:
 
@@ -199,11 +234,11 @@ container.addEndpoint(ServerEndpointConfig.Builder
 ----
 
 * `addEndpoint(ServerEndpointConfig)` is accepted during deployment and afterwards (a framework may register at its first request). Registering a path twice throws `DeploymentException`.
-* **Paths.** A path is matched on the part after the context path; a query string is ignored for matching and stays in `Session.getQueryString()`. An exact path beats a template, and among templates the longest literal prefix, segment by segment, wins. `+{name}+` segments are available through `Session.getPathParameters()`. A path has no empty segment (`/a//b` throws `DeploymentException`), except a trailing `/` on a path without `+{name}+` segments, as in Tomcat: `/a/b/` matches only a request for `/a/b/`, not `/a/b`, and `+/a/{x}/+` is refused.
+* **Paths.** A path is matched on the part after the context path; a query string is ignored for matching and stays in `Session.getQueryString()`. An exact path beats a template, and among templates the longest literal prefix, segment by segment, wins. `+{name}+` segments are available through `Session.getPathParameters()`. A path has no `.`, `..` or empty segment (`/a//b` throws `DeploymentException`), except a trailing `/` on a path without `+{name}+` segments, as in Tomcat: `/a/b/` matches only a request for `/a/b/`, not `/a/b`, and `+/a/{x}/+` is refused.
 * **Encoders and decoders.** The classes given to `ServerEndpointConfig.Builder.encoders` and `decoders` are created for each connection by Foy's component factory, initialized before `onOpen` and destroyed after `onClose`. `sendObject`, on both remotes, uses the first encoder of the object's class or of a supertype; without one, it sends a `String` or a boxed primitive as text, a `ByteBuffer` or a `byte[]` as binary. `addMessageHandler` accepts a whole-message handler of any type a decoder gives. A message that no decoder accepts, or that a decoder refuses, reaches `onError` as a `DecodeException`, and the session stays open. A coder whose class file gives no exact type (`implements Encoder.Text` without a type argument) makes `addEndpoint` throw `DeploymentException`.
-* **Not in this lot.** Annotated endpoints (`@ServerEndpoint`, `@ClientEndpoint`), `addEndpoint(Class)` and the client API (`connectToServer`) throw `DeploymentException`, naming the lot that brings them (lot 2 for annotations and scanning, lot 3 for the client). Extensions negotiate to none.
+* **Not supported yet.** The client API (`connectToServer`) throws `DeploymentException`, naming the lot that brings it, and nothing reads `@ClientEndpoint`. Extensions negotiate to none.
 * `ServerContainer.upgradeHttpToWebSocket` is available for a servlet that wants to take the upgrade itself.
-* **Endpoint instances.** Unless its `Configurator` overrides `getEndpointInstance`, the `Endpoint` subclass is created for each connection by Foy's component factory: a companion generated by `foy-processor` when there is one, else the Class-File hidden factory, else reflection, logged at `WARNING`. `foy-processor` generates the companion of every concrete `Endpoint` subclass, `Encoder` and `Decoder` it compiles, so an endpoint of the application needs no `opens` (BUG-20261223-40). On the module path, the module declares the companion as a provider of `io.vidocq.foy.spi.gen.WebComponent`, as for a servlet (Vidocq's build does it for you).
+* **Endpoint instances.** Unless its `Configurator` overrides `getEndpointInstance`, the `Endpoint` subclass is created for each connection by Foy's component factory: a companion generated by `foy-processor` when there is one, else the Class-File hidden factory, else reflection, logged at `WARNING`. `foy-processor` generates the companion of every concrete `Endpoint` subclass, `Encoder`, `Decoder`, `Configurator` and `ServerApplicationConfig` it compiles, so an endpoint of the application needs no `opens` (BUG-20261223-40). On the module path, the module declares the companion as a provider of `io.vidocq.foy.spi.gen.WebComponent`, as for a servlet (Vidocq's build does it for you).
 +
 An endpoint the processor did not see (a class of a third-party jar, or a module built without `foy-processor`) falls to the other tiers, which need its package open to Foy:
 +
