@@ -28,8 +28,10 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * A context-relative endpoint path: literal segments and whole-segment variables ({@code {name}}).
@@ -73,6 +75,11 @@ final class PathTemplate {
             }
         }
         return new PathTemplate(path, Collections.unmodifiableList(literals), Collections.unmodifiableList(names));
+    }
+
+    /** The names of the variables. */
+    Set<String> variables() {
+        return names.stream().filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
     }
 
     private static void parseSegment(String segment, boolean last, String path, List<String> literals,

@@ -23,7 +23,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
 import java.lang.classfile.ClassSignature;
+import java.lang.classfile.MethodModel;
 import java.lang.classfile.Signature;
 import java.lang.classfile.attribute.SignatureAttribute;
 import java.util.ArrayList;
@@ -72,7 +74,7 @@ final class TypeArguments {
             }
             return;
         }
-        ClassSignature signature = signatureOf(type);
+        ClassSignature signature = signatureOf(classFile(type));
         Class<?>[] interfaces = type.getInterfaces();
         if (signature == null) {
             walk(type.getSuperclass(), List.of());
@@ -123,17 +125,77 @@ final class TypeArguments {
         };
     }
 
-    /** The generic signature of {@code type}'s class file, {@code null} when it has none. */
-    private static ClassSignature signatureOf(Class<?> type) {
+    // ---------------------------------------------------------------- the methods of a generic superclass
+
+    /** What the type parameters of {@code type} stand for when nothing binds them: the erasure of their bounds. */
+    static Map<String, String> ownBounds(Class<?> type) {
+        var bounds = new HashMap<String, String>();
+        ClassSignature signature = signatureOf(classFile(type));
+        if (signature != null) {
+            for (Signature.TypeParam parameter : signature.typeParameters()) {
+                Signature bound = parameter.classBound().or(() -> parameter.interfaceBounds().stream().findFirst())
+                        .orElse(null);
+                bounds.put(parameter.identifier(), bound == null ? Object.class.descriptorString()
+                        : erasure(bound, bounds));
+            }
+        }
+        return bounds;
+    }
+
+    /**
+     * What the type parameters of {@code superclass} stand for in the class {@code model}, whose own stand for
+     * {@code bindings}; none for a raw superclass.
+     */
+    static Map<String, String> superclassBindings(ClassModel model, Class<?> superclass,
+                                                  Map<String, String> bindings) {
+        ClassSignature signature = signatureOf(model);
+        ClassSignature above = superclass == null || signature == null ? null : signatureOf(classFile(superclass));
+        return above == null ? Map.of()
+                : bindings(above.typeParameters(), erasures(signature.superclassSignature(), bindings));
+    }
+
+    /**
+     * The descriptors of the parameters of {@code method}, then of its return type, as a class sees them where the
+     * type variables of the declaring one stand for {@code bindings}.
+     */
+    static List<String> erasedSignature(MethodModel method, Map<String, String> bindings) {
+        var erased = new ArrayList<String>();
+        method.methodTypeSymbol().parameterList().forEach(p -> erased.add(p.descriptorString()));
+        erased.add(method.methodTypeSymbol().returnType().descriptorString());
+        method.findAttribute(Attributes.signature()).map(SignatureAttribute::asMethodSignature).ifPresent(generic -> {
+            var visible = new HashMap<>(bindings);
+            generic.typeParameters().forEach(own -> visible.remove(own.identifier()));
+            var types = new ArrayList<>(generic.arguments());
+            types.add(generic.result());
+            for (int i = 0; i < types.size() && types.size() == erased.size(); i++) {
+                String bound = erasure(types.get(i), visible);
+                if (bound != null) {
+                    erased.set(i, bound);
+                }
+            }
+        });
+        return erased;
+    }
+
+    // ---------------------------------------------------------------- class files
+
+    /** The generic signature of a class file, {@code null} when it has none. */
+    private static ClassSignature signatureOf(ClassModel model) {
+        return model.findAttribute(Attributes.signature()).map(SignatureAttribute::asClassSignature).orElse(null);
+    }
+
+    /**
+     * The class file of {@code type}.
+     *
+     * @throws IllegalStateException when it is out of reach
+     */
+    static ClassModel classFile(Class<?> type) {
         String resource = "/" + type.getName().replace('.', '/') + ".class";
         try (InputStream in = type.getResourceAsStream(resource)) {
             if (in == null) {
                 throw new IllegalStateException("the class file of " + type.getName() + " cannot be read");
             }
-            return ClassFile.of().parse(in.readAllBytes())
-                    .findAttribute(Attributes.signature())
-                    .map(SignatureAttribute::asClassSignature)
-                    .orElse(null);
+            return ClassFile.of().parse(in.readAllBytes());
         } catch (IOException e) {
             throw new IllegalStateException("the class file of " + type.getName() + " cannot be read", e);
         }

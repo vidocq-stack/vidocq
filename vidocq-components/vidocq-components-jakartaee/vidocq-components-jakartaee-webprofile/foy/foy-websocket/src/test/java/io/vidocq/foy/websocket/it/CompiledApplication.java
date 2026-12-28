@@ -22,6 +22,7 @@ package io.vidocq.foy.websocket.it;
 import io.vidocq.foy.processor.FoyWebComponentProcessor;
 
 import javax.annotation.processing.Processor;
+import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
@@ -45,14 +46,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * The classes of an application, compiled for one test with Foy's processor or without it, each archive in its own
  * directory. Its loader is a child of the tests' one: the application may use {@link Events}.
  */
-final class CompiledApplication implements AutoCloseable {
+public final class CompiledApplication implements AutoCloseable {
 
     private final Path root;
     private final List<URL> archives = new ArrayList<>();
     private final List<File> classPath = new ArrayList<>();
     private URLClassLoader loader;
 
-    CompiledApplication(Path root) {
+    public CompiledApplication(Path root) {
         this.root = root;
         for (String entry : System.getProperty("java.class.path", "").split(File.pathSeparator, -1)) {
             if (!entry.isBlank()) {
@@ -62,16 +63,28 @@ final class CompiledApplication implements AutoCloseable {
     }
 
     /** Compiles an archive with Foy's processor. */
-    CompiledApplication archive(Map<String, String> sources) throws IOException {
+    public CompiledApplication archive(Map<String, String> sources) throws IOException {
         return archive(sources, List.of(new FoyWebComponentProcessor()));
     }
 
     /** Compiles an archive as a build without Foy's processor does. */
-    CompiledApplication archiveWithoutProcessor(Map<String, String> sources) throws IOException {
+    public CompiledApplication archiveWithoutProcessor(Map<String, String> sources) throws IOException {
         return archive(sources, List.of());
     }
 
     private CompiledApplication archive(Map<String, String> sources, List<Processor> processors) throws IOException {
+        List<String> refusal = compile(sources, processors);
+        assertTrue(refusal.isEmpty(), refusal::toString);
+        return this;
+    }
+
+    /** The errors of an archive that does not compile with Foy's processor; empty for one that does. */
+    public List<String> errors(Map<String, String> sources) throws IOException {
+        return compile(sources, List.of(new FoyWebComponentProcessor()));
+    }
+
+    /** Compiles an archive, and gives the compile errors. */
+    private List<String> compile(Map<String, String> sources, List<Processor> processors) throws IOException {
         Path archive = root.resolve("archive" + archives.size());
         Path classes = Files.createDirectories(archive.resolve("classes"));
         List<Path> files = new ArrayList<>();
@@ -93,12 +106,14 @@ final class CompiledApplication implements AutoCloseable {
             if (!processors.isEmpty()) {
                 task.setProcessors(processors);
             }
-            boolean compiled = task.call();
-            assertTrue(compiled, () -> diagnostics.getDiagnostics().toString());
+            if (!task.call()) {
+                return diagnostics.getDiagnostics().stream().filter(d -> d.getKind() == Diagnostic.Kind.ERROR)
+                        .map(d -> d.getMessage(Locale.ROOT)).toList();
+            }
         }
         archives.add(classes.toUri().toURL());
         classPath.add(classes.toFile());
-        return this;
+        return List.of();
     }
 
     /** The archives compiled so far, in order. */
@@ -114,7 +129,7 @@ final class CompiledApplication implements AutoCloseable {
         return loader;
     }
 
-    Class<?> type(String name) throws ClassNotFoundException {
+    public Class<?> type(String name) throws ClassNotFoundException {
         return Class.forName(name, true, loader());
     }
 

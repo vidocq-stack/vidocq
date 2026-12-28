@@ -159,6 +159,41 @@ final class Coders {
         }
     }
 
+    /**
+     * The descriptors of the types an encoder class takes.
+     *
+     * @throws IllegalStateException as {@link #check(EndpointConfig)}
+     */
+    static List<String> encodedTypes(Class<?> encoder) {
+        check(encoder, ENCODER_FORMS);
+        return types(encoder, ENCODER_FORMS);
+    }
+
+    /**
+     * The descriptors of the types a decoder class gives from a text.
+     *
+     * @throws IllegalStateException as {@link #check(EndpointConfig)}
+     */
+    static List<String> decodedFromText(Class<?> decoder) {
+        check(decoder, DECODER_FORMS);
+        return types(decoder, DECODER_FORMS.subList(0, 2));
+    }
+
+    /**
+     * The descriptors of the types a decoder class gives from a binary message.
+     *
+     * @throws IllegalStateException as {@link #check(EndpointConfig)}
+     */
+    static List<String> decodedFromBinary(Class<?> decoder) {
+        check(decoder, DECODER_FORMS);
+        return types(decoder, DECODER_FORMS.subList(2, 4));
+    }
+
+    private static List<String> types(Class<?> coder, List<Class<?>> forms) {
+        Map<Class<?>, String> types = TYPES.get(coder);
+        return forms.stream().filter(types::containsKey).map(types::get).toList();
+    }
+
     // ---------------------------------------------------------------- lifecycle
 
     /**

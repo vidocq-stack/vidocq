@@ -25,15 +25,11 @@ import io.vidocq.foy.spi.gen.WebComponent;
 import io.vidocq.foy.spi.gen.WebComponentDescriptor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -42,34 +38,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The companion of a {@code @ServerEndpoint} class, and the compile errors of an invalid one. */
+/**
+ * The companion of a {@code @ServerEndpoint} class. What it describes and what does not compile: the corpus of
+ * {@code EndpointReadersTest} in {@code foy-websocket}, which reads the class files too.
+ */
 class EndpointGenerationTest {
 
     @TempDir Path out;
-
-    static List<EndpointCorpus.Valid> valid() {
-        return EndpointCorpus.VALID;
-    }
-
-    static List<EndpointCorpus.Invalid> invalid() {
-        return EndpointCorpus.INVALID;
-    }
-
-    @ParameterizedTest
-    @MethodSource("valid")
-    void aValidEndpointIsDescribed(EndpointCorpus.Valid endpoint) throws Exception {
-        assertEquals(endpoint.methods(), compiled(endpoint.source()).endpoint().methods().stream()
-                .map(EndpointGenerationTest::render).toList());
-    }
-
-    @ParameterizedTest
-    @MethodSource("invalid")
-    void anInvalidEndpointDoesNotCompile(EndpointCorpus.Invalid endpoint) throws Exception {
-        var result = compile(endpoint.source());
-
-        assertFalse(result.success(), "compiled");
-        assertTrue(result.messages().contains(endpoint.message()), result::messages);
-    }
 
     @Test
     void theAnnotationIsKeptWhole() throws Exception {
@@ -172,22 +147,23 @@ class EndpointGenerationTest {
                 result.loader().loadClass("a.E$$FoyComponent").getConstructor().newInstance());
     }
 
+    /** An encoder and decoder of integers. */
+    private static String coder(String name, String form, String message) {
+        return """
+                package a;
+                import jakarta.websocket.*;
+                public class %1$s implements Encoder.%2$s<Integer>, Decoder.%2$s<Integer> {
+                    public %3$s encode(Integer i) { return null; }
+                    public Integer decode(%3$s m) { return 1; }
+                    public boolean willDecode(%3$s m) { return true; }
+                    public void init(EndpointConfig c) {}
+                    public void destroy() {}
+                }
+                """.formatted(name, form, message);
+    }
+
     private CompileHarness.Result compile(String endpoint) throws Exception {
-        var sources = new HashMap<>(EndpointCorpus.TYPES);
-        sources.put("a.E", endpoint);
-        return CompileHarness.compile(out, sources);
-    }
-
-    /** {@code KIND name(ROLE type variable, ...) returned max n}, the types without their package. */
-    private static String render(EndpointDescriptor.Method method) {
-        return method.kind() + " " + method.name() + method.parameters().stream()
-                .map(p -> p.role() + " " + simple(p.type()) + (p.name() == null ? "" : " " + p.name()))
-                .collect(Collectors.joining(", ", "(", ") ")) + simple(method.returnType())
-                + (method.maxMessageSize() < 0 ? "" : " max " + method.maxMessageSize());
-    }
-
-    private static String simple(Class<?> type) {
-        String name = type.getTypeName();
-        return name.substring(name.lastIndexOf('.') + 1);
+        return CompileHarness.compile(out, Map.of("a.E", endpoint, "a.PointText", coder("PointText", "Text", "String"),
+                "a.PointBinary", coder("PointBinary", "Binary", "java.nio.ByteBuffer")));
     }
 }

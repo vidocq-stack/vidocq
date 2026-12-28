@@ -68,7 +68,7 @@ Foy is at **{project-version}** and the official TCK passes **99.6 %** over the 
 
 | `JettyWebSocketServletContainerInitializer`
 | ⚠️ Partial
-| The server API of Jakarta WebSocket in `foy-websocket`: `@ServerEndpoint` classes compiled with `foy-processor`, and the programmatic `ServerContainer`; see xref:usage.adoc#websocket[WebSocket].
+| The server API of Jakarta WebSocket in `foy-websocket`: `@ServerEndpoint` classes and the programmatic `ServerContainer`; see xref:usage.adoc#websocket[WebSocket].
 
 | Custom Jetty `Handler`
 | Chappe `Handler`
@@ -102,7 +102,7 @@ No real-world migration has been documented yet — the Tomcat and Jetty tables 
 
 * **HTTP/2 server push** — not supported; `newPushBuilder()` returns `null` (push is deprecated in Servlet 6.1, and Chappe sends no `PUSH_PROMISE`). `103 Early Hints` are not offered either. xref:usage.adoc#http2-server-push[Details].
 * **Directory listings and `multipart/byteranges`** — the default servlet serves single files only (404 for a directory) and answers several ranges with the whole body.
-* **Jakarta WebSocket 2.2** — server API only; an annotated endpoint (`@ServerEndpoint`) must be compiled with `foy-processor`, and the client API is not implemented yet. xref:usage.adoc#websocket[Details].
+* **Jakarta WebSocket 2.2** — server API only, programmatic and annotated (`@ServerEndpoint`); the client API is not implemented yet. xref:usage.adoc#websocket[Details].
 * **JSP** — not supported by Foy itself; a page engine such as xref:ibarra::index.adoc[Ibarra] (Jakarta Pages 4.0) plugs into the xref:reference.adoc#jsp-engine[JSP-engine service]. For dynamic pages use xref:cassini::index.adoc[Cassini] (REST) or HTML-emitting Servlets.
 * **DIGEST not supported** — it fails closed (`403`). CLIENT-CERT is supported: see xref:usage.adoc#client-cert[Client certificates].
 

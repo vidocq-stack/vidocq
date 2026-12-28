@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.foy.processor;
+package io.vidocq.foy.websocket;
 
 import java.util.List;
 import java.util.Map;
@@ -33,7 +33,7 @@ final class EndpointCorpus {
      *
      * @param name    what it shows
      * @param source  the source of {@code a.E}
-     * @param methods its methods, as {@link EndpointGenerationTest} renders a descriptor
+     * @param methods its methods, as {@link EndpointReadersTest} renders a descriptor
      */
     record Valid(String name, String source, List<String> methods) {
         @Override
@@ -186,6 +186,34 @@ final class EndpointCorpus {
                         @Override @OnClose public void close() {}
                     }
                     """, List.of("CLOSE close() void", "MESSAGE message(MESSAGE Point) void")),
+            new Valid("a generic method overridden with its annotation", """
+                    package a;
+                    import jakarta.websocket.*;
+                    import jakarta.websocket.server.*;
+                    @ServerEndpoint(value = "/e", decoders = PointText.class)
+                    public class E extends Parent<Point> {
+                        @Override @OnMessage public void message(Point message) {}
+                    }
+                    """, List.of("MESSAGE message(MESSAGE Point) void", "OPEN open(SESSION Session) void",
+                    "CLOSE close() void")),
+            new Valid("a generic method overridden without its annotation", """
+                    package a;
+                    import jakarta.websocket.server.*;
+                    @ServerEndpoint("/e")
+                    public class E extends Parent<Point> {
+                        @Override public void message(Point message) {}
+                    }
+                    """, List.of("OPEN open(SESSION Session) void", "CLOSE close() void")),
+            new Valid("the public method of a superclass that is not public", """
+                    package a;
+                    import jakarta.websocket.*;
+                    import jakarta.websocket.server.*;
+                    @ServerEndpoint("/e")
+                    public class E extends Closed {}
+                    class Closed {
+                        @OnOpen public void open() {}
+                    }
+                    """, List.of("OPEN open() void")),
             new Valid("methods the package sees, a static one, and one that throws", endpoint("/e", """
                     @OnOpen void open() throws Exception {}
                     @OnClose public static void close() throws Throwable {}

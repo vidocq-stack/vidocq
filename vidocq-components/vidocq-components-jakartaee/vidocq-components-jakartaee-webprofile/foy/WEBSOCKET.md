@@ -547,11 +547,14 @@ public interface AnnotatedEndpoint {
 
 ### 9.4 Two readers, one set of rules
 
-- `foy-processor` reads the source model; `ClassFileDescriptorReader` reads the class bytes, and a hidden class calls
-  the methods through constant method handles, as `HiddenFactoryEmitter` does for a constructor. A package that is not
-  open falls back to the logged reflective tier, as for a servlet.
+- `foy-processor` reads the source model. For a class it did not see, `EndpointClassReader` of `foy-websocket` reads
+  the class file, where the path, the coders and their types already have their checks, and `HiddenMethodCalls` of
+  `foy-core` emits a hidden class that calls the methods through constant method handles, as `HiddenFactoryEmitter`
+  does for a constructor. There is no reflective tier: a package that is neither open to `foy-core` nor exported
+  refuses the endpoint, with the `opens` to write.
 - A wrong endpoint is an error of the compilation in the first case, of the deployment in the second.
-- **One corpus of endpoints, valid and invalid, runs through both readers**, and each must give the same descriptor or
+- **One corpus of endpoints, valid and invalid, runs through both readers** (`EndpointReadersTest`, in
+  `foy-websocket`), and each must give the same descriptor or
   the same refusal. A rule added to one reader alone turns that test red.
 
 What is refused:
@@ -643,9 +646,7 @@ Each one can merge alone, and leaves `main` usable.
 | 3 | Endpoints compiled without the processor (§9.4) | The same corpus and the same end-to-end tests through the class files |
 | 4 | CDI, the Vidocq extension and its bundle, documentation, `WEB-PROFILE.md` (§9.8) | Integration test of the assembled runtime, and of its image |
 
-Until the pull request 3, an endpoint compiled without the processor is refused by `addEndpoint(Class)` with a message
-that says so. The scan leaves it out with a WARNING rather than stop an application that started so far with such a
-class in one of its jars.
+Between the pull requests 2 and 3, the scan left out an endpoint compiled without the processor, with a WARNING.
 
 ### 9.10 To measure
 

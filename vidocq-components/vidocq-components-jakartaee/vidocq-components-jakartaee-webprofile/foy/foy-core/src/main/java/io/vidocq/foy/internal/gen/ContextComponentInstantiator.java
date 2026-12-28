@@ -22,8 +22,11 @@ package io.vidocq.foy.internal.gen;
 import io.vidocq.foy.internal.container.VidocqServletContext;
 import io.vidocq.foy.spi.gen.AnnotatedEndpoint;
 import io.vidocq.foy.spi.gen.ComponentInstantiator;
+import io.vidocq.foy.spi.gen.MethodCalls;
+import io.vidocq.foy.spi.gen.MethodReference;
 import jakarta.servlet.ServletException;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -47,5 +50,14 @@ public final class ContextComponentInstantiator implements ComponentInstantiator
     @Override
     public Optional<AnnotatedEndpoint> annotatedEndpoint(Class<?> type) {
         return context.componentFactory().annotatedEndpoint(type);
+    }
+
+    @Override
+    public MethodCalls methodCalls(Class<?> type, List<MethodReference> methods) throws ServletException {
+        try {
+            return HiddenMethodCalls.of(type, methods);
+        } catch (IllegalAccessException e) {
+            throw new ServletException(e.getMessage(), e);
+        }
     }
 }

@@ -25,6 +25,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.nio.file.Path;
 import java.util.HashSet;
@@ -42,9 +45,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 9.6).
  */
 @Timeout(60)
+@ParameterizedClass
+@EnumSource(AnnotatedEndpointEndToEndTest.CompiledBy.class)
 class AnnotatedEndpointEndToEndTest {
 
     private static final String LOGGER = "io.vidocq.foy.websocket.AnnotatedEndpointAdapter";
+
+    /** How the application is compiled: its endpoints behave the same (WEBSOCKET.md section 9.4). */
+    enum CompiledBy { FOY_PROCESSOR, THE_COMPILER_ALONE }
+
+    @Parameter CompiledBy compiledBy;
 
     @TempDir Path tmp;
 
@@ -104,7 +114,8 @@ class AnnotatedEndpointEndToEndTest {
 
     @Test
     void theSubprotocolAndTheConfiguratorOfTheAnnotationAreUsed() throws Exception {
-        application = new CompiledApplication(tmp).archive(Map.of("app.E", """
+        application = new CompiledApplication(tmp);
+        compile(Map.of("app.E", """
                 package app;
                 import io.vidocq.foy.websocket.it.Events;
                 import jakarta.websocket.*;
@@ -125,8 +136,7 @@ class AnnotatedEndpointEndToEndTest {
                     }
                 }
                 """));
-        server = WebSocketTestServer.builder(new ServletContextListener() { }).classLoader(application.loader())
-                .start();
+        server = serve();
 
         assertEquals("the configurator v1", TestClient.connect(server.uri("ws", "/e"), "v1").text("x").next());
         assertEquals("the configurator v2", TestClient.connect(server.uri("ws", "/e"), "v2").text("x").next());
@@ -341,9 +351,24 @@ class AnnotatedEndpointEndToEndTest {
 
     // ---------------------------------------------------------------- helpers
 
+    private void compile(Map<String, String> sources) throws Exception {
+        if (compiledBy == CompiledBy.FOY_PROCESSOR) {
+            application.archive(sources);
+        } else {
+            application.archiveWithoutProcessor(sources);
+        }
+    }
+
+    private WebSocketTestServer serve() throws Exception {
+        var builder = WebSocketTestServer.builder(new ServletContextListener() { }).classLoader(application.loader());
+        application.archives().forEach(builder::applicationRoot);
+        return builder.start();
+    }
+
     private void start(String annotation, String members) throws Exception {
         String elements = annotation.contains("=") ? annotation : "\"" + annotation + "\"";
-        application = new CompiledApplication(tmp.resolve("app" + System.nanoTime())).archive(Map.of("app.E", """
+        application = new CompiledApplication(tmp.resolve("app" + System.nanoTime()));
+        compile(Map.of("app.E", """
                 package app;
                 import io.vidocq.foy.websocket.it.Events;
                 import jakarta.websocket.*;
@@ -353,8 +378,7 @@ class AnnotatedEndpointEndToEndTest {
                 %s
                 }
                 """.formatted(elements, members)));
-        server = WebSocketTestServer.builder(new ServletContextListener() { }).classLoader(application.loader())
-                .start();
+        server = serve();
     }
 
     private TestClient connect(String path) throws Exception {

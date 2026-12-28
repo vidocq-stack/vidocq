@@ -146,19 +146,28 @@ class EndpointDeploymentEndToEndTest {
                 warnings::toString);
     }
 
-    /** Until the class files are read (WEBSOCKET.md section 9.9): an application that never served it still starts. */
+    /** A jar of a library: its class files say what the processor would have read (WEBSOCKET.md section 9.4). */
     @Test
-    void anEndpointCompiledWithoutTheProcessorIsLeftOut() throws Exception {
+    void anEndpointCompiledWithoutTheProcessorIsDeployed() throws Exception {
         application.archive(Map.of("app.One", echo("app", "One", "/one")))
                 .archiveWithoutProcessor(Map.of("lib.Two", echo("lib", "Two", "/two")));
 
         List<String> warnings = startAndReadWarnings();
 
         assertEquals("One x", answer("/one"));
-        assertNotFound("/two");
-        assertEquals(1, warnings.size(), warnings::toString);
-        assertTrue(warnings.getFirst().contains("lib.Two") && warnings.getFirst().contains("foy-processor"),
-                warnings::toString);
+        assertEquals("Two x", answer("/two"));
+        assertEquals(List.of(), warnings);
+    }
+
+    @Test
+    void aMalformedEndpointCompiledWithoutTheProcessorStopsTheApplication() throws Exception {
+        application.archive(Map.of("app.One", echo("app", "One", "/one")))
+                .archiveWithoutProcessor(Map.of("lib.Two", echo("lib", "Two", "/two")
+                        .replace("text(String m)", "text(java.util.Date m)")));
+
+        String refusal = refusal(assertThrows(Exception.class, () -> start(nothing())));
+
+        assertTrue(refusal.contains("lib.Two.text: no decoder of the endpoint gives a java.util.Date"), refusal);
     }
 
     // ---------------------------------------------------------------- code
@@ -193,12 +202,11 @@ class EndpointDeploymentEndToEndTest {
     @Test
     void aClassThatIsNoAnnotatedEndpointIsRefused() throws Exception {
         application.archive(Map.of("app.Plain", "package app; public class Plain {}", "app.Programmatic", PROGRAMMATIC,
-                "app.Hidden", echo("app", "Hidden", "/hidden").replace("public class", "class")))
-                .archiveWithoutProcessor(Map.of("lib.Two", echo("lib", "Two", "/two")));
+                "app.Hidden", echo("app", "Hidden", "/hidden").replace("public class", "class")));
         start(nothing());
         var container = (ServerContainer) server.context().getAttribute(ServerContainer.class.getName());
 
-        for (String name : List.of("app.Plain", "app.Programmatic", "app.Hidden", "lib.Two")) {
+        for (String name : List.of("app.Plain", "app.Programmatic", "app.Hidden")) {
             Class<?> type = application.type(name);
             String message = assertThrows(DeploymentException.class, () -> container.addEndpoint(type)).getMessage();
             assertTrue(message.contains(name), message);

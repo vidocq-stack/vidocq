@@ -21,6 +21,7 @@ package io.vidocq.foy.spi.gen;
 
 import jakarta.servlet.ServletException;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -52,5 +53,19 @@ public interface ComponentInstantiator {
      */
     default Optional<AnnotatedEndpoint> annotatedEndpoint(Class<?> type) {
         return Optional.empty();
+    }
+
+    /**
+     * The calls of the methods of a class no companion calls: its build did not run Foy's annotation processor.
+     *
+     * @param type    the class of the instances the methods are called on
+     * @param methods the methods, each called by its index
+     * @return their calls
+     * @throws ServletException when the container cannot call one, for example because its package is neither open to
+     *                          {@code io.vidocq.foy.core} nor exported
+     */
+    default MethodCalls methodCalls(Class<?> type, List<MethodReference> methods) throws ServletException {
+        throw new ServletException("This container only calls the methods foy-processor saw, not those of "
+                + type.getName());
     }
 }

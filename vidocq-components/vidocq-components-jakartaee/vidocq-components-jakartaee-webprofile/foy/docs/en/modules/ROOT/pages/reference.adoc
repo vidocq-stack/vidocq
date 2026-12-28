@@ -353,7 +353,7 @@ The server API of Jakarta WebSocket 2.2, programmatic and annotated. How to use 
 | `ServletContext` attribute `jakarta.websocket.server.ServerContainer`, one per context.
 
 | Annotated endpoints [.tag-new]#NEW#
-| Found at start by `@HandlesTypes` (`ServerEndpoint`, `Endpoint`, `ServerApplicationConfig`), called through the companion `foy-processor` generates (`io.vidocq.foy.spi.gen.AnnotatedEndpoint`). One compiled without it is not deployed yet.
+| Found at start by `@HandlesTypes` (`ServerEndpoint`, `Endpoint`, `ServerApplicationConfig`), called through the companion `foy-processor` generates (`io.vidocq.foy.spi.gen.AnnotatedEndpoint`); for a class compiled without it, through a hidden class generated at start from its class file.
 
 | Endpoint instances
 | Foy's component factory, unless the endpoint's `Configurator` overrides `getEndpointInstance`. An `Endpoint` subclass compiled with `foy-processor` has a generated companion and needs no `opens`; one the processor did not see needs `opens <package> to io.vidocq.foy.core` on the module path. An endpoint no tier can create makes the handshake answer `500`. See xref:usage.adoc#websocket[WebSocket].
