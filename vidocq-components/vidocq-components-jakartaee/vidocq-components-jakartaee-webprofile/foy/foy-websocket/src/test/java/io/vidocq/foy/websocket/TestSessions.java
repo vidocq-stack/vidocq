@@ -23,6 +23,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import jakarta.websocket.CloseReason;
 import jakarta.websocket.CloseReason.CloseCodes;
+import jakarta.websocket.Decoder;
+import jakarta.websocket.Encoder;
 import jakarta.websocket.Endpoint;
 import jakarta.websocket.EndpointConfig;
 import jakarta.websocket.Session;
@@ -32,6 +34,7 @@ import java.lang.reflect.Proxy;
 import java.security.Principal;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -56,6 +59,22 @@ final class TestSessions {
         return session(new FoyServerContainer(OriginPolicy.parse(null), null), endpoint);
     }
 
+    /** A session of {@code endpoint} with these encoders and decoders, not opened yet. */
+    static FoySession session(Endpoint endpoint, List<Class<?>> encoders, List<Class<?>> decoders) {
+        ServerEndpointConfig registered = config(endpoint.getClass(), encoders, decoders);
+        return new FoySession(new FoyServerContainer(OriginPolicy.parse(null), null), new ConnectionConfig(registered),
+                accepted(endpoint, registered), new HandshakeRequestImpl(request()), Map.of());
+    }
+
+    static ServerEndpointConfig config(Class<?> endpoint, List<Class<?>> encoders, List<Class<?>> decoders) {
+        var encoderClasses = new ArrayList<Class<? extends Encoder>>();
+        encoders.forEach(type -> encoderClasses.add(type.asSubclass(Encoder.class)));
+        var decoderClasses = new ArrayList<Class<? extends Decoder>>();
+        decoders.forEach(type -> decoderClasses.add(type.asSubclass(Decoder.class)));
+        return ServerEndpointConfig.Builder.create(endpoint, "/chat").encoders(encoderClasses)
+                .decoders(decoderClasses).build();
+    }
+
     /** A session of {@code endpoint} on {@code container}, not opened yet. */
     static FoySession session(FoyServerContainer container, Endpoint endpoint) {
         return session(container, endpoint, FoySession.CLOSE_ANSWER_WAIT);
@@ -63,8 +82,30 @@ final class TestSessions {
 
     private static FoySession session(FoyServerContainer container, Endpoint endpoint, Duration closeAnswerWait) {
         ServerEndpointConfig registered = ServerEndpointConfig.Builder.create(endpoint.getClass(), "/chat").build();
-        return new FoySession(container, new ConnectionConfig(registered), endpoint,
-                new HandshakeRequestImpl(request()), Map.of(), "", closeAnswerWait);
+        return new FoySession(container, new ConnectionConfig(registered), accepted(endpoint, registered),
+                new HandshakeRequestImpl(request()), Map.of(), closeAnswerWait);
+    }
+
+    /** What a handshake decides for {@code endpoint}; its coders come from their constructors. */
+    private static Accepted accepted(Endpoint endpoint, ServerEndpointConfig config) {
+        return new Accepted("", endpoint, coders(config));
+    }
+
+    /** New coders of {@code config}. */
+    static Coders coders(EndpointConfig config) {
+        try {
+            return Coders.of(config, TestSessions::create);
+        } catch (InstantiationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static <T> T create(Class<T> type) throws InstantiationException {
+        try {
+            return type.getDeclaredConstructor().newInstance();
+        } catch (ReflectiveOperationException e) {
+            throw (InstantiationException) new InstantiationException(type.getName()).initCause(e);
+        }
     }
 
     /** A session of {@code endpoint} opened on {@code peer}. */
@@ -109,8 +150,8 @@ final class TestSessions {
                     case "getSession" -> httpSession;
                     default -> m.invoke(anonymous, args);
                 });
-        return new FoySession(container, new ConnectionConfig(registered), endpoint,
-                new HandshakeRequestImpl(request), Map.of(), "", FoySession.CLOSE_ANSWER_WAIT);
+        return new FoySession(container, new ConnectionConfig(registered), accepted(endpoint, registered),
+                new HandshakeRequestImpl(request), Map.of(), FoySession.CLOSE_ANSWER_WAIT);
     }
 
     /** An HTTP session named {@code id}, valid until {@code valid} reads {@code false}. */

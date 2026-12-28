@@ -65,19 +65,19 @@ record HandshakeScope(ComponentInstantiator instantiator, OriginPolicy origins, 
     }
 
     /**
-     * A new endpoint instance from the web application's component factory.
+     * A new instance of an endpoint, an encoder or a decoder from the web application's component factory.
      *
      * @throws InstantiationException when the factory cannot create it, the cause attached
      */
-    <T> T newInstance(Class<T> endpointClass) throws InstantiationException {
+    <T> T newInstance(Class<T> type) throws InstantiationException {
         if (instantiator == null) {
             throw new InstantiationException("no component instantiator in this web application for "
-                    + endpointClass.getName());
+                    + type.getName());
         }
         try {
-            return instantiator.newInstance(endpointClass);
+            return instantiator.newInstance(type);
         } catch (ServletException e) {
-            var failure = new InstantiationException("cannot instantiate " + endpointClass.getName());
+            var failure = new InstantiationException("cannot instantiate " + type.getName());
             failure.initCause(e);
             throw failure;
         }

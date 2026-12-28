@@ -101,6 +101,17 @@ class HandlerTypesTest {
     static final class RawBytes extends Middle {
     }
 
+    /** An interface of the application between the handler and the API. */
+    interface Listener<A, B> extends MessageHandler.Whole<B> {
+    }
+
+    static final class ThroughAnInterface implements Listener<Integer, String> {
+        @Override
+        public void onMessage(String message) {
+            // receives nothing in this test
+        }
+    }
+
     /** A handler whose type stays a type variable. */
     static final class Unbound<T> implements MessageHandler.Whole<T> {
         @Override
@@ -118,6 +129,8 @@ class HandlerTypesTest {
         assertEquals("Ljakarta/websocket/PongMessage;", HandlerTypes.messageType(PongHandler.class));
         assertEquals("[B", HandlerTypes.messageType(Bytes.class), "a type argument bound by a subclass");
         assertEquals("Ljava/lang/String;", HandlerTypes.messageType(InheritedText.class), "a type inherited");
+        assertEquals("Ljava/lang/String;", HandlerTypes.messageType(ThroughAnInterface.class),
+                "a type bound by an interface of the application");
     }
 
     @Test

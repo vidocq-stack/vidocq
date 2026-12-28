@@ -24,6 +24,7 @@ import io.vidocq.foy.spi.websocket.WebSocketPeer;
 import jakarta.servlet.http.HttpSession;
 import jakarta.websocket.CloseReason;
 import jakarta.websocket.CloseReason.CloseCodes;
+import jakarta.websocket.DecodeException;
 import jakarta.websocket.EncodeException;
 import jakarta.websocket.Endpoint;
 import jakarta.websocket.Extension;
@@ -164,7 +165,8 @@ final class FoySession implements Session, WebSocketListener {
     private final AtomicBoolean loginEnded = new AtomicBoolean();
     private final String subprotocol;
     private final InetSocketAddress localAddress;
-    private final MessageHandlers handlers = new MessageHandlers();
+    private final Coders coders;
+    private final MessageHandlers handlers;
     private final SessionTimer timer;
     private final BasicRemote basicRemote;
     private final AsyncRemote asyncRemote;
@@ -217,24 +219,25 @@ final class FoySession implements Session, WebSocketListener {
     /**
      * A session for the handshake of {@code request}, run while the handshake does.
      *
-     * @param config      the connection's config, whose user properties {@code modifyHandshake} filled
-     * @param subprotocol the negotiated subprotocol, {@code ""} for none
+     * @param config   the connection's config, whose user properties {@code modifyHandshake} filled
+     * @param accepted what the handshake decided
      */
-    FoySession(FoyServerContainer container, ConnectionConfig config, Endpoint endpoint,
-               HandshakeRequestImpl request, Map<String, String> pathParameters, String subprotocol) {
-        this(container, config, endpoint, request, pathParameters, subprotocol, CLOSE_ANSWER_WAIT);
+    FoySession(FoyServerContainer container, ConnectionConfig config, Accepted accepted,
+               HandshakeRequestImpl request, Map<String, String> pathParameters) {
+        this(container, config, accepted, request, pathParameters, CLOSE_ANSWER_WAIT);
     }
 
     /**
      * A session whose {@link #onClose} waits at most {@code closeAnswerWait} for the answer of a close in flight.
      */
-    FoySession(FoyServerContainer container, ConnectionConfig config, Endpoint endpoint,
-               HandshakeRequestImpl request, Map<String, String> pathParameters, String subprotocol,
-               Duration closeAnswerWait) {
+    FoySession(FoyServerContainer container, ConnectionConfig config, Accepted accepted,
+               HandshakeRequestImpl request, Map<String, String> pathParameters, Duration closeAnswerWait) {
         this.closeAnswerWait = closeAnswerWait;
         this.container = container;
         this.config = config;
-        this.endpoint = endpoint;
+        this.endpoint = accepted.endpoint();
+        this.coders = accepted.coders();
+        this.handlers = new MessageHandlers(coders);
         this.id = container.nextSessionId();
         this.requestUri = request.getRequestURI();
         this.queryString = request.getQueryString();
@@ -243,7 +246,7 @@ final class FoySession implements Session, WebSocketListener {
         this.userPrincipal = request.getUserPrincipal();
         this.authenticatingHttpSession = request.authenticatingHttpSession();
         this.logoutsAtHandshake = container.logoutsOf(authenticatingHttpSession);
-        this.subprotocol = subprotocol;
+        this.subprotocol = accepted.subprotocol();
         this.localAddress = request.localAddress();
         this.maxIdleTimeout = container.getDefaultMaxSessionIdleTimeout();
         this.keepAlive = container.keepsAlive() && maxIdleTimeout > 0;
@@ -310,9 +313,13 @@ final class FoySession implements Session, WebSocketListener {
         }
     }
 
-    /** {@code Endpoint.onOpen}; an exception it throws is reported, then the session closes with 1011. */
+    /**
+     * Initializes the encoders and the decoders, then runs {@code Endpoint.onOpen}; an exception of either is
+     * reported, then the session closes with 1011.
+     */
     private void openEndpoint() {
         try {
+            coders.init(config);
             endpoint.onOpen(this, config);
         } catch (RuntimeException e) {
             endpoint.onError(this, e);
@@ -381,8 +388,8 @@ final class FoySession implements Session, WebSocketListener {
     /**
      * Runs {@code Endpoint.onClose} once, with the local reason when this side closed first (the application's,
      * or 1006 for a close of the container), else the transport's: the peer's code, or 1006 for a close the
-     * transport initiated or a cut connection; then the session leaves the open sessions, its timer stops and its
-     * queued sends fail.
+     * transport initiated or a cut connection; then the session leaves the open sessions, its timer stops, its
+     * queued sends fail, and its encoders and decoders are destroyed.
      *
      * <p>This side closed first when the transport answered that its Close frame went out ({@link #keepsLocalReason}).
      * A close of this side whose write failed closed first too, unless the transport reports a Close of the peer (a
@@ -417,6 +424,7 @@ final class FoySession implements Session, WebSocketListener {
             container.closed(this);
             timer.stop();
             asyncRemote.sessionClosed();
+            coders.destroy();
         }
     }
 
@@ -431,7 +439,7 @@ final class FoySession implements Session, WebSocketListener {
      * Registers a handler whose class file tells its message type.
      *
      * @throws IllegalStateException when the type cannot be told (a lambda), a handler of the same
-     *                               native type is registered, or the type needs a decoder (lot 2)
+     *                               native type is registered, or no decoder gives the type
      */
     @Override
     public void addMessageHandler(MessageHandler handler) {
@@ -441,8 +449,8 @@ final class FoySession implements Session, WebSocketListener {
     /**
      * Registers a whole-message handler.
      *
-     * @throws IllegalStateException when a handler of the same native type is registered, or the type
-     *                               needs a decoder (lot 2)
+     * @throws IllegalStateException when a handler of the same native type is registered, or no
+     *                               decoder gives the type
      */
     @Override
     public <T> void addMessageHandler(Class<T> type, MessageHandler.Whole<T> handler) {
@@ -906,6 +914,14 @@ final class FoySession implements Session, WebSocketListener {
         timer.touch();
     }
 
+    /**
+     * The message {@code sendObject} sends for {@code data}, a {@code String} or a {@code ByteBuffer}
+     * ({@link Coders#encode(Object)}).
+     */
+    Object encode(Object data) throws EncodeException, IOException {
+        return coders.encode(data);
+    }
+
     SessionTimer timer() {
         return timer;
     }
@@ -971,11 +987,20 @@ final class FoySession implements Session, WebSocketListener {
         }).start();
     }
 
-    /** Runs a delivery to a message handler; a handler that throws is reported, and the session stays open. */
-    private void deliver(Runnable delivery) {
+    /** A message on its way to its handler, decoded if need be. */
+    @FunctionalInterface
+    private interface Delivery {
+        void run() throws DecodeException, IOException;
+    }
+
+    /**
+     * Runs a delivery to a message handler; a handler or a decoder that throws is reported, and the session stays
+     * open.
+     */
+    private void deliver(Delivery delivery) {
         try {
             delivery.run();
-        } catch (RuntimeException e) {
+        } catch (DecodeException | IOException | RuntimeException e) {
             endpoint.onError(this, e);
         }
     }
@@ -1041,22 +1066,9 @@ final class FoySession implements Session, WebSocketListener {
             return peer -> peer.sendBinary(data);
         }
 
-        /**
-         * The frame of {@code sendObject}: a {@code String} or a boxed primitive as text, a
-         * {@code ByteBuffer} or a {@code byte[]} as binary.
-         *
-         * @throws EncodeException for another type: encoders come with lot 2
-         */
-        static Frame of(Object data) throws EncodeException {
-            return switch (required(data, "object")) {
-                case String text -> text(text);
-                case ByteBuffer buffer -> binary(buffer);
-                case byte[] bytes -> binary(ByteBuffer.wrap(bytes));
-                case Boolean _, Character _, Byte _, Short _, Integer _, Long _, Float _, Double _ ->
-                        text(String.valueOf(data));
-                default -> throw new EncodeException(data, "Foy cannot send a " + data.getClass().getName()
-                        + ": encoders are not supported yet (Foy WebSocket lot 2)");
-            };
+        /** The frame of an encoded object, a {@code String} or a {@code ByteBuffer} ({@link Coders#encode(Object)}). */
+        static Frame of(Object message) {
+            return message instanceof String text ? text(text) : binary((ByteBuffer) message);
         }
     }
 

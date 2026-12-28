@@ -266,7 +266,7 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
   maximum closes with a 1009 Close frame (`onClose`: 1006).
 - **Sends.** `getBasicRemote()` sends block until written (`sendText`, `sendBinary`,
   `sendPing`, `sendPong`; `sendObject` for `String`, `ByteBuffer`, `byte[]` and boxed
-  primitives, encoders being lot 2). `getAsyncRemote()` keeps a per-session FIFO drained by
+  primitives, other types through the encoders of the endpoint, §9.7). `getAsyncRemote()` keeps a per-session FIFO drained by
   one virtual thread started on demand, so async sends are never reordered nor concurrent,
   and each `SendHandler` hears its own `SendResult`; with a send timeout, a send not written
   in time fails its `SendResult` and closes the session with a 1001 Close frame (`onClose`:
@@ -503,8 +503,7 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
 
 ## 9. Lot 2 design
 
-Status: approach and split into four pull requests approved by the maintainer on 2026-12-28; this section waits for
-their approval. References are to the Jakarta WebSocket 2.2 specification, `WSC-x` being its assertions.
+Status: approved by the maintainer on 2026-12-28. References are to the Jakarta WebSocket 2.2 specification, `WSC-x` being its assertions.
 
 ### 9.1 Goals and limits
 
@@ -543,8 +542,8 @@ public interface AnnotatedEndpoint {
   conversion lives in one place, whatever wrote the companion.
 - **`foy-api` names no type of `jakarta.websocket`**, and the application's module reads nothing new: it reads
   `foy-api` for its servlets' companions already.
-- The processor also writes a plain companion for the encoders, the decoders, the configurators and the
-  `ServerApplicationConfig`s, which the container creates (as BUG-20261223-40 did for `Endpoint`).
+- The processor also writes a plain companion for the encoders and the decoders (pull request 1), the configurators
+  and the `ServerApplicationConfig`s (pull request 2), which the container creates (as BUG-20261223-40 did for `Endpoint`).
 
 ### 9.4 Two readers, one set of rules
 
@@ -605,8 +604,15 @@ companion. The session, its threads, its closes and its limits stay those of §5
   a primitive's boxed type replaces the default conversion.
 - **One call at a time per encoder** (WSC-4.1.2): the asynchronous sends of a session and its blocking ones take the
   same lock while they encode, not while they write.
-- `sendObject`, on both remotes, and `addMessageHandler` of a decoded type use them; both refuse such a type today.
-- `HandlerTypes`, which reads the type argument of a handler from its class file, does it for the coders too.
+- `sendObject`, on both remotes, and `addMessageHandler` of a decoded type use them. An asynchronous send encodes on
+  the calling thread: a failure is its result, and the queue counts the bytes of the message.
+- **The coders come before what the container does by itself**, for a `String` or a `ByteBuffer` too: a decoder
+  declared for `String` is not silently ignored. A decoder serves its exact type. A whole-message handler of a type
+  decoded from both native types takes both; a partial one takes no decoded type.
+- A coder that throws in `init` closes the session as a failed `onOpen` does (§5.4), and `onOpen` does not run. One
+  that cannot be created refuses the handshake with 500.
+- The type a coder declares is read from its class file (`TypeArguments`, which `HandlerTypes` uses too), at
+  `addEndpoint`: a coder that gives no exact type is refused there, with a `DeploymentException`.
 
 ### 9.8 CDI
 
@@ -644,7 +650,7 @@ In `BENCH.md`, before and after:
 - the cost of the request context on small messages (pull request 4). If it is high, it becomes a setting, still on by
   default.
 
-### 9.11 Decisions made by the designer (to check)
+### 9.11 Decisions made by the designer (approved on 2026-12-28)
 
 - The request context during the callbacks, for the programmatic endpoints too, Vaadin's push included (§9.8).
 - An endpoint that is malformed stops the whole application, not only itself: the specification asks for it (§9.5).

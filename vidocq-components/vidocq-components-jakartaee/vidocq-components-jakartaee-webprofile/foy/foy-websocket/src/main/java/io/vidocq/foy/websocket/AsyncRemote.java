@@ -124,35 +124,35 @@ final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Asyn
         enqueue(FoySession.Frame.binary(data), weight(data), handler);
     }
 
-    /** As {@link BasicRemote#sendObject(Object)}; an {@link EncodeException} fails the future. */
+    /** As {@link BasicRemote#sendObject(Object)}, encoded on the calling thread; a failure to encode fails the future. */
     @Override
     public Future<Void> sendObject(Object data) {
         try {
-            return enqueue(FoySession.Frame.of(data), weight(data));
-        } catch (EncodeException e) {
+            Object message = session.encode(data);
+            return enqueue(FoySession.Frame.of(message), weight(message));
+        } catch (EncodeException | IOException e) {
             return CompletableFuture.failedFuture(e);
         }
     }
 
-    /** As {@link BasicRemote#sendObject(Object)}; an {@link EncodeException} is the handler's result. */
+    /**
+     * As {@link BasicRemote#sendObject(Object)}, encoded on the calling thread; a failure to encode is the handler's
+     * result.
+     */
     @Override
     public void sendObject(Object data, SendHandler handler) {
         FoySession.required(handler, "send handler");
         try {
-            enqueue(FoySession.Frame.of(data), weight(data), handler);
-        } catch (EncodeException e) {
+            Object message = session.encode(data);
+            enqueue(FoySession.Frame.of(message), weight(message), handler);
+        } catch (EncodeException | IOException e) {
             handler.onResult(new SendResult(session, e));
         }
     }
 
-    /** The bytes a payload holds while it waits, a character of text counting as one; a boxed primitive none. */
-    private static long weight(Object payload) {
-        return switch (payload) {
-            case String text -> text.length();
-            case ByteBuffer buffer -> buffer.remaining();
-            case byte[] bytes -> bytes.length;
-            default -> 0;
-        };
+    /** The bytes a {@code String} or a {@code ByteBuffer} holds while it waits, a character of text counting as one. */
+    private static long weight(Object message) {
+        return message instanceof String text ? text.length() : ((ByteBuffer) message).remaining();
     }
 
     /** The session closed: every queued send fails, and so does every later one. */

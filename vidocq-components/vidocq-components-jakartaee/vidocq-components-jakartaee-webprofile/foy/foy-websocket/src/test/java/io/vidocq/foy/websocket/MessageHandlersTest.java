@@ -19,6 +19,8 @@
  */
 package io.vidocq.foy.websocket;
 
+import jakarta.websocket.Decoder;
+import jakarta.websocket.Endpoint;
 import jakarta.websocket.MessageHandler;
 import jakarta.websocket.PongMessage;
 import org.junit.jupiter.api.Test;
@@ -37,10 +39,12 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MessageHandlersTest {
 
-    private final MessageHandlers handlers = new MessageHandlers();
+    private final MessageHandlers handlers = new MessageHandlers(TestSessions.coders(TestSessions.config(
+            Endpoint.class, List.of(), List.of())));
     private final List<Object> received = new CopyOnWriteArrayList<>();
 
     @Test
@@ -62,7 +66,7 @@ class MessageHandlersTest {
     }
 
     @Test
-    void aPartialHandlerGetsTheWholeMessageAsLast() {
+    void aPartialHandlerGetsTheWholeMessageAsLast() throws Exception {
         handlers.add(String.class, (MessageHandler.Partial<String>) (text, last) -> received.add(text + "|" + last));
         handlers.add(byte[].class, (MessageHandler.Partial<byte[]>) (bytes, last) ->
                 received.add(new String(bytes, StandardCharsets.UTF_8) + "|" + last));
@@ -74,7 +78,7 @@ class MessageHandlersTest {
     }
 
     @Test
-    void eachTypeGetsTheMessageInItsForm() {
+    void eachTypeGetsTheMessageInItsForm() throws Exception {
         handlers.add(new MessageHandler.Whole<Reader>() {
             @Override
             public void onMessage(Reader message) {
@@ -100,6 +104,56 @@ class MessageHandlersTest {
         assertEquals(ByteBuffer.wrap(new byte[] {9}), pongs.getFirst());
     }
 
+    /** Decodes a {@code String} of both native types. */
+    static final class Shouting implements Decoder.Text<String>, Decoder.BinaryStream<String> {
+        @Override
+        public boolean willDecode(String text) {
+            return true;
+        }
+
+        @Override
+        public String decode(String text) {
+            return text + "!";
+        }
+
+        @Override
+        public String decode(InputStream in) {
+            return "binary!";
+        }
+    }
+
+    @Test
+    void aDecoderComesBeforeTheFormOfTheContainerAndTakesBothNativeTypes() throws Exception {
+        var decoded = new MessageHandlers(TestSessions.coders(
+                TestSessions.config(Endpoint.class, List.of(), List.of(Shouting.class))));
+        MessageHandler.Whole<ByteBuffer> bytes = received::add;
+        MessageHandler.Whole<String> texts = received::add;
+
+        decoded.add(ByteBuffer.class, bytes);
+        assertThrows(IllegalStateException.class, () -> decoded.add(String.class, texts),
+                "the binary messages have a handler");
+        assertEquals(Set.of(bytes), decoded.all(), "nothing left of the refused handler");
+        decoded.remove(bytes);
+        decoded.add(String.class, texts);
+        assertEquals(Set.of(texts), decoded.all());
+
+        decoded.text("hello");
+        decoded.binary(ByteBuffer.wrap(new byte[] {1}));
+
+        assertEquals(List.of("hello!", "binary!"), received);
+        decoded.remove(texts);
+        assertEquals(Set.of(), decoded.all());
+    }
+
+    @Test
+    void aPartialHandlerTakesNoDecodedType() {
+        MessageHandler.Partial<Integer> numbers = (number, last) -> received.add(number);
+
+        var thrown = assertThrows(IllegalStateException.class, () -> handlers.add(Integer.class, numbers));
+
+        assertTrue(thrown.getMessage().startsWith("A partial message handler takes"), thrown.getMessage());
+    }
+
     @Test
     void aTypeThatNeedsADecoderThrows() {
         MessageHandler.Whole<Integer> numbers = received::add;
@@ -116,7 +170,7 @@ class MessageHandlersTest {
     }
 
     @Test
-    void aRemovedHandlerFreesItsType() {
+    void aRemovedHandlerFreesItsType() throws Exception {
         MessageHandler.Whole<String> first = received::add;
         handlers.add(String.class, first);
 
@@ -126,7 +180,8 @@ class MessageHandlersTest {
 
         assertEquals(List.of("second message"), received);
         assertEquals(1, handlers.all().size());
-        assertEquals(Set.of(), new MessageHandlers().all());
+        assertEquals(Set.of(), new MessageHandlers(TestSessions.coders(TestSessions.config(
+            Endpoint.class, List.of(), List.of()))).all());
     }
 
     private static String read(Reader reader) {

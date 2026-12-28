@@ -212,6 +212,30 @@ class ComponentKindsGenerationTest {
         assertThrows(ClassNotFoundException.class, () -> r.loader().loadClass("a.AbstractEcho" + GEN));
     }
 
+    /** The encoders and the decoders an endpoint names are created by the container too, from their companions. */
+    @Test
+    void webSocketEncodersAndDecoders() throws Exception {
+        var r = CompileHarness.compile(out, Map.of(
+                "a.Out", """
+                    package a;
+                    public class Out implements jakarta.websocket.Encoder.Text<Integer> {
+                        public String encode(Integer i) { return "" + i; }
+                    }
+                    """,
+                "a.In", """
+                    package a;
+                    public class In implements jakarta.websocket.Decoder.TextStream<Integer> {
+                        public Integer decode(java.io.Reader r) { return 1; }
+                    }
+                    """));
+        assertTrue(r.success(), r.messages());
+        for (String coder : new String[] {"a.Out", "a.In"}) {
+            WebComponent component = component(r, coder);
+            assertEquals(Kind.PLAIN, component.descriptor().kind());
+            assertEquals(coder, component.newInstance().getClass().getName());
+        }
+    }
+
     @Test
     void securityMultipartRolesRunAs() throws Exception {
         var d = compileOne("a.S", """

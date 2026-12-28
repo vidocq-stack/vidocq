@@ -419,7 +419,7 @@ class FoySessionTest {
 
         assertEquals(List.of("text", "42", "true"), peer.texts());
         var thrown = assertThrows(EncodeException.class, () -> basic.sendObject(unknown));
-        assertTrue(thrown.getMessage().contains("lot 2"), thrown.getMessage());
+        assertTrue(thrown.getMessage().contains("No encoder"), thrown.getMessage());
     }
 
     @Test

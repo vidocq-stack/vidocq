@@ -138,8 +138,8 @@ final class FoyServerContainer implements ServerContainer {
     /**
      * Registers a programmatic endpoint, during the deployment or later.
      *
-     * @throws DeploymentException when the class is not an {@link Endpoint}, or the path is invalid
-     *                             or equivalent to one already registered
+     * @throws DeploymentException when the class is not an {@link Endpoint}, an encoder or a decoder does not tell
+     *                             its type, or the path is invalid or equivalent to one already registered
      */
     @Override
     public void addEndpoint(ServerEndpointConfig config) throws DeploymentException {
@@ -177,18 +177,20 @@ final class FoyServerContainer implements ServerContainer {
         return endpoints.match(contextRelativePath);
     }
 
+    /** Checks the endpoint class of {@code config}, and that each of its encoders and decoders tells its type. */
     private static void requireEndpoint(ServerEndpointConfig config) throws DeploymentException {
         if (!Endpoint.class.isAssignableFrom(config.getEndpointClass())) {
             throw new DeploymentException(config.getEndpointClass().getName() + " does not extend "
                     + Endpoint.class.getName() + ": annotated endpoints are not supported yet (Foy WebSocket lot 2)");
         }
+        try {
+            Coders.check(config);
+        } catch (IllegalStateException e) {
+            throw new DeploymentException("The endpoint " + config.getPath() + " is refused: " + e.getMessage(), e);
+        }
     }
 
     // ---------------------------------------------------------------- handshake
-
-    /** What the configurator calls of a handshake decided. */
-    private record Negotiated(String subprotocol, Endpoint endpoint) {
-    }
 
     /**
      * Answers the handshake of {@code request} for {@code match} (WEBSOCKET.md section 5.3, steps 4
@@ -220,18 +222,19 @@ final class FoyServerContainer implements ServerContainer {
         var config = new ConnectionConfig(match.config());
         String origin = request.getHeader("Origin");
         var handshakeResponse = new HandshakeResponseImpl();
-        Negotiated negotiated;
+        Accepted accepted;
         HandshakeScope scope = HandshakeScope.of(request, instantiator, origins);
         try {
-            negotiated = ScopedValue.where(HandshakeScope.CURRENT, scope)
-                    .call(() -> negotiate(config, origin, handshakeRequest, handshakeResponse));
+            accepted = ScopedValue.where(HandshakeScope.CURRENT, scope)
+                    .call(() -> negotiate(scope, config, origin, handshakeRequest, handshakeResponse));
         } catch (InstantiationException e) {
             LOG.log(System.Logger.Level.WARNING, () -> "WebSocket handshake on " + config.getPath()
-                    + " failed (500): no instance of " + config.getEndpointClass().getName(), e);
+                    + " failed (500): no instance of " + config.getEndpointClass().getName()
+                    + ", or of an encoder or a decoder of it", e);
             response.setStatus(INTERNAL_SERVER_ERROR);
             return;
         }
-        if (negotiated == null) {
+        if (accepted == null) {
             // The scheme hint holds only when the container's own check refused: an application's checkOrigin may not.
             refuseOrigin(request, response, origin, origins,
                     checksWithThePolicy(configuratorOf(config)) && scope.refusesOnlyForTheScheme(origin));
@@ -241,8 +244,8 @@ final class FoyServerContainer implements ServerContainer {
                 .forEach((name, values) -> values.forEach(value -> response.addHeader(name, value)));
         response.setStatus(SWITCHING_PROTOCOLS);
         // The upgrade handler owns the session from here on: it is handed over, not closed.
-        request.upgrade(FoyUpgradeHandler.class).prepare(new FoySession(this, config, negotiated.endpoint(),
-                handshakeRequest, match.pathParameters(), negotiated.subprotocol()));
+        request.upgrade(FoyUpgradeHandler.class).prepare(new FoySession(this, config, accepted,
+                handshakeRequest, match.pathParameters()));
     }
 
     /** {@code value} cut to {@link #LOGGED_LENGTH} characters, with an ellipsis when it was longer. */
@@ -299,10 +302,10 @@ final class FoyServerContainer implements ServerContainer {
      * connection's config, so what it stores in the user properties stays with this connection.
      *
      * @return what they decided, {@code null} when the origin is refused
-     * @throws InstantiationException when no endpoint instance can be created
+     * @throws InstantiationException when the endpoint, an encoder or a decoder cannot be created
      */
-    private Negotiated negotiate(ConnectionConfig config, String origin, HandshakeRequestImpl request,
-                                 HandshakeResponseImpl response) throws InstantiationException {
+    private Accepted negotiate(HandshakeScope scope, ConnectionConfig config, String origin,
+                               HandshakeRequestImpl request, HandshakeResponseImpl response) throws InstantiationException {
         ServerEndpointConfig.Configurator configurator = configuratorOf(config);
         if (!configurator.checkOrigin(origin)) {
             return null;
@@ -317,7 +320,8 @@ final class FoyServerContainer implements ServerContainer {
             throw new InstantiationException("the configurator of " + config.getPath() + " returned "
                     + (instance == null ? "null" : instance.getClass().getName()) + ", not an Endpoint");
         }
-        return new Negotiated(subprotocol == null ? "" : subprotocol, endpoint);
+        return new Accepted(subprotocol == null ? "" : subprotocol, endpoint,
+                Coders.of(config, scope::newInstance));
     }
 
     // ---------------------------------------------------------------- sessions

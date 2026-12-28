@@ -117,12 +117,13 @@ final class BasicRemote extends FoySession.Remote implements RemoteEndpoint.Basi
     }
 
     /**
-     * Sends a {@code String} or a boxed primitive as text, a {@code ByteBuffer} or a {@code byte[]} as binary.
+     * Sends what the encoder of {@code data}'s type gives; without one, a {@code String} or a boxed primitive as
+     * text, a {@code ByteBuffer} or a {@code byte[]} as binary.
      *
-     * @throws EncodeException for another type: encoders come with lot 2
+     * @throws EncodeException for another type, or when the encoder fails
      */
     @Override
     public void sendObject(Object data) throws IOException, EncodeException {
-        session.write(FoySession.Frame.of(data));
+        session.write(FoySession.Frame.of(session.encode(data)));
     }
 }
