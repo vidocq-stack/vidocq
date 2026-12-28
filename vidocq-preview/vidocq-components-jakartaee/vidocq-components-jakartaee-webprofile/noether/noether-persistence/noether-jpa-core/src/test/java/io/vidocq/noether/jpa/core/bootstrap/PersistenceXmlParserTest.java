@@ -29,6 +29,7 @@ import jakarta.persistence.ValidationMode;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.SequenceInputStream;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -220,5 +221,50 @@ class PersistenceXmlParserTest {
         };
         assertThatThrownBy(() -> PersistenceXmlParser.parse(failing, unitRoot, loader))
             .isInstanceOf(PersistenceException.class).hasMessageContaining("the disk is gone").hasCauseInstanceOf(XMLStreamException.class);
+    }
+
+    /** The parser gives a place to a failure of the stream too, once it has read the start of the text. */
+    @Test
+    void aStreamThatFailsAfterItsStartKeepsItsError() throws Exception {
+        var unitRoot = root();
+        var loader = getClass().getClassLoader();
+        String start = "<persistence xmlns=\"" + JAKARTA + "\" version=\"3.2\"><!--" + "x".repeat(100_000);
+        var broken = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("the disk is gone");
+            }
+        };
+        var failing = new SequenceInputStream(new ByteArrayInputStream(start.getBytes(StandardCharsets.UTF_8)), broken);
+        assertThatThrownBy(() -> PersistenceXmlParser.parse(failing, unitRoot, loader))
+            .isInstanceOf(PersistenceException.class).hasMessageContaining("the disk is gone")
+            .hasMessageNotContaining("not well-formed").hasRootCauseInstanceOf(IOException.class);
+    }
+
+    /** A byte outside the encoding is an error of the text, although the parser reports it as an IOException. */
+    @Test
+    void aByteOutsideTheEncodingIsAnErrorOfTheText() throws Exception {
+        var unitRoot = root();
+        var loader = getClass().getClassLoader();
+        String xml = "<persistence xmlns=\"" + JAKARTA + "\" version=\"3.2\">\n<!--" + "x".repeat(100_000) + "\u00e9--></persistence>";
+        var latin1 = new ByteArrayInputStream(xml.getBytes(StandardCharsets.ISO_8859_1));
+        assertThatThrownBy(() -> PersistenceXmlParser.parse(latin1, unitRoot, loader))
+            .isInstanceOf(PersistenceException.class).hasMessageContaining("not well-formed XML at line 2, column ");
+    }
+
+    /** Another parser on the class path may quote the text in an error of its own: the one of the JDK is used. */
+    @Test
+    void theParserIsTheOneOfTheJdk() throws Exception {
+        String property = "javax.xml.stream.XMLInputFactory";
+        String before = System.setProperty(property, "com.acme.NoSuchFactory");
+        try {
+            assertThat(single("<persistence-unit name=\"u\"/>").name()).isEqualTo("u");
+        } finally {
+            if (before == null) {
+                System.clearProperty(property);
+            } else {
+                System.setProperty(property, before);
+            }
+        }
     }
 }

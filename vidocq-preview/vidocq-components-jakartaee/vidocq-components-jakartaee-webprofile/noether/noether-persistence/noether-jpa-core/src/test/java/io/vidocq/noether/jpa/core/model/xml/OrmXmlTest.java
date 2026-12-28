@@ -47,9 +47,16 @@ import jakarta.persistence.CascadeType;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.PersistenceConfiguration;
 import jakarta.persistence.PersistenceException;
+import java.io.IOException;
 import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
+import org.assertj.core.util.Throwables;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Jakarta Persistence 3.2 chapter 12: the XML object/relational mapping descriptors. */
 class OrmXmlTest {
@@ -84,6 +91,35 @@ class OrmXmlTest {
     void aDocumentTheSchemaRefusesFailsWithItsResourceAndLine() {
         assertThatThrownBy(() -> model("orm/invalid.xml")).isInstanceOf(PersistenceException.class)
             .hasMessageContaining("orm/invalid.xml").hasMessageContaining("line 6").hasMessageContaining("colour");
+    }
+
+    /** The XML parser quotes the text around what it refuses: the error gives the place, and none of the text. */
+    @ParameterizedTest
+    @ValueSource(strings = {"ab&quoted-text", "ab&quoted-text;", "ab<quoted-text"})
+    void theErrorOfAMalformedFileSaysWhereAndQuotesNothing(String text, @TempDir Path directory) throws IOException {
+        Path file = directory.resolve("malformed.xml");
+        Files.writeString(file, "<entity-mappings xmlns=\"" + OrmXmlReader.JAKARTA + "\" version=\"3.2\">\n<description>" + text
+            + "</description></entity-mappings>");
+        var mapping = List.of(new MappingFile("orm/malformed.xml", file.toUri().toURL()));
+        assertThatThrownBy(() -> OrmOverlay.of(mapping, LOADER)).isInstanceOf(PersistenceException.class)
+            .hasMessageContaining("orm/malformed.xml").hasMessageContaining("line 2")
+            .satisfies(error -> assertThat(Throwables.getStackTrace(error)).doesNotContain("quoted-text"));
+    }
+
+    /** Another parser on the class path may quote the text in an error of its own: the one of the JDK is used. */
+    @Test
+    void theParserIsTheOneOfTheJdk() {
+        String property = "javax.xml.stream.XMLInputFactory";
+        String before = System.setProperty(property, "com.acme.NoSuchFactory");
+        try {
+            assertThat(model("orm/legacy.xml").entity(Excluded.class)).isPresent();
+        } finally {
+            if (before == null) {
+                System.clearProperty(property);
+            } else {
+                System.setProperty(property, before);
+            }
+        }
     }
 
     @Test

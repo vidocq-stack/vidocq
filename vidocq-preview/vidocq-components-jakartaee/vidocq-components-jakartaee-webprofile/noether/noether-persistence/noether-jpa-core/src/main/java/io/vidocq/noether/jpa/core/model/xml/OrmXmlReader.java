@@ -64,7 +64,7 @@ final class OrmXmlReader {
 
     /** The {@code entity-mappings} element of {@code file}. */
     static XmlElement read(MappingFile file) {
-        XMLInputFactory factory = XMLInputFactory.newFactory();
+        XMLInputFactory factory = XMLInputFactory.newDefaultFactory();
         factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
         factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
         factory.setProperty(XMLInputFactory.IS_NAMESPACE_AWARE, true);
@@ -77,8 +77,7 @@ final class OrmXmlReader {
                 reader.close();
             }
         } catch (XMLStreamException e) {
-            int line = e.getLocation() == null ? -1 : e.getLocation().getLineNumber();
-            throw error(file, line, "not a well-formed XML document: " + e.getMessage(), e);
+            throw MalformedDescriptor.error("the mapping file " + file.name(), e);
         } catch (IOException e) {
             throw new PersistenceException("Unable to read the mapping file " + file.name() + " at " + file.url(), e);
         }
@@ -98,8 +97,9 @@ final class OrmXmlReader {
             int line = r.getLocation().getLineNumber();
             switch (event) {
                 case XMLStreamConstants.DTD -> throw error(file, line, "a DTD is not allowed in a mapping file", null);
+                // its name is not given: it may be the end of a value whose & is not escaped
                 case XMLStreamConstants.ENTITY_REFERENCE -> throw error(file, line,
-                    "the entity reference &" + r.getLocalName() + "; is not allowed in a mapping file", null);
+                    "an entity reference is not allowed in a mapping file", null);
                 case XMLStreamConstants.START_ELEMENT -> tree.startElement(line);
                 case XMLStreamConstants.CHARACTERS, XMLStreamConstants.CDATA, XMLStreamConstants.SPACE -> tree.characters();
                 case XMLStreamConstants.END_ELEMENT -> tree.endElement();

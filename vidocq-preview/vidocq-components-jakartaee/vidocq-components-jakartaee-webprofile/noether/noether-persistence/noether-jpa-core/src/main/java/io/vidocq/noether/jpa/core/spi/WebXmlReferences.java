@@ -19,9 +19,9 @@
  */
 package io.vidocq.noether.jpa.core.spi;
 
+import io.vidocq.noether.jpa.core.model.xml.MalformedDescriptor;
 import io.vidocq.noether.jpa.core.spi.PersistenceDescriptors.DescriptorReference;
 import io.vidocq.noether.jpa.core.spi.PersistenceDescriptors.ReferenceKind;
-import io.vidocq.noether.jpa.core.bootstrap.MalformedDescriptor;
 import jakarta.persistence.PersistenceContextType;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.SynchronizationType;
@@ -79,7 +79,7 @@ final class WebXmlReferences {
     }
 
     static List<DescriptorReference> parse(InputStream in, String source) {
-        XMLInputFactory factory = XMLInputFactory.newFactory();
+        XMLInputFactory factory = XMLInputFactory.newDefaultFactory();
         factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
         factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
         factory.setProperty(XMLInputFactory.IS_NAMESPACE_AWARE, true);

@@ -21,12 +21,15 @@ package io.vidocq.noether.validation.core;
 
 import jakarta.validation.ValidationException;
 import jakarta.validation.executable.ExecutableType;
+import java.io.CharConversionException;
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import javax.xml.stream.Location;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
@@ -53,7 +56,7 @@ final class ValidationXmlParser {
     }
 
     static XmlBootstrapConfiguration parse(InputStream in) {
-        XMLInputFactory factory = XMLInputFactory.newFactory();
+        XMLInputFactory factory = XMLInputFactory.newDefaultFactory();
         factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
         factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
         factory.setProperty(XMLInputFactory.IS_NAMESPACE_AWARE, true);
@@ -65,8 +68,26 @@ final class ValidationXmlParser {
                 r.close();
             }
         } catch (XMLStreamException e) {
-            throw new ValidationException("Unable to parse validation.xml: " + e.getMessage(), e);
+            throw malformed(e);
         }
+    }
+
+    /**
+     * The error of a file the parser refuses, with the line and the column. Neither the message of the parser nor its
+     * exception as a cause: it quotes the text around the error, which may be a value of the file. A failure of the
+     * stream, not of the text, stays the cause: it has no place, or an {@link IOException} under it once the parser has
+     * read the start of the text. A byte outside the encoding is an error of the text.
+     */
+    private static ValidationException malformed(XMLStreamException failure) {
+        Location at = failure.getLocation();
+        if (at == null) {
+            return new ValidationException("Unable to parse validation.xml: " + failure.getMessage(), failure);
+        }
+        if (failure.getNestedException() instanceof IOException io && !(io instanceof CharConversionException)) {
+            return new ValidationException("Unable to read validation.xml: " + io.getMessage(), io);
+        }
+        return new ValidationException("Unable to parse validation.xml: not well-formed XML at line "
+            + at.getLineNumber() + ", column " + at.getColumnNumber());
     }
 
     private static XmlBootstrapConfiguration read(XMLStreamReader r) throws XMLStreamException {

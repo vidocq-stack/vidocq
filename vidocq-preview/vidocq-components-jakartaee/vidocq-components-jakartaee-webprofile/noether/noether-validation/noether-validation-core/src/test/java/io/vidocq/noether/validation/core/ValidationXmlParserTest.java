@@ -26,11 +26,17 @@ import jakarta.validation.BootstrapConfiguration;
 import jakarta.validation.ValidationException;
 import jakarta.validation.executable.ExecutableType;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.SequenceInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
+import org.assertj.core.util.Throwables;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Jakarta Validation 3.1, chapter 8 (XML deployment descriptor): {@code META-INF/validation.xml}. */
 class ValidationXmlParserTest {
@@ -47,6 +53,59 @@ class ValidationXmlParserTest {
 
     private static BootstrapConfiguration parse3(String body) {
         return parse(NS_3, "3.0", body);
+    }
+
+    /** The XML parser quotes the text around what it refuses: the error gives the place, and none of the text. */
+    @ParameterizedTest
+    @ValueSource(strings = {"ab&quoted-text", "ab&quoted-text;", "ab<quoted-text"})
+    void theErrorOfAMalformedFileSaysWhereAndQuotesNothing(String text) {
+        String property = "\n<property name=\"com.acme.Foo\">" + text + "</property>";
+        assertThatThrownBy(() -> parse3(property)).isInstanceOf(ValidationException.class)
+            .hasMessageContaining("validation.xml: not well-formed XML at line 2, column ")
+            .satisfies(error -> assertThat(Throwables.getStackTrace(error)).doesNotContain("quoted-text"));
+    }
+
+    /** A failure of the stream is not an error of the text, whether the parser gives it a place or not. */
+    @ParameterizedTest
+    @ValueSource(ints = {0, 100_000})
+    void aStreamThatFailsKeepsItsError(int read) {
+        String start = read == 0 ? "" : "<validation-config xmlns=\"" + NS_3 + "\" version=\"3.0\"><!--" + "x".repeat(read);
+        var broken = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("the disk is gone");
+            }
+        };
+        var failing = new SequenceInputStream(new ByteArrayInputStream(start.getBytes(StandardCharsets.UTF_8)), broken);
+        assertThatThrownBy(() -> ValidationXmlParser.parse(failing)).isInstanceOf(ValidationException.class)
+            .hasMessageContaining("the disk is gone").hasMessageNotContaining("not well-formed")
+            .hasRootCauseInstanceOf(IOException.class);
+    }
+
+    /** A byte outside the encoding is an error of the text, although the parser reports it as an IOException. */
+    @Test
+    void aByteOutsideTheEncodingIsAnErrorOfTheText() {
+        String xml = "<validation-config xmlns=\"" + NS_3 + "\" version=\"3.0\">\n<!--" + "x".repeat(100_000)
+            + "\u00e9--></validation-config>";
+        var latin1 = new ByteArrayInputStream(xml.getBytes(StandardCharsets.ISO_8859_1));
+        assertThatThrownBy(() -> ValidationXmlParser.parse(latin1)).isInstanceOf(ValidationException.class)
+            .hasMessageContaining("not well-formed XML at line 2, column ");
+    }
+
+    /** Another parser on the class path may quote the text in an error of its own: the one of the JDK is used. */
+    @Test
+    void theParserIsTheOneOfTheJdk() {
+        String property = "javax.xml.stream.XMLInputFactory";
+        String before = System.setProperty(property, "com.acme.NoSuchFactory");
+        try {
+            assertThat(parse3("").getProperties()).isEmpty();
+        } finally {
+            if (before == null) {
+                System.clearProperty(property);
+            } else {
+                System.setProperty(property, before);
+            }
+        }
     }
 
     @Test

@@ -17,9 +17,11 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.noether.jpa.core.bootstrap;
+package io.vidocq.noether.jpa.core.model.xml;
 
 import jakarta.persistence.PersistenceException;
+import java.io.CharConversionException;
+import java.io.IOException;
 import javax.xml.stream.Location;
 import javax.xml.stream.XMLStreamException;
 
@@ -32,12 +34,16 @@ public final class MalformedDescriptor {
     /**
      * The error of {@code source}, with the line and the column of {@code failure}. Neither its message nor the
      * exception as a cause: the parser quotes the text around the error, which may be a value of the descriptor. A
-     * failure without a place comes from the stream, not from the text, and stays the cause.
+     * failure of the stream, not of the text, stays the cause: it has no place, or an {@link IOException} under it once
+     * the parser has read the start of the text. A byte outside the encoding is an error of the text.
      */
     public static PersistenceException error(String source, XMLStreamException failure) {
         Location at = failure.getLocation();
         if (at == null) {
             return new PersistenceException("Unable to parse " + source + ": " + failure.getMessage(), failure);
+        }
+        if (failure.getNestedException() instanceof IOException io && !(io instanceof CharConversionException)) {
+            return new PersistenceException("Unable to read " + source + ": " + io.getMessage(), io);
         }
         return new PersistenceException("Unable to parse " + source + ": not well-formed XML at line "
             + at.getLineNumber() + ", column " + at.getColumnNumber());

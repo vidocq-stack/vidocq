@@ -281,4 +281,20 @@ class PersistenceDescriptorsTest {
                 .satisfies(error -> assertThat(Throwables.getStackTrace(error)).doesNotContain("quoted-text"));
         }
     }
+
+    /** Another parser on the class path may quote the text in an error of its own: the one of the JDK is used. */
+    @Test
+    void theParserOfWebXmlIsTheOneOfTheJdk() throws IOException {
+        String property = "javax.xml.stream.XMLInputFactory";
+        String before = System.setProperty(property, "com.acme.NoSuchFactory");
+        try (var loader = new URLClassLoader(new URL[] {web("jdk", "WEB-INF/web.xml", "")}, null)) {
+            assertThat(PersistenceDescriptors.references(loader)).isEmpty();
+        } finally {
+            if (before == null) {
+                System.clearProperty(property);
+            } else {
+                System.setProperty(property, before);
+            }
+        }
+    }
 }

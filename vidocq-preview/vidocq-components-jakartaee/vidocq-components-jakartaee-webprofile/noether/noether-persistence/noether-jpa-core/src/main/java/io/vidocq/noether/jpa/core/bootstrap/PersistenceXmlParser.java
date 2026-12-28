@@ -19,6 +19,7 @@
  */
 package io.vidocq.noether.jpa.core.bootstrap;
 
+import io.vidocq.noether.jpa.core.model.xml.MalformedDescriptor;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.PersistenceUnitTransactionType;
 import jakarta.persistence.SharedCacheMode;
@@ -57,7 +58,7 @@ public final class PersistenceXmlParser {
      * @param classLoader the class loader of the units
      */
     public static List<PersistenceUnitDefinition> parse(InputStream in, URL rootUrl, ClassLoader classLoader) {
-        XMLInputFactory factory = XMLInputFactory.newFactory();
+        XMLInputFactory factory = XMLInputFactory.newDefaultFactory();
         factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
         factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
         factory.setProperty(XMLInputFactory.IS_NAMESPACE_AWARE, true);
