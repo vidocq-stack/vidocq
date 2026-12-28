@@ -273,8 +273,9 @@ and take a `JndiName` in your providers.
 * literal values in a `JndiBindings` bean: a provider answers them (<<providers>>);
 * deployment descriptors: with Vidocq, the naming extension answers their names
   (xref:vidocq-extension.adoc#naming-descriptors[the environment elements of `web.xml`]);
-* `@DataSourceDefinition`: with Vidocq, the pool extension creates the pool and the naming extension answers its name
-  (xref:{page-component-version}@mansart::configuration.adoc#data-source-definition[`@DataSourceDefinition`]);
+* `@DataSourceDefinition` and `<data-source>`: with Vidocq, the pool extension creates the pool and the naming extension answers its name
+  (xref:{page-component-version}@mansart::configuration.adoc#data-source-definition[`@DataSourceDefinition`],
+  xref:{page-component-version}@mansart::configuration.adoc#web-xml-data-source[`<data-source>`]);
 * listing a context.
 
 On an application server, leave `vauban-naming` out and do not call `JavaNaming`: the server has its own

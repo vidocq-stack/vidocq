@@ -514,8 +514,10 @@ stays `null`, and the startup report says `anomalies none`. And a `@Resource` in
 neither injected nor checked.
 
 A `@DataSourceDefinition` is kept: xref:{page-component-version}@mansart::configuration.adoc#data-source-definition[its pool is created],
-with the generator of named pools on the processor path. Not covered yet: `<data-source>` in `web.xml`, whose name the
-start reports (`NAMING-001`) when nothing else answers it. Declare the pool in `vidocq.properties` instead.
+with the generator of named pools on the processor path. So is a `<data-source>` of `web.xml`, once
+`vidocq extension add datasource-webxml` has added the extension that
+xref:{page-component-version}@mansart::configuration.adoc#web-xml-data-source[makes it a pool]; without it, the start
+reports its name (`NAMING-001`).
 
 *Development and tests.* With `pool-mansart`, `vidocq dev`, `vidocq test` and `mvn test` start a PostgreSQL
 container and point the default pool at it (xref:dev-services.adoc[Dev services]). The server's development data

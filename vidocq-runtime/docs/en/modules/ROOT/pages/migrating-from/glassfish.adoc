@@ -627,7 +627,8 @@ The extension answers the `env-entry` of `web.xml`, and a `resource-ref` or `res
 (xref:{page-component-version}@vauban::vidocq-extension.adoc#naming-descriptors[the environment elements]); the start
 reports the others. Nothing reads `glassfish-web.xml`, where GlassFish maps a `resource-ref` (read, not run).
 A `@DataSourceDefinition` is kept: xref:{page-component-version}@mansart::configuration.adoc#data-source-definition[its pool is created],
-with the generator of named pools on the processor path (<<resources>>). Search the code for
+with the generator of named pools on the processor path (<<resources>>). So is xref:{page-component-version}@mansart::configuration.adoc#web-xml-data-source[a `<data-source>` of `web.xml`],
+with `vidocq extension add datasource-webxml`. Search the code for
 `jakarta.annotation.Resource`:
 
 [source,java]

@@ -995,6 +995,10 @@ Grep for `@Resource` first. What each use becomes:
 | Kept: xref:{page-component-version}@mansart::configuration.adoc#data-source-definition[its pool is created],
   with the generator of named pools on the processor path.
 
+| `<data-source>` in `web.xml`
+| Kept: xref:{page-component-version}@mansart::configuration.adoc#web-xml-data-source[it is a pool too],
+  with `vidocq extension add datasource-webxml`.
+
 | `<resource-ref>`
 | A `vidocq.pool.<name>.*` key. A `resource-ref` with a `lookup-name` is a link, with the `naming` extension.
 

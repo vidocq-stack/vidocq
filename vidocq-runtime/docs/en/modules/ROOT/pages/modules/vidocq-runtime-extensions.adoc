@@ -77,6 +77,10 @@ How to add one: xref:integration.adoc#vidocq-add[Integration, Add an extension].
 | `jakartaee-web`
 | [[jdbc-telemetry]]Database spans: with the Telemetry and Mansart Pool extensions, each statement the application runs on a Vidocq DataSource becomes an OpenTelemetry CLIENT span, child of the one of the request. Its catalog id is `jdbc-telemetry`, added by the CLI as soon as the project declares both. See xref:{page-component-version}@mansart::vidocq-extension.adoc#jdbc-telemetry[Database spans].
 
+| `vidocq-runtime-mansart-pool-webxml-extension`
+| `jakartaee-web`
+| The `<data-source>`{empty}s of `web.xml` and of the web fragments as Mansart pools: Foy reads them, Mansart opens them, and each works without the other. Its catalog id is `datasource-webxml`; it needs `vidocq-runtime-mansart-pool-datasources-codegen` on the processor path. See xref:{page-component-version}@mansart::configuration.adoc#web-xml-data-source[`<data-source>` in `web.xml`].
+
 | `vidocq-runtime-mansart-data-extension`
 | `jakartaee-web`
 | Jakarta Data 1.0 via Mansart — scans `@Repository`, implementations generated via APT (companion `-codegen` artefact). Its section of the startup report is the application's entities and repositories, a dev console panel (<<mansart-data-catalogue>>). [[mansart-data-dialects]]The SQL dialects come with it: H2's and PostgreSQL's, without their JDBC drivers, so the application declares its driver only. At start-up, the connectivity check (`vidocq.data.checkOnStart`, on by default) also asks the dialects whether one supports the database, and fails the boot naming what is missing, instead of the first query. [[mansart-data-apis]]The extension brings the Jakarta Persistence API and `requires transitive jakarta.persistence` and `jakarta.data`: an application that requires it compiles its `@Entity`, `@Id` and `@Column` and its repositories without a dependency or a `requires` of its own.

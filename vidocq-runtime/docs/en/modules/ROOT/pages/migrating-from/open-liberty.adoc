@@ -415,7 +415,8 @@ The `naming` extension injects the `@Resource` fields and setters of the beans, 
 (xref:migrating-from/jakarta-ee-server.adoc#resource-injection[`@Resource`]). It answers
 the `env-entry` and the `lookup-name` links of `web.xml` too (xref:{page-component-version}@vauban::vidocq-extension.adoc#naming-descriptors[the
 environment elements]); a `@DataSourceDefinition` is kept,
-and xref:{page-component-version}@mansart::configuration.adoc#data-source-definition[its pool is created]. For an application that comes from Liberty, that
+and xref:{page-component-version}@mansart::configuration.adoc#data-source-definition[its pool is created],
+as is that of xref:{page-component-version}@mansart::configuration.adoc#web-xml-data-source[a `<data-source>` of `web.xml`]. For an application that comes from Liberty, that
 gives three cases.
 
 *Without the `naming` extension, nothing reads the annotation.* A bean with

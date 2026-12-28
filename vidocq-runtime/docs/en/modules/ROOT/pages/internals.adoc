@@ -38,7 +38,7 @@ them over the dependency jars too, and reports what was left to reflection.
   (xref:modules/vidocq-runtime-core.adoc#vidocq-gen-001[`VIDOCQ-GEN-001`]).
 
 | One `@Named` `DataSource` holder per declared datasource
-| `VidocqDataSourcesProcessor`, from the `vidocq-runtime-mansart-pool-datasources-codegen` bundle
+| `VidocqDataSourcesProcessor`, which reads the `<data-source>`{empty}s of the web descriptors too, from the `vidocq-runtime-mansart-pool-datasources-codegen` bundle
 | CDI, for `@Inject @Named("x") DataSource` and `@Repository(dataStore = "x")`; the pool and naming extensions, for the
   values and the names of the `@DataSourceDefinition`{empty}s
 | —
