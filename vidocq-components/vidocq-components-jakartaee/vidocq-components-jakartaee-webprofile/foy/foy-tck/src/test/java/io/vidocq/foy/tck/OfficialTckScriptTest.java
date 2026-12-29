@@ -29,45 +29,48 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
- * The official TCK run script, driven from a copy next to a fake {@code mvnw} that only logs its arguments: every
+ * The run scripts of the official TCKs, each driven from a copy next to a fake {@code mvnw} that only logs its
+ * arguments: every
  * Maven call it makes reads and writes a private local repository, with the shared {@code ~/.m2/repository} as a
  * read-only tail (BUG-20261123-57: an install into {@code ~/.m2} shadows the published snapshot for every other build
  * of the machine). Nothing is built and no TCK runs.
  */
 class OfficialTckScriptTest {
-    private static final String SCRIPT = "run-official-tck-servlet6.1.sh";
     private static final String INVOCATION_END = "--invocation-end--";
     private static final String SHARED_REPOSITORY = "<-Dmaven.repo.local.tail=" + System.getenv("HOME") + "/.m2/repository>";
 
     @TempDir
     Path work;
 
-    @Test
-    void theInstallAndTheRunUseARepositoryPrivateToTheCheckout() throws Exception {
-        List<String> log = run(Map.of());
+    @ParameterizedTest
+    @CsvSource({"run-official-tck-servlet6.1.sh, 2", "run-official-tck-websocket2.2.sh, 3"})
+    void theInstallAndTheRunUseARepositoryPrivateToTheCheckout(String script, int invocations) throws Exception {
+        List<String> log = run(script, Map.of());
 
-        assertEquals(2, occurrences(log, INVOCATION_END), String.join("\n", log));
-        assertEquals(2, occurrences(log, "<-Dmaven.repo.local=" + work.resolve("checkout/.tck-repository") + ">"),
-                String.join("\n", log));
-        assertEquals(2, occurrences(log, SHARED_REPOSITORY), String.join("\n", log));
+        assertEquals(invocations, occurrences(log, INVOCATION_END), String.join("\n", log));
+        String repository = "<-Dmaven.repo.local=" + work.resolve("checkout/.tck-repository") + ">";
+        assertEquals(invocations, occurrences(log, repository), String.join("\n", log));
+        assertEquals(invocations, occurrences(log, SHARED_REPOSITORY), String.join("\n", log));
     }
 
-    @Test
-    void theEnvironmentCanMoveThePrivateRepository() throws Exception {
+    @ParameterizedTest
+    @CsvSource({"run-official-tck-servlet6.1.sh, 2", "run-official-tck-websocket2.2.sh, 3"})
+    void theEnvironmentCanMoveThePrivateRepository(String script, int invocations) throws Exception {
         Path elsewhere = work.resolve("elsewhere");
 
-        List<String> log = run(Map.of("TCK_LOCAL_REPOSITORY", elsewhere.toString()));
+        List<String> log = run(script, Map.of("TCK_LOCAL_REPOSITORY", elsewhere.toString()));
 
-        assertEquals(2, occurrences(log, "<-Dmaven.repo.local=" + elsewhere + ">"), String.join("\n", log));
+        assertEquals(invocations, occurrences(log, "<-Dmaven.repo.local=" + elsewhere + ">"), String.join("\n", log));
     }
 
-    private List<String> run(Map<String, String> environment) throws IOException, InterruptedException {
+    private List<String> run(String name, Map<String, String> environment) throws IOException, InterruptedException {
         Path checkout = Files.createDirectories(work.resolve("checkout"));
-        Path script = Files.copy(projectRoot().resolve(SCRIPT), checkout.resolve(SCRIPT));
+        Path script = Files.copy(projectRoot(name).resolve(name), checkout.resolve(name));
         Path argumentLog = work.resolve("maven-args.log");
         Path mavenWrapper = checkout.resolve("mvnw");
         Files.writeString(mavenWrapper, """
@@ -95,13 +98,13 @@ class OfficialTckScriptTest {
         return log.stream().filter(line::equals).count();
     }
 
-    private static Path projectRoot() throws IOException {
+    private static Path projectRoot(String script) throws IOException {
         Path userDirectory = Path.of(System.getProperty("user.dir"));
         for (Path candidate : List.of(userDirectory, userDirectory.resolve("..").normalize())) {
-            if (Files.isRegularFile(candidate.resolve(SCRIPT))) {
+            if (Files.isRegularFile(candidate.resolve(script))) {
                 return candidate;
             }
         }
-        throw new IOException("Cannot locate " + SCRIPT + " from " + userDirectory);
+        throw new IOException("Cannot locate " + script + " from " + userDirectory);
     }
 }
