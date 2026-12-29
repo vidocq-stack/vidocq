@@ -26,7 +26,8 @@
     <description>Runs the official Jakarta WebSocket 2.2 TCK against foy-websocket</description>
 
     <properties>
-        <websocket-tck.version>2.2.0</websocket-tck.version>
+        <!-- The jars of the Eclipse bundle, which install-tck-websocket.sh installs; those of Maven Central miss files. -->
+        <websocket-tck.version>2.2.0-eclipse</websocket-tck.version>
         <!-- The versions of the TCK's own runner (platform-tck, glassfish-runner/websocket-tck). -->
         <arquillian.version>1.10.0.Final</arquillian.version>
         <tck.junit.version>5.10.2</tck.junit.version>

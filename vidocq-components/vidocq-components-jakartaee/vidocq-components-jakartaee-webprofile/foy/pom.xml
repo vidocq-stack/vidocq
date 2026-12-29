@@ -81,14 +81,15 @@
         <sonar.coverage.jacoco.xmlReportPaths>${maven.multiModuleProjectDirectory}/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/foy/foy-coverage/target/site/jacoco-aggregate/jacoco.xml,${maven.multiModuleProjectDirectory}/foy-coverage/target/site/jacoco-aggregate/jacoco.xml,target/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
 
         <!--
-            The official Jakarta Servlet 6.1 TCK, run from this folder by the TCK workflow of the monorepo
+            The official Jakarta Servlet 6.1 and WebSocket 2.2 TCKs, run from this folder by the TCK workflow of the monorepo
             (.forgejo/workflows/tck-nightly.yml): once a day, on demand and for a release; a pull request runs no
             TCK. Its artifacts are not on Maven Central: install-tck.sh downloads the Eclipse bundle, checks its
             SHA-256 and installs them into .tck-repository/ here, the local repository the run script reads
             (BUG-20261123-65). The workflow has already installed Foy and its upstream: no reactor install.
-            The run exits non-zero on a red test; foy-tck/tck-baseline.txt holds the expected tally.
+            The WebSocket 2.2 TCK follows, from its own bundle (install-tck-websocket.sh), red Servlet tests or not.
+            The command exits non-zero on a red test of either; foy-tck/tck-baseline.txt holds the expected tally.
         -->
-        <ci.tck.command>./install-tck.sh &amp;&amp; ./run-official-tck-servlet6.1.sh --no-install --all</ci.tck.command>
+        <ci.tck.command>./install-tck.sh &amp;&amp; ./install-tck-websocket.sh &amp;&amp; { ./run-official-tck-servlet6.1.sh --no-install --all || red=1; ./run-official-tck-websocket2.2.sh --no-install --all || red=1; test -z "${red:-}"; }</ci.tck.command>
     </properties>
 
     <!--

@@ -5,26 +5,27 @@ First full-suite measurement run. Unlike cassini/champollion/vauban, this is a
 Vidocq runtime to serve Cassini-style stacks, and several spec chapters are not
 implemented yet. This report quantifies exactly which ones.
 
-## WebSocket 2.2 (2026-12-29)
+## WebSocket 2.2 (2026-12-30)
 
-First measure of the official Jakarta WebSocket 2.2 TCK against `foy-websocket`, not a conformance claim:
-**660 passing / 670 run**, 10 errors, 0 failures, 0 skipped, with `./run-official-tck-websocket2.2.sh --all`. The suite is
-not in the TCK nightly yet.
+The official Jakarta WebSocket 2.2 TCK against `foy-websocket`: **737 passing / 737 run**, 0 errors, 0 failures, 0 skipped,
+signature test included, with `./install-tck-websocket.sh && ./run-official-tck-websocket2.2.sh --all`. No test is
+excluded. The suite runs in the TCK nightly, after the Servlet one.
 
-- 7 classes do not deploy, and `WebSocketSigTestIT` does not run: the jars of Maven Central
-  (`websocket-tck-common`, `websocket-tck-spec-tests` 2.2.0) miss files these tests read (`web.xml`, signature files).
-  The tests of those 7 classes are not among the 670.
-- `booleanToBooleanWithPathParamTest` and `stringToBooleanTest` name a path parameter with its braces
-  (BUG-20261229-62).
+`install-tck-websocket.sh` downloads the Eclipse bundle `jakarta-websocket-tck-2.2.0.zip` (SHA-256
+`ff50825305bd1318a4e6bdfab21b829cfd8cf89fab8a970f007b52636d3f2629`, the value Eclipse publishes) and installs its two test
+jars as `2.2.0-eclipse`: the jars of the same version on Maven Central miss files the tests read (`web.xml`, signature
+files), so 7 classes do not deploy and `WebSocketSigTestIT` does not start.
 
-No test is excluded.
+- First measure, 2026-12-29, with the jars of Maven Central: 660 passing / 670 run.
+- With the bundle: 725 passing / 737 run. The 12 errors were BUG-20261230-60 (10) and BUG-20261229-62 (2), both fixed.
 
 ## 0. In the TCK nightly (2026-11-28)
 
 The suite joins the `TCK nightly` workflow (job `tck / FOY`, BUG-20261123-65): `install-tck.sh` downloads the Eclipse
 bundle (SHA-256 `1170697a87622a920bd50f0a68ed594c6efc5e17dd370566312194c4e12bec29`, the value Eclipse publishes in
 `jakarta-servlet-tck-6.1.0.zip.sha256`, and the one `sha256sum` gives for the downloaded zip) and installs the three
-artifacts; Foy's root POM runs `./install-tck.sh && ./run-official-tck-servlet6.1.sh --no-install --all`.
+artifacts; Foy's root POM runs `./install-tck.sh && ./run-official-tck-servlet6.1.sh --no-install --all` (since 2026-12-30, the
+WebSocket suite after it).
 
 Run locally on `main` at `9564a93a5`, the way the nightly runs it: Foy and its upstream installed with the workflow's
 install step (`-Ptck -am -pl <Foy's modules>`) into a scratch local repository, then that command with
