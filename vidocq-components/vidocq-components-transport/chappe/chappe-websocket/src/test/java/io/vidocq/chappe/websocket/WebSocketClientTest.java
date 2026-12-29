@@ -31,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
@@ -139,7 +140,8 @@ class WebSocketClientTest {
             assertTrue(closed.await(30, TimeUnit.SECONDS), "the handler hears of the close at once");
             // The client's end is still open: it reads what comes, and has sent nothing more, not even its FIN.
             peer.socket().setSoTimeout(300);
-            assertThrows(SocketTimeoutException.class, () -> peer.in().read());
+            var in = peer.in();
+            assertThrows(SocketTimeoutException.class, in::read);
         })) {
             WebSocketClient.builder(server.uri("/")).build().connect(new WebSocketHandler() {
                 @Override
@@ -159,7 +161,7 @@ class WebSocketClientTest {
                     ScriptedServer.Peer.header(peer.readRequest(), "Sec-WebSocket-Key"));
             peer.write("HTTP/1.1 101 OK\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept
                     + "\r\n\r\n\u0081\u0002hi\u0088\u0000");
-            assertTrue(peer.readFrame(0x88).length == 2);
+            assertEquals(2, peer.readFrame(0x88).length);
         })) {
             var recorder = new Recorder();
             WebSocketClient.builder(server.uri("/")).build().connect(recorder);
@@ -247,7 +249,8 @@ class WebSocketClientTest {
         })) {
             var client = WebSocketClient.builder(server.uri("/")).build();
 
-            assertThrows(IOException.class, () -> client.connect(new Recorder()));
+            var handler = new Recorder();
+            assertThrows(IOException.class, () -> client.connect(handler));
             server.awaitScript();
         }
     }
@@ -277,19 +280,15 @@ class WebSocketClientTest {
     void aServerThatTricklesItsAnswerIsCutAtTheDeadline() throws Exception {
         try (var server = new ScriptedServer(peer -> {
             peer.readRequest();
-            assertThrows(IOException.class, () -> {
-                peer.write("HTTP/1.1 101 OK\r\n");
-                while (true) {
-                    peer.write("A");
-                    Thread.sleep(20);
-                }
-            });
+            peer.write("HTTP/1.1 101 OK\r\n");
+            assertThrows(IOException.class, () -> peer.writeForEver("A", Duration.ofMillis(20)));
         })) {
             var client = WebSocketClient.builder(server.uri("/"))
                     .handshakeTimeout(Duration.ofMillis(300))
                     .build();
 
-            var timeout = assertThrows(SocketTimeoutException.class, () -> client.connect(new Recorder()));
+            var handler = new Recorder();
+            var timeout = assertThrows(SocketTimeoutException.class, () -> client.connect(handler));
 
             assertTrue(timeout.getMessage().contains("300 ms"), timeout.getMessage());
             server.awaitScript();
@@ -300,14 +299,14 @@ class WebSocketClientTest {
     void anEndlessHeadIsRefused() throws Exception {
         try (var server = new ScriptedServer(peer -> {
             peer.readRequest();
-            assertThrows(IOException.class, () -> {
-                peer.write("HTTP/1.1 101 OK\r\n");
-                while (true) peer.write("A: b\r\n".repeat(100));
-            });
+            peer.write("HTTP/1.1 101 OK\r\n");
+            String fields = "A: b\r\n".repeat(100);
+            assertThrows(IOException.class, () -> peer.writeForEver(fields, Duration.ZERO));
         })) {
             var client = WebSocketClient.builder(server.uri("/")).build();
 
-            var refused = assertThrows(IOException.class, () -> client.connect(new Recorder()));
+            var handler = new Recorder();
+            var refused = assertThrows(IOException.class, () -> client.connect(handler));
 
             assertTrue(refused.getMessage().contains("16384"), refused.getMessage());
             server.awaitScript();
@@ -375,7 +374,8 @@ class WebSocketClientTest {
     @Test
     void aBuilderRefusesWhatCannotWork() {
         var uri = URI.create("ws://localhost/");
-        assertThrows(IllegalArgumentException.class, () -> WebSocketClient.builder(URI.create("http://localhost/")));
+        var http = URI.create("http://localhost/");
+        assertThrows(IllegalArgumentException.class, () -> WebSocketClient.builder(http));
         var builder = WebSocketClient.builder(uri);
         assertThrows(IllegalArgumentException.class, () -> builder.header("Host", "other"));
         assertThrows(IllegalArgumentException.class, () -> builder.header("X-A", "a\r\nX-B: b"));
@@ -383,11 +383,12 @@ class WebSocketClientTest {
         assertThrows(IllegalArgumentException.class, () -> builder.subprotocols("a b"));
         assertThrows(IllegalArgumentException.class, () -> builder.subprotocols("a", "a"));
         assertThrows(IllegalArgumentException.class, () -> builder.connectTimeout(Duration.ZERO));
-        assertThrows(IllegalArgumentException.class, () -> builder.handshakeTimeout(Duration.ofSeconds(-1)));
+        var negative = Duration.ofSeconds(-1);
+        assertThrows(IllegalArgumentException.class, () -> builder.handshakeTimeout(negative));
     }
 
     private static int closeCode(byte[] closePayload) {
-        return java.nio.ByteBuffer.wrap(closePayload).getShort() & 0xFFFF;
+        return ByteBuffer.wrap(closePayload).getShort() & 0xFFFF;
     }
 
     private static byte[] bytes(String text) {

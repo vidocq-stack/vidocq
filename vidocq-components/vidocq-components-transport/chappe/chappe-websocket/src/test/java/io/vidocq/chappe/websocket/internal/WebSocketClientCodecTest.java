@@ -137,8 +137,9 @@ class WebSocketClientCodecTest {
         var out = new ByteArrayOutputStream();
         WebSocketFrameWriter.writeFrame(Channels.newChannel(out), WebSocketFrame.OP_TEXT, ByteBuffer.wrap(payload(3)));
 
-        var refused =
-                assertThrows(WebSocketProtocolException.class, () -> readAs(WebSocketRole.SERVER, out.toByteArray()));
+        var wire = out.toByteArray();
+
+        var refused = assertThrows(WebSocketProtocolException.class, () -> readAs(WebSocketRole.SERVER, wire));
 
         assertEquals(CloseCodes.PROTOCOL_ERROR, refused.closeCode());
     }

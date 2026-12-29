@@ -128,9 +128,12 @@ class ClientHandshakeTest {
 
     @Test
     void aLineBreakInAHeaderIsRefusedWithoutBeingQuoted() {
-        var refused = assertThrows(
-                IllegalArgumentException.class,
-                () -> handshake(CHAT, Headers.empty(), List.of(), _ -> new OneHeader("X-A", "secret\r\nHost: b")));
+        var none = Headers.empty();
+        List<String> noSubprotocol = List.of();
+        var forged = new OneHeader("X-A", "secret\r\nHost: b");
+
+        var refused =
+                assertThrows(IllegalArgumentException.class, () -> handshake(CHAT, none, noSubprotocol, _ -> forged));
 
         assertFalse(refused.getMessage().contains("secret"), refused.getMessage());
     }

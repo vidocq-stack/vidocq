@@ -103,7 +103,9 @@ class ResponseHeadTest {
     void anEndlessHeadIsRefusedPastItsBound() {
         var channel = new Chunks("HTTP/1.1 101 OK\r\n" + "A: b\r\n".repeat(100_000), 1000);
 
-        var refused = assertThrows(IOException.class, () -> ResponseHead.read(ResponseHead.newBuffer(), channel));
+        var buffer = ResponseHead.newBuffer();
+
+        var refused = assertThrows(IOException.class, () -> ResponseHead.read(buffer, channel));
 
         assertTrue(refused.getMessage().contains("16384"), refused.getMessage());
         assertTrue(channel.sent <= 17_000, channel.sent + " bytes read");

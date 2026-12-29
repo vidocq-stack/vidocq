@@ -27,8 +27,10 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 import io.vidocq.chappe.websocket.internal.WebSocketHandshake;
 
@@ -54,8 +56,8 @@ final class ScriptedServer implements AutoCloseable {
                 socket.setTcpNoDelay(true);
                 script.run(new Peer(socket));
                 done.complete(null);
-            } catch (Throwable t) {
-                done.completeExceptionally(t);
+            } catch (Exception | AssertionError e) {
+                done.completeExceptionally(e);
             }
         });
     }
@@ -94,6 +96,14 @@ final class ScriptedServer implements AutoCloseable {
             var wire = new byte[bytes.length];
             for (int i = 0; i < bytes.length; i++) wire[i] = (byte) bytes[i];
             out().write(wire);
+        }
+
+        /** Writes {@code text} again and again, with a pause after each, until the client leaves. */
+        void writeForEver(String text, Duration pause) throws IOException {
+            while (true) {
+                write(text);
+                LockSupport.parkNanos(pause.toNanos());
+            }
         }
 
         /** The head of the client's request. */
