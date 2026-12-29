@@ -118,7 +118,8 @@ class EndpointReadersTest {
     void aClientEndpointIsDescribedTheSame() throws Exception {
         String fromSource = fromSource(CLIENT);
 
-        assertEquals(List.of("OPEN open(SESSION Session, CONFIG EndpointConfig) void", "MESSAGE message(MESSAGE Point) Point"),
+        assertEquals(List.of("OPEN open(SESSION Session, CONFIG EndpointConfig) void",
+                "MESSAGE message(MESSAGE Point) Point"),
                 rendered);
         assertTrue(fromSource.contains("path=null") && fromSource.contains("a.E$Own")
                 && fromSource.contains("[one, two]"), fromSource);

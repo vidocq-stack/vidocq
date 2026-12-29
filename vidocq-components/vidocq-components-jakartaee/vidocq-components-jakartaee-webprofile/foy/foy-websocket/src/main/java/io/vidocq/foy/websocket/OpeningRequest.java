@@ -43,5 +43,6 @@ import java.util.Map;
  * @param localAddress   the local address of the connection, {@code null} when it is not known
  */
 record OpeningRequest(URI uri, String queryString, Map<String, List<String>> parameters,
-                      Map<String, String> pathParameters, Principal principal, HttpSession login, long logouts, InetSocketAddress localAddress) {
+                      Map<String, String> pathParameters, Principal principal, HttpSession login, long logouts,
+                      InetSocketAddress localAddress) {
 }

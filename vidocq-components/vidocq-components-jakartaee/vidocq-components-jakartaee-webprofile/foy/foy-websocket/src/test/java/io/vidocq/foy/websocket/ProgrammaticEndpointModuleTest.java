@@ -153,7 +153,8 @@ class ProgrammaticEndpointModuleTest {
                 import jakarta.websocket.*;
                 public class Main {
                     public static String firstMessage(java.net.URI uri) throws Exception {
-                        try (Session session = ContainerProvider.getWebSocketContainer().connectToServer(Hearer.class, uri)) {
+                        var container = ContainerProvider.getWebSocketContainer();
+                        try (Session session = container.connectToServer(Hearer.class, uri)) {
                             return Hearer.FIRST.get(30, java.util.concurrent.TimeUnit.SECONDS);
                         }
                     }
@@ -170,7 +171,8 @@ class ProgrammaticEndpointModuleTest {
         List<Path> path = new ArrayList<>(modules);
         path.addFirst(app);
         Configuration configuration = ModuleLayer.boot().configuration()
-                .resolve(ModuleFinder.of(path.toArray(Path[]::new)), ModuleFinder.of(), Set.of(MODULE, CORE, "io.vidocq.foy.websocket"));
+                .resolve(ModuleFinder.of(path.toArray(Path[]::new)), ModuleFinder.of(),
+                        Set.of(MODULE, CORE, "io.vidocq.foy.websocket"));
         return ModuleLayer.defineModulesWithOneLoader(configuration, List.of(ModuleLayer.boot()),
                 ClassLoader.getPlatformClassLoader()).layer();
     }

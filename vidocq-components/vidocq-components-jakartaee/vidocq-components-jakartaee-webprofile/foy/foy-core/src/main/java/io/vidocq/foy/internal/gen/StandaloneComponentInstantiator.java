@@ -28,6 +28,7 @@ import jakarta.servlet.ServletException;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The {@link ComponentInstantiator} of a JVM without a web application, found as a Java service: the generated
@@ -37,14 +38,14 @@ import java.util.Optional;
 public final class StandaloneComponentInstantiator implements ComponentInstantiator {
 
     private final ClassLoader loader = Thread.currentThread().getContextClassLoader();
-    /** Made at the first use, which reads every companion of the loader; two threads may both make one. */
-    private volatile ComponentFactory factory;
+    /** Made at the first use, which reads every companion of the loader. Two threads may make one: the first is kept. */
+    private final AtomicReference<ComponentFactory> factory = new AtomicReference<>();
 
     private ComponentFactory factory() {
-        ComponentFactory made = factory;
+        ComponentFactory made = factory.get();
         if (made == null) {
-            made = RegistryComponentFactory.forClassLoader(loader);
-            factory = made;
+            factory.compareAndSet(null, RegistryComponentFactory.forClassLoader(loader));
+            made = factory.get();
         }
         return made;
     }

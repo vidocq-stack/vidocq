@@ -118,7 +118,7 @@ class FoyWebSocketContainer implements WebSocketContainer {
 
     // ---------------------------------------------------------------- annotated endpoints
 
-    /** What calls the methods of {@code type}, annotated with {@code annotation}: generated, or read from its class file. */
+    /** What calls the methods of {@code type}, with {@code annotation}: generated, or read from its class file. */
     AnnotatedEndpoint companion(Class<?> type, Class<? extends Annotation> annotation) throws DeploymentException {
         Optional<AnnotatedEndpoint> generated = companionOf(type, annotation);
         return generated.isPresent() ? generated.get() : readCompanion(type, annotation);
@@ -307,7 +307,8 @@ class FoyWebSocketContainer implements WebSocketContainer {
     /** Connects a new instance of {@code annotatedEndpointClass}, which ends with the connection. */
     @Override
     public Session connectToServer(Class<?> annotatedEndpointClass, URI path) throws DeploymentException, IOException {
-        return connectAnnotated(annotatedEndpointClass, path, instances -> instances.newInstance(annotatedEndpointClass));
+        return connectAnnotated(annotatedEndpointClass, path,
+                instances -> instances.newInstance(annotatedEndpointClass));
     }
 
     /** Each call is one logical endpoint, with a configurator of its own (Javadoc of {@link ClientEndpoint}). */
@@ -318,8 +319,8 @@ class FoyWebSocketContainer implements WebSocketContainer {
         var config = ClientEndpointConfig.Builder.create().preferredSubprotocols(endpoint.subprotocols())
                 .encoders(encoders(endpoint)).decoders(decoders(endpoint))
                 .configurator(configurator(endpoint, ClientEndpointConfig.Configurator.class)).build();
-        return connect(type, config, path, (instances, coders) -> new AnnotatedEndpointAdapter(companion, type.getName(),
-                source.instance(instances), coders, endpointWarnings));
+        return connect(type, config, path, (instances, coders) -> new AnnotatedEndpointAdapter(companion,
+                type.getName(), source.instance(instances), coders, endpointWarnings));
     }
 
     /** Connects the given endpoint, which stays the application's: the container does not destroy it. */

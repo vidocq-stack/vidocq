@@ -120,18 +120,20 @@ class ClientConnectionEndTest {
                 inOnOpen.countDown();
                 try {
                     goOn.await();
-                } catch (InterruptedException e) {
+                } catch (InterruptedException _) {
                     Thread.currentThread().interrupt();
                 }
                 destroyedInOnOpen.complete(destroyed.get());
             }
         };
-        var container = container(endpoint, (_, connection) -> transport.submit(() -> {
-            WebSocketListener listener = connection.opened("");
-            opened.complete(listener);
-            listener.onOpen(peer);
-            return null;
-        }));
+        var container = container(endpoint, (_, connection) -> {
+            var _ = transport.submit(() -> {
+                WebSocketListener listener = connection.opened("");
+                opened.complete(listener);
+                listener.onOpen(peer);
+                return null;
+            });
+        });
         var thrown = new CompletableFuture<Exception>();
         var interrupted = new CompletableFuture<Boolean>();
         Thread caller = Thread.ofVirtual().start(() -> {

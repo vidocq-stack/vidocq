@@ -67,7 +67,7 @@ class PlainJvmClientTest {
     public static final class Greeter extends Endpoint {
         @Override
         public void onOpen(Session session, EndpointConfig config) {
-            session.getAsyncRemote().sendText("welcome");
+            var _ = session.getAsyncRemote().sendText("welcome");
         }
     }
 

@@ -74,7 +74,8 @@ public final class ChappeWebSocketConnector implements WebSocketConnector {
             builder.sslContext(target.sslContext());
         }
         var client = builder.build();
-        ClassLoader loader = context != null ? context.getClassLoader() : Thread.currentThread().getContextClassLoader();
+        ClassLoader loader = context != null ? context.getClassLoader()
+                : Thread.currentThread().getContextClassLoader();
         try {
             client.connect(new WebSocketTakeover(upgrade, context, loader));
         } catch (RuntimeException e) {

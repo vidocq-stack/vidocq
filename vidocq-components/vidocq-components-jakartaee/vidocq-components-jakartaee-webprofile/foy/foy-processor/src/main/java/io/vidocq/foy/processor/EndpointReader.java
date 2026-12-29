@@ -155,9 +155,9 @@ final class EndpointReader {
         }
         if (!deployable) {
             env.getMessager().printMessage(Diagnostic.Kind.WARNING, "foy: " + type.getQualifiedName()
-                    + (isServer(type) ? " is annotated with @ServerEndpoint but is not a public concrete class: it is not deployed"
-                    : " is annotated with @ClientEndpoint but is not a public concrete class: Foy does not connect it"),
-                    type);
+                    + " is annotated with @" + (isServer(type) ? "ServerEndpoint" : "ClientEndpoint")
+                    + " but is not a public concrete class: it is not "
+                    + (isServer(type) ? "deployed" : "connected"), type);
         }
         return deployable;
     }

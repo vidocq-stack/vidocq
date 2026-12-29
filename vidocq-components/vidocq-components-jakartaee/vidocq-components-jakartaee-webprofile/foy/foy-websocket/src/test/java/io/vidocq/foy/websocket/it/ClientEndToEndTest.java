@@ -70,8 +70,10 @@ class ClientEndToEndTest {
     public static final class Greeter extends Endpoint {
         @Override
         public void onOpen(Session session, EndpointConfig config) {
-            session.getAsyncRemote().sendText("welcome");
-            session.addMessageHandler(String.class, m -> session.getAsyncRemote().sendText("echo " + m));
+            var _ = session.getAsyncRemote().sendText("welcome");
+            session.addMessageHandler(String.class, m -> {
+                var _ = session.getAsyncRemote().sendText("echo " + m);
+            });
         }
 
         @Override
@@ -197,7 +199,7 @@ class ClientEndToEndTest {
 
     @Test
     void theContainerCreatesTheEndpointOfAClass() throws Exception {
-        try (Session _ = container.connectToServer(Created.class, PLAIN, uri("/greeter"))) {
+        try (var _ = container.connectToServer(Created.class, PLAIN, uri("/greeter"))) {
             assertEquals("welcome", ((Client) Events.next()).next());
         }
     }

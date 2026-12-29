@@ -98,7 +98,7 @@ final class ClientConnection implements WebSocketConnector.Connection {
         } catch (ExecutionException e) {
             throw new IOException(e.getCause().getMessage(), e.getCause());
         } catch (InterruptedException _) {
-            session.thenAccept(ClientConnection::giveUp);
+            var _ = session.thenAccept(ClientConnection::giveUp);
             Thread.currentThread().interrupt();
             throw new InterruptedIOException("Interrupted while the WebSocket connection opened");
         }
@@ -121,7 +121,8 @@ final class ClientConnection implements WebSocketConnector.Connection {
     public WebSocketListener opened(String subprotocol) {
         var opened = new FoySession(container, config,
                 new Accepted(subprotocol == null ? "" : subprotocol, endpoint, coders, instances::destroy),
-                new OpeningRequest(uri, uri.getRawQuery(), parameters(uri.getRawQuery()), Map.of(), null, null, 0, null));
+                new OpeningRequest(uri, uri.getRawQuery(), parameters(uri.getRawQuery()), Map.of(), null, null, 0,
+                        null));
         session.complete(opened);
         return opened;
     }
@@ -130,8 +131,8 @@ final class ClientConnection implements WebSocketConnector.Connection {
     public void ended() {
         if (session.completeExceptionally(new IOException("The WebSocket connection ended before it opened"))) {
             instances.destroy();
-        } else {
-            session.thenAccept(FoySession::neverOpened);
+        } else if (!session.isCompletedExceptionally()) {
+            session.join().neverOpened();
         }
     }
 
@@ -188,7 +189,7 @@ final class ClientConnection implements WebSocketConnector.Connection {
     static Map<String, List<String>> parameters(String query) {
         var all = new LinkedHashMap<String, List<String>>();
         if (query != null) {
-            for (String pair : query.split("&")) {
+            for (String pair : query.split("&", -1)) {
                 if (!pair.isEmpty()) {
                     int equals = pair.indexOf('=');
                     String name = equals < 0 ? pair : pair.substring(0, equals);
