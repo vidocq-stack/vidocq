@@ -79,11 +79,17 @@ final class ClientConnection implements WebSocketConnector.Connection {
      * @throws IOException         when the server cannot be reached or refuses the connection
      */
     FoySession open(WebSocketConnector connector) throws DeploymentException, IOException {
-        var target = target();
+        boolean connected = false;
         try {
-            connector.connect(target, this);
+            connector.connect(target(), this);
+            connected = true;
         } catch (IllegalArgumentException e) {
             throw new DeploymentException("The WebSocket connection is refused: " + e.getMessage(), e);
+        } finally {
+            // Once connected, the instances end with the session, or with ended().
+            if (!connected) {
+                instances.destroy();
+            }
         }
         try {
             FoySession opened = session.get();

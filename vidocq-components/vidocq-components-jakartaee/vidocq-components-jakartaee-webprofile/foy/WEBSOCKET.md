@@ -733,15 +733,19 @@ token often travels there.
 
 `foy-websocket` keeps no dependency on Chappe. `foy-api` gains, in `io.vidocq.foy.spi.websocket`, a `WebSocketConnector`
 that opens a connection from plain values and gives its events to a `WebSocketListener`, through a `WebSocketPeer`: the
-types the server side uses already. A new project, `foy-websocket-client-chappe`, implements it on Chappe's client and is
-found as a Java service, with its `META-INF/services` file for the class path. Without it, `connectToServer` throws a
-`DeploymentException` that names the missing jar.
+types the server side uses already. `foy-core` implements it on Chappe's client, through the takeover of the server side:
+the same order of events, the same close codes, and the undeploy that closes the connections. It holds that takeover and
+depends on `chappe-websocket` already, so a project of its own would copy the first and save nothing (decided on
+2026-12-29, after the design was approved). An application finds the connector as a `ServletContext` attribute, a plain JVM
+as a Java service, with its `META-INF/services` file for the class path. Without `foy-core`, `connectToServer` throws a
+`DeploymentException` that names it.
 
 ### 10.5 Which container answers
 
 - **Inside an application**, `ContainerProvider.getWebSocketContainer()` returns its `ServerContainer`, the one instance
   §2.1.7 asks for (WSC-2.1.7-1), found by the context class loader. The map is filled at the deployment, emptied at the
-  undeploy, and keeps no class loader alive. Two applications on the same loader get the last one deployed.
+  undeploy after the application's `contextDestroyed`, and keeps no class loader alive. Two applications on the same loader
+  get the last one deployed.
 - **Elsewhere** (a plain JVM, the TCK's test JVM), it returns a new container without server endpoints.
 - `FoyServerContainer` holds 736 lines and would take both roles. What they share (defaults, sessions, `connectToServer`)
   moves to `FoyWebSocketContainer`, which `FoyServerContainer` extends. `FoySession` reads a small description of its

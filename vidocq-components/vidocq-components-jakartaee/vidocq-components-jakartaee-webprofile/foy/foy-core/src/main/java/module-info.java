@@ -39,6 +39,12 @@ module io.vidocq.foy.core {
     // ApplicationSources.providers runs ServiceLoader.load here for FoyChappeBoot.
     uses io.vidocq.foy.spi.cdi.CdiContextListeners;
 
+    // The client of foy-websocket in a JVM without a web application; an application publishes its own as attributes.
+    provides io.vidocq.foy.spi.gen.ComponentInstantiator
+            with io.vidocq.foy.internal.gen.StandaloneComponentInstantiator;
+    provides io.vidocq.foy.spi.websocket.WebSocketConnector
+            with io.vidocq.foy.internal.bridge.ChappeWebSocketConnector;
+
     exports io.vidocq.foy.internal.async;
     exports io.vidocq.foy.internal.boot;
     exports io.vidocq.foy.internal.bridge;

@@ -65,10 +65,6 @@ public final class ContextComponentInstantiator implements ComponentInstantiator
 
     @Override
     public MethodCalls methodCalls(Class<?> type, List<MethodReference> methods) throws ServletException {
-        try {
-            return HiddenMethodCalls.of(type, methods);
-        } catch (IllegalAccessException e) {
-            throw new ServletException(e.getMessage(), e);
-        }
+        return HiddenMethodCalls.orRefuse(type, methods);
     }
 }

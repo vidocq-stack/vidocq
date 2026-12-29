@@ -21,6 +21,7 @@ package io.vidocq.foy.internal.gen;
 
 import io.vidocq.foy.spi.gen.MethodCalls;
 import io.vidocq.foy.spi.gen.MethodReference;
+import jakarta.servlet.ServletException;
 
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
@@ -76,6 +77,19 @@ final class HiddenMethodCalls {
                     .invoke();
         } catch (Throwable t) { // NOSONAR java:S1181 - MethodHandle.invoke declares it
             throw new IllegalStateException("cannot instantiate the hidden calls of " + type.getName(), t);
+        }
+    }
+
+    /**
+     * The calls of {@code methods}, for a {@link io.vidocq.foy.spi.gen.ComponentInstantiator}.
+     *
+     * @throws ServletException when one cannot be called, with what to write in the module descriptor
+     */
+    static MethodCalls orRefuse(Class<?> type, List<MethodReference> methods) throws ServletException {
+        try {
+            return of(type, methods);
+        } catch (IllegalAccessException e) {
+            throw new ServletException(e.getMessage(), e);
         }
     }
 

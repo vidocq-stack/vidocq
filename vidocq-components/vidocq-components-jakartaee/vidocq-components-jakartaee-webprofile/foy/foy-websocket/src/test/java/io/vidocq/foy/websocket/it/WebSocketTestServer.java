@@ -28,6 +28,7 @@ import jakarta.servlet.ServletContextEvent;
 import jakarta.servlet.ServletContextListener;
 import jakarta.servlet.ServletException;
 
+import javax.net.ssl.SSLContext;
 import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.net.URL;
@@ -100,6 +101,7 @@ final class WebSocketTestServer implements AutoCloseable {
         private final List<User> users = new ArrayList<>();
         private Duration idleTimeout;
         private Duration readTimeout;
+        private SSLContext sslContext;
         private final List<URL> applicationRoots = new ArrayList<>();
         private ClassLoader loader = WebSocketTestServer.class.getClassLoader();
 
@@ -147,6 +149,12 @@ final class WebSocketTestServer implements AutoCloseable {
             return this;
         }
 
+        /** Serves {@code wss} with this context. */
+        Builder tls(SSLContext context) {
+            sslContext = context;
+            return this;
+        }
+
         Builder user(String name, String password, String... roles) {
             users.add(new User(name, password, roles));
             return this;
@@ -179,6 +187,9 @@ final class WebSocketTestServer implements AutoCloseable {
             }
             if (readTimeout != null) {
                 serverBuilder.readTimeout(readTimeout);
+            }
+            if (sslContext != null) {
+                serverBuilder.tls(sslContext);
             }
             Server server = serverBuilder.build();
             server.start();

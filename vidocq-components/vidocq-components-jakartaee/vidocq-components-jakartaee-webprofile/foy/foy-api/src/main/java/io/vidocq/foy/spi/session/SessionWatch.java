@@ -32,6 +32,9 @@ import jakarta.servlet.http.HttpSessionListener;
  * changed its id or is destroyed <em>before</em> the application's session listeners, so that none of them, by
  * throwing or failing, keeps it from hearing the event. It is also told of a logout that keeps the session
  * ({@code HttpServletRequest.logout()} without an invalidation), which the Servlet API reports to no listener.</p>
+ *
+ * <p>One that is also a {@code ServletContextListener} is told that the context ended <em>after</em> the application's
+ * listeners, and when a deployment fails after the watch was added; it is not told that the context starts.</p>
  */
 public interface SessionWatch extends HttpSessionListener, HttpSessionIdListener {
 

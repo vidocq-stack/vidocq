@@ -365,22 +365,21 @@ class FoyWebSocketContainer implements WebSocketContainer {
         }
         var config = new ClientConnectionConfig(
                 given == null ? ClientEndpointConfig.Builder.create().build() : given, endpointClass);
+        checkCoders(endpointClass, config);
         var instances = new ConnectionInstances(instantiator);
-        boolean opened = false;
+        ClientConnection connection = null;
         try {
-            checkCoders(endpointClass, config);
             Coders coders = Coders.of(config, instances::newInstance);
             Endpoint endpoint = source.endpoint(instances, coders);
-            Session session = new ClientConnection(this, config, endpoint, coders, instances, path).open(connector);
-            opened = true;
-            return session;
+            connection = new ClientConnection(this, config, endpoint, coders, instances, path);
         } catch (InstantiationException e) {
             throw new DeploymentException("No instance of " + endpointClass.getName()
                     + ", or of an encoder or a decoder of it", e);
         } finally {
-            if (!opened) {
+            if (connection == null) {
                 instances.destroy();
             }
         }
+        return connection.open(connector);
     }
 }

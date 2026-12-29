@@ -20,6 +20,7 @@
 package io.vidocq.foy.internal.listener;
 
 import io.vidocq.foy.internal.container.VidocqServletContext;
+import io.vidocq.foy.spi.session.SessionWatch;
 import jakarta.servlet.ServletContextEvent;
 import jakarta.servlet.ServletContextListener;
 import jakarta.servlet.ServletRequestEvent;
@@ -206,6 +207,29 @@ class ListenerRegistryTest {
         reg.fireContainerContextDestroyed(ctx);
 
         assertEquals(List.of("container-initialized", "container-destroyed"), trace);
+    }
+
+    /** The WebSocket container's: {@code ServletContext.addListener} adds it after the application's of web.xml. */
+    @Test
+    void aSessionWatchIsToldLastThatTheContextEnded() {
+        class Watch implements SessionWatch, ServletContextListener {
+            private final List<String> trace;
+
+            Watch(List<String> trace) {
+                this.trace = trace;
+            }
+
+            @Override public void sessionIdChanged(HttpSessionEvent e, String oldId) { /* not needed by this test */ }
+            @Override public void contextDestroyed(ServletContextEvent e) { trace.add("watch-destroyed"); }
+        }
+        List<String> trace = new ArrayList<>();
+        var reg = new ListenerRegistry();
+        reg.register(contextTracing("application", trace));
+        reg.register(new Watch(trace), true);
+
+        reg.fireContextDestroyed(new VidocqServletContext("/"));
+
+        assertEquals(List.of("application-destroyed", "watch-destroyed"), trace);
     }
 
     private static ServletContextListener contextTracing(String name, List<String> trace) {

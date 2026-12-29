@@ -40,6 +40,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -297,6 +299,36 @@ class ClientEndToEndTest {
         assertThrows(DeploymentException.class, () -> container.connectToServer(client, PLAIN, http));
         var refused = assertThrows(DeploymentException.class, () -> container.connectToServer(client, slow, greeter));
         assertTrue(refused.getMessage().contains("connect-timeout"), refused::getMessage);
+    }
+
+    /** Fails before the request, or after the answer. */
+    private static ClientEndpointConfig failing(boolean before) {
+        return ClientEndpointConfig.Builder.create().configurator(new ClientEndpointConfig.Configurator() {
+            @Override
+            public void beforeRequest(Map<String, List<String>> headers) {
+                if (before) {
+                    throw new IllegalStateException("on purpose");
+                }
+            }
+
+            @Override
+            public void afterResponse(HandshakeResponse response) {
+                throw new IllegalStateException("on purpose");
+            }
+        }).build();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aConfiguratorThatFailsIsAnIoException(boolean before) {
+        var client = new Client();
+        URI greeter = uri("/greeter");
+        ClientEndpointConfig config = failing(before);
+
+        var failure = assertThrows(IOException.class, () -> container.connectToServer(client, config, greeter));
+
+        assertInstanceOf(IllegalStateException.class, failure.getCause());
+        assertTrue(client.heard.isEmpty());
     }
 
     /** It implements none of the encoder interfaces. */

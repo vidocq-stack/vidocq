@@ -20,6 +20,8 @@
 package io.vidocq.foy.websocket;
 
 import io.vidocq.foy.spi.session.SessionWatch;
+import jakarta.servlet.ServletContextEvent;
+import jakarta.servlet.ServletContextListener;
 import jakarta.servlet.http.HttpSession;
 import jakarta.servlet.http.HttpSessionEvent;
 
@@ -28,9 +30,9 @@ import jakarta.servlet.http.HttpSessionEvent;
  * so that the WebSocket sessions authenticated under it close with 1008 when it ends or logs out (Jakarta WebSocket
  * 2.2 section 7.2, BUG-20261212-10, BUG-20261212-11). One listener for the whole application: no thread, no polling.
  * As a {@link SessionWatch}, Foy tells it of each event before the application's session listeners, so that none of
- * them can make it miss one (BUG-20261216-02).
+ * them can make it miss one (BUG-20261216-02). It also tells {@link FoyContainerProvider} when the application ends.
  */
-final class HttpSessionWatch implements SessionWatch {
+final class HttpSessionWatch implements SessionWatch, ServletContextListener {
 
     private final FoyServerContainer container;
 
@@ -51,5 +53,10 @@ final class HttpSessionWatch implements SessionWatch {
     @Override
     public void loggedOut(HttpSession session) {
         container.httpSessionLoggedOut(session);
+    }
+
+    @Override
+    public void contextDestroyed(ServletContextEvent event) {
+        FoyContainerProvider.undeployed(event.getServletContext().getClassLoader(), container);
     }
 }

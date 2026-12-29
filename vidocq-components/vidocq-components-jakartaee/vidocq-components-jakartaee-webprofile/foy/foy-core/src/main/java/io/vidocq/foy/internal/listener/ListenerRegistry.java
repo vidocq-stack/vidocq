@@ -91,7 +91,9 @@ public final class ListenerRegistry {
 
     public void register(EventListener listener, boolean isProgrammatic) {
         all.add(listener);
-        if (listener instanceof ServletContextListener l) contextListeners.add(l);
+        if (listener instanceof ServletContextListener l) {
+            (listener instanceof SessionWatch ? containerContextListeners : contextListeners).add(l);
+        }
         if (listener instanceof ServletContextAttributeListener l) contextAttrListeners.add(l);
         if (listener instanceof ServletRequestListener l) requestListeners.add(l);
         if (listener instanceof ServletRequestAttributeListener l) requestAttrListeners.add(l);

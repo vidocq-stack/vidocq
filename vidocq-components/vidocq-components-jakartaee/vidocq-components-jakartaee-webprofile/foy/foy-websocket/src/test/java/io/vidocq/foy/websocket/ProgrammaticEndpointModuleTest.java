@@ -19,8 +19,15 @@
  */
 package io.vidocq.foy.websocket;
 
+import io.vidocq.chappe.api.Request;
+import io.vidocq.chappe.api.Router;
+import io.vidocq.chappe.api.Server;
+import io.vidocq.chappe.websocket.WebSocket;
+import io.vidocq.chappe.websocket.WebSocketHandler;
+import io.vidocq.chappe.websocket.WebSocketRoutes;
 import io.vidocq.foy.processor.FoyWebComponentProcessor;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.tools.DiagnosticCollector;
@@ -36,6 +43,7 @@ import java.lang.module.FindException;
 import java.lang.module.ModuleFinder;
 import java.lang.module.ModuleReference;
 import java.lang.reflect.Method;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -86,6 +94,32 @@ class ProgrammaticEndpointModuleTest {
         assertSame(endpoint, instance.getClass());
     }
 
+    /** The three Java services of a client without a web application, on the module path. */
+    @Test
+    @Timeout(60)
+    void anAnnotatedClientOfAClosedPackageConnects() throws Exception {
+        ModuleLayer layer = applicationLayer(tmp);
+        ClassLoader loader = layer.findLoader(MODULE);
+        ClassLoader before = Thread.currentThread().getContextClassLoader();
+        try (var server = Server.builder().host("127.0.0.1").port(0)
+                .handler(Router.builder().add(WebSocketRoutes.webSocket("/", new WebSocketHandler() {
+                    @Override
+                    public void onOpen(WebSocket ws, Request handshake) throws IOException {
+                        ws.sendText("welcome");
+                    }
+                })).build()).build()) {
+            server.start();
+            Thread.currentThread().setContextClassLoader(loader);
+
+            Object heard = Class.forName("app.Main", true, loader).getMethod("firstMessage", URI.class)
+                    .invoke(null, URI.create("ws://127.0.0.1:" + server.port() + "/"));
+
+            assertEquals("welcome", heard);
+        } finally {
+            Thread.currentThread().setContextClassLoader(before);
+        }
+    }
+
     /**
      * Compiles the application module with Foy's processor, declares the providers it generated as the build does
      * ({@code vidocq:module-provides}), and defines the layer of the application and Foy's core.
@@ -102,7 +136,30 @@ class ProgrammaticEndpointModuleTest {
                     }
                 }
                 """);
-        String requires = "module " + MODULE + " { requires jakarta.websocket; requires io.vidocq.foy.api;";
+        Files.writeString(src.resolve("Hearer.java"), """
+                package app;
+                import jakarta.websocket.*;
+                @ClientEndpoint
+                public class Hearer {
+                    static final java.util.concurrent.CompletableFuture<String> FIRST = new java.util.concurrent.CompletableFuture<>();
+                    @OnMessage
+                    public void message(String message) {
+                        FIRST.complete(message);
+                    }
+                }
+                """);
+        Files.writeString(src.resolve("Main.java"), """
+                package app;
+                import jakarta.websocket.*;
+                public class Main {
+                    public static String firstMessage(java.net.URI uri) throws Exception {
+                        try (Session session = ContainerProvider.getWebSocketContainer().connectToServer(Hearer.class, uri)) {
+                            return Hearer.FIRST.get(30, java.util.concurrent.TimeUnit.SECONDS);
+                        }
+                    }
+                }
+                """);
+        String requires = "module " + MODULE + " { requires jakarta.websocket; requires io.vidocq.foy.api; exports app;";
         Path probe = compile(tmp.resolve("probe"), src, modules, requires + " }");
         Path services = probe.resolve("META-INF/services/" + SERVICE);
         List<String> generated = Files.exists(services)
@@ -113,7 +170,7 @@ class ProgrammaticEndpointModuleTest {
         List<Path> path = new ArrayList<>(modules);
         path.addFirst(app);
         Configuration configuration = ModuleLayer.boot().configuration()
-                .resolve(ModuleFinder.of(path.toArray(Path[]::new)), ModuleFinder.of(), Set.of(MODULE, CORE));
+                .resolve(ModuleFinder.of(path.toArray(Path[]::new)), ModuleFinder.of(), Set.of(MODULE, CORE, "io.vidocq.foy.websocket"));
         return ModuleLayer.defineModulesWithOneLoader(configuration, List.of(ModuleLayer.boot()),
                 ClassLoader.getPlatformClassLoader()).layer();
     }

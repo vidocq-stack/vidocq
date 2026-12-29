@@ -70,6 +70,7 @@ public final class WebSocketInitializer implements ServletContainerInitializer {
                 context.getAttribute(WebSocketConnector.ATTRIBUTE) instanceof WebSocketConnector c ? c : null);
         context.setAttribute(ServerContainer.class.getName(), container);
         context.addListener(new HttpSessionWatch(container));
+        FoyContainerProvider.deployed(context.getClassLoader(), container);
         FilterRegistration.Dynamic filter = context.addFilter(FILTER_NAME, new HandshakeFilter(container));
         filter.setAsyncSupported(true);
         filter.addMappingForUrlPatterns(EnumSet.of(DispatcherType.REQUEST), true, "/*");
