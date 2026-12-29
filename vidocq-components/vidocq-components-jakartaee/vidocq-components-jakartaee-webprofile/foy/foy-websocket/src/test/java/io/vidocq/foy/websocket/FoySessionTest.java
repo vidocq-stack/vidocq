@@ -59,12 +59,9 @@ class FoySessionTest {
     private final FakePeer peer = new FakePeer();
     private final List<String> received = new CopyOnWriteArrayList<>();
 
-    /**
-     * The peer reads 1009, the endpoint hears 1006: the container closed the session (Jakarta WebSocket 2.2
-     * section 2.1.5), even once the peer answers its Close with the same 1009 (BUG-20261115-08).
-     */
+    /** The endpoint hears the 1009 the peer reads, as the TCK asks (clientendpointonmessage, maxLengthFailsTest). */
     @Test
-    void aMessageOverTheLimitClosesWith1009AndReports1006() {
+    void aMessageOverTheLimitClosesWith1009OnBothSides() {
         var endpoint = new Recorder(session ->
                 session.addMessageHandler(String.class, (MessageHandler.Whole<String>) received::add));
         FoySession session = TestSessions.open(endpoint, peer);
@@ -78,7 +75,7 @@ class FoySessionTest {
         assertEquals(1, received.size(), "the message over the limit is not delivered");
         assertEquals(CloseCodes.TOO_BIG.getCode(), peer.closeCode());
         assertEquals(reason, peer.closeReason());
-        TestSessions.assertClosedByTheContainer(endpoint, reason);
+        TestSessions.assertClosedForAMessageTooBig(endpoint, reason);
     }
 
     /**
@@ -147,7 +144,7 @@ class FoySessionTest {
     }
 
     @Test
-    void aBinaryMessageOverTheLimitClosesWith1009AndReports1006() {
+    void aBinaryMessageOverTheLimitClosesWith1009OnBothSides() {
         var endpoint = new Recorder(session ->
                 session.addMessageHandler(ByteBuffer.class, (MessageHandler.Whole<ByteBuffer>) data ->
                         received.add("binary")));
@@ -161,7 +158,7 @@ class FoySessionTest {
         assertEquals(List.of(), received);
         assertEquals(CloseCodes.TOO_BIG.getCode(), peer.closeCode());
         assertEquals(reason, peer.closeReason());
-        TestSessions.assertClosedByTheContainer(endpoint, reason);
+        TestSessions.assertClosedForAMessageTooBig(endpoint, reason);
     }
 
     @Test
@@ -456,6 +453,10 @@ class FoySessionTest {
         assertEquals(TestSessions.LOCAL_PORT, local.getPort());
         assertEquals(properties, endpoint.config.getUserProperties(), "onOpen sees the same properties");
         assertEquals(registered, session.config().getUserProperties(), "the registered config is untouched");
+        assertEquals(registered, properties, "an address is answered, not counted among the application's properties");
+        assertEquals(FakePeer.REMOTE, properties.getOrDefault("jakarta.websocket.endpoint.remoteAddress", "none"));
+        properties.put("jakarta.websocket.endpoint.remoteAddress", "mine");
+        assertEquals("mine", properties.get("jakarta.websocket.endpoint.remoteAddress"));
     }
 
     @Test

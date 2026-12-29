@@ -23,6 +23,7 @@ import jakarta.servlet.ServletContextEvent;
 import jakarta.servlet.ServletContextListener;
 import jakarta.websocket.DeploymentException;
 import jakarta.websocket.server.ServerContainer;
+import jakarta.websocket.server.ServerEndpointConfig;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -197,6 +198,46 @@ class EndpointDeploymentEndToEndTest {
 
         assertEquals("Late x", answer("/late"));
         assertEquals("One x", answer("/one"));
+    }
+
+    /** Jakarta WebSocket 2.2 section 5.2.1, even when the application keeps the refusal to itself. */
+    @Test
+    void anEndpointRefusedDuringTheDeploymentEndsTheOthers() throws Exception {
+        application.archive(Map.of("app.One", echo("app", "One", "/one"), "app.Late", echo("app", "Late", "/late"),
+                "app.Same", echo("app", "Same", "/one"),
+                "app.Choice", choice("app", "return Set.of();", "return Set.of(One.class);")));
+        start(container -> {
+            assertThrows(DeploymentException.class, () -> container.addEndpoint(application.type("app.Same")));
+            assertThrows(DeploymentException.class, () -> container.addEndpoint(application.type("app.Late")));
+        });
+        var container = (ServerContainer) server.context().getAttribute(ServerContainer.class.getName());
+
+        assertNotFound("/one");
+        assertThrows(DeploymentException.class, () -> container.addEndpoint(application.type("app.Late")));
+        assertNotFound("/late");
+    }
+
+    @Test
+    void anAnnotatedEndpointMayBeDeployedOnAnotherPathByItsConfiguration() throws Exception {
+        application.archive(Map.of("app.One", echo("app", "One", "/one")));
+
+        start(container -> container.addEndpoint(
+                ServerEndpointConfig.Builder.create(application.type("app.One"), "/other").build()));
+
+        assertEquals("One x", answer("/one"));
+        assertEquals("One x", answer("/other"));
+    }
+
+    @Test
+    void aClassThatIsNoEndpointIsRefusedInAConfiguration() throws Exception {
+        application.archive(Map.of("app.Plain", "package app; public class Plain {}"));
+        start(nothing());
+        var container = (ServerContainer) server.context().getAttribute(ServerContainer.class.getName());
+        var config = ServerEndpointConfig.Builder.create(application.type("app.Plain"), "/plain").build();
+
+        String message = assertThrows(DeploymentException.class, () -> container.addEndpoint(config)).getMessage();
+
+        assertTrue(message.contains("app.Plain"), message);
     }
 
     @Test

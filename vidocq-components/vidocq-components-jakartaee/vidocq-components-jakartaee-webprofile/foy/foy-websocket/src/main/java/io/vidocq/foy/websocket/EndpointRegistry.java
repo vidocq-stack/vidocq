@@ -60,6 +60,11 @@ public final class EndpointRegistry {
         entries.set(List.copyOf(next));
     }
 
+    /** Forgets every endpoint: no path matches any more. */
+    synchronized void clear() {
+        entries.set(List.of());
+    }
+
     /** The endpoint for a context-relative path, or {@code null} when none matches. */
     public EndpointMatch match(String contextRelativePath) {
         for (Entry entry : entries.get()) {

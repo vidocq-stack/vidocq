@@ -67,9 +67,17 @@ class TextValuesTest {
         assertEquals(String.class, TextValues.boxed(String.class));
     }
 
+    /** As the other implementations do; the TCK sends "Echar" to a method that takes a char. */
+    @Test
+    void aCharacterIsTheFirstOneOfTheText() throws DecodeException {
+        assertEquals('E', TextValues.of(char.class, "Echar", "the message"));
+        assertEquals('E', TextValues.of(Character.class, "E", "the message"));
+        assertThrows(DecodeException.class, () -> TextValues.of(char.class, "", "the message"));
+    }
+
     @Test
     void aTextThatIsNoSuchValueIsRefusedWithoutBeingQuoted() {
-        for (Class<?> type : List.of(char.class, byte.class, short.class, int.class, long.class, float.class,
+        for (Class<?> type : List.of(byte.class, short.class, int.class, long.class, float.class,
                 double.class)) {
             var refused = assertThrows(DecodeException.class, () -> TextValues.of(type, "secret", "the message"));
 

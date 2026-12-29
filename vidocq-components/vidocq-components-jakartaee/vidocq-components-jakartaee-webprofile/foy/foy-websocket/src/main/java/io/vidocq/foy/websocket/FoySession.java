@@ -89,10 +89,6 @@ final class FoySession implements Session, WebSocketListener {
 
     private static final System.Logger LOG = System.getLogger(FoySession.class.getName());
 
-    /** The user property holding the remote address, an {@link InetSocketAddress}. */
-    static final String REMOTE_ADDRESS = "jakarta.websocket.endpoint.remoteAddress";
-    /** The user property holding the local address of the handshake request, an {@link InetSocketAddress}. */
-    static final String LOCAL_ADDRESS = "jakarta.websocket.endpoint.localAddress";
 
     private static final String PROTOCOL_VERSION = "13";
     private static final int MAX_CONTROL_PAYLOAD = 125;
@@ -284,14 +280,8 @@ final class FoySession implements Session, WebSocketListener {
         peer.set(opened);
         changeLimits(() -> { });
         changeIdleTimeout(() -> { });
-        Map<String, Object> properties = config.getUserProperties();
-        if (opened.remoteAddress() != null) {
-            properties.put(REMOTE_ADDRESS, opened.remoteAddress());
-        }
-        InetSocketAddress local = request.localAddress() != null ? request.localAddress() : opened.localAddress();
-        if (local != null) {
-            properties.put(LOCAL_ADDRESS, local);
-        }
+        config.opened(opened.remoteAddress(),
+                request.localAddress() != null ? request.localAddress() : opened.localAddress());
         open = true;
         container.opened(this);
         if (maxIdleTimeout > 0) {
@@ -330,7 +320,7 @@ final class FoySession implements Session, WebSocketListener {
     public void onText(String text) {
         heard();
         if (text.length() > maxTextMessageBufferSize) {
-            closeByContainer(new CloseReason(CloseCodes.TOO_BIG, "text message of " + text.length()
+            closeForAMessageTooBig(new CloseReason(CloseCodes.TOO_BIG, "text message of " + text.length()
                     + " characters, the maximum is " + maxTextMessageBufferSize));
             return;
         }
@@ -341,7 +331,7 @@ final class FoySession implements Session, WebSocketListener {
     public void onBinary(ByteBuffer data) {
         heard();
         if (data.remaining() > maxBinaryMessageBufferSize) {
-            closeByContainer(new CloseReason(CloseCodes.TOO_BIG, "binary message of " + data.remaining()
+            closeForAMessageTooBig(new CloseReason(CloseCodes.TOO_BIG, "binary message of " + data.remaining()
                     + " bytes, the maximum is " + maxBinaryMessageBufferSize));
             return;
         }
@@ -848,8 +838,8 @@ final class FoySession implements Session, WebSocketListener {
 
     /**
      * This connection's user properties: the copy of the registered config's ones that
-     * {@code modifyHandshake} filled, the same map as the config given to {@code onOpen}, with the
-     * remote and the local address once the session is open.
+     * {@code modifyHandshake} filled, the same map as the config given to {@code onOpen}, which
+     * also answers the remote and the local address ({@link ConnectionProperties}).
      */
     @Override
     public Map<String, Object> getUserProperties() {
@@ -964,8 +954,20 @@ final class FoySession implements Session, WebSocketListener {
      * @param wire the code and the reason of the Close frame, the reason at most 123 bytes in UTF-8
      */
     void closeByContainer(CloseReason wire) {
+        closeByContainer(wire, new CloseReason(CloseCodes.CLOSED_ABNORMALLY, wire.getReasonPhrase()));
+    }
+
+    /**
+     * Closes for a message over the session's maximum. The endpoint hears the 1009 the peer reads, not the 1006 of the
+     * other closes of the container: the TCK asks for it.
+     */
+    private void closeForAMessageTooBig(CloseReason reason) {
+        closeByContainer(reason, reason);
+    }
+
+    private void closeByContainer(CloseReason wire, CloseReason local) {
         try {
-            close(wire, new CloseReason(CloseCodes.CLOSED_ABNORMALLY, wire.getReasonPhrase()));
+            close(wire, local);
         } catch (IOException e) {
             LOG.log(System.Logger.Level.DEBUG, () -> "Closing the WebSocket session " + id + " failed", e);
         }

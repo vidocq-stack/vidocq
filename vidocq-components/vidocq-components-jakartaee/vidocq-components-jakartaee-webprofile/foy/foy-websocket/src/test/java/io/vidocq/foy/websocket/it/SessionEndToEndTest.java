@@ -496,9 +496,9 @@ class SessionEndToEndTest {
         assertInstanceOf(IllegalStateException.class, ERRORS.poll(WAIT, SECONDS));
     }
 
-    /** The peer reads 1009, the endpoint hears 1006 with the reason the peer read (BUG-20261115-08). */
+    /** The endpoint hears the 1009 and the reason the peer reads. */
     @Test
-    void aMessageOverTheLimitClosesWith1009AndReports1006() throws Exception {
+    void aMessageOverTheLimitClosesWith1009OnBothSides() throws Exception {
         server = WebSocketTestServer.start(endpoint(SmallLimitEndpoint.class));
         var client = new Client();
         WebSocket ws = client.connect();
@@ -509,7 +509,10 @@ class SessionEndToEndTest {
         assertEquals(CloseCodes.TOO_BIG.getCode(), client.closeCode);
         String reason = "text message of 5 characters, the maximum is 4";
         assertEquals(reason, client.closeReason);
-        assertClosedByTheContainer(CLOSES.poll(WAIT, SECONDS), reason);
+        CloseReason heard = CLOSES.poll(WAIT, SECONDS);
+        assertNotNull(heard, "Endpoint.onClose did not run");
+        assertEquals(CloseCodes.TOO_BIG, heard.getCloseCode(), heard::toString);
+        assertEquals(reason, heard.getReasonPhrase());
     }
 
     /**

@@ -49,10 +49,11 @@ public class DefaultConfigurator extends ServerEndpointConfig.Configurator {
         return "";
     }
 
-    /** None: Foy installs no extension. */
+    /** The requested extensions whose name an installed one has, in the order of the request. */
     @Override
     public List<Extension> getNegotiatedExtensions(List<Extension> installed, List<Extension> requested) {
-        return List.of();
+        List<String> names = installed.stream().map(Extension::getName).toList();
+        return requested.stream().filter(extension -> names.contains(extension.getName())).toList();
     }
 
     /** The origin policy of the web application (WEBSOCKET.md section 5.3.1); {@code false} outside a handshake. */

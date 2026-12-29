@@ -41,6 +41,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The WebSocket container of one web application: what {@link FoyWebSocketContainer} does, its server endpoints and
@@ -65,6 +66,12 @@ final class FoyServerContainer extends FoyWebSocketContainer implements ServerCo
     private final EndpointRegistry endpoints = new EndpointRegistry();
     /** The classes of the annotated endpoints: one found by the scan and given by code is deployed once. */
     private final Set<Class<?>> annotatedClasses = ConcurrentHashMap.newKeySet();
+    /** The companions of the annotated endpoints given by a configuration, which may come at each request. */
+    private final Map<Class<?>, AnnotatedEndpoint> companions = new ConcurrentHashMap<>();
+    /** Whether the application still starts: an endpoint refused meanwhile ends all of them. */
+    private volatile boolean deploying = true;
+    /** Why no endpoint is served, {@code null} when they are. */
+    private final AtomicReference<DeploymentException> refused = new AtomicReference<>();
     private final ServerEndpointConfig.Configurator defaultConfigurator = new DefaultConfigurator();
     private final OriginPolicy origins;
     /** Holds back the WARNING lines of refused origins, which a client can repeat at will. */
@@ -115,7 +122,8 @@ final class FoyServerContainer extends FoyWebSocketContainer implements ServerCo
 
     /**
      * Registers an annotated endpoint, during the deployment or later. A class already registered is left as it is
-     * (Jakarta WebSocket 2.2 section 6.4).
+     * (Jakarta WebSocket 2.2 section 6.4). Refused while the application starts, it ends the other endpoints too
+     * ({@link #refuse}).
      *
      * @throws DeploymentException when the class is no annotated endpoint or breaks a rule of one, its configurator cannot be created, an
      *                             encoder or a decoder does not tell its type, or the path is equivalent to one
@@ -123,6 +131,7 @@ final class FoyServerContainer extends FoyWebSocketContainer implements ServerCo
      */
     @Override
     public void addEndpoint(Class<?> endpointClass) throws DeploymentException {
+        requireServed();
         if (!annotatedClasses.add(endpointClass)) {
             return;
         }
@@ -133,8 +142,8 @@ final class FoyServerContainer extends FoyWebSocketContainer implements ServerCo
             endpoints.add(config);
             added = true;
         } catch (DeploymentException e) {
-            throw new DeploymentException("The endpoint " + endpointClass.getName() + " is refused: "
-                    + e.getMessage(), e);
+            throw refuse(new DeploymentException("The endpoint " + endpointClass.getName() + " is refused: "
+                    + e.getMessage(), e));
         } finally {
             if (!added) {
                 annotatedClasses.remove(endpointClass);
@@ -163,15 +172,50 @@ final class FoyServerContainer extends FoyWebSocketContainer implements ServerCo
     }
 
     /**
-     * Registers a programmatic endpoint, during the deployment or later.
+     * Registers the endpoint of {@code config}, during the deployment or later: a subclass of {@link Endpoint} or an
+     * annotated class, whose annotation then gives neither the path nor the coders. Refused while the application
+     * starts, it ends the other endpoints too ({@link #refuse}).
      *
-     * @throws DeploymentException when the class is not an {@link Endpoint}, an encoder or a decoder does not tell
+     * @throws DeploymentException when the class is not an endpoint, an encoder or a decoder does not tell
      *                             its type, or the path is invalid or equivalent to one already registered
      */
     @Override
     public void addEndpoint(ServerEndpointConfig config) throws DeploymentException {
-        requireEndpoint(config);
-        endpoints.add(config);
+        requireServed();
+        try {
+            endpoints.add(endpointOf(config));
+        } catch (DeploymentException e) {
+            throw refuse(e);
+        }
+    }
+
+    /** The application started: an endpoint refused from now on leaves the others alone. */
+    void deployed() {
+        deploying = false;
+    }
+
+    /**
+     * An endpoint refused while the application starts ends the ones already deployed, and none is deployed after it
+     * (Jakarta WebSocket 2.2 section 5.2.1). The application may keep {@code refusal} to itself, so the log says it.
+     *
+     * @return {@code refusal}
+     */
+    private DeploymentException refuse(DeploymentException refusal) {
+        if (deploying) {
+            refused.set(refusal);
+            endpoints.clear();
+            LOG.log(System.Logger.Level.WARNING, () -> "No WebSocket endpoint of the application is served, since one "
+                    + "was refused while it started: " + refusal.getMessage());
+        }
+        return refusal;
+    }
+
+    private void requireServed() throws DeploymentException {
+        DeploymentException cause = refused.get();
+        if (cause != null) {
+            throw new DeploymentException("No WebSocket endpoint is deployed after one was refused while the "
+                    + "application started: " + cause.getMessage(), cause);
+        }
     }
 
     /**
@@ -179,7 +223,7 @@ final class FoyServerContainer extends FoyWebSocketContainer implements ServerCo
      * registered endpoint.
      *
      * @throws IllegalArgumentException when the request and the response are not HTTP ones
-     * @throws DeploymentException      when the class is not an {@link Endpoint}, or the upgrade fails
+     * @throws DeploymentException      when the class is not an endpoint, or the upgrade fails
      */
     @Override
     public void upgradeHttpToWebSocket(Object httpServletRequest, Object httpServletResponse,
@@ -190,10 +234,10 @@ final class FoyServerContainer extends FoyWebSocketContainer implements ServerCo
             throw new IllegalArgumentException("upgradeHttpToWebSocket takes an HttpServletRequest and an "
                     + "HttpServletResponse");
         }
-        requireEndpoint(sec);
+        ServerEndpointConfig endpoint = endpointOf(sec);
         try {
             handshake(request, response,
-                    new EndpointMatch(sec, pathParameters == null ? Map.of() : Map.copyOf(pathParameters)));
+                    new EndpointMatch(endpoint, pathParameters == null ? Map.of() : Map.copyOf(pathParameters)));
         } catch (ServletException e) {
             throw new DeploymentException("The WebSocket upgrade failed", e);
         }
@@ -204,14 +248,24 @@ final class FoyServerContainer extends FoyWebSocketContainer implements ServerCo
         return endpoints.match(contextRelativePath);
     }
 
-    /** Checks the endpoint class of {@code config}, and that each of its encoders and decoders tells its type. */
-    private static void requireEndpoint(ServerEndpointConfig config) throws DeploymentException {
-        if (!Endpoint.class.isAssignableFrom(config.getEndpointClass())) {
-            throw new DeploymentException(config.getEndpointClass().getName() + " does not extend "
-                    + Endpoint.class.getName() + ": an annotated endpoint is deployed by its class, with the path of its "
-                    + "annotation");
-        }
+    /**
+     * {@code config}, with the companion of its class when it is annotated.
+     *
+     * @throws DeploymentException when the class is neither a subclass of {@link Endpoint} nor an annotated endpoint,
+     *                             or one of the encoders and decoders does not tell its type
+     */
+    private ServerEndpointConfig endpointOf(ServerEndpointConfig config) throws DeploymentException {
         checkCoders(config);
+        Class<?> type = config.getEndpointClass();
+        if (Endpoint.class.isAssignableFrom(type)) {
+            return config;
+        }
+        AnnotatedEndpoint companion = companions.get(type);
+        if (companion == null) {
+            companion = companion(type, ServerEndpoint.class);
+            companions.put(type, companion);
+        }
+        return new AnnotatedEndpointConfig(config, companion);
     }
 
     private static void checkCoders(ServerEndpointConfig config) throws DeploymentException {
@@ -241,7 +295,7 @@ final class FoyServerContainer extends FoyWebSocketContainer implements ServerCo
         }
         HandshakeRequestImpl handshakeRequest;
         try {
-            handshakeRequest = new HandshakeRequestImpl(request);
+            handshakeRequest = new HandshakeRequestImpl(request, match.pathParameters());
         } catch (IllegalArgumentException e) {
             // A Host that is not host[:port] (RFC 9112 section 3.2), or a target that is not a URI. The
             // line names the path and the reason, never the query.
@@ -363,8 +417,9 @@ final class FoyServerContainer extends FoyWebSocketContainer implements ServerCo
         }
         String subprotocol = configurator.getNegotiatedSubprotocol(config.getSubprotocols(),
                 request.requestedSubprotocols());
-        // Foy installs no extension: whatever the configurator answers, none is negotiated.
-        configurator.getNegotiatedExtensions(List.of(), request.requestedExtensions());
+        // The extensions of the endpoint are the installed ones for the configurator. Foy itself has none: whatever
+        // the configurator answers, none is negotiated on the connection.
+        configurator.getNegotiatedExtensions(config.getExtensions(), request.requestedExtensions());
         configurator.modifyHandshake(config, request, response);
         Object instance;
         try {
@@ -392,7 +447,7 @@ final class FoyServerContainer extends FoyWebSocketContainer implements ServerCo
     /** What a session keeps of its handshake, read while the handshake runs. */
     OpeningRequest opening(HandshakeRequestImpl request, Map<String, String> pathParameters) {
         HttpSession login = request.authenticatingHttpSession();
-        return new OpeningRequest(request.getRequestURI(), request.getQueryString(), request.getParameterMap(),
+        return new OpeningRequest(request.getRequestURI(), request.getQueryString(), request.queryParameters(),
                 pathParameters, request.getUserPrincipal(), login, logoutsOf(login), request.localAddress());
     }
 

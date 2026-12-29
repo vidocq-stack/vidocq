@@ -66,21 +66,21 @@ class HandshakeRequestImplTest {
                     case "getUserPrincipal" -> null;
                     case "isSecure" -> false;
                     case "getLocalAddr" -> null;
-                    case "getParameterMap" -> Map.of();
+                    case "getParameterMap" -> Map.of("id", new String[] {"1", "2"});
                     default -> throw new UnsupportedOperationException(m.getName());
                 });
     }
 
     private static List<String> offeredNames(String extensions) {
         var request = new HandshakeRequestImpl(request(Map.of(
-                HOST, AUTHORITY, "Sec-WebSocket-Extensions", extensions)));
+                HOST, AUTHORITY, "Sec-WebSocket-Extensions", extensions)), Map.of());
         return request.requestedExtensions().stream().map(Extension::getName).toList();
     }
 
     @Test
     void offeredExtensionsKeepTheirNameAndParameters() {
         var request = new HandshakeRequestImpl(request(Map.of(HOST, AUTHORITY,
-                "Sec-WebSocket-Extensions", "permessage-deflate; client_max_window_bits, x-webkit")));
+                "Sec-WebSocket-Extensions", "permessage-deflate; client_max_window_bits, x-webkit")), Map.of());
 
         List<Extension> offers = request.requestedExtensions();
 
@@ -88,11 +88,19 @@ class HandshakeRequestImplTest {
         assertEquals("client_max_window_bits", offers.get(0).getParameters().get(0).getName());
     }
 
+    @Test
+    void theParametersAreTheOnesOfTheQueryThenOfThePath() {
+        var request = new HandshakeRequestImpl(request(LOCALHOST), Map.of("id", "3", "room", "blue"));
+
+        assertEquals(Map.of("id", List.of("1", "2", "3"), "room", List.of("blue")), request.getParameterMap());
+        assertEquals(Map.of("id", List.of("1", "2")), request.queryParameters());
+    }
+
     /** BUG-20261210-15: the URI carries the path the container matched and authorized, not the raw target. */
     @Test
     void theRequestUriIsBuiltFromTheMatchedPath() {
         var request = new HandshakeRequestImpl(request(LOCALHOST,
-                "/ctx/push/admin;x=1/../chat", "/ctx", "/push", "/chat", "id=1"));
+                "/ctx/push/admin;x=1/../chat", "/ctx", "/push", "/chat", "id=1"), Map.of());
 
         assertEquals(URI.create("ws://localhost:8080/ctx/push/chat?id=1"), request.getRequestURI());
     }
@@ -100,7 +108,7 @@ class HandshakeRequestImplTest {
     @Test
     void theMatchedPathIsPercentEncodedForTheUri() {
         var request = new HandshakeRequestImpl(request(LOCALHOST,
-                "/push/caf%C3%A9%20%3B%3F%23%25%2B", "", "/push/café ;?#%+", null, null));
+                "/push/caf%C3%A9%20%3B%3F%23%25%2B", "", "/push/café ;?#%+", null, null), Map.of());
 
         URI uri = request.getRequestURI();
 

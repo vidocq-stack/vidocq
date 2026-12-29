@@ -88,7 +88,7 @@ final class TestSessions {
     }
 
     private static OpeningRequest opening(FoyServerContainer container, HttpServletRequest request) {
-        return container.opening(new HandshakeRequestImpl(request), Map.of());
+        return container.opening(new HandshakeRequestImpl(request, Map.of()), Map.of());
     }
 
     /** What a handshake decides for {@code endpoint}; its coders come from their constructors. */
@@ -144,6 +144,14 @@ final class TestSessions {
         assertEquals(1, endpoint.closes.size(), endpoint.closes::toString);
         CloseReason heard = endpoint.closes.getFirst();
         assertEquals(CloseCodes.CLOSED_ABNORMALLY, heard.getCloseCode(), heard::toString);
+        assertEquals(reason, heard.getReasonPhrase());
+    }
+
+    /** Asserts that {@code endpoint} heard one {@code onClose}, the 1009 with {@code reason} the peer read. */
+    static void assertClosedForAMessageTooBig(Recorder endpoint, String reason) {
+        assertEquals(1, endpoint.closes.size(), endpoint.closes::toString);
+        CloseReason heard = endpoint.closes.getFirst();
+        assertEquals(CloseCodes.TOO_BIG, heard.getCloseCode(), heard::toString);
         assertEquals(reason, heard.getReasonPhrase());
     }
 

@@ -67,9 +67,10 @@ final class TextValues {
         }
     }
 
+    /** The first character: the TCK sends "Echar" to a method that takes a {@code char}. */
     private static Character character(String text) {
-        if (text.length() != 1) {
-            throw new IllegalArgumentException("not one character");
+        if (text.isEmpty()) {
+            throw new IllegalArgumentException("no character");
         }
         return text.charAt(0);
     }

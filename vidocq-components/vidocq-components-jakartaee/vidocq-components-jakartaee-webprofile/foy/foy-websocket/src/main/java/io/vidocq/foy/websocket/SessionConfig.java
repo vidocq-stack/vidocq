@@ -21,6 +21,8 @@ package io.vidocq.foy.websocket;
 
 import jakarta.websocket.EndpointConfig;
 
+import java.net.InetSocketAddress;
+
 /** The configuration of one connection, with user properties of its own. */
 interface SessionConfig extends EndpointConfig {
 
@@ -29,4 +31,7 @@ interface SessionConfig extends EndpointConfig {
 
     /** What the sessions {@code Session.getOpenSessions} lists together have in common. */
     Object scope();
+
+    /** The connection is open between these addresses; {@code null} for one that is not known. */
+    void opened(InetSocketAddress remote, InetSocketAddress local);
 }

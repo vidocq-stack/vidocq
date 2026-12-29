@@ -22,6 +22,7 @@ package io.vidocq.foy.websocket;
 import io.vidocq.foy.spi.gen.ComponentInstantiator;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.websocket.Extension;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
@@ -80,6 +81,30 @@ class DefaultConfiguratorTest {
         assertEquals("json", configurator.getNegotiatedSubprotocol(List.of("chat", "json"),
                 List.of("other", "json", "chat")));
         assertEquals("", configurator.getNegotiatedSubprotocol(List.of("chat"), List.of("other")));
+    }
+
+    @Test
+    void theExtensionsAreTheRequestedOnesTheServerHasInTheOrderOfTheRequest() {
+        Extension deflate = extension("deflate");
+        Extension mux = extension("mux");
+
+        assertEquals(List.of(mux, deflate), configurator.getNegotiatedExtensions(
+                List.of(extension("deflate"), extension("mux")), List.of(mux, extension("other"), deflate)));
+        assertEquals(List.of(), configurator.getNegotiatedExtensions(List.of(), List.of(mux)));
+    }
+
+    private static Extension extension(String name) {
+        return new Extension() {
+            @Override
+            public String getName() {
+                return name;
+            }
+
+            @Override
+            public List<Extension.Parameter> getParameters() {
+                return List.of();
+            }
+        };
     }
 
     @Test

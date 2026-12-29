@@ -37,6 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 
 /**
  * The servlet request of a handshake, as the configurator and the session see it. The headers,
@@ -50,6 +51,7 @@ final class HandshakeRequestImpl implements HandshakeRequest {
     private final Map<String, List<String>> headers;
     private final String queryString;
     private final URI requestUri;
+    private final Map<String, List<String>> queryParameters;
     private final Map<String, List<String>> parameters;
     private final InetSocketAddress localAddress;
     private final HttpSession authenticatingHttpSession;
@@ -57,15 +59,17 @@ final class HandshakeRequestImpl implements HandshakeRequest {
     /**
      * Reads {@code request}.
      *
+     * @param pathParameters the variables of the endpoint's path, which {@link #getParameterMap} gives too
      * @throws IllegalArgumentException when the {@code Host} header is not {@code host[:port]}, or it
      *                                  and the request target do not form a URI (a malformed handshake)
      */
-    HandshakeRequestImpl(HttpServletRequest request) {
+    HandshakeRequestImpl(HttpServletRequest request, Map<String, String> pathParameters) {
         this.request = request;
         this.headers = headersOf(request);
         this.queryString = request.getQueryString();
         this.requestUri = requestUriOf(request, queryString);
-        this.parameters = parametersOf(request);
+        this.queryParameters = parametersOf(request);
+        this.parameters = withThePath(queryParameters, pathParameters);
         this.localAddress = localAddressOf(request);
         this.authenticatingHttpSession = authenticatingHttpSessionOf(request);
     }
@@ -127,9 +131,18 @@ final class HandshakeRequestImpl implements HandshakeRequest {
         return request.getSession(false);
     }
 
+    /**
+     * The parameters of the query, then the variables of the endpoint's path: the TCK looks for them here
+     * (server.handshakerequest).
+     */
     @Override
     public Map<String, List<String>> getParameterMap() {
         return parameters;
+    }
+
+    /** The parameters of the query alone. */
+    Map<String, List<String>> queryParameters() {
+        return queryParameters;
     }
 
     @Override
@@ -249,6 +262,13 @@ final class HandshakeRequestImpl implements HandshakeRequest {
     private static Map<String, List<String>> parametersOf(HttpServletRequest request) {
         var all = new LinkedHashMap<String, List<String>>();
         request.getParameterMap().forEach((name, values) -> all.put(name, List.of(values)));
+        return Collections.unmodifiableMap(all);
+    }
+
+    private static Map<String, List<String>> withThePath(Map<String, List<String>> query, Map<String, String> path) {
+        var all = new LinkedHashMap<>(query);
+        path.forEach((name, value) -> all.merge(name, List.of(value),
+                (before, added) -> Stream.concat(before.stream(), added.stream()).toList()));
         return Collections.unmodifiableMap(all);
     }
 

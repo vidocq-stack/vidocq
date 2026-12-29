@@ -24,8 +24,7 @@ import jakarta.websocket.Decoder;
 import jakarta.websocket.Encoder;
 import jakarta.websocket.Extension;
 
-import java.util.Collections;
-import java.util.HashMap;
+import java.net.InetSocketAddress;
 import java.util.List;
 import java.util.Map;
 
@@ -39,12 +38,12 @@ final class ClientConnectionConfig implements ClientEndpointConfig, SessionConfi
 
     private final ClientEndpointConfig registered;
     private final Class<?> endpointClass;
-    private final Map<String, Object> userProperties;
+    private final ConnectionProperties userProperties;
 
     ClientConnectionConfig(ClientEndpointConfig registered, Class<?> endpointClass) {
         this.registered = registered;
         this.endpointClass = endpointClass;
-        this.userProperties = Collections.synchronizedMap(new HashMap<>(registered.getUserProperties()));
+        this.userProperties = new ConnectionProperties(registered.getUserProperties());
     }
 
     @Override
@@ -61,7 +60,12 @@ final class ClientConnectionConfig implements ClientEndpointConfig, SessionConfi
     /** This connection's user properties: mutable, safe to use from any thread. */
     @Override
     public Map<String, Object> getUserProperties() {
-        return userProperties;
+        return userProperties.map();
+    }
+
+    @Override
+    public void opened(InetSocketAddress remote, InetSocketAddress local) {
+        userProperties.opened(remote, local);
     }
 
     @Override
