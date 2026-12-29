@@ -71,7 +71,7 @@ feature | `servlet` | open-liberty | SAME | migrating-from/open-liberty.adoc#fea
 feature | `pages` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `pages-ibarra` | Brings `el-peano`. Pages are compiled at build time.
 feature | `expressionLanguage` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `el-peano`
 feature | JSTL, bundled with `pages` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `jstl-bodoni`
-feature | `websocket` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `websocket-foy` | Server API, annotated and programmatic.
+feature | `websocket` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `websocket-foy` | Server and client APIs, annotated and programmatic.
 feature | `jdbc` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `pool-mansart` | Plus the JDBC driver as a dependency.
 feature | `persistence`, `persistenceContainer` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `persistence-noether` | Preview, H2 and PostgreSQL.
 feature | `data` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `data-mansart`
@@ -113,7 +113,6 @@ feature | Timers (`@Schedule`, `TimerService`) | all | NONE_YET | migrating-from
 feature | Concurrency (`ManagedExecutorService`, `@Asynchronous` of Concurrency) | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | 1.1.0
 feature | Validation (`@NotNull`, `@Valid`) | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | 1.1.0
 feature | Faces | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | 1.3.0
-feature | WebSocket client (`@ClientEndpoint`, `connectToServer`) | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | 1.1.0
 feature | CDI Full | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | 1.2.0
 feature | Messaging (JMS) | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | Not planned
 feature | Batch | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | Not planned
@@ -162,7 +161,7 @@ annotation | jakarta.ejb.Schedule | all | NONE_YET | migrating-from/jakarta-ee-s
 annotation | jakarta.ejb.Remote | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#enterprise-beans | No equivalent: expose a REST resource instead
 annotation | jakarta.ejb.MessageDriven | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#enterprise-beans | No equivalent
 annotation | jakarta.websocket.server.ServerEndpoint | all | SAME | migrating-from/jakarta-ee-server.adoc#features | `websocket-foy`
-annotation | jakarta.websocket.ClientEndpoint | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None yet: the `java.net.http.WebSocket` client of the JDK | WebSocket client, planned for 1.1.0.
+annotation | jakarta.websocket.ClientEndpoint | all | SAME | migrating-from/jakarta-ee-server.adoc#features | `websocket-foy`
 
 # Judgement: the import (every server) rows below are not checked against a guide table with a Status column. Their status is the
 # author's reading of the guide prose, to be reviewed by a person.
