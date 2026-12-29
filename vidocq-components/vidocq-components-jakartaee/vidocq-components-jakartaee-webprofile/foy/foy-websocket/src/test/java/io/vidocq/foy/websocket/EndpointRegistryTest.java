@@ -29,6 +29,7 @@ import jakarta.websocket.Endpoint;
 import jakarta.websocket.server.ServerEndpointConfig;
 
 import java.lang.reflect.Proxy;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -65,6 +66,18 @@ class EndpointRegistryTest {
         EndpointRegistry registry = new EndpointRegistry();
         registry.add(config("/{path0}/{path1}"));
         assertEquals(Map.of("path0", "VAADIN", "path1", "push"), registry.match("/VAADIN/push").pathParameters());
+    }
+
+    /** The TCK reads them in that order (addendpoint, getPathParametersTest). */
+    @Test
+    void thePathParametersAreInTheOrderOfThePath() throws DeploymentException {
+        EndpointRegistry registry = new EndpointRegistry();
+        registry.add(config("/{zoo}/{a}/{room}/{b}/{id}"));
+
+        Map<String, String> parameters = registry.match("/1/2/3/4/5").pathParameters();
+
+        assertEquals(List.of("zoo", "a", "room", "b", "id"), List.copyOf(parameters.keySet()));
+        assertThrows(UnsupportedOperationException.class, parameters::clear);
     }
 
     /** #687: a configuration is the application's class; its getPath must not run under the container's lock. */

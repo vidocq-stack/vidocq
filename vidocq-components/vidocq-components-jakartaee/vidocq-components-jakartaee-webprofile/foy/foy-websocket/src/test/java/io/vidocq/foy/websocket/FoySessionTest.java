@@ -21,6 +21,9 @@ package io.vidocq.foy.websocket;
 
 import io.vidocq.foy.websocket.TestSessions.Recorder;
 import jakarta.websocket.CloseReason;
+import jakarta.websocket.Endpoint;
+import jakarta.websocket.EndpointConfig;
+import jakarta.websocket.Session;
 import jakarta.websocket.CloseReason.CloseCodes;
 import jakarta.websocket.EncodeException;
 import jakarta.websocket.MessageHandler;
@@ -35,12 +38,14 @@ import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -546,6 +551,58 @@ class FoySessionTest {
         assertEquals(FakePeer.REMOTE, properties.getOrDefault("jakarta.websocket.endpoint.remoteAddress", "none"));
         properties.put("jakarta.websocket.endpoint.remoteAddress", "mine");
         assertEquals("mine", properties.get("jakarta.websocket.endpoint.remoteAddress"));
+    }
+
+    /** The socket is open until the closing handshake ends; the TCK reads what onClose did once isOpen is false. */
+    @Test
+    void aSessionThatClosesIsOpenUntilOnClose() throws Exception {
+        var openInOnClose = new AtomicReference<Boolean>();
+        FoySession session = TestSessions.open(new Endpoint() {
+            @Override
+            public void onOpen(Session opened, EndpointConfig config) {
+                // Nothing to do: the test closes.
+            }
+
+            @Override
+            public void onClose(Session closed, CloseReason reason) {
+                openInOnClose.set(closed.isOpen());
+            }
+        }, peer);
+
+        session.close();
+        assertTrue(session.isOpen());
+        session.onClose(CloseCodes.NORMAL_CLOSURE.getCode(), "");
+
+        assertFalse(session.isOpen());
+        assertFalse(openInOnClose.get(), "an endpoint that sends to the open sessions leaves out the one that closes");
+    }
+
+    /** Jakarta WebSocket 2.2, {@code Endpoint.onError}; the TCK's close12Test. */
+    @Test
+    void anOnCloseThatFailsReachesOnErrorOnce() {
+        var failure = new ArithmeticException("/ by zero");
+        var errors = new ArrayList<Throwable>();
+        FoySession session = TestSessions.open(new Endpoint() {
+            @Override
+            public void onOpen(Session opened, EndpointConfig config) {
+                // Nothing to do: the test closes.
+            }
+
+            @Override
+            public void onClose(Session closed, CloseReason reason) {
+                throw failure;
+            }
+
+            @Override
+            public void onError(Session closed, Throwable thrown) {
+                errors.add(thrown);
+            }
+        }, peer);
+
+        session.onClose(CloseCodes.NORMAL_CLOSURE.getCode(), "");
+
+        assertEquals(List.of(failure), errors);
+        assertEquals(Set.of(), session.getOpenSessions());
     }
 
     @Test

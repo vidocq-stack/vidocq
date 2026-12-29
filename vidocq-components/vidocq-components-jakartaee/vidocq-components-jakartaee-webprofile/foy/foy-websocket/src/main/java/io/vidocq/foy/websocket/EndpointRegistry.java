@@ -23,7 +23,7 @@ import jakarta.websocket.DeploymentException;
 import jakarta.websocket.server.ServerEndpointConfig;
 
 import java.util.ArrayList;
-import java.util.List;
+import java.util.Collections; import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -70,7 +70,7 @@ public final class EndpointRegistry {
         for (Entry entry : entries.get()) {
             Optional<Map<String, String>> parameters = entry.template().match(contextRelativePath);
             if (parameters.isPresent()) {
-                return new EndpointMatch(entry.config(), Map.copyOf(parameters.get()));
+                return new EndpointMatch(entry.config(), Collections.unmodifiableMap(parameters.get()));
             }
         }
         return null;

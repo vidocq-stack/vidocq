@@ -601,7 +601,8 @@ companion. The session, its threads, its closes and its limits stay those of §5
 
 - **Instance**: the configurator gives one per connection (WSC-3.1.7-1, WSC-5.1-1).
 - **Path parameters** are converted at each call. A value that does not convert gives a `DecodeException` to the
-  error method (WSC-4.3-6). An unknown name gives `null`.
+  error method (WSC-4.3-6). An unknown name gives `null`, and
+  `false` to a `Boolean`, as the constructor WSC-4.3-5 names does; the TCK counts on it (BUG-20261229-62).
 - **Message**: a primitive or boxed parameter is built from the text (WSC-4.7-2); an object, by the first decoder of
   its type whose `willDecode` accepts. None accepts, or the decoder throws: `DecodeException` to the error method, and
   the session stays open.
@@ -796,8 +797,8 @@ as a Java service, with its `META-INF/services` file for the class path. Without
 
 ### 10.8 The TCK
 
-- `websocket-tck-common` and `websocket-tck-spec-tests` 2.2.0 are on Maven Central: 737 tests in 93 classes in the sources of
-  the TCK's repository, to check against the 2.2.0 jar. They are JUnit 5 and Arquillian, in a client JVM that deploys a WAR.
+- 737 tests, JUnit 5 and Arquillian, in a client JVM that deploys a WAR. The jars of Maven Central miss the `web.xml` and
+  signature files some tests read, so `install-tck-websocket.sh` installs those of the Eclipse bundle.
 - A new project, `foy-websocket-tck`, runs them under `-Ptck`, with a script like the Servlet one's and a private
   repository. It uses the Arquillian container of `foy-tck`, which becomes a test jar, not a copy.
 - The signature test runs too. `ci.tck.command` of Foy runs both suites, so that the nightly build covers it.

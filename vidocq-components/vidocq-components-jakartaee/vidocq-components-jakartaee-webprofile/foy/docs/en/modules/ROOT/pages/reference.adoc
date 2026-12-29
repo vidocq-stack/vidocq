@@ -751,7 +751,7 @@ On a TLS connection the five Servlet 6.1 section 3.10 attributes are seeded when
 
 | WebSocket (Jakarta WebSocket over the upgrade)
 | ⚠️
-| The server and client APIs in `foy-websocket`, programmatic and annotated; the official TCK passes 660 of the 670 tests it runs (xref:tck.adoc#websocket[TCK]). See <<websocket-module>>.
+| The server and client APIs in `foy-websocket`, programmatic and annotated; the official TCK passes, 737 tests (xref:tck.adoc#websocket[TCK]). See <<websocket-module>>.
 
 | JSP
 | ❌

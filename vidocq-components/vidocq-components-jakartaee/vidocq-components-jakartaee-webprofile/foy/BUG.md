@@ -1,17 +1,33 @@
 # BUG.md — foy
 
-## BUG-20261229-62 — Two tests of the WebSocket TCK name a path parameter with its braces
+## BUG-20261230-60 — `isOpen()` was false before `onClose` ran, and the path parameters had no order
+
+- Date: 2026-12-30.
+- Module: `foy-websocket`.
+- Symptom: with the jars of the Eclipse bundle, 67 more tests of the WebSocket TCK run; 10 failed. Nine `close*Test` read
+  what `onClose` did once `Session.isOpen()` is `false`, and `onClose` had not run. `getPathParametersTest` reads the path
+  parameters in the order of the path.
+- Repro: `FoySessionTest.aSessionThatClosesIsOpenUntilOnClose`,
+  `EndpointRegistryTest.thePathParametersAreInTheOrderOfThePath`.
+- Cause: `isOpen()` was `false` as soon as a Close frame went out or came in, where its Javadoc says "if and only if the
+  underlying socket is open"; `Map.copyOf` gives another order in each JVM.
+- Found with it: the `onClose` of a programmatic `Endpoint` that threw did not reach its `onError` (`close12Test`,
+  `FoySessionTest.anOnCloseThatFailsReachesOnErrorOnce`); an annotated endpoint's did.
+- Status: FIXED on `feat/websocket-tck`. A failed `onClose` calls `onError`. The session is open until `onClose` runs; the parameters keep their order.
+
+## BUG-20261229-62 — An unknown `@PathParam` of type `Boolean` gave `null`, and two tests of the WebSocket TCK count on `false`
 
 - Date: 2026-12-29.
-- Module: none of Foy's (`foy-websocket-tck`, official TCK 2.2.0).
-- Symptom: `booleanToBooleanWithPathParamTest` and `stringToBooleanTest` of the `websocketmessage` package fail with a
-  `NullPointerException` in the endpoint of the TCK.
-- Repro: `WSFullBooleanAndSessionAndPathParamServer` declares `@PathParam("{param}")` for the path `{param}`; its sibling
-  `WSFullBooleanAndPathParamServer` writes `@PathParam("param")`.
-- Cause: the Javadoc of `PathParam.value()` says "the name of the variable used in the URI-template", with `guest-id` for
-  `{guest-id}`, and `null` when no variable has the name. Foy gives `null`, and the test unboxes it.
-- Status: OPEN, believed to be a mistake of the TCK. To decide: a challenge at the specification's project, or braces
-  accepted in the name. The tests are not excluded.
+- Module: `foy-websocket`.
+- Symptom: `booleanToBooleanWithPathParamTest` and `stringToBooleanTest` of the `websocketmessage` package failed at their
+  last request, `/fullbooleansessionpathparam/false`, with a `NullPointerException` in the endpoint of the TCK.
+- Repro: `AnnotatedEndpointEndToEndTest.anUnknownPathParameterIsFalseForABooleanAndNullForTheOthers`.
+- Cause: `WSFullBooleanAndSessionAndPathParamServer` declares `@PathParam("{param}") Boolean`, with the braces, which names
+  no variable of the path. The Javadoc of `PathParam.value()` says `null`; section 4.3 says it for a `String` parameter,
+  and builds a boxed value as the constructor of a `String` does, which gives `false`. Tyrus and Tomcat convert the `null`
+  with `Boolean.valueOf`, and pass because the segment of the test is `false` too.
+- Status: FIXED on `feat/websocket-tck`: an unknown name gives `false` to a `Boolean`, `null` to the other types. The
+  braces are not accepted as a name. The tests assert nothing about path parameters; a report to the TCK is optional.
 
 ## BUG-20261229-61 — A WebSocket message in parts was gathered in memory, both ways
 

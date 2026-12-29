@@ -37,7 +37,7 @@ import jakarta.websocket.server.ServerEndpointConfig;
 import java.io.IOException;
 import java.net.URI;
 import java.text.MessageFormat;
-import java.util.List;
+import java.util.Collections; import java.util.LinkedHashMap; import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -237,7 +237,8 @@ final class FoyServerContainer extends FoyWebSocketContainer implements ServerCo
         ServerEndpointConfig endpoint = endpointOf(sec);
         try {
             handshake(request, response,
-                    new EndpointMatch(endpoint, pathParameters == null ? Map.of() : Map.copyOf(pathParameters)));
+                    new EndpointMatch(endpoint, pathParameters == null ? Map.of()
+                            : Collections.unmodifiableMap(new LinkedHashMap<>(pathParameters))));
         } catch (ServletException e) {
             throw new DeploymentException("The WebSocket upgrade failed", e);
         }

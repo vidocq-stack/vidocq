@@ -105,13 +105,8 @@ final class AnnotatedEndpointAdapter extends Endpoint {
     @Override
     public void onClose(Session session, CloseReason closeReason) {
         int close = indexOf(Kind.CLOSE);
-        if (close < 0) {
-            return;
-        }
-        try {
+        if (close >= 0) {
             call(close, session, closeReason);
-        } catch (RuntimeException e) {
-            onError(session, e);
         }
     }
 
@@ -209,10 +204,10 @@ final class AnnotatedEndpointAdapter extends Endpoint {
     private record Part(Object message, boolean last) {
     }
 
-    /** Calls the message method {@code index}, then sends what it returned, if the session is still open. */
+    /** Calls the message method {@code index}, then sends what it returned, if the session still takes messages. */
     private void receive(int index, Session session, Object message) {
         Object answer = call(index, session, message);
-        if (answer == null || !session.isOpen()) {
+        if (answer == null || session instanceof FoySession foy && !foy.takesMessages()) {
             return;
         }
         try {
@@ -261,10 +256,23 @@ final class AnnotatedEndpointAdapter extends Endpoint {
             case LAST -> ((Part) event).last();
             case PATH_PARAMETER -> {
                 String value = session.getPathParameters().get(parameter.name());
-                yield value == null || parameter.type() == String.class ? value
+                if (value == null) {
+                    yield unknownPathParameter(parameter.type());
+                }
+                yield parameter.type() == String.class ? value
                         : build(parameter.type(), value, "the path parameter '" + parameter.name() + "'");
             }
         };
+    }
+
+    /**
+     * What a parameter gets for a name the path does not have: {@code null}, as the Javadoc of {@code PathParam} says,
+     * but {@code false} for a {@code Boolean}. Section 4.3 builds a boxed value as its constructor of a {@code String}
+     * does, which gives {@code false} for {@code null}; Tyrus and Tomcat do too, and the TCK counts on it
+     * (BUG-20261229-62).
+     */
+    private static Object unknownPathParameter(Class<?> type) {
+        return type == Boolean.class ? Boolean.FALSE : null;
     }
 
     private static Object build(Class<?> type, String text, String what) {

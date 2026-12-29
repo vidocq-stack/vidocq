@@ -169,6 +169,17 @@ class AnnotatedEndpointEndToEndTest {
         assertEquals("false", connect("/bool").text("true").next());
     }
 
+    /** As {@code Boolean.valueOf(null)}: two tests of the TCK count on it (BUG-20261229-62). */
+    @Test
+    void anUnknownPathParameterIsFalseForABooleanAndNullForTheOthers() throws Exception {
+        start("/unknown/{n}", """
+                @OnMessage public String text(@PathParam("{n}") Boolean b, @PathParam("{n}") Integer i,
+                        @PathParam("{n}") String s, String m) { return b + " " + i + " " + s; }
+                """);
+
+        assertEquals("false null null", connect("/unknown/true").text("x").next());
+    }
+
     @Test
     void aTextThatIsNotTheNumberReachesOnErrorAndTheSessionStaysOpen() throws Exception {
         start("/n", """

@@ -149,7 +149,7 @@ final class FoySession implements Session, WebSocketListener {
     private final Runnable destruction;
     private final MessageHandlers handlers;
     private final SessionTimer timer;
-    private final SendTurn sendTurn = new SendTurn(this::isOpen, SendTurn.MAX_WAIT,
+    private final SendTurn sendTurn = new SendTurn(this::takesMessages, SendTurn.MAX_WAIT,
             () -> closeByContainer(new CloseReason(CloseCodes.GOING_AWAY, "send timeout")));
     /** A message over the maximum closed the session. Read and written by the thread that reads the connection. */
     private boolean messageRefused;
@@ -317,6 +317,8 @@ final class FoySession implements Session, WebSocketListener {
         } catch (RuntimeException e) {
             endpoint.onError(this, e);
             closeByContainer(ON_OPEN_FAILED);
+            // The caller of connectToServer gets a closed session, before the closing handshake ends.
+            open = false;
         }
     }
 
@@ -465,15 +467,15 @@ final class FoySession implements Session, WebSocketListener {
         } finally {
             closeLock.unlock();
         }
-        open = false;
         sendTurn.end();
         CloseReason heard = local != null ? local : new CloseReason(closeCode(code), reason);
         container.inRequestContext(() -> closeEndpoint(heard));
     }
 
     private void closeEndpoint(CloseReason reason) {
+        open = false;
         try {
-            endpoint.onClose(this, reason);
+            tellTheEndpoint(reason);
         } finally {
             container.closed(this);
             timer.stop();
@@ -482,6 +484,15 @@ final class FoySession implements Session, WebSocketListener {
             } finally {
                 asyncRemote.sessionClosed(destruction);
             }
+        }
+    }
+
+    /** An {@code onClose} that fails reaches {@code onError}, as an {@code onOpen} does. */
+    private void tellTheEndpoint(CloseReason reason) {
+        try {
+            endpoint.onClose(this, reason);
+        } catch (RuntimeException e) {
+            endpoint.onError(this, e);
         }
     }
 
@@ -556,8 +567,17 @@ final class FoySession implements Session, WebSocketListener {
         return "wss".equals(request.uri().getScheme());
     }
 
+    /**
+     * Until {@code Endpoint.onClose} runs, the closing handshake included: the socket is open. A send may fail before,
+     * since nothing goes out after a Close frame.
+     */
     @Override
     public boolean isOpen() {
+        return open;
+    }
+
+    /** Whether a message may still go out: no Close frame went out or came in, and the connection was not cut. */
+    boolean takesMessages() {
         WebSocketPeer current = peer.get();
         return open && current != null && current.isOpen();
     }
