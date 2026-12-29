@@ -166,7 +166,7 @@ public final class W3CPropagators {
          */
         private static String silenced(String header) {
             if (header == null || header.length() > MAX_HEADER_LENGTH
-                    || header.indexOf('%') < 0 && header.indexOf(';') < 0) {
+                    || (header.indexOf('%') < 0 && header.indexOf(';') < 0)) {
                 return header;
             }
             return Arrays.stream(header.split(",", -1))
@@ -181,8 +181,8 @@ public final class W3CPropagators {
             int semicolon = member.indexOf(';', equals);
             String value = member.substring(equals + 1, semicolon < 0 ? member.length() : semicolon).strip();
             return hasBadEscape(value)
-                    || semicolon >= 0 && !member.substring(semicolon + 1).trim().chars()
-                            .allMatch(GuardedBaggagePropagator::isMetadataCharacter);
+                    || (semicolon >= 0 && !member.substring(semicolon + 1).trim().chars()
+                            .allMatch(GuardedBaggagePropagator::isMetadataCharacter));
         }
 
         // A % the value ends on, or one hexadecimal digit after it, is decoded; any other character is not.
@@ -196,7 +196,7 @@ public final class W3CPropagators {
         }
 
         private static boolean isMetadataCharacter(int c) {
-            return c == '\t' || c >= 0x20 && c < 0x7f && c != '"' && c != ',' && c != '\\';
+            return c == '\t' || (c >= 0x20 && c < 0x7f && c != '"' && c != ',' && c != '\\');
         }
     }
 }

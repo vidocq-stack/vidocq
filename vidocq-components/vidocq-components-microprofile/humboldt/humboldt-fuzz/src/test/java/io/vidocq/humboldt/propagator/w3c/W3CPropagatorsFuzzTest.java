@@ -226,7 +226,7 @@ class W3CPropagatorsFuzzTest {
         read.forEach((key, entry) -> {
             // the parser also takes a ';' or a '=' in a key: such an entry is read, and not sent
             key.chars().forEach(c -> assertTrue(c > 0x20 && c < 0x7f && c != ',', key));
-            entry.getMetadata().getValue().chars().forEach(c -> assertTrue(c == '\t' || c >= 0x20 && c < 0x7f, key));
+            entry.getMetadata().getValue().chars().forEach(c -> assertTrue(c == '\t' || (c >= 0x20 && c < 0x7f), key));
         });
 
         Map<String, String> written = inject(extract(Map.of("baggage", header)));
@@ -243,7 +243,7 @@ class W3CPropagatorsFuzzTest {
 
     private static void checkHeader(String header) {
         assertTrue(header.length() <= MAX_BAGGAGE_LENGTH, () -> header.length() + " characters");
-        header.chars().forEach(c -> assertTrue(c == '\t' || c >= 0x20 && c < 0x7f, header));
+        header.chars().forEach(c -> assertTrue(c == '\t' || (c >= 0x20 && c < 0x7f), header));
         if (header.isEmpty()) return;
         String[] members = header.split(",", -1);
         assertTrue(members.length <= MAX_BAGGAGE_MEMBERS, header);
