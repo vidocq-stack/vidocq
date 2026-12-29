@@ -52,7 +52,7 @@
     <repositories>
         <repository>
             <id>vidocq-snapshots</id>
-            <url>https://repo.vidocq.dev/snapshots</url>
+            <url>https://maven.vidocq.dev/snapshots</url>
             <releases><enabled>false</enabled></releases>
             <snapshots><enabled>true</enabled></snapshots>
         </repository>
