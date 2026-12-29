@@ -23,9 +23,9 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.Closeable;
 import java.io.EOFException;
@@ -261,14 +261,16 @@ class WebSocketMessagePartsTest {
         /** What the handler was given, in order. */
         final LinkedBlockingQueue<String> received = new LinkedBlockingQueue<>();
 
-        private final Pipe toServer = Pipe.open();
-        private final Pipe toClient = Pipe.open();
+        private final Pipe toServer;
+        private final Pipe toClient;
 
         Session(boolean parts) throws IOException {
             this(parts, Duration.ZERO);
         }
 
         Session(boolean parts, Duration messageTimeout) throws IOException {
+            toServer = Pipe.open();
+            toClient = Pipe.open();
             Closeable close = () -> {
                 toServer.source().close();
                 toClient.sink().close();
@@ -291,7 +293,7 @@ class WebSocketMessagePartsTest {
 
         String next() throws InterruptedException {
             String event = received.poll(10, SECONDS);
-            assertTrue(event != null, "the handler was given nothing");
+            assertNotNull(event, "the handler was given nothing");
             return event;
         }
 

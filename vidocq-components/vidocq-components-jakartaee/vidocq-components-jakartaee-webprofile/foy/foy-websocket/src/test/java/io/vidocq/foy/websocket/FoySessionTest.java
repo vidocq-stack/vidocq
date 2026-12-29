@@ -35,7 +35,6 @@ import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -65,7 +64,6 @@ class FoySessionTest {
     void aFragmentedMessageReachesAPartialHandlerPartByPart() {
         var recorder = new Recorder();
         FoySession session = TestSessions.open(recorder, peer);
-        var received = new ArrayList<String>();
         session.addMessageHandler(String.class, (MessageHandler.Partial<String>) (part, last) ->
                 received.add(part + "|" + last));
 
@@ -85,7 +83,6 @@ class FoySessionTest {
     @Test
     void theMaximumBoundsEachPart() {
         FoySession session = TestSessions.open(new Recorder(), peer);
-        var received = new ArrayList<String>();
         session.addMessageHandler(String.class, (MessageHandler.Partial<String>) (part, last) -> received.add(part));
         session.setMaxTextMessageBufferSize(3);
 
@@ -102,7 +99,6 @@ class FoySessionTest {
     @Test
     void nothingFollowsAPartThatWasRefused() {
         FoySession session = TestSessions.open(new Recorder(), peer);
-        var received = new ArrayList<String>();
         session.addMessageHandler(String.class, (MessageHandler.Partial<String>) (part, last) ->
                 received.add(part + "|" + last));
         session.setMaxTextMessageBufferSize(3);

@@ -122,7 +122,7 @@ class SendTurnTest {
         var release = new CountDownLatch(1);
         var first = Thread.ofVirtual().start(() -> assertDoesNotThrow(() -> turn.run(Message.WHOLE, true, () -> {
             written.add("first");
-            assertDoesNotThrow(() -> release.await());
+            assertTrue(assertDoesNotThrow(() -> release.await(10, SECONDS)));
         })));
         while (written.isEmpty()) {
             Thread.onSpinWait();

@@ -260,12 +260,14 @@ final class FoyServerContainer extends FoyWebSocketContainer implements ServerCo
         if (Endpoint.class.isAssignableFrom(type)) {
             return config;
         }
-        AnnotatedEndpoint companion = companions.get(type);
-        if (companion == null) {
-            companion = companion(type, ServerEndpoint.class);
-            companions.put(type, companion);
-        }
-        return new AnnotatedEndpointConfig(config, companion);
+        AnnotatedEndpoint known = companions.get(type);
+        return new AnnotatedEndpointConfig(config, known != null ? known : newCompanion(type));
+    }
+
+    private AnnotatedEndpoint newCompanion(Class<?> type) throws DeploymentException {
+        AnnotatedEndpoint companion = companion(type, ServerEndpoint.class);
+        companions.put(type, companion);
+        return companion;
     }
 
     private static void checkCoders(ServerEndpointConfig config) throws DeploymentException {
