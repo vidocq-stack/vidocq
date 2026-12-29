@@ -228,8 +228,9 @@ class WebSocketClientTest {
                             answer.set(status.code() + " " + headers.firstOrNull("WWW-Authenticate")))
                     .build();
 
-            var refused = assertThrows(IOException.class, () -> client.connect(recorder));
+            var refused = assertThrows(WebSocketRefusedException.class, () -> client.connect(recorder));
 
+            assertEquals(401, refused.status());
             assertTrue(refused.getMessage().contains("401"), refused.getMessage());
             assertFalse(refused.getMessage().contains("secret"), refused.getMessage());
             assertEquals("401 Bearer", answer.get());

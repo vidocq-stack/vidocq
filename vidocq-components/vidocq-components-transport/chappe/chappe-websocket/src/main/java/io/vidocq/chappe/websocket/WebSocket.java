@@ -40,11 +40,43 @@ import java.time.Duration;
  */
 public interface WebSocket {
 
-    /** Sends a text message (TEXT frame, opcode 0x1) as a single unfragmented frame. */
+    /**
+     * Sends a text message (TEXT frame, opcode 0x1) as a single unfragmented frame.
+     *
+     * @throws IllegalStateException while a message sent in parts has not ended
+     */
     void sendText(String message) throws IOException;
 
-    /** Sends a binary message (BINARY frame, opcode 0x2) as a single unfragmented frame. */
+    /**
+     * Sends a binary message (BINARY frame, opcode 0x2) as a single unfragmented frame.
+     *
+     * @throws IllegalStateException while a message sent in parts has not ended
+     */
     void sendBinary(ByteBuffer payload) throws IOException;
+
+    /**
+     * Sends a part of a text message, as a frame of its own (RFC 6455 §5.4). The first part starts the message, the
+     * one with {@code last} ends it. Pings and pongs may go out between two parts, no other message may. A surrogate
+     * pair split between two parts goes out whole, with the second one.
+     *
+     * @param last whether the message ends with this part, which may be empty
+     * @throws IllegalStateException while a binary message sent in parts has not ended
+     * @throws UnsupportedOperationException when this implementation does not send in parts; Chappe's does
+     */
+    default void sendTextPart(String part, boolean last) throws IOException {
+        throw new UnsupportedOperationException("this WebSocket does not send a message in parts");
+    }
+
+    /**
+     * Sends a part of a binary message, as {@link #sendTextPart} does for a text.
+     *
+     * @param last whether the message ends with this part, which may be empty
+     * @throws IllegalStateException while a text message sent in parts has not ended
+     * @throws UnsupportedOperationException when this implementation does not send in parts; Chappe's does
+     */
+    default void sendBinaryPart(ByteBuffer part, boolean last) throws IOException {
+        throw new UnsupportedOperationException("this WebSocket does not send a message in parts");
+    }
 
     /** Sends a PING (opcode 0x9) — payload ≤ 125 bytes; fails once this side's Close frame went out. */
     void sendPing(ByteBuffer payload) throws IOException;

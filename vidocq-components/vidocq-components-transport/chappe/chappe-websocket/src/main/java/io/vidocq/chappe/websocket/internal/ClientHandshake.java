@@ -32,6 +32,7 @@ import java.util.function.UnaryOperator;
 
 import io.vidocq.chappe.api.Headers;
 import io.vidocq.chappe.api.internal.HeaderFields;
+import io.vidocq.chappe.websocket.WebSocketRefusedException;
 
 /**
  * The client's half of the opening handshake (RFC 6455 §4.1): the request it sends, and the answer it accepts.
@@ -122,8 +123,7 @@ record ClientHandshake(ClientOrigin origin, String target, Headers headers) {
      */
     String accept(ResponseHead answer) throws IOException {
         if (answer.status() != 101) {
-            throw new IOException("The server at " + origin + " refused the WebSocket handshake with status "
-                    + answer.status() + " (101 expected)");
+            throw new WebSocketRefusedException(origin.toString(), answer.status());
         }
         var upgrade = answer.headers().all(UPGRADE);
         if (upgrade.size() != 1 || !upgrade.getFirst().equalsIgnoreCase("websocket")) {

@@ -87,7 +87,8 @@ public interface WebSocketConnector {
      * @throws IllegalArgumentException when a client cannot connect to {@code target}: another scheme, no host, a
      *                                  fragment, a subprotocol that is not a token
      * @throws IllegalStateException    when the application is still deploying
-     * @throws IOException              when the server cannot be reached or refuses the connection
+     * @throws WebSocketRefusedException when the server answers with another status than {@code 101}
+     * @throws IOException              when the server cannot be reached, or its answer does not open a WebSocket
      */
     void connect(Target target, Connection connection) throws IOException;
 }

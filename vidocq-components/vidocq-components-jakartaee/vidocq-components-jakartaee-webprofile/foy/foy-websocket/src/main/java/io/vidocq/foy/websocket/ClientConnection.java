@@ -21,6 +21,7 @@ package io.vidocq.foy.websocket;
 
 import io.vidocq.foy.spi.websocket.WebSocketConnector;
 import io.vidocq.foy.spi.websocket.WebSocketListener;
+import io.vidocq.foy.spi.websocket.WebSocketRefusedException;
 import jakarta.websocket.CloseReason;
 import jakarta.websocket.CloseReason.CloseCodes;
 import jakarta.websocket.DeploymentException;
@@ -75,8 +76,9 @@ final class ClientConnection implements WebSocketConnector.Connection {
     /**
      * Connects, and waits for {@code Endpoint.onOpen} to return.
      *
-     * @throws DeploymentException when the URI, a subprotocol or a timeout is wrong
-     * @throws IOException         when the server cannot be reached or refuses the connection
+     * @throws DeploymentException when the URI, a subprotocol or a timeout is wrong, or when the server answers with
+     *                             another status than {@code 101}
+     * @throws IOException         when the server cannot be reached, or its answer does not open a WebSocket
      */
     FoySession open(WebSocketConnector connector) throws DeploymentException, IOException {
         boolean connected = false;
@@ -85,6 +87,9 @@ final class ClientConnection implements WebSocketConnector.Connection {
             connected = true;
         } catch (IllegalArgumentException e) {
             throw new DeploymentException("The WebSocket connection is refused: " + e.getMessage(), e);
+        } catch (WebSocketRefusedException e) {
+            // No endpoint there, or not for this client: the TCK asks for this exception (urimatching).
+            throw new DeploymentException(e.getMessage(), e);
         } finally {
             // Once connected, the instances end with the session, or with ended().
             if (!connected) {

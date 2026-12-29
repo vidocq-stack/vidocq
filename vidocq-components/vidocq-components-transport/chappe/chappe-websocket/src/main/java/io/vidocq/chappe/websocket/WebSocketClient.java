@@ -87,6 +87,7 @@ public final class WebSocketClient {
      *
      * @return the open connection, which the handler gets too
      * @throws java.net.SocketTimeoutException if the server does not answer within the timeouts
+     * @throws WebSocketRefusedException if the server answers with another status than {@code 101}
      * @throws IOException if the server cannot be reached, its certificate is not trusted, or it refuses the
      *     handshake. The message names the scheme, the host and the port, never the path nor the query. {@link
      *     WebSocketHandler#onHandshakeFailed} is told first, and the socket is closed

@@ -36,7 +36,7 @@ import java.util.stream.Stream;
 /**
  * The message handlers of one session: at most one per native message type, text, binary and pong
  * (WEBSOCKET.md section 5.4). A handler receives the message in the form its type asks for; a
- * partial handler receives each whole message as one part, with {@code last = true}. A binary
+ * partial handler receives a fragmented message part by part, and one of a single frame as its last part. A binary
  * message is copied before it reaches a handler, since the transport's buffer is only valid for its
  * callback.
  *
@@ -57,14 +57,14 @@ final class MessageHandlers {
     private static final String TEXT_KIND = "text";
     private static final String BINARY_KIND = "binary";
 
-    /** A registered handler and how a message reaches it. */
-    private record Slot<M>(MessageHandler handler, Delivery<M> delivery) {
+    /** A registered handler, whether it takes a message in parts, and how a message, or a part, reaches it. */
+    private record Slot<M>(MessageHandler handler, boolean partial, Delivery<M> delivery) {
     }
 
     /** How a message reaches a handler: an exception of a decoder, or of the handler, reaches the caller. */
     @FunctionalInterface
     private interface Delivery<M> {
-        void accept(M message) throws DecodeException, IOException;
+        void accept(M message, boolean last) throws DecodeException, IOException;
     }
 
     /** The form a handler receives a message in. */
@@ -134,6 +134,22 @@ final class MessageHandlers {
         deliver(textSlot, message);
     }
 
+    /** Whether the handler of the text messages, or of the binary ones, takes them in parts. */
+    boolean takesParts(boolean text) {
+        Slot<?> slot = text ? textSlot.get() : binarySlot.get();
+        return slot != null && slot.partial();
+    }
+
+    /** Delivers a part of a text message to the partial text handler, if any. */
+    void textPart(String part, boolean last) throws DecodeException, IOException {
+        deliverPart(textSlot, part, last);
+    }
+
+    /** Delivers a part of a binary message to the partial binary handler, if any; {@code part} is valid for this call. */
+    void binaryPart(ByteBuffer part, boolean last) throws DecodeException, IOException {
+        deliverPart(binarySlot, part, last);
+    }
+
     /** Delivers a binary message to the binary handler, if any; {@code data} is valid for this call only. */
     void binary(ByteBuffer data) throws DecodeException, IOException {
         deliver(binarySlot, data);
@@ -148,7 +164,16 @@ final class MessageHandlers {
             throws DecodeException, IOException {
         Slot<M> registered = slot.get();
         if (registered != null) {
-            registered.delivery().accept(message);
+            registered.delivery().accept(message, true);
+        }
+    }
+
+    /** A handler of whole messages that replaced a partial one inside a message hears nothing of the rest of it. */
+    private static <M> void deliverPart(AtomicReference<Slot<M>> slot, M part, boolean last)
+            throws DecodeException, IOException {
+        Slot<M> registered = slot.get();
+        if (registered != null && registered.partial()) {
+            registered.delivery().accept(part, last);
         }
     }
 
@@ -160,22 +185,22 @@ final class MessageHandlers {
             return;
         }
         switch (type) {
-            case STRING -> claim(textSlot, TEXT_KIND, handler, delivery(handler, partial, (String message) -> message));
-            case BYTE_BUFFER -> claim(binarySlot, BINARY_KIND, handler, delivery(handler, partial,
+            case STRING -> claim(textSlot, TEXT_KIND, slot(handler, partial, (String message) -> message));
+            case BYTE_BUFFER -> claim(binarySlot, BINARY_KIND, slot(handler, partial,
                     (ByteBuffer data) -> ByteBuffer.wrap(FoySession.bytesOf(data))));
-            case BYTES -> claim(binarySlot, BINARY_KIND, handler, delivery(handler, partial, FoySession::bytesOf));
+            case BYTES -> claim(binarySlot, BINARY_KIND, slot(handler, partial, FoySession::bytesOf));
             case READER -> {
                 requireWhole(partial, type);
-                claim(textSlot, TEXT_KIND, handler, delivery(handler, false, StringReader::new));
+                claim(textSlot, TEXT_KIND, slot(handler, false, StringReader::new));
             }
             case INPUT_STREAM -> {
                 requireWhole(partial, type);
-                claim(binarySlot, BINARY_KIND, handler, delivery(handler, false,
+                claim(binarySlot, BINARY_KIND, slot(handler, false,
                         (ByteBuffer data) -> new ByteArrayInputStream(FoySession.bytesOf(data))));
             }
             case PONG_MESSAGE -> {
                 requireWhole(partial, type);
-                claim(pongSlot, "pong", handler, delivery(handler, false, MessageHandlers::pongOf));
+                claim(pongSlot, "pong", slot(handler, false, MessageHandlers::pongOf));
             }
             default -> {
                 requireWhole(partial, type);
@@ -188,12 +213,12 @@ final class MessageHandlers {
     /** Registers a handler of what the decoders make, for the text messages, the binary ones, or both. */
     private void registerDecoded(String type, MessageHandler handler, boolean text, boolean binary) {
         if (text) {
-            claim(textSlot, TEXT_KIND, handler, delivery(handler, false,
+            claim(textSlot, TEXT_KIND, slot(handler, false,
                     (String message) -> coders.decodeText(type, message)));
         }
         if (binary) {
             try {
-                claim(binarySlot, BINARY_KIND, handler, delivery(handler, false,
+                claim(binarySlot, BINARY_KIND, slot(handler, false,
                         (ByteBuffer data) -> coders.decodeBinary(type, FoySession.bytesOf(data))));
             } catch (IllegalStateException e) {
                 if (text) {
@@ -205,21 +230,21 @@ final class MessageHandlers {
     }
 
     /**
-     * How a message reaches {@code handler}, in the form {@code form} gives it. The descriptor of
+     * The slot of {@code handler}, which a message reaches in the form {@code form} gives it. The descriptor of
      * the handler's type chose {@code form}, so the handler accepts what it returns.
      */
     @SuppressWarnings("unchecked")
-    private static <M> Delivery<M> delivery(MessageHandler handler, boolean partial, Form<M> form) {
+    private static <M> Slot<M> slot(MessageHandler handler, boolean partial, Form<M> form) {
         if (partial) {
             var target = (MessageHandler.Partial<Object>) handler;
-            return message -> target.onMessage(form.of(message), true);
+            return new Slot<>(handler, true, (message, last) -> target.onMessage(form.of(message), last));
         }
         if (!(handler instanceof MessageHandler.Whole<?>)) {
             throw new IllegalStateException(handler.getClass().getName()
                     + " is neither a MessageHandler.Whole nor a MessageHandler.Partial");
         }
         var target = (MessageHandler.Whole<Object>) handler;
-        return message -> target.onMessage(form.of(message));
+        return new Slot<>(handler, false, (message, _) -> target.onMessage(form.of(message)));
     }
 
     private static void requireWhole(boolean partial, String type) {
@@ -234,9 +259,8 @@ final class MessageHandlers {
         return () -> copy;
     }
 
-    private static <M> void claim(AtomicReference<Slot<M>> slot, String kind, MessageHandler handler,
-                                  Delivery<M> delivery) {
-        if (!slot.compareAndSet(null, new Slot<>(handler, delivery))) {
+    private static <M> void claim(AtomicReference<Slot<M>> slot, String kind, Slot<M> claimed) {
+        if (!slot.compareAndSet(null, claimed)) {
             throw new IllegalStateException("A " + kind + " message handler is already registered");
         }
     }

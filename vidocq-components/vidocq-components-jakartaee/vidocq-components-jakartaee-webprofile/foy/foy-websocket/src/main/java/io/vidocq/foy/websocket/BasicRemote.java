@@ -31,14 +31,10 @@ import java.nio.ByteBuffer;
 
 /**
  * The blocking remote of a session (WEBSOCKET.md section 5.4): each send returns once its message is
- * written, or throws {@link IOException}. A message sent in parts, by the partial sends, the stream or
- * the writer, is buffered and sent whole on its last part or at {@code close()}, so no other message
- * ever lands between its parts.
+ * written, or throws {@link IOException}. The partial sends write each part at once, and no other message lands
+ * between two parts ({@link SendTurn}); the stream and the writer are buffered, and sent whole at {@code close()}.
  */
 final class BasicRemote extends FoySession.Remote implements RemoteEndpoint.Basic {
-
-    private final StringBuilder partialText = new StringBuilder();
-    private final ByteArrayOutputStream partialBinary = new ByteArrayOutputStream();
 
     BasicRemote(FoySession session) {
         super(session);
@@ -46,42 +42,34 @@ final class BasicRemote extends FoySession.Remote implements RemoteEndpoint.Basi
 
     @Override
     public void sendText(String text) throws IOException {
-        session.write(FoySession.Frame.text(text));
+        session.writeMessage(FoySession.Frame.text(text));
     }
 
     @Override
     public void sendBinary(ByteBuffer data) throws IOException {
-        session.write(FoySession.Frame.binary(data));
+        session.writeMessage(FoySession.Frame.binary(data));
     }
 
+    /**
+     * Sends a part as a frame of its own. A message another thread sends meanwhile waits for the last part.
+     *
+     * @throws IllegalStateException when this thread is inside a binary message sent in parts
+     */
     @Override
     public void sendText(String partialMessage, boolean isLast) throws IOException {
         FoySession.required(partialMessage, "text");
-        String whole;
-        synchronized (partialText) {
-            partialText.append(partialMessage);
-            if (!isLast) {
-                return;
-            }
-            whole = partialText.toString();
-            partialText.setLength(0);
-        }
-        sendText(whole);
+        session.writePart(SendTurn.Message.TEXT, isLast, peer -> peer.sendTextPart(partialMessage, isLast));
     }
 
+    /**
+     * As {@link #sendText(String, boolean)}, for bytes.
+     *
+     * @throws IllegalStateException when this thread is inside a text message sent in parts
+     */
     @Override
     public void sendBinary(ByteBuffer partialByte, boolean isLast) throws IOException {
         FoySession.required(partialByte, "data");
-        byte[] whole;
-        synchronized (partialBinary) {
-            partialBinary.writeBytes(FoySession.bytesOf(partialByte));
-            if (!isLast) {
-                return;
-            }
-            whole = partialBinary.toByteArray();
-            partialBinary.reset();
-        }
-        sendBinary(ByteBuffer.wrap(whole));
+        session.writePart(SendTurn.Message.BINARY, isLast, peer -> peer.sendBinaryPart(partialByte, isLast));
     }
 
     /** A stream whose bytes are sent as one binary message when it is closed. */
@@ -124,6 +112,6 @@ final class BasicRemote extends FoySession.Remote implements RemoteEndpoint.Basi
      */
     @Override
     public void sendObject(Object data) throws IOException, EncodeException {
-        session.write(FoySession.Frame.of(session.encode(data)));
+        session.writeMessage(FoySession.Frame.of(session.encode(data)));
     }
 }

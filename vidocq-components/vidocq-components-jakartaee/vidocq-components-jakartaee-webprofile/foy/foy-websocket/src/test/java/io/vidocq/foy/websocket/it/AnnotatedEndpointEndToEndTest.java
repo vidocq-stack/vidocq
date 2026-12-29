@@ -207,6 +207,27 @@ class AnnotatedEndpointEndToEndTest {
         assertEquals("hello true", connect("/parts").text("hello").next());
     }
 
+    /** A frame is a part, on the wire and for the method; its limit is for whole messages (the Javadoc). */
+    @Test
+    void aMethodOfThePartsGetsEachFrame() throws Exception {
+        start("/frames", "@OnMessage(maxMessageSize = 2) public String binary(byte[] m, boolean last) "
+                + "{ return m.length + \" \" + last; }");
+        TestClient client = connect("/frames");
+
+        client.socket().sendBinary(java.nio.ByteBuffer.allocate(5), false).join();
+        assertEquals("5 false", client.next(), "before the message ends");
+        client.socket().sendBinary(java.nio.ByteBuffer.allocate(3), true).join();
+        assertEquals("3 true", client.next());
+    }
+
+    @Test
+    void theLimitOfAMethodOfThePartsLetsLargerPartsIn() throws Exception {
+        start("/large", "@OnMessage(maxMessageSize = 200000) public int text(String m, boolean last, Session s) "
+                + "{ return s.getMaxTextMessageBufferSize(); }");
+
+        assertEquals("200000", connect("/large").text("x").next());
+    }
+
     @Test
     void anObjectGoesThroughTheDecoderAndTheEncoder() throws Exception {
         start("value = \"/mirror\", encoders = E.Text.class, decoders = E.Text.class", """

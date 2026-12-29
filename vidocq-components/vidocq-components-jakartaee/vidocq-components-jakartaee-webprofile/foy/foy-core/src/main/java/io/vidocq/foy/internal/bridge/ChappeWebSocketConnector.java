@@ -24,6 +24,7 @@ import io.vidocq.chappe.websocket.WebSocketClient;
 import io.vidocq.foy.internal.container.VidocqServletContext;
 import io.vidocq.foy.spi.websocket.WebSocketConnector;
 import io.vidocq.foy.spi.websocket.WebSocketListener;
+import io.vidocq.foy.spi.websocket.WebSocketRefusedException;
 import io.vidocq.foy.spi.websocket.WebSocketUpgradeHandler;
 
 import java.io.IOException;
@@ -78,6 +79,8 @@ public final class ChappeWebSocketConnector implements WebSocketConnector {
                 : Thread.currentThread().getContextClassLoader();
         try {
             client.connect(new WebSocketTakeover(upgrade, context, loader));
+        } catch (io.vidocq.chappe.websocket.WebSocketRefusedException e) {
+            throw new WebSocketRefusedException(e.status(), e);
         } catch (RuntimeException e) {
             // onRequest or onResponse failed, or the first returned a header that is not one.
             throw new IOException("The WebSocket handshake was given up: " + e.getClass().getName(), e);

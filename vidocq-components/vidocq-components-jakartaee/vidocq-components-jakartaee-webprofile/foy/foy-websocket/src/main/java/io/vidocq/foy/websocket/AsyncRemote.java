@@ -292,7 +292,7 @@ final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Asyn
         }
         Exception failure = null;
         try {
-            session.write(send.frame);
+            session.writeMessage(send.frame);
         } catch (IOException | RuntimeException e) {
             failure = e;
         } finally {

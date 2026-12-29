@@ -259,16 +259,17 @@ class ClientEndToEndTest {
         assertNotNull(answer.get("Sec-WebSocket-Accept"));
     }
 
-    /** The Javadoc: a refusal is a network or protocol problem, not a wrong endpoint. */
+    /** The TCK asks for it (urimatching, noMatch4ACDETest): the server is there, the endpoint is not. */
     @Test
-    void aRefusalIsAnIoException() {
+    void aRefusalIsADeploymentException() {
         var negotiator = new Negotiator();
         var config = ClientEndpointConfig.Builder.create().preferredSubprotocols(List.of("other", "chat"))
                 .configurator(negotiator).build();
         var client = new Client();
         URI nowhere = uri("/nowhere?token=secret");
 
-        var refused = assertThrows(IOException.class, () -> container.connectToServer(client, config, nowhere));
+        var refused = assertThrows(DeploymentException.class,
+                () -> container.connectToServer(client, config, nowhere));
 
         assertTrue(refused.getMessage().contains("404"), refused::getMessage);
         assertFalse(refused.getMessage().contains("nowhere"), refused::getMessage);

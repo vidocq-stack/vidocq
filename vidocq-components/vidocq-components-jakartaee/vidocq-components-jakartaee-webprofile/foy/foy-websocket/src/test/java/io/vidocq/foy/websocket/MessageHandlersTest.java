@@ -38,6 +38,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -75,6 +76,20 @@ class MessageHandlersTest {
         handlers.binary(ByteBuffer.wrap("world".getBytes(StandardCharsets.UTF_8)));
 
         assertEquals(List.of("hello|true", "world|true"), received);
+    }
+
+    @Test
+    void theRestOfAMessageInPartsIsNotForAWholeHandler() throws Exception {
+        MessageHandler.Partial<String> partial = (text, last) -> received.add(text + "|" + last);
+        handlers.add(String.class, partial);
+        handlers.textPart("one", false);
+        handlers.remove(partial);
+        handlers.textPart("two", false);
+        handlers.add(String.class, (MessageHandler.Whole<String>) received::add);
+        handlers.textPart("three", true);
+
+        assertEquals(List.of("one|false"), received);
+        assertFalse(handlers.takesParts(true));
     }
 
     @Test

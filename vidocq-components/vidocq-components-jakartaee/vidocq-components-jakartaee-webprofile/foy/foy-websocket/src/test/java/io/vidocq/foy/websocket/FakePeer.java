@@ -56,6 +56,11 @@ final class FakePeer implements WebSocketPeer {
 
     /** The data frames written, in order: a {@code String} per text, a {@code byte[]} per binary. */
     final List<Object> messages = new CopyOnWriteArrayList<>();
+    /** The parts written, in order: {@code text:} or {@code binary:}, the part, then whether it is the last. */
+    final List<String> parts = new CopyOnWriteArrayList<>();
+    /** The message sent in parts that has not ended; the session lets no other one in. */
+    private final StringBuilder unfinished = new StringBuilder();
+    private volatile boolean inParts;
     final List<String> controls = new CopyOnWriteArrayList<>();
     /** The control frames written, as {@link #controls} lists them, to wait for. */
     final BlockingQueue<String> sentControls = new LinkedBlockingQueue<>();
@@ -188,6 +193,28 @@ final class FakePeer implements WebSocketPeer {
         write(bytes);
     }
 
+    /** Recorded among {@link #messages} once the last part is written, a binary one as its text. */
+    @Override
+    public void sendTextPart(String part, boolean last) throws IOException {
+        writePart("text:", part, last);
+    }
+
+    @Override
+    public void sendBinaryPart(ByteBuffer part, boolean last) throws IOException {
+        writePart("binary:", StandardCharsets.UTF_8.decode(part).toString(), last);
+    }
+
+    private void writePart(String kind, String part, boolean last) throws IOException {
+        inParts = false;
+        parts.add(kind + part + "|" + last);
+        unfinished.append(part);
+        if (last) {
+            write(unfinished.toString());
+            unfinished.setLength(0);
+        }
+        inParts = !last;
+    }
+
     @Override
     public void sendPing(ByteBuffer data) throws IOException {
         control("ping", data);
@@ -308,6 +335,9 @@ final class FakePeer implements WebSocketPeer {
     }
 
     private void write(Object message) throws IOException {
+        if (inParts) {
+            throw new IllegalStateException("a message between two parts of another");
+        }
         if (inFlight.incrementAndGet() > 1) {
             overlapped = true;
         }

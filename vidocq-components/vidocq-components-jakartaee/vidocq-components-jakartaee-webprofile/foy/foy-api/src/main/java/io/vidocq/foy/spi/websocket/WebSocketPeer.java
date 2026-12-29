@@ -52,6 +52,31 @@ public interface WebSocketPeer {
     void sendBinary(ByteBuffer data) throws IOException;
 
     /**
+     * Sends a part of a text message, as a frame of its own: the first part starts the message, the one with
+     * {@code last} ends it. No other message may be sent in between; pings and pongs may.
+     *
+     * @param part the part; a surrogate pair may be split between two
+     * @param last whether the message ends with it
+     * @throws IOException                   when the frame cannot be written
+     * @throws UnsupportedOperationException when the transport does not send in parts; Chappe does
+     */
+    default void sendTextPart(String part, boolean last) throws IOException {
+        throw new UnsupportedOperationException("this transport does not send a message in parts");
+    }
+
+    /**
+     * Sends a part of a binary message, as {@link #sendTextPart} does for a text.
+     *
+     * @param part the part; its remaining bytes are written
+     * @param last whether the message ends with it
+     * @throws IOException                   when the frame cannot be written
+     * @throws UnsupportedOperationException when the transport does not send in parts; Chappe does
+     */
+    default void sendBinaryPart(ByteBuffer part, boolean last) throws IOException {
+        throw new UnsupportedOperationException("this transport does not send a message in parts");
+    }
+
+    /**
      * Sends a ping control frame.
      *
      * @param data the application data, at most 125 bytes

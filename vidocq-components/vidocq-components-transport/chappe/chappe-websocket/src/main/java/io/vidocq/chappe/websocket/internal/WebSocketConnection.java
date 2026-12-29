@@ -178,6 +178,15 @@ public final class WebSocketConnection implements WebSocket {
     /** Not {@code null} exactly while a message is being assembled. */
     private MessageBuffer messageBuf;
 
+    /** Whether the message being received goes to the handler in parts: {@link #messageBuf} is then {@code null}. */
+    private boolean inParts;
+
+    /** The decoder of a text received in parts, {@code null} otherwise. */
+    private TextParts textParts;
+
+    /** Under {@link #writeLock}. */
+    private final OutgoingParts outgoing = new OutgoingParts();
+
     public WebSocketConnection(
             ReadableByteChannel readChannel,
             WritableByteChannel writeChannel,
@@ -577,10 +586,21 @@ public final class WebSocketConnection implements WebSocket {
     private void handleData(WebSocketFrame frame) throws Exception {
         checkSequence(frame.opcode());
         ByteBuffer payload = frame.payload();
+        if (inParts) {
+            dispatchPart(payload, frame.fin());
+            return;
+        }
         if (messageBuf == null) {
             if (frame.fin()) {
                 // A message of one frame: dispatched from the frame's own array, without a copy.
                 dispatchMessage(frame.opcode(), payload);
+                return;
+            }
+            boolean text = frame.opcode() == WebSocketFrame.OP_TEXT;
+            if (handler.takesParts(this, text)) {
+                inParts = true;
+                textParts = text ? new TextParts() : null;
+                dispatchPart(payload, false);
                 return;
             }
             currentDataOpcode = frame.opcode();
@@ -603,10 +623,11 @@ public final class WebSocketConnection implements WebSocket {
     /** A continuation continues a message, a text or binary frame starts one (RFC 6455 §5.4). */
     private void checkSequence(int opcode) throws WebSocketProtocolException {
         boolean continuation = opcode == WebSocketFrame.OP_CONTINUATION;
-        if (continuation && messageBuf == null) {
+        boolean started = inParts || messageBuf != null;
+        if (continuation && !started) {
             throw new WebSocketProtocolException(CloseCodes.PROTOCOL_ERROR, "CONTINUATION without prior data frame");
         }
-        if (!continuation && messageBuf != null) {
+        if (!continuation && started) {
             throw new WebSocketProtocolException(
                     CloseCodes.PROTOCOL_ERROR, "New data frame while previous message incomplete");
         }
@@ -632,12 +653,39 @@ public final class WebSocketConnection implements WebSocket {
                         .onUnmappableCharacter(CodingErrorAction.REPORT);
                 text = decoder.decode(payload).toString();
             } catch (CharacterCodingException _) {
-                throw new WebSocketProtocolException(CloseCodes.INVALID_PAYLOAD_DATA, "Invalid UTF-8 in TEXT frame");
+                throw invalidText();
             }
             handler.onText(this, text);
         } else {
             handler.onBinary(this, payload);
         }
+    }
+
+    /**
+     * Hands a part to the handler. Nothing of the message is held, but the bytes of a character it starts: a part that
+     * completes none is not worth a call, unless it ends the message.
+     */
+    private void dispatchPart(ByteBuffer payload, boolean last) throws Exception {
+        TextParts text = textParts;
+        if (last) {
+            inParts = false;
+            textParts = null;
+        }
+        if (text == null) {
+            handler.onBinaryPart(this, payload, last);
+            return;
+        }
+        String part;
+        try {
+            part = text.decode(payload, last);
+        } catch (CharacterCodingException _) {
+            throw invalidText();
+        }
+        if (last || !part.isEmpty()) handler.onTextPart(this, part, last);
+    }
+
+    private static WebSocketProtocolException invalidText() {
+        return new WebSocketProtocolException(CloseCodes.INVALID_PAYLOAD_DATA, "Invalid UTF-8 in TEXT frame");
     }
 
     // -- Control frames --
@@ -648,7 +696,7 @@ public final class WebSocketConnection implements WebSocket {
                 // RFC §5.5.2: reply with PONG using exactly the same payload, also once this side's Close went out:
                 // the RFC asks for one until the peer's Close is received, and that Close ends this loop.
                 var pongPayload = frame.payload().duplicate();
-                writeLocked(() -> writeFrame(WebSocketFrame.OP_PONG, pongPayload));
+                writeLocked(() -> writeFrame(true, WebSocketFrame.OP_PONG, pongPayload));
                 handler.onPing(this, frame.payload().duplicate());
             }
             case WebSocketFrame.OP_PONG -> handlePong(frame);
@@ -723,25 +771,64 @@ public final class WebSocketConnection implements WebSocket {
     @Override
     public void sendText(String message) throws IOException {
         checkOpen();
-        sendApplicationFrame(WebSocketFrame.OP_TEXT, StandardCharsets.UTF_8.encode(message));
+        sendMessage(WebSocketFrame.OP_TEXT, StandardCharsets.UTF_8.encode(message));
     }
 
     @Override
     public void sendBinary(ByteBuffer payload) throws IOException {
         checkOpen();
-        sendApplicationFrame(WebSocketFrame.OP_BINARY, payload);
+        sendMessage(WebSocketFrame.OP_BINARY, payload);
+    }
+
+    /** Writes a message of one frame, which no message in parts may be waiting to end. */
+    private void sendMessage(int opcode, ByteBuffer payload) throws IOException {
+        writeData(() -> {
+            outgoing.requireNone();
+            writeFrame(true, opcode, payload);
+        });
+    }
+
+    @Override
+    public void sendTextPart(String part, boolean last) throws IOException {
+        Objects.requireNonNull(part, "part");
+        checkOpen();
+        writeData(() -> {
+            int opcode = outgoing.next(WebSocketFrame.OP_TEXT, last);
+            writeFrame(last, opcode, outgoing.encode(part, last));
+        });
+    }
+
+    @Override
+    public void sendBinaryPart(ByteBuffer part, boolean last) throws IOException {
+        Objects.requireNonNull(part, "part");
+        checkOpen();
+        writeData(() -> writeFrame(last, outgoing.next(WebSocketFrame.OP_BINARY, last), part));
+    }
+
+    /** Runs {@code write}, of a data frame of the application, as {@link #sendApplicationFrame} writes the others. */
+    private void writeData(IoTask write) throws IOException {
+        writeLocked(() -> {
+            requireWritable();
+            write.run();
+        });
+        lastActivityNanos = System.nanoTime();
+    }
+
+    /** No data frame follows the Close frame (RFC 6455 §5.5.1). */
+    private void requireWritable() throws IOException {
+        if (writesClosed()) throw new IOException("WebSocket closed");
     }
 
     /**
-     * Writes a frame of the application, unless the Close frame was sent, or the connection aborted, while this
+     * Writes a control frame of the application, unless the Close frame was sent, or the connection aborted, while this
      * call waited for {@code writeLock}: no data frame follows the Close frame (RFC 6455 §5.5.1), nor a ping or a
      * pong of the application. Once the Close frame went out, no write of the application holds {@code writeLock}
      * past this check; only the automatic Pong of a Ping the peer sent before its Close may (RFC 6455 §5.5.2).
      */
     private void sendFrame(int opcode, ByteBuffer payload) throws IOException {
         writeLocked(() -> {
-            if (writesClosed()) throw new IOException("WebSocket closed");
-            writeFrame(opcode, payload);
+            requireWritable();
+            writeFrame(true, opcode, payload);
         });
     }
 
@@ -818,7 +905,7 @@ public final class WebSocketConnection implements WebSocket {
         var sent = new boolean[1];
         writeLocked(() -> {
             if (closeTaken(local)) return;
-            writeFrame(WebSocketFrame.OP_CLOSE, payload);
+            writeFrame(true, WebSocketFrame.OP_CLOSE, payload);
             closeSent = true;
             sent[0] = true;
         });
@@ -942,11 +1029,11 @@ public final class WebSocketConnection implements WebSocket {
     }
 
     /** Writes one whole frame, masked when this side is a client; under {@link #writeLock}. */
-    private void writeFrame(int opcode, ByteBuffer payload) throws IOException {
+    private void writeFrame(boolean fin, int opcode, ByteBuffer payload) throws IOException {
         if (role == WebSocketRole.CLIENT) {
-            WebSocketFrameWriter.writeMaskedFrame(writeChannel, true, opcode, payload);
+            WebSocketFrameWriter.writeMaskedFrame(writeChannel, fin, opcode, payload);
         } else {
-            WebSocketFrameWriter.writeFrame(writeChannel, opcode, payload);
+            WebSocketFrameWriter.writeFrame(writeChannel, fin, opcode, payload);
         }
     }
 

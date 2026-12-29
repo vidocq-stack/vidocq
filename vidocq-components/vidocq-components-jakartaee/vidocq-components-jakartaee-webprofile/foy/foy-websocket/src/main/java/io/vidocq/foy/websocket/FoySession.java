@@ -149,6 +149,7 @@ final class FoySession implements Session, WebSocketListener {
     private final Runnable destruction;
     private final MessageHandlers handlers;
     private final SessionTimer timer;
+    private final SendTurn sendTurn = new SendTurn();
     private final BasicRemote basicRemote;
     private final AsyncRemote asyncRemote;
     private final AtomicReference<WebSocketPeer> peer = new AtomicReference<>();
@@ -320,8 +321,7 @@ final class FoySession implements Session, WebSocketListener {
     public void onText(String text) {
         heard();
         if (text.length() > maxTextMessageBufferSize) {
-            closeForAMessageTooBig(new CloseReason(CloseCodes.TOO_BIG, "text message of " + text.length()
-                    + " characters, the maximum is " + maxTextMessageBufferSize));
+            tooManyCharacters(text);
             return;
         }
         deliver(() -> handlers.text(text));
@@ -331,11 +331,47 @@ final class FoySession implements Session, WebSocketListener {
     public void onBinary(ByteBuffer data) {
         heard();
         if (data.remaining() > maxBinaryMessageBufferSize) {
-            closeForAMessageTooBig(new CloseReason(CloseCodes.TOO_BIG, "binary message of " + data.remaining()
-                    + " bytes, the maximum is " + maxBinaryMessageBufferSize));
+            tooManyBytes(data);
             return;
         }
         deliver(() -> handlers.binary(data));
+    }
+
+    @Override
+    public boolean takesParts(boolean text) {
+        return handlers.takesParts(text);
+    }
+
+    /** A part of a text message: what the session holds of the message, hence what its limit bounds. */
+    @Override
+    public void onTextPart(String part, boolean last) {
+        heard();
+        if (part.length() > maxTextMessageBufferSize) {
+            tooManyCharacters(part);
+            return;
+        }
+        deliver(() -> handlers.textPart(part, last));
+    }
+
+    /** As {@link #onTextPart(String, boolean)}, for a binary message. */
+    @Override
+    public void onBinaryPart(ByteBuffer part, boolean last) {
+        heard();
+        if (part.remaining() > maxBinaryMessageBufferSize) {
+            tooManyBytes(part);
+            return;
+        }
+        deliver(() -> handlers.binaryPart(part, last));
+    }
+
+    private void tooManyCharacters(String text) {
+        closeForAMessageTooBig(new CloseReason(CloseCodes.TOO_BIG, "text message of " + text.length()
+                + " characters, the maximum is " + maxTextMessageBufferSize));
+    }
+
+    private void tooManyBytes(ByteBuffer data) {
+        closeForAMessageTooBig(new CloseReason(CloseCodes.TOO_BIG, "binary message of " + data.remaining()
+                + " bytes, the maximum is " + maxBinaryMessageBufferSize));
     }
 
     /** Activity only: the transport answered the ping itself. */
@@ -420,6 +456,7 @@ final class FoySession implements Session, WebSocketListener {
             closeLock.unlock();
         }
         open = false;
+        sendTurn.end();
         CloseReason heard = local != null ? local : new CloseReason(closeCode(code), reason);
         container.inRequestContext(() -> closeEndpoint(heard));
     }
@@ -468,7 +505,8 @@ final class FoySession implements Session, WebSocketListener {
     }
 
     /**
-     * Registers a partial-message handler, which receives each whole message as its last part.
+     * Registers a partial-message handler, which receives a fragmented message frame by frame, and any other as its
+     * last part. The session holds none of the parts: its maximum bounds each of them, not the message.
      *
      * @throws IllegalStateException when a handler of the same native type is registered, or the type
      *                               is not {@code String}, {@code ByteBuffer} or {@code byte[]}
@@ -909,6 +947,16 @@ final class FoySession implements Session, WebSocketListener {
     }
 
     // ---------------------------------------------------------------- for the remotes
+
+    /** Writes a message in one piece, as {@link #write} does, once no other message is being sent. */
+    void writeMessage(Frame frame) throws IOException {
+        sendTurn.run(SendTurn.Message.WHOLE, true, () -> write(frame));
+    }
+
+    /** Writes a part of a message, as {@link #write} does, once no other message is being sent. */
+    void writePart(SendTurn.Message message, boolean last, Frame frame) throws IOException {
+        sendTurn.run(message, last, () -> write(frame));
+    }
 
     /**
      * Writes {@code frame}, blocking until it is written.

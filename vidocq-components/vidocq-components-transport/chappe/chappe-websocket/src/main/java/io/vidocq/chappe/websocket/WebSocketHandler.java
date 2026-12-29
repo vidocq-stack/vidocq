@@ -70,6 +70,39 @@ public interface WebSocketHandler {
             throws Exception {} // NOSONAR java:S112 - an application callback may throw anything
 
     /**
+     * Whether this handler takes the next fragmented message in parts, as its frames arrive, rather than whole. Asked
+     * at the first frame of each fragmented message; the answer holds until its last frame. By default {@code false}.
+     * <p>
+     * A message in parts goes to {@link #onTextPart} or {@link #onBinaryPart}, one call per frame, and is held
+     * nowhere: {@link WebSocket#maxMessageSize()} then bounds each frame, not their sum, and the message has no
+     * deadline of its own, only the {@linkplain WebSocket#idleTimeout() idle timeout}. A handler that gathers the
+     * parts bounds what it gathers. A message of one frame always goes to {@link #onText} or {@link #onBinary}.
+     *
+     * @param text {@code true} for a text message, {@code false} for a binary one
+     */
+    default boolean takesParts(WebSocket ws, boolean text) {
+        return false;
+    }
+
+    /**
+     * A part of a text message, when {@link #takesParts} asked for them. A character whose bytes are split between
+     * two frames comes with the second one; a frame that completes no character makes no call, unless it is the last.
+     *
+     * @param last whether the message ends with this part, which may be empty
+     */
+    default void onTextPart(WebSocket ws, String part, boolean last)
+            throws Exception {} // NOSONAR java:S112 - an application callback may throw anything
+
+    /**
+     * A part of a binary message, when {@link #takesParts} asked for them. As with {@link #onBinary}, the buffer must
+     * not be retained beyond the callback.
+     *
+     * @param last whether the message ends with this part, which may be empty
+     */
+    default void onBinaryPart(WebSocket ws, ByteBuffer part, boolean last)
+            throws Exception {} // NOSONAR java:S112 - an application callback may throw anything
+
+    /**
      * Received PING frame. By default, the connection automatically replies with a PONG
      * carrying the same payload <em>before</em> this callback is invoked (RFC 6455 §5.5.2).
      * Override only for observability.

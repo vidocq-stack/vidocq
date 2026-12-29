@@ -74,6 +74,40 @@ public interface WebSocketListener {
     }
 
     /**
+     * Whether the next fragmented message comes in parts, as its frames arrive, rather than whole. Asked at the first
+     * frame of each fragmented message, for all of it. The transport then holds nothing of the message:
+     * {@link WebSocketPeer#maxMessageSize(int)} bounds each part. A message of one frame always comes whole.
+     *
+     * @param text {@code true} for a text message, {@code false} for a binary one
+     * @return {@code true} for {@link #onTextPart} or {@link #onBinaryPart}, one call per frame
+     */
+    default boolean takesParts(boolean text) {
+        return false;
+    }
+
+    /**
+     * A part of a text message, never cut inside a character.
+     *
+     * @param part the part
+     * @param last whether the message ends with it
+     * @throws IOException an I/O failure; see {@link #onOpen(WebSocketPeer)}
+     */
+    default void onTextPart(String part, boolean last) throws IOException {
+        // no-op by default
+    }
+
+    /**
+     * A part of a binary message.
+     *
+     * @param part the part, valid for this call only
+     * @param last whether the message ends with it
+     * @throws IOException an I/O failure; see {@link #onOpen(WebSocketPeer)}
+     */
+    default void onBinaryPart(ByteBuffer part, boolean last) throws IOException {
+        // no-op by default
+    }
+
+    /**
      * A ping control frame arrived. The transport answers every ping itself, with a pong carrying
      * the same application data, before this method runs (RFC 6455 section 5.5.2). This event is
      * informational: a listener never needs to send a pong in reply.
@@ -111,8 +145,9 @@ public interface WebSocketListener {
      *               wire) when its close frame went out before the peer's, or when it cut the connection,
      *               whatever the peer answers and even when the connection is cut before it does;
      *               an {@link #onOpen(WebSocketPeer)} that failed (1011); a protocol violation of the peer
-     *               (1002, 1007 or 1009) or another callback that threw (1011), reported to
-     *               {@link #onError(Throwable)} first
+     *               (1002 or 1007) or another callback that threw (1011), reported to
+     *               {@link #onError(Throwable)} first. {@code 1009}, as the peer reads it, for a message longer than
+     *               {@link WebSocketPeer#maxMessageSize(int)}, also reported to {@link #onError(Throwable)} first
      * @param reason the close reason, empty when there is none, at most 123 bytes in UTF-8. With a
      *               {@code 1006} of the container, the cause of the close it initiated, whether or not its
      *               Close frame reached the wire (a broken connection can fail its write):

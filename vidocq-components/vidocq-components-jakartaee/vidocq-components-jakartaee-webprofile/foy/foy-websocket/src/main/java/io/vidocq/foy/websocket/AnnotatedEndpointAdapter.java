@@ -165,7 +165,7 @@ final class AnnotatedEndpointAdapter extends Endpoint {
             text = built || type == String.class || type == Reader.class;
             binary = !text;
         }
-        limit(session, method.maxMessageSize(), text, binary);
+        limit(session, method.maxMessageSize(), text, binary, partial);
         if (built) {
             session.addMessageHandler(String.class, message -> receive(index, session,
                     build(declared, message, "the message")));
@@ -176,16 +176,22 @@ final class AnnotatedEndpointAdapter extends Endpoint {
         }
     }
 
-    private static void limit(Session session, long maxMessageSize, boolean text, boolean binary) {
+    /**
+     * Gives the session the limit of a method. The Javadoc of {@code maxMessageSize} leaves the methods that take parts
+     * out: theirs never lowers what a part may hold, but a larger one lets larger parts in.
+     */
+    private static void limit(Session session, long maxMessageSize, boolean text, boolean binary, boolean partial) {
         if (maxMessageSize < 0) {
             return;
         }
         int size = Math.toIntExact(maxMessageSize);
         if (text) {
-            session.setMaxTextMessageBufferSize(size);
+            session.setMaxTextMessageBufferSize(
+                    partial ? Math.max(size, session.getMaxTextMessageBufferSize()) : size);
         }
         if (binary) {
-            session.setMaxBinaryMessageBufferSize(size);
+            session.setMaxBinaryMessageBufferSize(
+                    partial ? Math.max(size, session.getMaxBinaryMessageBufferSize()) : size);
         }
     }
 
@@ -195,9 +201,12 @@ final class AnnotatedEndpointAdapter extends Endpoint {
     }
 
     private <T> void addPartial(Session session, Class<T> type, int index) {
-        // Foy gives a message as its last part (WEBSOCKET.md section 5.4), which arguments() tells the method.
-        MessageHandler.Partial<T> handler = (message, _) -> receive(index, session, message);
+        MessageHandler.Partial<T> handler = (message, last) -> receive(index, session, new Part(message, last));
         session.addMessageHandler(type, handler);
+    }
+
+    /** What a method that takes parts is called with. */
+    private record Part(Object message, boolean last) {
     }
 
     /** Calls the message method {@code index}, then sends what it returned, if the session is still open. */
@@ -247,8 +256,9 @@ final class AnnotatedEndpointAdapter extends Endpoint {
         return switch (parameter.role()) {
             case SESSION -> session;
             case CONFIG -> config;
-            case CLOSE_REASON, THROWABLE, MESSAGE -> event;
-            case LAST -> true;
+            case CLOSE_REASON, THROWABLE -> event;
+            case MESSAGE -> event instanceof Part part ? part.message() : event;
+            case LAST -> ((Part) event).last();
             case PATH_PARAMETER -> {
                 String value = session.getPathParameters().get(parameter.name());
                 yield value == null || parameter.type() == String.class ? value

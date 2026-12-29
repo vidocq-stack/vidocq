@@ -35,6 +35,7 @@ import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -58,6 +59,53 @@ class FoySessionTest {
 
     private final FakePeer peer = new FakePeer();
     private final List<String> received = new CopyOnWriteArrayList<>();
+
+    @Test
+    void aFragmentedMessageReachesAPartialHandlerPartByPart() {
+        var recorder = new Recorder();
+        FoySession session = TestSessions.open(recorder, peer);
+        var received = new ArrayList<String>();
+        session.addMessageHandler(String.class, (MessageHandler.Partial<String>) (part, last) ->
+                received.add(part + "|" + last));
+
+        assertTrue(session.takesParts(true));
+        assertFalse(session.takesParts(false), "no binary handler");
+        session.onTextPart("one", false);
+        session.onTextPart("two", true);
+        session.onText("alone");
+        session.addMessageHandler(ByteBuffer.class, (MessageHandler.Partial<ByteBuffer>) (part, last) ->
+                received.add(part.remaining() + "|" + last));
+        session.onBinaryPart(ByteBuffer.allocate(3), false);
+
+        assertEquals(List.of("one|false", "two|true", "alone|true", "3|false"), received);
+    }
+
+    /** The session holds no more than a part: a message of any length goes through, a part over the maximum does not. */
+    @Test
+    void theMaximumBoundsEachPart() {
+        FoySession session = TestSessions.open(new Recorder(), peer);
+        var received = new ArrayList<String>();
+        session.addMessageHandler(String.class, (MessageHandler.Partial<String>) (part, last) -> received.add(part));
+        session.setMaxTextMessageBufferSize(3);
+
+        session.onTextPart("123", false);
+        session.onTextPart("456", false);
+        assertTrue(session.isOpen());
+        session.onTextPart("7890", true);
+
+        assertEquals(List.of("123", "456"), received);
+        assertEquals(CloseCodes.TOO_BIG.getCode(), peer.closeCode());
+    }
+
+    @Test
+    void aBinaryPartOverTheMaximumClosesWith1009() {
+        FoySession session = TestSessions.open(new Recorder(), peer);
+        session.setMaxBinaryMessageBufferSize(3);
+
+        session.onBinaryPart(ByteBuffer.allocate(4), false);
+
+        assertEquals(CloseCodes.TOO_BIG.getCode(), peer.closeCode());
+    }
 
     /** The endpoint hears the 1009 the peer reads, as the TCK asks (clientendpointonmessage, maxLengthFailsTest). */
     @Test
@@ -377,15 +425,18 @@ class FoySessionTest {
     }
 
     @Test
-    void partialSendsAreSentWholeOnTheLastPart() throws IOException {
+    void eachPartIsSentAtOnceAndAStreamWholeWhenItCloses() throws IOException {
         FoySession session = TestSessions.open(new Recorder(), peer);
         RemoteEndpoint.Basic basic = session.getBasicRemote();
 
+        ByteBuffer data = ByteBuffer.wrap(new byte[] {'1', '2'});
         basic.sendText("hel", false);
-        basic.sendBinary(ByteBuffer.wrap(new byte[] {1, 2}), false);
-        assertEquals(List.of(), peer.messages, "nothing is sent before the last part");
+        assertEquals(List.of("text:hel|false"), peer.parts);
         basic.sendText("lo", true);
-        basic.sendBinary(ByteBuffer.wrap(new byte[] {3}), true);
+        basic.sendBinary(data, false);
+        assertEquals(0, data.remaining(), "the Javadoc: the position is at the limit");
+        basic.sendBinary(ByteBuffer.wrap(new byte[] {'3'}), true);
+        assertEquals(List.of("text:hel|false", "text:lo|true", "binary:12|false", "binary:3|true"), peer.parts);
         try (Writer writer = basic.getSendWriter()) {
             writer.write("wri");
             writer.write("ter");
@@ -397,7 +448,7 @@ class FoySessionTest {
 
         assertEquals(4, peer.messages.size());
         assertEquals("hello", peer.messages.get(0));
-        assertArrayEquals(new byte[] {1, 2, 3}, (byte[]) peer.messages.get(1));
+        assertEquals("123", peer.messages.get(1));
         assertEquals("writer", peer.messages.get(2));
         assertArrayEquals(new byte[] {4, 5, 6}, (byte[]) peer.messages.get(3));
     }

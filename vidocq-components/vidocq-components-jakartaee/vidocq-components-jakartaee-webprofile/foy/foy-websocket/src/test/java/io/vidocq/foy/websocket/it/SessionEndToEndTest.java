@@ -363,7 +363,9 @@ class SessionEndToEndTest {
             byte[] received = socket.getInputStream().readAllBytes();
             assertEquals(CloseCodes.TOO_BIG.getCode(), RawHandshake.closeCodeAfterTheHead(received));
             assertEquals("Message of at least 262144 bytes > max 196608", RawHandshake.closeReasonAfterTheHead(received));
-            assertNotNull(CLOSES.poll(WAIT, SECONDS), "Endpoint.onClose did not run");
+            CloseReason heard = CLOSES.poll(WAIT, SECONDS);
+            assertNotNull(heard, "Endpoint.onClose did not run");
+            assertEquals(CloseCodes.TOO_BIG, heard.getCloseCode(), "the code the peer reads, as for Foy's own limit");
         }
     }
 

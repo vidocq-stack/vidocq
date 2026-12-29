@@ -64,8 +64,9 @@ import java.util.concurrent.locks.ReentrantLock;
  * listener hears 1006 for the undeploy ({@code "the application is stopping"}, 1001 on the wire), for a failed
  * {@code onOpen} ({@code "onOpen failed"}, 1011), and for the closes chappe initiates on a failure it reports
  * to {@code onError} first: a protocol violation of the peer ({@code "protocol error: "} and what chappe
- * found, 1002, 1007 or 1009 on the wire) and a callback that threw ({@code "callback failed: "} and the
- * throwable, 1011). The undeploy and a failed {@code onOpen} may both decide to close a connection: the first
+ * found, 1002 or 1007 on the wire) and a callback that threw ({@code "callback failed: "} and the
+ * throwable, 1011). A message over the limit is the exception: the listener hears its 1009, as the TCK asks.
+ * The undeploy and a failed {@code onOpen} may both decide to close a connection: the first
  * to decide gives the frame and the reason ({@link #firstClose}), so the listener hears the reason of the
  * Close the peer reads. A connection cut with no Close frame stays the 1006 chappe reports, with no reason. A
  * close the listener initiates through its peer reports the peer's answer: the listener knows its own
@@ -122,6 +123,8 @@ final class WebSocketTakeover implements WebSocketHandler {
     private static final int GOING_AWAY = 1001;
     /** The code of a close this side's container initiated, for the listener only: never on the wire. */
     private static final int CLOSED_ABNORMALLY = 1006;
+    /** A message over the limit: the listener hears the code the peer reads. */
+    private static final int MESSAGE_TOO_BIG = 1009;
     private static final int INTERNAL_ERROR = 1011;
     /** The most a close reason holds, in UTF-8 bytes (RFC 6455 section 5.5: 125 bytes, 2 for the code). */
     private static final int MAX_REASON_BYTES = 123;
@@ -308,6 +311,23 @@ final class WebSocketTakeover implements WebSocketHandler {
         deliver(current -> current.onBinary(data));
     }
 
+    /** Asked on the connection's thread between two events; {@code false} when no listener is left to take them. */
+    @Override
+    public boolean takesParts(WebSocket ws, boolean text) {
+        var current = listener.get();
+        return current != null && current.takesParts(text);
+    }
+
+    @Override
+    public void onTextPart(WebSocket ws, String part, boolean last) throws IOException {
+        deliver(current -> current.onTextPart(part, last));
+    }
+
+    @Override
+    public void onBinaryPart(WebSocket ws, ByteBuffer part, boolean last) throws IOException {
+        deliver(current -> current.onBinaryPart(part, last));
+    }
+
     @Override
     public void onPing(WebSocket ws, ByteBuffer payload) throws IOException {
         deliver(current -> current.onPing(payload));
@@ -417,7 +437,7 @@ final class WebSocketTakeover implements WebSocketHandler {
      * 1006 for a cut connection; a close this side initiated reports 1006 with its own reason instead
      * (Jakarta WebSocket 2.2 section 2.1.5): the undeploy's, or, after a failure chappe reported to
      * {@link #onError} and closed the connection on, which it reports with no code of the peer's (1005),
-     * a reason naming that failure ({@link #failureReason}). A no-op when the undeploy already ended it. While
+     * a reason naming that failure ({@link #failureReason}); a message over the limit keeps its 1009. A no-op when the undeploy already ended it. While
      * the undeploy's Close has not answered, this waits for that answer ({@link #isClosedByUndeploy()}).
      */
     @Override
@@ -427,7 +447,7 @@ final class WebSocketTakeover implements WebSocketHandler {
             Throwable closedOn = failure.get();
             if (isClosedByUndeploy()) {
                 finish(CLOSED_ABNORMALLY, STOPPING);
-            } else if (closedOn != null && code != CLOSED_ABNORMALLY) {
+            } else if (closedOn != null && code != CLOSED_ABNORMALLY && code != MESSAGE_TOO_BIG) {
                 finish(CLOSED_ABNORMALLY, failureReason(closedOn));
             } else {
                 finish(code, reason);
@@ -750,6 +770,12 @@ final class WebSocketTakeover implements WebSocketHandler {
 
         @Override public void sendText(String text) throws IOException { send(() -> ws.sendText(text)); }
         @Override public void sendBinary(ByteBuffer data) throws IOException { send(() -> ws.sendBinary(data)); }
+        @Override public void sendTextPart(String part, boolean last) throws IOException {
+            send(() -> ws.sendTextPart(part, last));
+        }
+        @Override public void sendBinaryPart(ByteBuffer part, boolean last) throws IOException {
+            send(() -> ws.sendBinaryPart(part, last));
+        }
         @Override public void sendPing(ByteBuffer data) throws IOException { send(() -> ws.sendPing(data)); }
         @Override public void sendPong(ByteBuffer data) throws IOException { send(() -> ws.sendPong(data)); }
         @Override public boolean close(int code, String reason) throws IOException {
