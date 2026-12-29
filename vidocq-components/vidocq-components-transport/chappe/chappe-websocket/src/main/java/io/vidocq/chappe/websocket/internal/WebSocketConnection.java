@@ -46,9 +46,11 @@ import io.vidocq.chappe.websocket.WebSocket;
 import io.vidocq.chappe.websocket.WebSocketHandler;
 
 /**
- * Active WebSocket connection — implements {@link WebSocket} and the server I/O loop.
+ * Active WebSocket connection — implements {@link WebSocket} and the I/O loop, the same on both sides but for the
+ * masking of the frames ({@link WebSocketRole}).
  * <p>
- * Executed on the virtual thread initially allocated to the HTTP connection by {@code chappe-core}.
+ * Executed, on a server, on the virtual thread initially allocated to the HTTP connection by {@code chappe-core}, and on
+ * a client, on the one {@code WebSocketClient} starts for it.
  * Writes are serialized via {@link #writeLock}: multiple threads (for example an application timer
  * calling {@code sendText}) can write without risking frame interleaving (RFC 6455 §5.4).
  * All incoming frames are dispatched to the {@link WebSocketHandler} on that same thread —
@@ -86,6 +88,9 @@ public final class WebSocketConnection implements WebSocket {
     private final WebSocketHandler handler;
     private final Request handshake;
     private final String subprotocol;
+    private final WebSocketRole role;
+    /** The connection as the log names it: the path on a server; on a client the origin alone, see the constructor. */
+    private final String logTarget;
     private final boolean secure;
     private final InetSocketAddress remoteAddress;
 
@@ -248,6 +253,9 @@ public final class WebSocketConnection implements WebSocket {
         this.handler = handler;
         this.handshake = handshake;
         this.subprotocol = subprotocol;
+        this.role = channels.role();
+        // The URI a client connects to often carries a token, in its path or its query: the log names neither.
+        this.logTarget = role == WebSocketRole.CLIENT ? ClientOrigin.of(handshake.uri()).toString() : handshake.path();
         this.secure = handshake.isSecure();
         this.remoteAddress = handshake.remoteAddress();
     }
@@ -541,7 +549,7 @@ public final class WebSocketConnection implements WebSocket {
         var budget = new WebSocketFrameReader.MessageBudget(
                 this::maxMessageSize, messageBuf == null ? 0 : messageBuf.size());
         try {
-            return WebSocketFrameReader.readFrame(readBuffer, channelsForNextFrame(), budget);
+            return WebSocketFrameReader.readFrame(readBuffer, channelsForNextFrame(), budget, role);
         } catch (EOFException _) {
             return null;
         }
@@ -638,7 +646,7 @@ public final class WebSocketConnection implements WebSocket {
                 // RFC §5.5.2: reply with PONG using exactly the same payload, also once this side's Close went out:
                 // the RFC asks for one until the peer's Close is received, and that Close ends this loop.
                 var pongPayload = frame.payload().duplicate();
-                writeLocked(() -> WebSocketFrameWriter.writeFrame(writeChannel, WebSocketFrame.OP_PONG, pongPayload));
+                writeLocked(() -> writeFrame(WebSocketFrame.OP_PONG, pongPayload));
                 handler.onPing(this, frame.payload().duplicate());
             }
             case WebSocketFrame.OP_PONG -> handlePong(frame);
@@ -731,7 +739,7 @@ public final class WebSocketConnection implements WebSocket {
     private void sendFrame(int opcode, ByteBuffer payload) throws IOException {
         writeLocked(() -> {
             if (writesClosed()) throw new IOException("WebSocket closed");
-            WebSocketFrameWriter.writeFrame(writeChannel, opcode, payload);
+            writeFrame(opcode, payload);
         });
     }
 
@@ -808,7 +816,7 @@ public final class WebSocketConnection implements WebSocket {
         var sent = new boolean[1];
         writeLocked(() -> {
             if (closeTaken(local)) return;
-            WebSocketFrameWriter.writeFrame(writeChannel, WebSocketFrame.OP_CLOSE, payload);
+            writeFrame(WebSocketFrame.OP_CLOSE, payload);
             closeSent = true;
             sent[0] = true;
         });
@@ -931,6 +939,15 @@ public final class WebSocketConnection implements WebSocket {
         void run() throws IOException;
     }
 
+    /** Writes one whole frame, masked when this side is a client; under {@link #writeLock}. */
+    private void writeFrame(int opcode, ByteBuffer payload) throws IOException {
+        if (role == WebSocketRole.CLIENT) {
+            WebSocketFrameWriter.writeMaskedFrame(writeChannel, true, opcode, payload);
+        } else {
+            WebSocketFrameWriter.writeFrame(writeChannel, opcode, payload);
+        }
+    }
+
     private void writeLocked(IoTask task) throws IOException {
         try {
             writeLock.lockInterruptibly();
@@ -956,7 +973,7 @@ public final class WebSocketConnection implements WebSocket {
             LOG.log(System.Logger.Level.DEBUG, "WebSocket connection closed on error", t);
         } else {
             HandlerFailureLog.log(
-                    LOG, "WebSocket handler", handshake.method(), handshake.path(), t, "reported to onError");
+                    LOG, "WebSocket handler", handshake.method(), logTarget, t, "reported to onError");
         }
         try {
             handler.onError(this, t);

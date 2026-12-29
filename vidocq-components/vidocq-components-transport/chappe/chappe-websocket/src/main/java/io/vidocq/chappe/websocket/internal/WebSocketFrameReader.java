@@ -29,10 +29,10 @@ import java.util.function.LongSupplier;
 import io.vidocq.chappe.websocket.CloseCodes;
 
 /**
- * Reads incoming WebSocket frames (server side) — RFC 6455 §5.2.
+ * Reads incoming WebSocket frames — RFC 6455 §5.2.
  * <p>
- * The server requires all client frames to be masked (§5.1):
- * an unmasked frame causes a {@link WebSocketProtocolException} with
+ * The server requires all client frames to be masked, and a client that no server frame is (§5.1):
+ * a frame that breaks the rule causes a {@link WebSocketProtocolException} with
  * {@link CloseCodes#PROTOCOL_ERROR}.
  * <p>
  * The source buffer ({@code src}) is in read mode (after {@code flip()}) and is
@@ -51,10 +51,21 @@ public final class WebSocketFrameReader {
     static final int MAX_PAYLOAD = Integer.MAX_VALUE - 8;
 
     private final long maxPayloadSize;
+    private final WebSocketRole role;
 
-    /** @param maxPayloadSize the longest payload accepted; above {@link #MAX_PAYLOAD}, that bound applies */
+    /**
+     * A reader of the server's side.
+     *
+     * @param maxPayloadSize the longest payload accepted; above {@link #MAX_PAYLOAD}, that bound applies
+     */
     public WebSocketFrameReader(long maxPayloadSize) {
+        this(maxPayloadSize, WebSocketRole.SERVER);
+    }
+
+    /** @param role the side that reads: it decides whether the peer's frames must be masked, or must not */
+    WebSocketFrameReader(long maxPayloadSize, WebSocketRole role) {
         this.maxPayloadSize = Math.min(maxPayloadSize, MAX_PAYLOAD);
+        this.role = role;
     }
 
     /**
@@ -64,18 +75,19 @@ public final class WebSocketFrameReader {
      * @throws EOFException               connection closed by the peer without a prior Close frame
      */
     public WebSocketFrame readFrame(ByteBuffer src, ReadableByteChannel channel) throws IOException {
-        return readFrame(src, new FrameChannels(channel, channel), new MessageBudget(maxPayloadSize, 0));
+        return readFrame(src, new FrameChannels(channel, channel), new MessageBudget(maxPayloadSize, 0), role);
     }
 
     /**
      * Reads a complete frame, its first byte from {@code channels.idle()}, the rest from {@code
      * channels.inFrame()}, and refuses from its header a data frame that would take its message past {@code
-     * budget}.
+     * budget}. {@code role} is the side that reads.
      *
      * @throws WebSocketProtocolException RFC violation, or a message too big ({@link CloseCodes#MESSAGE_TOO_BIG})
      * @throws EOFException               connection closed by the peer without a prior Close frame
      */
-    static WebSocketFrame readFrame(ByteBuffer src, FrameChannels channels, MessageBudget budget) throws IOException {
+    static WebSocketFrame readFrame(ByteBuffer src, FrameChannels channels, MessageBudget budget, WebSocketRole role)
+            throws IOException {
         ensure(src, channels.idle(), 1);
         ensure(src, channels.inFrame(), 2);
         int b0 = src.get() & 0xFF;
@@ -87,10 +99,14 @@ public final class WebSocketFrameReader {
         boolean masked = (b1 & 0x80) != 0;
         int len7 = b1 & 0x7F;
 
-        checkHeader(fin, rsv, opcode, masked, len7);
+        checkHeader(fin, rsv, opcode, masked, role, len7);
         long payloadLen = readPayloadLength(len7, src, channels.inFrame());
         budget.check(opcode, payloadLen);
 
+        if (!masked) {
+            byte[] payload = readPayload(src, channels.inFrame(), (int) payloadLen);
+            return new WebSocketFrame(fin, opcode, ByteBuffer.wrap(payload));
+        }
         ensure(src, channels.inFrame(), 4);
         var mask = new byte[4];
         src.get(mask);
@@ -154,17 +170,26 @@ public final class WebSocketFrameReader {
         }
     }
 
-    /** Checks the first two bytes of a client frame against RFC 6455 §5.2, §5.1 and §5.5. */
-    private static void checkHeader(boolean fin, int rsv, int opcode, boolean masked, int len7)
+    /** A client masks every frame, a server none (RFC 6455 §5.1). */
+    private static void checkMasked(boolean masked, WebSocketRole role) throws WebSocketProtocolException {
+        if (role == WebSocketRole.SERVER && !masked) {
+            throw new WebSocketProtocolException(
+                    CloseCodes.PROTOCOL_ERROR, "Client frame must be masked (RFC 6455 §5.1)");
+        }
+        if (role == WebSocketRole.CLIENT && masked) {
+            throw new WebSocketProtocolException(
+                    CloseCodes.PROTOCOL_ERROR, "Server frame must not be masked (RFC 6455 §5.1)");
+        }
+    }
+
+    /** Checks the first two bytes of a frame against RFC 6455 §5.2 and §5.5. */
+    private static void checkHeader(boolean fin, int rsv, int opcode, boolean masked, WebSocketRole role, int len7)
             throws WebSocketProtocolException {
         if (rsv != 0) {
             throw new WebSocketProtocolException(
                     CloseCodes.PROTOCOL_ERROR, "RSV bits set without negotiated extension");
         }
-        if (!masked) {
-            throw new WebSocketProtocolException(
-                    CloseCodes.PROTOCOL_ERROR, "Client frame must be masked (RFC 6455 §5.1)");
-        }
+        checkMasked(masked, role);
         if (!isKnownOpcode(opcode)) {
             throw new WebSocketProtocolException(
                     CloseCodes.PROTOCOL_ERROR, "Unknown opcode: 0x" + Integer.toHexString(opcode));

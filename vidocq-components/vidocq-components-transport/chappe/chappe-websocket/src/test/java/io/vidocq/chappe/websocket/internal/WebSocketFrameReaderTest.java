@@ -101,7 +101,7 @@ class WebSocketFrameReaderTest {
 
         var refused = assertThrows(
                 WebSocketProtocolException.class,
-                () -> WebSocketFrameReader.readFrame(src, channels, new WebSocketFrameReader.MessageBudget(1000, 600)));
+                () -> WebSocketFrameReader.readFrame(src, channels, new WebSocketFrameReader.MessageBudget(1000, 600), WebSocketRole.SERVER));
 
         assertEquals(CloseCodes.MESSAGE_TOO_BIG, refused.closeCode());
         assertTrue(refused.getMessage().contains("1001"), refused.getMessage());
@@ -114,7 +114,7 @@ class WebSocketFrameReaderTest {
         var src = buffer(concat(header(true, WebSocketFrame.OP_TEXT, payload.length), masked(payload)));
 
         var frame = WebSocketFrameReader.readFrame(
-                src, channels(new ChunkedChannel(new byte[0], 1)), new WebSocketFrameReader.MessageBudget(1000, 600));
+                src, channels(new ChunkedChannel(new byte[0], 1)), new WebSocketFrameReader.MessageBudget(1000, 600), WebSocketRole.SERVER);
 
         assertEquals(700, frame.payload().remaining());
     }
@@ -124,7 +124,7 @@ class WebSocketFrameReaderTest {
         var src = buffer(concat(header(true, WebSocketFrame.OP_PING, 10), masked(new byte[10])));
 
         var frame = WebSocketFrameReader.readFrame(
-                src, channels(new ChunkedChannel(new byte[0], 1)), new WebSocketFrameReader.MessageBudget(0, 0));
+                src, channels(new ChunkedChannel(new byte[0], 1)), new WebSocketFrameReader.MessageBudget(0, 0), WebSocketRole.SERVER);
 
         assertEquals(WebSocketFrame.OP_PING, frame.opcode());
     }
@@ -141,7 +141,7 @@ class WebSocketFrameReaderTest {
         var frame = WebSocketFrameReader.readFrame(
                 src,
                 new WebSocketFrameReader.FrameChannels(idle, inFrame),
-                new WebSocketFrameReader.MessageBudget(MIB, 0));
+                new WebSocketFrameReader.MessageBudget(MIB, 0), WebSocketRole.SERVER);
 
         assertArrayEquals(payload, bytes(frame.payload()));
         assertEquals(1, idle.reads(), "one read waits for the frame, the rest are bounded");

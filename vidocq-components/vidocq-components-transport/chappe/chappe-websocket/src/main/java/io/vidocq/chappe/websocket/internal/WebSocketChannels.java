@@ -35,10 +35,23 @@ import java.nio.channels.WritableByteChannel;
  * @param abortCloseable what closes the underlying connection at once, sending nothing and waiting for no write:
  *     {@code closeable} itself over plaintext, the socket under the {@code SslHandler} over TLS, without its
  *     close_notify (CHAPPE-060)
+ * @param role the side of the connection this end is
  */
 public record WebSocketChannels(
         ReadableByteChannel readChannel,
         WritableByteChannel writeChannel,
         Closeable closeable,
         ByteBuffer readBuffer,
-        Closeable abortCloseable) {}
+        Closeable abortCloseable,
+        WebSocketRole role) {
+
+    /** The I/O of a server's side. */
+    public WebSocketChannels(
+            ReadableByteChannel readChannel,
+            WritableByteChannel writeChannel,
+            Closeable closeable,
+            ByteBuffer readBuffer,
+            Closeable abortCloseable) {
+        this(readChannel, writeChannel, closeable, readBuffer, abortCloseable, WebSocketRole.SERVER);
+    }
+}
