@@ -4,6 +4,22 @@
 [.lead]
 This page consolidates the status of the official Jakarta Servlet 6.1 TCK runs against Foy. It is regenerated on every release. The day-to-day source of truth remains link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/foy/TCK.md[`TCK.md`] in Foy's folder of the monorepo.
 
+[#websocket]
+== Jakarta WebSocket 2.2 [.tag-new]#NEW#
+
+A first measure, on 2026-12-29: **660 of the 670** tests that run pass, 10 errors, none skipped nor excluded. It is not a conformance claim:
+
+* 8 errors come from files missing in the jars of the TCK on Maven Central: 7 classes do not deploy, so their tests do not run and are not counted, and the signature test does not start;
+* 2 tests write a path parameter with its braces, `@PathParam("{param}")`, where the Javadoc asks for its name (BUG-20261229-62).
+
+[source,bash]
+----
+./run-official-tck-websocket2.2.sh          # one class
+./run-official-tck-websocket2.2.sh --all    # the whole suite
+----
+
+The rest of this page is about the Servlet TCK.
+
 == Summary
 
 This is a **measurement**, not a conformance claim. At the latest full run (`jakarta.tck:servlet-tck-runtime:6.1.0`, 2026-11-15, the same tally as the JSP exit of 2026-10-18):

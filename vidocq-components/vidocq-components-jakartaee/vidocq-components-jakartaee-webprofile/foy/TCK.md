@@ -5,6 +5,20 @@ First full-suite measurement run. Unlike cassini/champollion/vauban, this is a
 Vidocq runtime to serve Cassini-style stacks, and several spec chapters are not
 implemented yet. This report quantifies exactly which ones.
 
+## WebSocket 2.2 (2026-12-29)
+
+First measure of the official Jakarta WebSocket 2.2 TCK against `foy-websocket`, not a conformance claim:
+**660 passing / 670 run**, 10 errors, 0 failures, 0 skipped, with `./run-official-tck-websocket2.2.sh --all`. The suite is
+not in the TCK nightly yet.
+
+- 7 classes do not deploy, and `WebSocketSigTestIT` does not run: the jars of Maven Central
+  (`websocket-tck-common`, `websocket-tck-spec-tests` 2.2.0) miss files these tests read (`web.xml`, signature files).
+  The tests of those 7 classes are not among the 670.
+- `booleanToBooleanWithPathParamTest` and `stringToBooleanTest` name a path parameter with its braces
+  (BUG-20261229-62).
+
+No test is excluded.
+
 ## 0. In the TCK nightly (2026-11-28)
 
 The suite joins the `TCK nightly` workflow (job `tck / FOY`, BUG-20261123-65): `install-tck.sh` downloads the Eclipse
