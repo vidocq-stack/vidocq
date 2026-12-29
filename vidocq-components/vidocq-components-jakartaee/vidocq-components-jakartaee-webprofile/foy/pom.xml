@@ -233,6 +233,7 @@
             <id>tck</id>
             <modules>
                 <module>foy-tck</module>
+                <module>foy-websocket-tck</module>
             </modules>
         </profile>
         <!--

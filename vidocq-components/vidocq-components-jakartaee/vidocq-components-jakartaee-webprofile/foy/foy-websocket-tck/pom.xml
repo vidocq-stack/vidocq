@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    Runner of the official Jakarta WebSocket 2.2 TCK, in the reactor under the `tck` profile only, as foy-tck.
+    The tests are both the client and the deployer: they connect to the war with the WebSocket client of Foy.
+
+    Runs go through the script:
+        ./run-official-tck-websocket2.2.sh             (smoke test)
+        ./run-official-tck-websocket2.2.sh all         (full suite; the all option with a double dash)
+
+    The design is WEBSOCKET.md section 10.8.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.vidocq.foy</groupId>
+        <artifactId>foy-parent</artifactId>
+        <version>0.6.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>foy-websocket-tck</artifactId>
+
+    <name>Foy :: WebSocket TCK Runner</name>
+    <description>Runs the official Jakarta WebSocket 2.2 TCK against foy-websocket</description>
+
+    <properties>
+        <websocket-tck.version>2.2.0</websocket-tck.version>
+        <!-- The versions of the TCK's own runner (platform-tck, glassfish-runner/websocket-tck). -->
+        <arquillian.version>1.10.0.Final</arquillian.version>
+        <tck.junit.version>5.10.2</tck.junit.version>
+        <tck-helpers.version>11.0.0</tck-helpers.version>
+        <tck.forks>4</tck.forks>
+        <sigtest.version>2.6</sigtest.version>
+        <websocket-api.version>2.2.0</websocket-api.version>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.vidocq.foy</groupId>
+            <artifactId>foy-tck</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- The Arquillian container. -->
+        <dependency>
+            <groupId>io.vidocq.foy</groupId>
+            <artifactId>foy-tck</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.foy</groupId>
+            <artifactId>foy-websocket</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- The container compiles the pages of a war, when it has some. -->
+        <dependency>
+            <groupId>io.vidocq.ibarra</groupId>
+            <artifactId>ibarra-foy</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.ibarra</groupId>
+            <artifactId>ibarra-compiler</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${tck.junit.version}</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <profiles>
+        <profile>
+            <id>tck-official</id>
+            <dependencies>
+                <dependency>
+                    <groupId>jakarta.tck</groupId>
+                    <artifactId>websocket-tck-common</artifactId>
+                    <version>${websocket-tck.version}</version>
+                    <scope>test</scope>
+                </dependency>
+                <dependency>
+                    <groupId>jakarta.tck</groupId>
+                    <artifactId>websocket-tck-spec-tests</artifactId>
+                    <version>${websocket-tck.version}</version>
+                    <scope>test</scope>
+                </dependency>
+                <!-- The helpers of the tests: the published TCK artifacts declare no dependency. -->
+                <dependency>
+                    <groupId>jakarta.tck</groupId>
+                    <artifactId>common</artifactId>
+                    <version>${tck-helpers.version}</version>
+                    <scope>test</scope>
+                    <exclusions>
+                        <exclusion>
+                            <groupId>org.apache.derby</groupId>
+                            <artifactId>*</artifactId>
+                        </exclusion>
+                    </exclusions>
+                </dependency>
+                <dependency>
+                    <groupId>jakarta.tck</groupId>
+                    <artifactId>signaturetest</artifactId>
+                    <version>${tck-helpers.version}</version>
+                    <scope>test</scope>
+                </dependency>
+                <dependency>
+                    <groupId>jakarta.tck</groupId>
+                    <artifactId>sigtest-maven-plugin</artifactId>
+                    <version>${sigtest.version}</version>
+                    <scope>test</scope>
+                </dependency>
+                <dependency>
+                    <groupId>org.jboss.arquillian.junit5</groupId>
+                    <artifactId>arquillian-junit5-container</artifactId>
+                    <version>${arquillian.version}</version>
+                    <scope>test</scope>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <plugin>
+                        <!-- What the signature test reads: the API jars Foy runs on. -->
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-dependency-plugin</artifactId>
+                        <version>3.8.1</version>
+                        <executions>
+                            <execution>
+                                <id>copy-api-for-sigtest</id>
+                                <phase>process-test-resources</phase>
+                                <goals><goal>copy</goal></goals>
+                                <configuration>
+                                    <artifactItems>
+                                        <artifactItem>
+                                            <groupId>jakarta.websocket</groupId>
+                                            <artifactId>jakarta.websocket-api</artifactId>
+                                            <version>${websocket-api.version}</version>
+                                            <destFileName>jakarta.websocket-api.jar</destFileName>
+                                        </artifactItem>
+                                        <artifactItem>
+                                            <groupId>jakarta.websocket</groupId>
+                                            <artifactId>jakarta.websocket-client-api</artifactId>
+                                            <version>${websocket-api.version}</version>
+                                            <destFileName>jakarta.websocket-client-api.jar</destFileName>
+                                        </artifactItem>
+                                    </artifactItems>
+                                    <outputDirectory>${project.build.directory}/sigtest</outputDirectory>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <useModulePath>false</useModulePath>
+                            <dependenciesToScan>
+                                <dependency>jakarta.tck:websocket-tck-spec-tests</dependency>
+                            </dependenciesToScan>
+                            <includes>
+                                <include>**/*IT.class</include>
+                            </includes>
+                            <!-- Each JVM has a server of its own, on a port of its own. -->
+                            <forkCount>${tck.forks}</forkCount>
+                            <reuseForks>true</reuseForks>
+                            <trimStackTrace>false</trimStackTrace>
+                            <systemPropertyVariables>
+                                <!-- In seconds; the host and the port are the ones Arquillian gives. -->
+                                <ws_wait>5</ws_wait>
+                                <lib.name>websockettck</lib.name>
+                                <jimage.dir>${project.build.directory}/jimage</jimage.dir>
+                                <sigTestClasspath>${project.build.directory}/sigtest/jakarta.websocket-api.jar${path.separator}${project.build.directory}/sigtest/jakarta.websocket-client-api.jar${path.separator}${project.build.directory}/jimage/java.base</sigTestClasspath>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>

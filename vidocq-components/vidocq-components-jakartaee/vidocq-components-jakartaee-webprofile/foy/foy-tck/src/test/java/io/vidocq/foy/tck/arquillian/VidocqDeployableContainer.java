@@ -104,6 +104,8 @@ public class VidocqDeployableContainer implements DeployableContainer<VidocqCont
     private final java.util.Map<String, WebComponentRegistry> registriesByArchive = new java.util.HashMap<>();
     /** The working directory of the pages compiled for each archive (BUG-20261011-04). */
     private final java.util.Map<String, java.nio.file.Path> pagesWorkByArchive = new java.util.HashMap<>();
+    /** The class loader of each archive deployed with {@code isolated=true}. */
+    private final Map<String, WarClassLoader> loadersByArchive = new java.util.HashMap<>();
 
     @Override
     public Class<VidocqContainerConfiguration> getConfigurationClass() {
@@ -131,6 +133,7 @@ public class VidocqDeployableContainer implements DeployableContainer<VidocqCont
             try { h.close(); } catch (RuntimeException ignored) {}
         }
         harnessesByArchive.clear();
+        List.copyOf(loadersByArchive.keySet()).forEach(this::closeLoader);
         registriesByArchive.forEach((name, registry) ->
                 System.err.println("[VidocqTCK] undeploy archive=" + name + " tiers=" + registry.stats()));
         registriesByArchive.clear();
@@ -145,6 +148,46 @@ public class VidocqDeployableContainer implements DeployableContainer<VidocqCont
         if (!(archive instanceof WebArchive war)) {
             throw new DeploymentException("only WebArchive supported, got " + archive.getClass());
         }
+        try {
+            return config.isIsolated() ? deployIsolated(war) : deployWar(war);
+        } catch (DeploymentException e) {
+            if (!config.isExpectedRefusal(e)) throw e;
+            System.err.println("[VidocqTCK] refused archive=" + archive.getName() + ": " + e.getMessage());
+            return metaData(host().port(), "/" + archive.getName().replaceFirst("\\.war$", ""), "_refused");
+        }
+    }
+
+    private ProtocolMetaData deployIsolated(WebArchive war) throws DeploymentException {
+        Archive<?> archive = war;
+        Thread thread = Thread.currentThread();
+        ClassLoader tests = thread.getContextClassLoader();
+        boolean deployed = false;
+        try {
+            WarClassLoader loader = WarClassLoader.of(war, tests);
+            loadersByArchive.put(archive.getName(), loader);
+            thread.setContextClassLoader(loader);
+            ProtocolMetaData metaData = deployWar(war);
+            deployed = true;
+            return metaData;
+        } catch (IOException e) {
+            throw new DeploymentException("[VidocqTCK] cannot write " + archive.getName() + ": " + e, e);
+        } finally {
+            thread.setContextClassLoader(tests);
+            if (!deployed) closeLoader(archive.getName());
+        }
+    }
+
+    private void closeLoader(String archive) {
+        try (WarClassLoader loader = loadersByArchive.remove(archive)) {
+            if (loader != null) System.err.println("[VidocqTCK] closing the class loader of " + archive);
+        } catch (IOException e) {
+            System.err.println("[VidocqTCK] cannot delete the files of " + archive + ": " + e);
+        }
+    }
+
+    /** Deploys {@code war}, whose classes the thread's context class loader loads. */
+    private ProtocolMetaData deployWar(WebArchive war) throws DeploymentException {
+        Archive<?> archive = war;
 
         // The TCK client sends /<war-name>/... and getContextPath() must report that path.
         String archiveName = archive.getName();
@@ -160,8 +203,10 @@ public class VidocqDeployableContainer implements DeployableContainer<VidocqCont
         // Visible names simulate an isolated web application class loader: the war's classes,
         // those of WEB-INF/classes and of every WEB-INF/lib jar, are loaded from the test class
         // loader (the TCK jar is on the test classpath), but a by-name registration of a class
-        // outside the war is refused.
-        var factory = new RegistryComponentFactory(registry, cl, Set.copyOf(content.sources().keySet()));
+        // outside the war is refused. An isolated war has its own loader, and the container's own
+        // initializers register classes of their own.
+        var factory = new RegistryComponentFactory(registry, cl,
+                config.isIsolated() ? null : Set.copyOf(content.sources().keySet()));
 
         WebAppModel.Builder model = WebAppModel.builder(contextPath);
         WebAppDescriptor effective;
@@ -184,7 +229,11 @@ public class VidocqDeployableContainer implements DeployableContainer<VidocqCont
             for (Fragment f : fragments) fragmentJars.add(f.jar());
             initializers = initializers(content, ApplicationSources.ordering(webXml.absoluteOrdering(), ordered,
                     fragmentJars, Set.of(content.classesRoot())), factory);
-        } catch (ServletException | RuntimeException e) {
+            for (String name : config.initializerNames()) {
+                initializers.add(factory.newInstance(
+                        Class.forName(name, true, cl).asSubclass(ServletContainerInitializer.class)));
+            }
+        } catch (ServletException | ClassNotFoundException | RuntimeException e) {
             throw new DeploymentException("[VidocqTCK] cannot deploy " + archiveName + ": " + e.getMessage(), e);
         }
         initializers.forEach(model::initializer);
@@ -241,16 +290,17 @@ public class VidocqDeployableContainer implements DeployableContainer<VidocqCont
                 + " fragments=" + content.fragmentIds()
                 + " servlets=" + registered + " baseUrl=" + harness.baseUrl());
 
-        ProtocolMetaData pmd = new ProtocolMetaData();
-        var ctx = new HTTPContext(config.getHost(), harness.port());
         // The Arquillian servlet's "contextRoot" is the path the TCK requests go under: our
         // context path, or "/" for a root war (Arquillian derives getPath() from the URL).
         String tckContextRoot = harness.baseUrl().replaceFirst("^https?://[^/]+", "");
         if (tckContextRoot.isEmpty()) tckContextRoot = "/";
-        ctx.add(new org.jboss.arquillian.container.spi.client.protocol.metadata.Servlet(
-                registered.isEmpty() ? "_vidocq" : registered.get(0), tckContextRoot));
-        pmd.addContext(ctx);
-        return pmd;
+        return metaData(harness.port(), tckContextRoot, registered.isEmpty() ? "_vidocq" : registered.get(0));
+    }
+
+    private ProtocolMetaData metaData(int port, String contextRoot, String servlet) {
+        var ctx = new HTTPContext(config.getHost(), port);
+        ctx.add(new org.jboss.arquillian.container.spi.client.protocol.metadata.Servlet(servlet, contextRoot));
+        return new ProtocolMetaData().addContext(ctx);
     }
 
     /**
@@ -349,6 +399,7 @@ public class VidocqDeployableContainer implements DeployableContainer<VidocqCont
     public void undeploy(Archive<?> archive) {
         ServletTestHarness h = harnessesByArchive.remove(archive.getName());
         if (h != null) h.close();
+        closeLoader(archive.getName());
         deleteTree(pagesWorkByArchive.remove(archive.getName()));
         WebComponentRegistry registry = registriesByArchive.remove(archive.getName());
         if (registry != null) {
