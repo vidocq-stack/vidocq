@@ -356,7 +356,10 @@ The server and client APIs of Jakarta WebSocket 2.2, programmatic and annotated.
 | Found at start by `@HandlesTypes` (`ServerEndpoint`, `Endpoint`, `ServerApplicationConfig`), called through the companion `foy-processor` generates (`io.vidocq.foy.spi.gen.AnnotatedEndpoint`); for a class compiled without it, through a hidden class generated at start from its class file.
 
 | CDI [.tag-new]#NEW#
-| `foy-websocket-cdi` makes a `@ServerEndpoint` class without a scope a `@Dependent` bean at build. A request context for each callback, no session context. See xref:usage.adoc#websocket-cdi[CDI in the endpoints].
+| `foy-websocket-cdi` makes a `@ServerEndpoint` or `@ClientEndpoint` class without a scope a `@Dependent` bean at build. A request context for each callback, no session context. See xref:usage.adoc#websocket-cdi[CDI in the endpoints].
+
+| Client [.tag-new]#NEW#
+| `ContainerProvider.getWebSocketContainer()` or the `ServerContainer`. See xref:usage.adoc#websocket-client[Client endpoints].
 
 | Endpoint instances
 | Foy's component factory, unless the endpoint's `Configurator` overrides `getEndpointInstance`. An `Endpoint` subclass compiled with `foy-processor` has a generated companion and needs no `opens`; one the processor did not see needs `opens <package> to io.vidocq.foy.core` on the module path. An endpoint no tier can create makes the handshake answer `500`. See xref:usage.adoc#websocket[WebSocket].
@@ -374,7 +377,7 @@ The server and client APIs of Jakarta WebSocket 2.2, programmatic and annotated.
 | On the wire: 1001 undeploy (no Close frame when it cuts a connection whose Close a send holds back), idle timeout and asynchronous send timeout; 1008 when the `HttpSession` that authenticated the handshake ends or logs out (`logout()` without an invalidation) [.tag-new]#NEW#; 1009 oversize message; 1011 `onOpen` failure and an `Error` from a message handler; 1002, 1007 or 1009 for a protocol violation of the peer. `onClose` (Jakarta WebSocket 2.2 section 2.1.5): the peer's code when the peer closed first; 1006 for every close above, which the container initiates, with a reason naming the cause (`the application is stopping`, `the HTTP session ended`, `the user logged out`, `idle timeout`, `send timeout`, `send queue full`, `text message of N characters, the maximum is M`, `binary message of N bytes, the maximum is M`, `onOpen failed`, `protocol error: …`, `callback failed: …`); the application's own code for its `Session.close(...)`; 1006 with no reason for a TCP cut with no close first. The side that closed first keeps its reason, even when TCP is cut afterwards.
 
 | Not supported yet
-| CDI injection in a `@ClientEndpoint`, extensions.
+| Extensions (`permessage-deflate`).
 |===
 
 [#security]

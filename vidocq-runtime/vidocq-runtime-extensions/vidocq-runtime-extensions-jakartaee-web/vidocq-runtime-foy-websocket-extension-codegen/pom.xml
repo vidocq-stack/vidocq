@@ -17,7 +17,8 @@
         Companion codegen bundle for vidocq-runtime-foy-websocket-extension.
         Declare this artifact in &lt;annotationProcessorPaths&gt; whenever the
         application depends on the WebSocket extension: foy-websocket-cdi carries the
-        build compatible extension that makes the @ServerEndpoint classes CDI beans.
+        build compatible extension that makes the @ServerEndpoint and @ClientEndpoint
+        classes CDI beans.
         The bundle of the Servlet extension, which generates what calls them, comes
         with that extension.
     </description>

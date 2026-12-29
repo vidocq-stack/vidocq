@@ -1495,7 +1495,7 @@ adds `pool-mansart`, the connection pool it needs, and says so.
 | `springdoc-openapi-starter-webmvc-ui` | `openapi-grimm`, `openapi-ui-grimm`
 | `flyway-core` | `migration-vdsmlt` (<<schema-migrations>>)
 | `liquibase-core` | None in 1.0.0: `migration-vdsmlt`, or a `SchemaMigrator` (<<schema-migrations>>)
-| `spring-boot-starter-websocket` | `websocket-foy` (server API, `@ServerEndpoint` included; the client API: Vidocq/vidocq#65)
+| `spring-boot-starter-websocket` | `websocket-foy` (server and client APIs, `@ServerEndpoint` and `@ClientEndpoint`)
 | `spring-boot-starter-validation` | None yet (Vidocq/vidocq#64)
 | `spring-boot-starter-cache` | None yet (Vidocq/vidocq#1285)
 | `spring-boot-starter-webflux` | None

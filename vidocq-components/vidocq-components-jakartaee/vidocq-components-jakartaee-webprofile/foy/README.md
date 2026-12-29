@@ -36,7 +36,7 @@ module to become an independent project usable outside the Vidocq Runtime ecosys
 | `foy-cdi-vauban` | Bridge to the [Vauban](https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/vauban) CDI container (`FoyVaubanBootstrap.beanManager()`). Drives Vauban's session context for each request, and provides the `HttpServletRequest`, `HttpSession` and `ServletContext` beans an application injects, with no declaration on its side. |
 | `foy-chappe` | [Chappe](https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-components/vidocq-components-transport/chappe) HTTP adapter (`FoyChappeBoot.builder().beanManager(bm).build()`). |
 | `foy-websocket` | Optional Jakarta WebSocket 2.2 server and client, programmatic and annotated endpoints (`ServerContainer`, handshake, sessions) on the Servlet engine; depends on `foy-api`, the Servlet API and the WebSocket API only. |
-| `foy-websocket-cdi` | The build compatible extension that makes the `@ServerEndpoint` classes CDI beans, on the processor path of the application. |
+| `foy-websocket-cdi` | The build compatible extension that makes the `@ServerEndpoint` and `@ClientEndpoint` classes CDI beans, on the processor path of the application. |
 | `foy-architecture-tests` | The architecture rules (ArchUnit, test scope only) applied to the classes of every shipped module. Never released. |
 | `foy-zap-target` | The web application the nightly OWASP ZAP scan runs against (`zap-nightly-foy.yml` at the root of the monorepo): Foy on Chappe with Vauban, on the module path. Never released. |
 | `foy-tck` | Arquillian harness for the official Jakarta Servlet 6.1 TCK (in-reactor, gated by the `tck` Maven profile). |
