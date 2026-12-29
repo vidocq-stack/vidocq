@@ -28,13 +28,10 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
-import jakarta.websocket.ClientEndpointConfig;
 import jakarta.websocket.Decoder;
 import jakarta.websocket.DeploymentException;
 import jakarta.websocket.Encoder;
 import jakarta.websocket.Endpoint;
-import jakarta.websocket.Extension;
-import jakarta.websocket.Session;
 import jakarta.websocket.server.ServerContainer;
 import jakarta.websocket.server.ServerEndpointConfig;
 
@@ -47,24 +44,18 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * The WebSocket container of one web application: its endpoints, the handshake that opens them
- * (WEBSOCKET.md section 5.3) and the defaults of its sessions. Endpoints may be added during the
+ * The WebSocket container of one web application: what {@link FoyWebSocketContainer} does, its server endpoints and
+ * the handshake that opens them (WEBSOCKET.md section 5.3). Endpoints may be added during the
  * deployment and afterwards, since Vaadin may start Atmosphere at its first request.
  *
  * <p>It serves programmatic endpoints (subclasses of {@link Endpoint}) and annotated ones, whose methods are called
- * through the companion Foy's annotation processor generates. The client API comes with lot 3: its entry points
- * throw {@link DeploymentException}.
+ * through the companion Foy's annotation processor generates.
  */
-final class FoyServerContainer implements ServerContainer {
+final class FoyServerContainer extends FoyWebSocketContainer implements ServerContainer {
 
     private static final System.Logger LOG = System.getLogger(FoyServerContainer.class.getName());
-
-    /** The default maximum size of a text or a binary message: 64 KiB. */
-    private static final int DEFAULT_MAX_MESSAGE_SIZE = 65_536;
-
 
     /** The most characters of a request path or an Origin a log line holds. */
     private static final int LOGGED_LENGTH = 128;
@@ -81,11 +72,7 @@ final class FoyServerContainer implements ServerContainer {
     private final OriginPolicy origins;
     /** Holds back the WARNING lines of refused origins, which a client can repeat at will. */
     private final WarningLimiter refusalWarnings = new WarningLimiter();
-    /** Holds back the WARNING lines of the errors of the annotated endpoints, which a client can repeat at will. */
-    private final WarningLimiter endpointWarnings = new WarningLimiter();
     private final ComponentInstantiator instantiator;
-    private final AtomicLong sessionIds = new AtomicLong();
-    private final Map<ServerEndpointConfig, Set<FoySession>> openSessions = new ConcurrentHashMap<>();
     /** The open sessions authenticated under an HTTP session, by the current id of that HTTP session. */
     private final Map<String, Set<FoySession>> authenticated = new ConcurrentHashMap<>();
     /**
@@ -99,17 +86,6 @@ final class FoyServerContainer implements ServerContainer {
      * {@link #ending} does for an end. One entry per HTTP session that logged out, dropped when it ends.
      */
     private final Map<String, Long> logouts = new ConcurrentHashMap<>();
-    private volatile long asyncSendTimeout;
-    private volatile long maxSessionIdleTimeout;
-    /** Whether {@link #maxSessionIdleTimeout} is the container's own, which pings keep live peers within. */
-    private volatile boolean keepAlive;
-    /** Whether the application set {@link #maxSessionIdleTimeout}: the transport then takes it as its own bound. */
-    private volatile boolean idleTimeoutSetByApplication;
-    private final SessionLimits limits;
-    /** The bytes that wait in the asynchronous send queues of all the sessions (BUG-20261219-48). */
-    private final SendBudget sendBudget;
-    private volatile int maxTextMessageBufferSize = DEFAULT_MAX_MESSAGE_SIZE;
-    private volatile int maxBinaryMessageBufferSize = DEFAULT_MAX_MESSAGE_SIZE;
 
     /**
      * @param origins      the origin policy of the container default configurator
@@ -126,15 +102,9 @@ final class FoyServerContainer implements ServerContainer {
      *               expires is closed, BUG-20261210-11), and the bounds of the asynchronous sends that wait
      */
     FoyServerContainer(OriginPolicy origins, ComponentInstantiator instantiator, SessionLimits limits) {
+        super(instantiator, limits);
         this.origins = origins;
         this.instantiator = instantiator;
-        this.limits = limits;
-        this.sendBudget = new SendBudget(limits.maxTotalQueuedBytes(), () -> openSessions.values().stream()
-                .flatMap(Set::stream)
-                .map(FoySession::getAsyncRemote)
-                .map(AsyncRemote.class::cast));
-        this.maxSessionIdleTimeout = Math.max(0, limits.idleTimeout());
-        this.keepAlive = limits.idleTimeout() > 0;
     }
 
     // ---------------------------------------------------------------- endpoints
@@ -223,18 +193,6 @@ final class FoyServerContainer implements ServerContainer {
     /** Why {@link #isAnnotatedEndpoint} answers {@code false} for {@code type}, as a message says it. */
     static String notAnAnnotatedEndpoint(Class<?> type) {
         return type.getName() + " is not a public concrete class annotated with @ServerEndpoint";
-    }
-
-    /**
-     * A class of the application the container creates once, by the component factory of the application.
-     *
-     * @throws ServletException when the factory cannot create it, or there is none
-     */
-    <T> T newComponent(Class<T> type) throws ServletException {
-        if (instantiator == null) {
-            throw new ServletException("no component instantiator in this web application for " + type.getName());
-        }
-        return instantiator.newInstance(type);
     }
 
     /**
@@ -370,17 +328,8 @@ final class FoyServerContainer implements ServerContainer {
         response.setStatus(SWITCHING_PROTOCOLS);
         // The upgrade handler owns the session from here on: it is handed over, not closed.
         request.upgrade(FoyUpgradeHandler.class).prepare(new FoySession(this, config, accepted,
-                handshakeRequest, match.pathParameters()));
+                opening(handshakeRequest, match.pathParameters())));
         return true;
-    }
-
-    /** Runs a callback of an endpoint with a CDI request context of its own, if there is CDI. */
-    void inRequestContext(Runnable callback) {
-        if (instantiator == null) {
-            callback.run();
-        } else {
-            instantiator.inRequestContext(callback);
-        }
     }
 
     /** {@code value} cut to {@link #LOGGED_LENGTH} characters, with an ellipsis when it was longer. */
@@ -466,14 +415,17 @@ final class FoyServerContainer implements ServerContainer {
         }
         Coders coders = Coders.of(config, scope::newInstance);
         Endpoint endpoint = annotated == null ? (Endpoint) instance
-                : new AnnotatedEndpointAdapter(annotated, instance, coders, endpointWarnings);
+                : new AnnotatedEndpointAdapter(annotated, instance, coders, endpointWarnings());
         return new Accepted(subprotocol == null ? "" : subprotocol, endpoint, coders, scope::destroyInstances);
     }
 
     // ---------------------------------------------------------------- sessions
 
-    String nextSessionId() {
-        return Long.toString(sessionIds.incrementAndGet());
+    /** What a session keeps of its handshake, read while the handshake runs. */
+    OpeningRequest opening(HandshakeRequestImpl request, Map<String, String> pathParameters) {
+        HttpSession login = request.authenticatingHttpSession();
+        return new OpeningRequest(request.getRequestURI(), request.getQueryString(), request.getParameterMap(),
+                pathParameters, request.getUserPrincipal(), login, logoutsOf(login), request.localAddress());
     }
 
     /**
@@ -489,12 +441,9 @@ final class FoyServerContainer implements ServerContainer {
      * read it (BUG-20261219-49). An id change that ran between the read of the id and the registration moves the
      * watch to the new id.
      */
+    @Override
     void opened(FoySession session) {
-        openSessions.compute(session.config(), (config, sessions) -> {
-            Set<FoySession> open = sessions == null ? ConcurrentHashMap.newKeySet() : sessions;
-            open.add(session);
-            return open;
-        });
+        super.opened(session);
         HttpSession httpSession = session.authenticatingHttpSession();
         if (httpSession == null) {
             return;
@@ -528,11 +477,9 @@ final class FoyServerContainer implements ServerContainer {
         return httpSession == null ? 0 : logouts.getOrDefault(httpSession.getId(), 0L);
     }
 
+    @Override
     void closed(FoySession session) {
-        openSessions.computeIfPresent(session.config(), (config, sessions) -> {
-            sessions.remove(session);
-            return sessions.isEmpty() ? null : sessions;
-        });
+        super.closed(session);
         unwatch(session);
     }
 
@@ -618,119 +565,5 @@ final class FoyServerContainer implements ServerContainer {
         } catch (IllegalStateException _) {
             return false;
         }
-    }
-
-    /** A snapshot of the open sessions of {@code config}. */
-    Set<Session> openSessions(ServerEndpointConfig config) {
-        return Set.copyOf(openSessions.getOrDefault(config, Set.of()));
-    }
-
-    // ---------------------------------------------------------------- WebSocketContainer
-
-    @Override
-    public long getDefaultAsyncSendTimeout() {
-        return asyncSendTimeout;
-    }
-
-    @Override
-    public void setAsyncSendTimeout(long timeoutMillis) {
-        asyncSendTimeout = timeoutMillis;
-    }
-
-    /**
-     * The idle timeout of the sessions opened from now on: by default the container's own
-     * ({@link SessionLimits#idleTimeout()}), within which pings keep a live peer open.
-     */
-    @Override
-    public long getDefaultMaxSessionIdleTimeout() {
-        return maxSessionIdleTimeout;
-    }
-
-    /**
-     * Replaces the idle timeout of the sessions opened from now on; {@code 0} or less for none. A timeout the
-     * application sets is the plain one of the API: no frame in or out for that long closes the session, and the
-     * container sends no ping. The transport's own idle bound of those sessions becomes this timeout too
-     * (BUG-20261210-52).
-     */
-    @Override
-    public void setDefaultMaxSessionIdleTimeout(long timeout) {
-        keepAlive = false;
-        idleTimeoutSetByApplication = true;
-        maxSessionIdleTimeout = timeout;
-    }
-
-    /** Whether the sessions opened now keep their peer alive with pings within the default idle timeout. */
-    boolean keepsAlive() {
-        return keepAlive;
-    }
-
-    /**
-     * Whether the application set the idle timeout of the sessions opened now: the transport's idle bound then
-     * follows it, where the container's own default leaves the transport its bound.
-     */
-    boolean idleTimeoutSetByApplication() {
-        return idleTimeoutSetByApplication;
-    }
-
-    /** The bounds of the sessions. */
-    SessionLimits limits() {
-        return limits;
-    }
-
-    /** The bytes that wait in the asynchronous send queues of all the sessions. */
-    SendBudget sendBudget() {
-        return sendBudget;
-    }
-
-    @Override
-    public int getDefaultMaxBinaryMessageBufferSize() {
-        return maxBinaryMessageBufferSize;
-    }
-
-    @Override
-    public void setDefaultMaxBinaryMessageBufferSize(int max) {
-        maxBinaryMessageBufferSize = max;
-    }
-
-    @Override
-    public int getDefaultMaxTextMessageBufferSize() {
-        return maxTextMessageBufferSize;
-    }
-
-    @Override
-    public void setDefaultMaxTextMessageBufferSize(int max) {
-        maxTextMessageBufferSize = max;
-    }
-
-    /** None: Foy installs no extension ({@code permessage-deflate} is not supported). */
-    @Override
-    public Set<Extension> getInstalledExtensions() {
-        return Set.of();
-    }
-
-    @Override
-    public Session connectToServer(Object annotatedEndpointInstance, URI path) throws DeploymentException {
-        throw clientApiNotSupported();
-    }
-
-    @Override
-    public Session connectToServer(Class<?> annotatedEndpointClass, URI path) throws DeploymentException {
-        throw clientApiNotSupported();
-    }
-
-    @Override
-    public Session connectToServer(Endpoint endpointInstance, ClientEndpointConfig cec, URI path)
-            throws DeploymentException {
-        throw clientApiNotSupported();
-    }
-
-    @Override
-    public Session connectToServer(Class<? extends Endpoint> endpointClass, ClientEndpointConfig cec, URI path)
-            throws DeploymentException {
-        throw clientApiNotSupported();
-    }
-
-    private static DeploymentException clientApiNotSupported() {
-        return new DeploymentException("The WebSocket client API is not supported yet (Foy WebSocket lot 3)");
     }
 }

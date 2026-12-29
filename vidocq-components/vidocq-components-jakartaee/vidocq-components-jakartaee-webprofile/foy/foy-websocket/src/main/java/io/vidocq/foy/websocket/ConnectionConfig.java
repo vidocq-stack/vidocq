@@ -38,7 +38,7 @@ import java.util.Map;
  * handshake stores (an {@code HttpSession}) never reaches another connection, and a handshake never
  * writes the registered configuration.
  */
-final class ConnectionConfig implements ServerEndpointConfig {
+final class ConnectionConfig implements ServerEndpointConfig, SessionConfig {
 
     private final ServerEndpointConfig registered;
     private final Map<String, Object> userProperties;
@@ -49,7 +49,13 @@ final class ConnectionConfig implements ServerEndpointConfig {
     }
 
     /** The configuration the endpoint was registered with: the scope of {@code getOpenSessions}. */
-    ServerEndpointConfig registered() {
+    @Override
+    public ServerEndpointConfig registered() {
+        return registered;
+    }
+
+    @Override
+    public Object scope() {
         return registered;
     }
 

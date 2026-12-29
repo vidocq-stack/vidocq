@@ -62,8 +62,9 @@ final class TestSessions {
     /** A session of {@code endpoint} with these encoders and decoders, not opened yet. */
     static FoySession session(Endpoint endpoint, List<Class<?>> encoders, List<Class<?>> decoders) {
         ServerEndpointConfig registered = config(endpoint.getClass(), encoders, decoders);
-        return new FoySession(new FoyServerContainer(OriginPolicy.parse(null), null), new ConnectionConfig(registered),
-                accepted(endpoint, registered), new HandshakeRequestImpl(request()), Map.of());
+        var container = new FoyServerContainer(OriginPolicy.parse(null), null);
+        return new FoySession(container, new ConnectionConfig(registered), accepted(endpoint, registered),
+                opening(container, request()));
     }
 
     static ServerEndpointConfig config(Class<?> endpoint, List<Class<?>> encoders, List<Class<?>> decoders) {
@@ -83,7 +84,11 @@ final class TestSessions {
     private static FoySession session(FoyServerContainer container, Endpoint endpoint, Duration closeAnswerWait) {
         ServerEndpointConfig registered = ServerEndpointConfig.Builder.create(endpoint.getClass(), "/chat").build();
         return new FoySession(container, new ConnectionConfig(registered), accepted(endpoint, registered),
-                new HandshakeRequestImpl(request()), Map.of(), closeAnswerWait);
+                opening(container, request()), closeAnswerWait);
+    }
+
+    private static OpeningRequest opening(FoyServerContainer container, HttpServletRequest request) {
+        return container.opening(new HandshakeRequestImpl(request), Map.of());
     }
 
     /** What a handshake decides for {@code endpoint}; its coders come from their constructors. */
@@ -94,9 +99,9 @@ final class TestSessions {
     /** A session of {@code endpoint}, not opened yet, whose instances {@code destruction} destroys. */
     static FoySession session(Endpoint endpoint, Runnable destruction) {
         ServerEndpointConfig registered = ServerEndpointConfig.Builder.create(endpoint.getClass(), "/chat").build();
-        return new FoySession(new FoyServerContainer(OriginPolicy.parse(null), null), new ConnectionConfig(registered),
-                new Accepted("", endpoint, coders(registered), destruction), new HandshakeRequestImpl(request()),
-                Map.of());
+        var container = new FoyServerContainer(OriginPolicy.parse(null), null);
+        return new FoySession(container, new ConnectionConfig(registered),
+                new Accepted("", endpoint, coders(registered), destruction), opening(container, request()));
     }
 
     /** New coders of {@code config}. */
@@ -159,7 +164,7 @@ final class TestSessions {
                     default -> m.invoke(anonymous, args);
                 });
         return new FoySession(container, new ConnectionConfig(registered), accepted(endpoint, registered),
-                new HandshakeRequestImpl(request), Map.of(), FoySession.CLOSE_ANSWER_WAIT);
+                opening(container, request), FoySession.CLOSE_ANSWER_WAIT);
     }
 
     /** An HTTP session named {@code id}, valid until {@code valid} reads {@code false}. */

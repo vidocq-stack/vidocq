@@ -27,12 +27,12 @@ import jakarta.websocket.CloseReason.CloseCodes;
 import jakarta.websocket.DecodeException;
 import jakarta.websocket.EncodeException;
 import jakarta.websocket.Endpoint;
+import jakarta.websocket.EndpointConfig;
 import jakarta.websocket.Extension;
 import jakarta.websocket.MessageHandler;
 import jakarta.websocket.RemoteEndpoint;
 import jakarta.websocket.Session;
 import jakarta.websocket.WebSocketContainer;
-import jakarta.websocket.server.ServerEndpointConfig;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -130,29 +130,14 @@ final class FoySession implements Session, WebSocketListener {
      */
     static final Duration TRANSPORT_IDLE_MARGIN = Duration.ofSeconds(10);
 
-    private final FoyServerContainer container;
+    private final FoyWebSocketContainer container;
     /** This connection's config: the registered one with this connection's own user properties. */
-    private final ConnectionConfig config;
+    private final SessionConfig config;
     private final Endpoint endpoint;
     private final String id;
-    private final URI requestUri;
-    private final String queryString;
-    private final Map<String, List<String>> requestParameters;
-    private final Map<String, String> pathParameters;
-    private final Principal userPrincipal;
+    private final OpeningRequest request;
     /**
-     * The HTTP session that holds the login of the handshake, {@code null} for none
-     * ({@link HandshakeRequestImpl#authenticatingHttpSession()}): its end ends this session's principal and closes it
-     * with 1008 (Jakarta WebSocket 2.2 section 7.2).
-     */
-    private final HttpSession authenticatingHttpSession;
-    /**
-     * How many times {@link #authenticatingHttpSession} had logged out when the handshake built this session: a logout
-     * the container counts after it, before the watch registers, still closes it (BUG-20261219-49).
-     */
-    private final long logoutsAtHandshake;
-    /**
-     * The id under which the container watches {@link #authenticatingHttpSession}, {@code null} when it does not. It
+     * The id under which the container watches {@link OpeningRequest#login()}, {@code null} when it does not. It
      * may lag behind an id change that runs while this session closes: the container then keeps this closed session
      * under the new id until that HTTP session ends, when ending it again does nothing. Harmless, and bounded by the
      * life of the HTTP session.
@@ -164,7 +149,6 @@ final class FoySession implements Session, WebSocketListener {
      */
     private final AtomicBoolean loginEnded = new AtomicBoolean();
     private final String subprotocol;
-    private final InetSocketAddress localAddress;
     private final Coders coders;
     private final Runnable destruction;
     private final MessageHandlers handlers;
@@ -223,16 +207,16 @@ final class FoySession implements Session, WebSocketListener {
      * @param config   the connection's config, whose user properties {@code modifyHandshake} filled
      * @param accepted what the handshake decided
      */
-    FoySession(FoyServerContainer container, ConnectionConfig config, Accepted accepted,
-               HandshakeRequestImpl request, Map<String, String> pathParameters) {
-        this(container, config, accepted, request, pathParameters, CLOSE_ANSWER_WAIT);
+    FoySession(FoyWebSocketContainer container, SessionConfig config, Accepted accepted,
+               OpeningRequest request) {
+        this(container, config, accepted, request, CLOSE_ANSWER_WAIT);
     }
 
     /**
      * A session whose {@link #onClose} waits at most {@code closeAnswerWait} for the answer of a close in flight.
      */
-    FoySession(FoyServerContainer container, ConnectionConfig config, Accepted accepted,
-               HandshakeRequestImpl request, Map<String, String> pathParameters, Duration closeAnswerWait) {
+    FoySession(FoyWebSocketContainer container, SessionConfig config, Accepted accepted,
+               OpeningRequest request, Duration closeAnswerWait) {
         this.closeAnswerWait = closeAnswerWait;
         this.container = container;
         this.config = config;
@@ -241,15 +225,8 @@ final class FoySession implements Session, WebSocketListener {
         this.destruction = accepted.destruction();
         this.handlers = new MessageHandlers(coders);
         this.id = container.nextSessionId();
-        this.requestUri = request.getRequestURI();
-        this.queryString = request.getQueryString();
-        this.requestParameters = request.getParameterMap();
-        this.pathParameters = pathParameters;
-        this.userPrincipal = request.getUserPrincipal();
-        this.authenticatingHttpSession = request.authenticatingHttpSession();
-        this.logoutsAtHandshake = container.logoutsOf(authenticatingHttpSession);
+        this.request = request;
         this.subprotocol = accepted.subprotocol();
-        this.localAddress = request.localAddress();
         this.maxIdleTimeout = container.getDefaultMaxSessionIdleTimeout();
         this.keepAlive = container.keepsAlive() && maxIdleTimeout > 0;
         this.idleTimeoutSetByApplication = container.idleTimeoutSetByApplication();
@@ -266,9 +243,14 @@ final class FoySession implements Session, WebSocketListener {
         closeTimeout = timeout;
     }
 
-    /** The registered config of the endpoint: the scope of the open sessions. */
-    ServerEndpointConfig config() {
+    /** The config the application gave. */
+    EndpointConfig config() {
         return config.registered();
+    }
+
+    /** What the sessions {@link #getOpenSessions()} lists have in common. */
+    Object scope() {
+        return config.scope();
     }
 
     // ---------------------------------------------------------------- transport events
@@ -292,8 +274,8 @@ final class FoySession implements Session, WebSocketListener {
         if (opened.remoteAddress() != null) {
             properties.put(REMOTE_ADDRESS, opened.remoteAddress());
         }
-        if (localAddress != null) {
-            properties.put(LOCAL_ADDRESS, localAddress);
+        if (request.localAddress() != null) {
+            properties.put(LOCAL_ADDRESS, request.localAddress());
         }
         open = true;
         container.opened(this);
@@ -518,7 +500,7 @@ final class FoySession implements Session, WebSocketListener {
 
     @Override
     public boolean isSecure() {
-        return "wss".equals(requestUri.getScheme());
+        return "wss".equals(request.uri().getScheme());
     }
 
     @Override
@@ -831,22 +813,22 @@ final class FoySession implements Session, WebSocketListener {
     /** The handshake's absolute request URI, context path and query string included. */
     @Override
     public URI getRequestURI() {
-        return requestUri;
+        return request.uri();
     }
 
     @Override
     public Map<String, List<String>> getRequestParameterMap() {
-        return requestParameters;
+        return request.parameters();
     }
 
     @Override
     public String getQueryString() {
-        return queryString;
+        return request.queryString();
     }
 
     @Override
     public Map<String, String> getPathParameters() {
-        return pathParameters;
+        return request.pathParameters();
     }
 
     /**
@@ -865,19 +847,19 @@ final class FoySession implements Session, WebSocketListener {
      */
     @Override
     public Principal getUserPrincipal() {
-        return loginEnded.get() ? null : userPrincipal;
+        return loginEnded.get() ? null : request.principal();
     }
 
     // ---------------------------------------------------------------- the HTTP session of the handshake
 
     /** The HTTP session that holds the login of the handshake, {@code null} for none. */
     HttpSession authenticatingHttpSession() {
-        return authenticatingHttpSession;
+        return request.login();
     }
 
     /** How many times the HTTP session of the handshake had logged out when the handshake built this session. */
     long logoutsAtHandshake() {
-        return logoutsAtHandshake;
+        return request.logouts();
     }
 
     /** The id under which the container watches the HTTP session of the handshake, {@code null} for none. */
@@ -918,7 +900,7 @@ final class FoySession implements Session, WebSocketListener {
     /** The open sessions of the same registered endpoint configuration, this one included while it is open. */
     @Override
     public Set<Session> getOpenSessions() {
-        return container.openSessions(config.registered());
+        return container.openSessions(config.scope());
     }
 
     // ---------------------------------------------------------------- for the remotes
