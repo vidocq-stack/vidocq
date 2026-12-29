@@ -103,6 +103,10 @@ final class CdiApplication implements AutoCloseable {
         return classes;
     }
 
+    int port() {
+        return server.port();
+    }
+
     /** A connection to {@code path}. */
     Client connect(String path) {
         var client = new Client();

@@ -23,13 +23,15 @@ import io.vidocq.foy.spi.cdi.DefaultScope;
 import jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension;
 import jakarta.enterprise.inject.build.compatible.spi.ClassConfig;
 import jakarta.enterprise.inject.build.compatible.spi.Enhancement;
+import jakarta.websocket.ClientEndpoint;
 import jakarta.websocket.server.ServerEndpoint;
 
 /**
- * Makes the {@code @ServerEndpoint} classes of an application CDI beans, so that they are injected and intercepted
- * (Jakarta WebSocket 2.2 section 7.1.1): one without a scope becomes {@code @Dependent}, one instance per connection,
- * which Foy destroys with it. One that has a scope or a stereotype keeps it. A programmatic endpoint declares its scope
- * itself: CDI does not discover a class without an annotation.
+ * Makes the {@code @ServerEndpoint} and {@code @ClientEndpoint} classes of an application CDI beans, so that they are
+ * injected and intercepted (Jakarta WebSocket 2.2 section 7.1.1): one without a scope becomes {@code @Dependent}, one
+ * instance per connection, which Foy destroys with it. One that has a scope or a stereotype keeps it. A programmatic
+ * endpoint declares its scope itself: CDI does not discover a class without an annotation. A client endpoint the
+ * application gives as an instance gets no injection (Javadoc of {@code WebSocketContainer}).
  */
 public class FoyWebSocketCdiExtension implements BuildCompatibleExtension {
 
@@ -38,8 +40,9 @@ public class FoyWebSocketCdiExtension implements BuildCompatibleExtension {
         // no state
     }
 
-    /** @param type a class annotated with {@code @ServerEndpoint} */
-    @Enhancement(types = Object.class, withSubtypes = true, withAnnotations = ServerEndpoint.class)
+    /** @param type a class annotated with {@code @ServerEndpoint}, {@code @ClientEndpoint} or both */
+    @Enhancement(types = Object.class, withSubtypes = true,
+            withAnnotations = {ServerEndpoint.class, ClientEndpoint.class})
     public void annotatedEndpoint(ClassConfig type) {
         DefaultScope.dependent(type);
     }
