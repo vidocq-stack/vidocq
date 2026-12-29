@@ -142,9 +142,12 @@ class ClientHandshakeTest {
         assertNull(handshake.accept(answer(handshake).build(101)));
         assertEquals(
                 "v2",
-                handshake.accept(answer(handshake).with("Sec-WebSocket-Protocol", "v2").build(101)));
-        assertNull(handshake.accept(
-                answer(handshake).without("Upgrade").with("upgrade", "WebSocket").build(101)));
+                handshake.accept(
+                        answer(handshake).with("Sec-WebSocket-Protocol", "v2").build(101)));
+        assertNull(handshake.accept(answer(handshake)
+                .without("Upgrade")
+                .with("upgrade", "WebSocket")
+                .build(101)));
         assertNull(handshake.accept(answer(handshake)
                 .without("Connection")
                 .with("Connection", "keep-alive, UPGRADE")
@@ -159,7 +162,8 @@ class ClientHandshakeTest {
 
         assertEquals(
                 "v9",
-                handshake.accept(answer(handshake).with("Sec-WebSocket-Protocol", "v9").build(101)));
+                handshake.accept(
+                        answer(handshake).with("Sec-WebSocket-Protocol", "v9").build(101)));
         var old = answer(handshake).with("Sec-WebSocket-Protocol", "v1").build(101);
         assertThrows(IOException.class, () -> handshake.accept(old));
     }
@@ -170,11 +174,17 @@ class ClientHandshakeTest {
 
         refused(handshake, answer(handshake).build(200), "200");
         refused(handshake, answer(handshake).without("Upgrade").build(101), "Upgrade");
-        refused(handshake, answer(handshake).without("Upgrade").with("Upgrade", "h2c").build(101), "Upgrade");
+        refused(
+                handshake,
+                answer(handshake).without("Upgrade").with("Upgrade", "h2c").build(101),
+                "Upgrade");
         refused(handshake, answer(handshake).without("Connection").build(101), "Connection");
         refused(
                 handshake,
-                answer(handshake).without("Connection").with("Connection", "close").build(101),
+                answer(handshake)
+                        .without("Connection")
+                        .with("Connection", "close")
+                        .build(101),
                 "Connection");
         refused(handshake, answer(handshake).without("Sec-WebSocket-Accept").build(101), "Sec-WebSocket-Accept");
         refused(
@@ -184,7 +194,10 @@ class ClientHandshakeTest {
                         .with("Sec-WebSocket-Accept", "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
                         .build(101),
                 "Sec-WebSocket-Accept");
-        refused(handshake, answer(handshake).with("Sec-WebSocket-Protocol", "zz").build(101), "subprotocol");
+        refused(
+                handshake,
+                answer(handshake).with("Sec-WebSocket-Protocol", "zz").build(101),
+                "subprotocol");
         refused(
                 handshake,
                 answer(handshake)

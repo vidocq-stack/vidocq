@@ -40,7 +40,6 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
-import javax.net.ssl.SNIHostName;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
 
@@ -54,7 +53,9 @@ import io.vidocq.chappe.http.h2.Http2Frame;
 import io.vidocq.chappe.http.h2.Http2FrameReader;
 import io.vidocq.chappe.http.h2.Http2FrameWriter;
 import io.vidocq.chappe.http.h2.Http2Settings;
+import io.vidocq.chappe.http.internal.ClientTls;
 import io.vidocq.chappe.http.internal.Http2Fields;
+import io.vidocq.chappe.http.internal.SetupWatchdog;
 
 /**
  * One HTTP/2 connection of a {@link GrpcClient} (RFC 9113), on the framing and HPACK codec of
@@ -186,25 +187,20 @@ final class ClientConnection implements Closeable {
     }
 
     /**
-     * Resolves the host name of a target: {@link InetAddress#getByName}, or a stand-in of a test. It may block for as
-     * long as the system resolver likes; {@link SetupWatchdog#resolve} bounds the wait for it.
-     */
-    @FunctionalInterface
-    interface Resolver {
-        InetAddress resolve(String host) throws IOException;
-    }
-
-    /**
      * {@link #open(URI, SSLContext, int)} with the host name of {@code target} resolved by {@code resolver}, its wait
      * bounded by {@code timeoutMillis} with the rest of the setup (BUG-20261210-77).
      */
-    static ClientConnection open(URI target, SSLContext sslContext, int timeoutMillis, Resolver resolver)
+    static ClientConnection open(URI target, SSLContext sslContext, int timeoutMillis, SetupWatchdog.Resolver resolver)
             throws IOException {
         return open(target, sslContext, timeoutMillis, GrpcClient.DEFAULT_WRITE_TIMEOUT, resolver);
     }
 
     private static ClientConnection open(
-            URI target, SSLContext sslContext, int timeoutMillis, Duration writeTimeout, Resolver resolver)
+            URI target,
+            SSLContext sslContext,
+            int timeoutMillis,
+            Duration writeTimeout,
+            SetupWatchdog.Resolver resolver)
             throws IOException {
         boolean tls = HTTPS.equalsIgnoreCase(target.getScheme());
         String host = target.getHost();
@@ -214,7 +210,7 @@ final class ClientConnection implements Closeable {
         // The TCP socket under both schemes: TLS wraps it in handshake() for https, and an http target asks for
         // cleartext HTTP/2 with prior knowledge (h2c), as gRPC clients allow for a local or mesh-internal server.
         var raw = new Socket(); // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket
-        var setup = SetupWatchdog.start(raw, timeoutMillis, authority);
+        var setup = SetupWatchdog.start(raw, Duration.ofMillis(timeoutMillis), "The connection setup to " + authority);
         ClientConnection connection = null;
         try {
             raw.setTcpNoDelay(true);
@@ -241,13 +237,7 @@ final class ClientConnection implements Closeable {
         var ssl = (SSLSocket) sslContext.getSocketFactory().createSocket(raw, host, port, true);
         boolean negotiated = false;
         try {
-            var parameters = ssl.getSSLParameters();
-            parameters.setApplicationProtocols(new String[] {"h2"});
-            parameters.setEndpointIdentificationAlgorithm("HTTPS");
-            if (!isIpLiteral(host)) {
-                parameters.setServerNames(List.of(new SNIHostName(host)));
-            }
-            ssl.setSSLParameters(parameters);
+            ssl.setSSLParameters(ClientTls.verifying(ssl.getSSLParameters(), host, "h2"));
             ssl.setSoTimeout(timeoutMillis);
             ssl.startHandshake();
             if (!"h2".equals(ssl.getApplicationProtocol())) {
@@ -259,10 +249,6 @@ final class ClientConnection implements Closeable {
         } finally {
             if (!negotiated) closeQuietly(ssl);
         }
-    }
-
-    private static boolean isIpLiteral(String host) {
-        return host.indexOf(':') >= 0 || host.chars().allMatch(c -> c == '.' || (c >= '0' && c <= '9'));
     }
 
     /** Sends the client preface and SETTINGS, waits for the server's SETTINGS, then starts the reader thread. */

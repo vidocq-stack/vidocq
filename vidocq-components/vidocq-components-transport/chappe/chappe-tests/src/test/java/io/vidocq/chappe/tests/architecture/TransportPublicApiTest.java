@@ -85,7 +85,9 @@ class TransportPublicApiTest {
     @Test
     void theTransportExportsWhatChappeModulesNeed() throws URISyntaxException {
         // The packages and readers of Chappe's own main code; a reader that no longer needs a package is removed.
-        assertEquals(Set.of("io.vidocq.chappe.core", "io.vidocq.chappe.grpc"), readersOf("io.vidocq.chappe.http"));
+        assertEquals(
+                Set.of("io.vidocq.chappe.core", "io.vidocq.chappe.grpc", "io.vidocq.chappe.websocket"),
+                readersOf("io.vidocq.chappe.http"));
         assertEquals(
                 Set.of("io.vidocq.chappe.core", "io.vidocq.chappe.grpc", "io.vidocq.chappe.grpc.client"),
                 readersOf("io.vidocq.chappe.http.h2"));

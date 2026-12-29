@@ -74,6 +74,7 @@ class ClientOriginTest {
     void theOriginNamesNeitherUserInfoNorPathNorQuery() {
         assertEquals(
                 "wss://example.org:443",
-                ClientOrigin.of(URI.create("wss://user:pass@example.org/room/42?token=x")).toString());
+                ClientOrigin.of(URI.create("wss://user:pass@example.org/room/42?token=x"))
+                        .toString());
     }
 }

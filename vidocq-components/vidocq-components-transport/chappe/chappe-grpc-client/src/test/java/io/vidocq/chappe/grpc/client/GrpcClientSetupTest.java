@@ -40,6 +40,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 
 import io.vidocq.chappe.grpc.GrpcStatus;
+import io.vidocq.chappe.http.internal.SetupWatchdog;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -95,7 +96,7 @@ class GrpcClientSetupTest {
     @Test
     void aResolutionThatDoesNotEndIsCutAtTheConnectTimeout() {
         var release = new CountDownLatch(1);
-        ClientConnection.Resolver stuck = _ -> {
+        SetupWatchdog.Resolver stuck = _ -> {
             try {
                 release.await();
             } catch (InterruptedException _) {
@@ -120,10 +121,10 @@ class GrpcClientSetupTest {
     /** What the resolver throws reaches the caller as it is. */
     @Test
     void anUnknownHostFailsTheSetupWithTheResolversException() {
-        ClientConnection.Resolver unknown = host -> {
+        SetupWatchdog.Resolver unknown = host -> {
             throw new UnknownHostException(host);
         };
-        ClientConnection.Resolver broken = _ -> {
+        SetupWatchdog.Resolver broken = _ -> {
             throw new IllegalStateException("broken resolver");
         };
         var target = URI.create("http://nowhere.invalid:50051");
@@ -142,7 +143,7 @@ class GrpcClientSetupTest {
     @Test
     void anErrorOfTheResolverReachesTheCallerAtOnce() {
         var thrown = new NoClassDefFoundError("a resolver that does not link");
-        ClientConnection.Resolver failing = _ -> {
+        SetupWatchdog.Resolver failing = _ -> {
             throw thrown;
         };
         var target = URI.create("http://nowhere.invalid:50051");

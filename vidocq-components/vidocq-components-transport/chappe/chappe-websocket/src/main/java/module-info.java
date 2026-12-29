@@ -19,8 +19,8 @@
  */
 /**
  * WebSocket (RFC 6455) for Chappe: the routes a {@code Router} adds ({@code WebSocketRoutes}), the session API
- * ({@code WebSocketHandler}, {@code WebSocket}) and the protocol, which runs on the HTTP/1.1 connections of the
- * transport.
+ * ({@code WebSocketHandler}, {@code WebSocket}), the client ({@code WebSocketClient}) and the protocol, which runs on the
+ * HTTP/1.1 connections of the transport.
  */
 module io.vidocq.chappe.websocket {
     requires transitive io.vidocq.chappe.api;

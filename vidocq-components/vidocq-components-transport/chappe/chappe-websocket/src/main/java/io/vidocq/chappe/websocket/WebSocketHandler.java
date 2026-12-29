@@ -50,7 +50,8 @@ public interface WebSocketHandler {
             throws Exception {} // NOSONAR java:S112 - an application callback may throw anything
 
     /**
-     * The {@code 101} could not be written: the connection never opened. Called once, instead of {@link #onOpen}, and
+     * The connection never opened: on a server, the {@code 101} could not be written; on a client, {@link
+     * WebSocketClient#connect} is about to throw {@code cause}. Called once, instead of {@link #onOpen}, and
      * no other callback follows: a handler releases here what it prepared for the connection.
      */
     default void onHandshakeFailed(Throwable cause) {}
@@ -69,7 +70,7 @@ public interface WebSocketHandler {
             throws Exception {} // NOSONAR java:S112 - an application callback may throw anything
 
     /**
-     * Received PING frame. By default, the server automatically replies with a PONG
+     * Received PING frame. By default, the connection automatically replies with a PONG
      * carrying the same payload <em>before</em> this callback is invoked (RFC 6455 §5.5.2).
      * Override only for observability.
      */

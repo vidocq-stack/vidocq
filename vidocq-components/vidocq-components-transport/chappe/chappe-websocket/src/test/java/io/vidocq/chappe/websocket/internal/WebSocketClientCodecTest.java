@@ -115,8 +115,7 @@ class WebSocketClientCodecTest {
     void anUnmaskedFrameOfTheServerIsRead() throws IOException {
         var out = new ByteArrayOutputStream();
         var payload = payload(70_000);
-        WebSocketFrameWriter.writeFrame(
-                Channels.newChannel(out), WebSocketFrame.OP_BINARY, ByteBuffer.wrap(payload));
+        WebSocketFrameWriter.writeFrame(Channels.newChannel(out), WebSocketFrame.OP_BINARY, ByteBuffer.wrap(payload));
 
         assertArrayEquals(
                 payload, bytes(readAs(WebSocketRole.CLIENT, out.toByteArray()).payload()));
@@ -138,8 +137,8 @@ class WebSocketClientCodecTest {
         var out = new ByteArrayOutputStream();
         WebSocketFrameWriter.writeFrame(Channels.newChannel(out), WebSocketFrame.OP_TEXT, ByteBuffer.wrap(payload(3)));
 
-        var refused = assertThrows(
-                WebSocketProtocolException.class, () -> readAs(WebSocketRole.SERVER, out.toByteArray()));
+        var refused =
+                assertThrows(WebSocketProtocolException.class, () -> readAs(WebSocketRole.SERVER, out.toByteArray()));
 
         assertEquals(CloseCodes.PROTOCOL_ERROR, refused.closeCode());
     }

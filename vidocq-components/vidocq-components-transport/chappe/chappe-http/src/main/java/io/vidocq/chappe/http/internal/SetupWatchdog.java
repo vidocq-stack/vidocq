@@ -17,13 +17,13 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.chappe.grpc.client;
+package io.vidocq.chappe.http.internal;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
-import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
@@ -33,8 +33,8 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Bounds the setup of a connection as a whole: a virtual thread closes its socket once {@code timeoutMillis} has
- * passed, which ends the connect, the TLS handshake or the read of the server's preface in progress. The socket's
+ * Bounds the setup of a client's connection as a whole: a virtual thread closes it once {@code timeout} has
+ * passed, which ends the connect, the TLS handshake or the read of the server's first bytes in progress. The socket's
  * read timeout bounds each read only: a server that sends one byte just within it, again and again, would hold the
  * caller for as long as it likes (BUG-20261210-5). The resolution of the host name, which closing the socket does not
  * end, is waited for until the same deadline at most (BUG-20261210-77).
@@ -42,43 +42,58 @@ import java.util.concurrent.atomic.AtomicInteger;
  * The setup and the watchdog race on one state: the setup either ends before the deadline, and the watchdog leaves
  * the socket alone, or fails with a {@link SocketTimeoutException}, never both.
  */
-final class SetupWatchdog {
+public final class SetupWatchdog {
+
+    /**
+     * Resolves the host name of a target: {@link InetAddress#getByName}, or a stand-in of a test. It may block for as
+     * long as the system resolver likes; {@link #resolve} bounds the wait for it.
+     */
+    @FunctionalInterface
+    public interface Resolver {
+        InetAddress resolve(String host) throws IOException;
+    }
 
     private static final int RUNNING = 0;
     private static final int DONE = 1;
     private static final int EXPIRED = 2;
 
+    /** The longest timeout applied: a longer one would overflow the arithmetic in nanoseconds. */
+    private static final Duration MAX_TIMEOUT = Duration.ofNanos(Long.MAX_VALUE / 4);
+
     private final AtomicInteger state = new AtomicInteger(RUNNING);
-    private final int timeoutMillis;
-    private final String authority;
+    private final Duration timeout;
+    private final String subject;
     private final long deadlineNanos;
     private Thread thread;
 
-    private SetupWatchdog(int timeoutMillis, String authority) {
-        this.timeoutMillis = timeoutMillis;
-        this.authority = authority;
-        this.deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+    private SetupWatchdog(Duration timeout, String subject) {
+        this.timeout = timeout.compareTo(MAX_TIMEOUT) > 0 ? MAX_TIMEOUT : timeout;
+        this.subject = subject;
+        this.deadlineNanos = System.nanoTime() + this.timeout.toNanos();
     }
 
-    /** Starts the watchdog of the setup of {@code socket}. */
-    static SetupWatchdog start(Socket socket, int timeoutMillis, String authority) {
-        var watchdog = new SetupWatchdog(timeoutMillis, authority);
-        watchdog.thread = Thread.ofVirtual()
-                .name("chappe-grpc-client-setup-" + authority)
-                .start(() -> watchdog.closeAtTheDeadline(socket));
+    /**
+     * Starts the watchdog of the setup of {@code connection}.
+     *
+     * @param subject what is bounded, which the timeout names ({@code "The connection setup to host:443"})
+     */
+    public static SetupWatchdog start(Closeable connection, Duration timeout, String subject) {
+        var watchdog = new SetupWatchdog(timeout, subject);
+        watchdog.thread =
+                Thread.ofVirtual().name("chappe-client-setup").start(() -> watchdog.closeAtTheDeadline(connection));
         return watchdog;
     }
 
-    private void closeAtTheDeadline(Socket socket) {
+    private void closeAtTheDeadline(Closeable connection) {
         try {
-            Thread.sleep(Duration.ofMillis(timeoutMillis));
+            Thread.sleep(timeout);
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
             return; // the setup ended first
         }
         if (state.compareAndSet(RUNNING, EXPIRED)) {
             try {
-                socket.close();
+                connection.close();
             } catch (IOException _) {
                 // closed already: the setup fails either way
             }
@@ -98,7 +113,7 @@ final class SetupWatchdog {
      *     {@code completeAsync} completes the lookup with whatever its task throws, so the caller never waits for the
      *     deadline to get a timeout that hides it
      */
-    InetAddress resolve(String host, ClientConnection.Resolver resolver) throws IOException {
+    public InetAddress resolve(String host, Resolver resolver) throws IOException {
         var lookup = new CompletableFuture<InetAddress>()
                 .completeAsync(
                         () -> {
@@ -108,14 +123,12 @@ final class SetupWatchdog {
                                 throw new UncheckedIOException(e);
                             }
                         },
-                        task -> Thread.ofVirtual()
-                                .name("chappe-grpc-client-resolve-" + authority)
-                                .start(task));
+                        task -> Thread.ofVirtual().name("chappe-client-resolve").start(task));
         try {
             return lookup.get(Math.max(0L, deadlineNanos - System.nanoTime()), TimeUnit.NANOSECONDS);
         } catch (TimeoutException _) {
             throw new SocketTimeoutException(
-                    "The resolution of " + host + " took longer than the " + timeoutMillis + " ms of the setup");
+                    "The resolution of " + host + " took longer than the " + timeout.toMillis() + " ms of the setup");
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
             throw new InterruptedIOException("Interrupted while resolving " + host);
@@ -138,7 +151,7 @@ final class SetupWatchdog {
      *
      * @throws SocketTimeoutException if the deadline passed first; the watchdog closed the socket, or is closing it
      */
-    void done() throws SocketTimeoutException {
+    public void done() throws SocketTimeoutException {
         thread.interrupt();
         if (!state.compareAndSet(RUNNING, DONE)) throw timedOut(null);
     }
@@ -148,15 +161,14 @@ final class SetupWatchdog {
      *
      * @throws SocketTimeoutException caused by {@code failure}, when the watchdog closed the socket under the setup
      */
-    void failed(Exception failure) throws SocketTimeoutException {
+    public void failed(Exception failure) throws SocketTimeoutException {
         thread.interrupt();
         if (!state.compareAndSet(RUNNING, DONE)) throw timedOut(failure);
     }
 
     private SocketTimeoutException timedOut(Exception cause) {
-        var timeout = new SocketTimeoutException(
-                "The connection setup to " + authority + " took longer than " + timeoutMillis + " ms");
-        if (cause != null) timeout.initCause(cause);
-        return timeout;
+        var timedOut = new SocketTimeoutException(subject + " took longer than " + timeout.toMillis() + " ms");
+        if (cause != null) timedOut.initCause(cause);
+        return timedOut;
     }
 }

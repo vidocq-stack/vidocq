@@ -124,7 +124,7 @@ public interface WebSocket {
     /** {@code true} as long as the connection has neither received nor sent a Close frame. */
     boolean isOpen();
 
-    /** Remote (client) endpoint address. */
+    /** The address of the peer: the client on a server, the server on a client. */
     InetSocketAddress remoteAddress();
 
     /** {@code true} if the underlying connection is TLS-secured (wss://). */

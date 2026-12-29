@@ -25,10 +25,12 @@ module io.vidocq.chappe.http {
 
     // The transport has no public API in 1.x (#685): its classes (HttpConnection, HttpRequestImpl, SslHandler, the
     // HTTP/2 connection, stream, framing and HPACK) change freely, and only Chappe's own modules read them: the
-    // server of chappe-core, the HTTP/2 protocol of chappe-grpc, and the gRPC client, which frames HTTP/2 itself.
+    // server of chappe-core, the HTTP/2 protocol of chappe-grpc, the gRPC client, which frames HTTP/2 itself, and the
+    // WebSocket client, which opens its connections with ClientTransport.
     exports io.vidocq.chappe.http to
             io.vidocq.chappe.core,
-            io.vidocq.chappe.grpc;
+            io.vidocq.chappe.grpc,
+            io.vidocq.chappe.websocket;
     exports io.vidocq.chappe.http.h2 to
             io.vidocq.chappe.core,
             io.vidocq.chappe.grpc,

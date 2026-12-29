@@ -482,7 +482,7 @@ public final class HttpRequestImpl implements Request, Headers {
         return absolute != null ? absolute : rawUri;
     }
 
-    private static Map<String, String> parseQueryString(String qs) {
+    public static Map<String, String> parseQueryString(String qs) {
         if (qs == null || qs.isEmpty()) {
             return Collections.emptyMap();
         }

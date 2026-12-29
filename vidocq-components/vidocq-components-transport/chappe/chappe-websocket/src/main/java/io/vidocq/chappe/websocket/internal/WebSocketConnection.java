@@ -91,6 +91,7 @@ public final class WebSocketConnection implements WebSocket {
     private final WebSocketRole role;
     /** The connection as the log names it: the path on a server; on a client the origin alone, see the constructor. */
     private final String logTarget;
+
     private final boolean secure;
     private final InetSocketAddress remoteAddress;
 
@@ -255,7 +256,8 @@ public final class WebSocketConnection implements WebSocket {
         this.subprotocol = subprotocol;
         this.role = channels.role();
         // The URI a client connects to often carries a token, in its path or its query: the log names neither.
-        this.logTarget = role == WebSocketRole.CLIENT ? ClientOrigin.of(handshake.uri()).toString() : handshake.path();
+        this.logTarget =
+                role == WebSocketRole.CLIENT ? ClientOrigin.of(handshake.uri()).toString() : handshake.path();
         this.secure = handshake.isSecure();
         this.remoteAddress = handshake.remoteAddress();
     }
@@ -972,8 +974,7 @@ public final class WebSocketConnection implements WebSocket {
         if (t instanceof IOException || t instanceof WebSocketProtocolException) {
             LOG.log(System.Logger.Level.DEBUG, "WebSocket connection closed on error", t);
         } else {
-            HandlerFailureLog.log(
-                    LOG, "WebSocket handler", handshake.method(), logTarget, t, "reported to onError");
+            HandlerFailureLog.log(LOG, "WebSocket handler", handshake.method(), logTarget, t, "reported to onError");
         }
         try {
             handler.onError(this, t);
