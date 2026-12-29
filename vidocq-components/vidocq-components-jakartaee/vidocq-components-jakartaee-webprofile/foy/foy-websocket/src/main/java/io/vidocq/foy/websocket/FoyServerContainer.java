@@ -22,27 +22,23 @@ package io.vidocq.foy.websocket;
 import io.vidocq.foy.spi.gen.AnnotatedEndpoint;
 import io.vidocq.foy.spi.gen.ComponentInstantiator;
 import io.vidocq.foy.spi.gen.EndpointDescriptor;
-import io.vidocq.foy.spi.gen.MethodCalls;
 import io.vidocq.foy.spi.log.WarningLimiter;
 import io.vidocq.foy.spi.websocket.WebSocketConnector;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
-import jakarta.websocket.Decoder;
 import jakarta.websocket.DeploymentException;
-import jakarta.websocket.Encoder;
 import jakarta.websocket.Endpoint;
 import jakarta.websocket.server.ServerContainer;
+import jakarta.websocket.server.ServerEndpoint;
 import jakarta.websocket.server.ServerEndpointConfig;
 
 import java.io.IOException;
 import java.net.URI;
 import java.text.MessageFormat;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -148,59 +144,22 @@ final class FoyServerContainer extends FoyWebSocketContainer implements ServerCo
 
     /** What the annotation of {@code type} says, with one configurator for all the connections. */
     private AnnotatedEndpointConfig annotatedConfig(Class<?> type) throws DeploymentException {
-        Optional<AnnotatedEndpoint> generated = companionOf(type);
-        AnnotatedEndpoint companion = generated.isPresent() ? generated.get() : readCompanion(type);
+        AnnotatedEndpoint companion = companion(type, ServerEndpoint.class);
         EndpointDescriptor endpoint = companion.endpoint();
-        ServerEndpointConfig.Configurator configurator = null;
-        if (endpoint.configurator() != null) {
-            try {
-                configurator = newComponent(endpoint.configurator().asSubclass(ServerEndpointConfig.Configurator.class));
-            } catch (ServletException e) {
-                throw new DeploymentException(e.getMessage(), e);
-            }
-        }
-        List<Class<? extends Encoder>> encoders = new ArrayList<>();
-        endpoint.encoders().forEach(each -> encoders.add(each.asSubclass(Encoder.class)));
-        List<Class<? extends Decoder>> decoders = new ArrayList<>();
-        endpoint.decoders().forEach(each -> decoders.add(each.asSubclass(Decoder.class)));
         return new AnnotatedEndpointConfig(ServerEndpointConfig.Builder.create(type, endpoint.path())
-                .subprotocols(endpoint.subprotocols()).encoders(encoders).decoders(decoders)
-                .configurator(configurator).build(), companion);
-    }
-
-    private Optional<AnnotatedEndpoint> companionOf(Class<?> type) {
-        return instantiator == null ? Optional.empty() : instantiator.annotatedEndpoint(type);
-    }
-
-    /** What {@code foy-processor} would have generated for {@code type}, from its class file. */
-    private AnnotatedEndpoint readCompanion(Class<?> type) throws DeploymentException {
-        if (instantiator == null || !EndpointClassReader.isDeployable(type)) {
-            throw new DeploymentException(notAnAnnotatedEndpoint(type));
-        }
-        EndpointClass read = EndpointClassReader.read(type);
-        try {
-            return new ReadEndpoint(read.descriptor(), instantiator.methodCalls(type, read.methods()));
-        } catch (ServletException e) {
-            throw new DeploymentException(e.getMessage(), e);
-        }
-    }
-
-    /** The companion of an endpoint {@code foy-processor} did not see. */
-    private record ReadEndpoint(EndpointDescriptor endpoint, MethodCalls calls) implements AnnotatedEndpoint {
-        @Override
-        public Object call(int method, Object target, Object[] arguments) throws Throwable {
-            return calls.call(method, target, arguments);
-        }
+                .subprotocols(endpoint.subprotocols()).encoders(encoders(endpoint)).decoders(decoders(endpoint))
+                .configurator(configurator(endpoint, ServerEndpointConfig.Configurator.class)).build(), companion);
     }
 
     /** Whether {@code type} is an annotated endpoint to deploy, whatever compiled it. */
     boolean isAnnotatedEndpoint(Class<?> type) {
-        return companionOf(type).isPresent() || EndpointClassReader.isDeployable(type);
+        return companionOf(type, ServerEndpoint.class).isPresent()
+                || EndpointClassReader.isDeployable(type, ServerEndpoint.class);
     }
 
     /** Why {@link #isAnnotatedEndpoint} answers {@code false} for {@code type}, as a message says it. */
     static String notAnAnnotatedEndpoint(Class<?> type) {
-        return type.getName() + " is not a public concrete class annotated with @ServerEndpoint";
+        return notAnnotated(type, ServerEndpoint.class);
     }
 
     /**
@@ -423,7 +382,8 @@ final class FoyServerContainer extends FoyWebSocketContainer implements ServerCo
         }
         Coders coders = Coders.of(config, scope::newInstance);
         Endpoint endpoint = annotated == null ? (Endpoint) instance
-                : new AnnotatedEndpointAdapter(annotated, instance, coders, endpointWarnings());
+                : new AnnotatedEndpointAdapter(annotated.companion(), annotated.getEndpointClass().getName(), instance,
+                        coders, endpointWarnings());
         return new Accepted(subprotocol == null ? "" : subprotocol, endpoint, coders, scope.instances()::destroy);
     }
 

@@ -69,14 +69,16 @@ final class AnnotatedEndpointAdapter extends Endpoint {
     private EndpointConfig config;
 
     /**
-     * @param endpoint the registered endpoint
+     * @param companion calls the methods of the endpoint
+     * @param name     the class of the endpoint, for the log
      * @param target   its instance for this connection
      * @param coders   the encoders and the decoders of this connection
      * @param warnings holds back the WARNING lines of the endpoints of the application
      */
-    AnnotatedEndpointAdapter(AnnotatedEndpointConfig endpoint, Object target, Coders coders, WarningLimiter warnings) {
-        this.companion = endpoint.companion();
-        this.name = endpoint.getEndpointClass().getName();
+    AnnotatedEndpointAdapter(AnnotatedEndpoint companion, String name, Object target, Coders coders,
+                             WarningLimiter warnings) {
+        this.companion = companion;
+        this.name = name;
         this.methods = companion.endpoint().methods();
         this.target = target;
         this.coders = coders;

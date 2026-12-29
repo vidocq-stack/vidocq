@@ -19,20 +19,30 @@
  */
 package io.vidocq.foy.websocket;
 
+import io.vidocq.foy.spi.gen.AnnotatedEndpoint;
 import io.vidocq.foy.spi.gen.ComponentInstantiator;
+import io.vidocq.foy.spi.gen.EndpointDescriptor;
+import io.vidocq.foy.spi.gen.MethodCalls;
 import io.vidocq.foy.spi.log.WarningLimiter;
 import io.vidocq.foy.spi.websocket.WebSocketConnector;
 import jakarta.servlet.ServletException;
+import jakarta.websocket.ClientEndpoint;
 import jakarta.websocket.ClientEndpointConfig;
+import jakarta.websocket.Decoder;
 import jakarta.websocket.DeploymentException;
+import jakarta.websocket.Encoder;
 import jakarta.websocket.Endpoint;
 import jakarta.websocket.Extension;
 import jakarta.websocket.Session;
 import jakarta.websocket.WebSocketContainer;
 
 import java.io.IOException;
+import java.lang.annotation.Annotation;
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -104,6 +114,70 @@ class FoyWebSocketContainer implements WebSocketContainer {
         } else {
             instantiator.inRequestContext(callback);
         }
+    }
+
+    // ---------------------------------------------------------------- annotated endpoints
+
+    /** What calls the methods of {@code type}, annotated with {@code annotation}: generated, or read from its class file. */
+    AnnotatedEndpoint companion(Class<?> type, Class<? extends Annotation> annotation) throws DeploymentException {
+        Optional<AnnotatedEndpoint> generated = companionOf(type, annotation);
+        return generated.isPresent() ? generated.get() : readCompanion(type, annotation);
+    }
+
+    /** The generated companion of {@code type}, when it describes {@code annotation}: a class may have both. */
+    Optional<AnnotatedEndpoint> companionOf(Class<?> type, Class<? extends Annotation> annotation) {
+        return instantiator == null ? Optional.empty() : instantiator.annotatedEndpoint(type)
+                .filter(companion -> (companion.endpoint().path() == null) == (annotation == ClientEndpoint.class));
+    }
+
+    /** What {@code foy-processor} would have generated for {@code type}, from its class file. */
+    private AnnotatedEndpoint readCompanion(Class<?> type, Class<? extends Annotation> annotation)
+            throws DeploymentException {
+        if (instantiator == null || !EndpointClassReader.isDeployable(type, annotation)) {
+            throw new DeploymentException(notAnnotated(type, annotation));
+        }
+        EndpointClass read = EndpointClassReader.read(type, annotation);
+        try {
+            return new ReadEndpoint(read.descriptor(), instantiator.methodCalls(type, read.methods()));
+        } catch (ServletException e) {
+            throw new DeploymentException(e.getMessage(), e);
+        }
+    }
+
+    static String notAnnotated(Class<?> type, Class<? extends Annotation> annotation) {
+        return type.getName() + " is not a public concrete class annotated with @" + annotation.getSimpleName();
+    }
+
+    /** The companion of an endpoint {@code foy-processor} did not see. */
+    private record ReadEndpoint(EndpointDescriptor endpoint, MethodCalls calls) implements AnnotatedEndpoint {
+        @Override
+        public Object call(int method, Object target, Object[] arguments) throws Throwable {
+            return calls.call(method, target, arguments);
+        }
+    }
+
+    /** A new configurator of {@code endpoint}, {@code null} for the default one. */
+    <C> C configurator(EndpointDescriptor endpoint, Class<C> type) throws DeploymentException {
+        if (endpoint.configurator() == null) {
+            return null;
+        }
+        try {
+            return newComponent(endpoint.configurator().asSubclass(type));
+        } catch (ServletException e) {
+            throw new DeploymentException(e.getMessage(), e);
+        }
+    }
+
+    static List<Class<? extends Encoder>> encoders(EndpointDescriptor endpoint) {
+        List<Class<? extends Encoder>> encoders = new ArrayList<>();
+        endpoint.encoders().forEach(each -> encoders.add(each.asSubclass(Encoder.class)));
+        return encoders;
+    }
+
+    static List<Class<? extends Decoder>> decoders(EndpointDescriptor endpoint) {
+        List<Class<? extends Decoder>> decoders = new ArrayList<>();
+        endpoint.decoders().forEach(each -> decoders.add(each.asSubclass(Decoder.class)));
+        return decoders;
     }
 
     /** Holds back the WARNING lines of the annotated endpoints. */
@@ -224,38 +298,54 @@ class FoyWebSocketContainer implements WebSocketContainer {
 
     // ---------------------------------------------------------------- client connections
 
+    /** Connects the given endpoint, which stays the application's: the container does not destroy it. */
     @Override
-    public Session connectToServer(Object annotatedEndpointInstance, URI path) throws DeploymentException {
-        throw annotatedClientNotSupported();
+    public Session connectToServer(Object annotatedEndpointInstance, URI path) throws DeploymentException, IOException {
+        return connectAnnotated(annotatedEndpointInstance.getClass(), path, _ -> annotatedEndpointInstance);
     }
 
+    /** Connects a new instance of {@code annotatedEndpointClass}, which ends with the connection. */
     @Override
-    public Session connectToServer(Class<?> annotatedEndpointClass, URI path) throws DeploymentException {
-        throw annotatedClientNotSupported();
+    public Session connectToServer(Class<?> annotatedEndpointClass, URI path) throws DeploymentException, IOException {
+        return connectAnnotated(annotatedEndpointClass, path, instances -> instances.newInstance(annotatedEndpointClass));
     }
 
-    private static DeploymentException annotatedClientNotSupported() {
-        return new DeploymentException("@ClientEndpoint is not supported yet (Foy WebSocket lot 3)");
+    /** Each call is one logical endpoint, with a configurator of its own (Javadoc of {@link ClientEndpoint}). */
+    private Session connectAnnotated(Class<?> type, URI path, InstanceSource source)
+            throws DeploymentException, IOException {
+        AnnotatedEndpoint companion = companion(type, ClientEndpoint.class);
+        EndpointDescriptor endpoint = companion.endpoint();
+        var config = ClientEndpointConfig.Builder.create().preferredSubprotocols(endpoint.subprotocols())
+                .encoders(encoders(endpoint)).decoders(decoders(endpoint))
+                .configurator(configurator(endpoint, ClientEndpointConfig.Configurator.class)).build();
+        return connect(type, config, path, (instances, coders) -> new AnnotatedEndpointAdapter(companion, type.getName(),
+                source.instance(instances), coders, endpointWarnings));
     }
 
     /** Connects the given endpoint, which stays the application's: the container does not destroy it. */
     @Override
     public Session connectToServer(Endpoint endpointInstance, ClientEndpointConfig cec, URI path)
             throws DeploymentException, IOException {
-        return connect(endpointInstance.getClass(), cec, path, _ -> endpointInstance);
+        return connect(endpointInstance.getClass(), cec, path, (_, _) -> endpointInstance);
     }
 
     /** Connects a new instance of {@code endpointClass}, which ends with the connection. */
     @Override
     public Session connectToServer(Class<? extends Endpoint> endpointClass, ClientEndpointConfig cec, URI path)
             throws DeploymentException, IOException {
-        return connect(endpointClass, cec, path, instances -> instances.newInstance(endpointClass));
+        return connect(endpointClass, cec, path, (instances, _) -> instances.newInstance(endpointClass));
+    }
+
+    /** Gives the instance of an annotated endpoint for one connection. */
+    @FunctionalInterface
+    private interface InstanceSource {
+        Object instance(ConnectionInstances instances) throws InstantiationException;
     }
 
     /** Gives the endpoint of one connection. */
     @FunctionalInterface
     private interface EndpointSource {
-        Endpoint endpoint(ConnectionInstances instances) throws InstantiationException;
+        Endpoint endpoint(ConnectionInstances instances, Coders coders) throws InstantiationException;
     }
 
     /** Checks that each encoder and decoder of {@code config} tells its type. */
@@ -279,8 +369,8 @@ class FoyWebSocketContainer implements WebSocketContainer {
         boolean opened = false;
         try {
             checkCoders(endpointClass, config);
-            Endpoint endpoint = source.endpoint(instances);
             Coders coders = Coders.of(config, instances::newInstance);
+            Endpoint endpoint = source.endpoint(instances, coders);
             Session session = new ClientConnection(this, config, endpoint, coders, instances, path).open(connector);
             opened = true;
             return session;

@@ -25,7 +25,7 @@ import java.util.List;
  * Compile-time model of an annotated WebSocket endpoint: what its companion says of it. The types are Java source
  * names, erased.
  *
- * @param path         the path of {@code @ServerEndpoint}
+ * @param path         the path of {@code @ServerEndpoint}, {@code null} for a {@code @ClientEndpoint}
  * @param subprotocols the subprotocols
  * @param encoders     the encoder classes
  * @param decoders     the decoder classes

@@ -24,6 +24,7 @@ import io.vidocq.foy.spi.gen.EndpointDescriptor.Kind;
 import io.vidocq.foy.spi.gen.EndpointDescriptor.Parameter;
 import io.vidocq.foy.spi.gen.EndpointDescriptor.Role;
 import io.vidocq.foy.spi.gen.MethodReference;
+import jakarta.websocket.ClientEndpointConfig;
 import jakarta.websocket.CloseReason;
 import jakarta.websocket.DeploymentException;
 import jakarta.websocket.EndpointConfig;
@@ -62,7 +63,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Reads a {@code @ServerEndpoint} class compiled without {@code foy-processor} from its class file, with the rules and
+ * Reads a {@code @ServerEndpoint} or a {@code @ClientEndpoint} class compiled without {@code foy-processor} from its class file, with the rules and
  * the refusals of the processor's {@code EndpointReader} (WEBSOCKET.md section 9.4, Jakarta WebSocket 2.2 chapter 4).
  * {@code EndpointReadersTest} holds the two together: change a rule in both.
  */
@@ -120,14 +121,15 @@ final class EndpointClassReader {
     private final Map<Kind, String> single = new EnumMap<>(Kind.class);
     private final List<EndpointDescriptor.Method> described = new ArrayList<>();
     private final List<MethodReference> references = new ArrayList<>();
-    private Set<String> variables = Set.of();
+    /** The variables of the path, {@code null} for a client endpoint, which has none. */
+    private Set<String> variables;
 
     private EndpointClassReader(Class<?> type) {
         this.type = type;
     }
 
-    /** Whether the container deploys {@code type}: a public concrete class annotated with {@code @ServerEndpoint}. */
-    static boolean isDeployable(Class<?> type) {
+    /** Whether the container takes {@code type}: a public concrete class with {@code annotation}. */
+    static boolean isDeployable(Class<?> type, Class<? extends java.lang.annotation.Annotation> annotation) {
         if (type.isPrimitive() || type.isArray() || type.isEnum() || type.isRecord()
                 || (type.getModifiers() & Modifier.ABSTRACT) != 0) {
             return false;
@@ -138,29 +140,33 @@ final class EndpointClassReader {
             }
         }
         try {
-            return find(TypeArguments.classFile(type), ServerEndpoint.class).isPresent();
+            return find(TypeArguments.classFile(type), annotation).isPresent();
         } catch (IllegalStateException | IllegalArgumentException _) {
             return false; // no class file, or not one this JDK reads: nothing says what its methods are
         }
     }
 
     /**
-     * What the class file of {@code type}, {@link #isDeployable}, says.
+     * What {@code annotation} and the methods of {@code type}, {@link #isDeployable}, say in its class file.
      *
      * @throws DeploymentException when it breaks a rule of the specification, or names a class that is not there
      */
-    static EndpointClass read(Class<?> type) throws DeploymentException {
+    static EndpointClass read(Class<?> type, Class<? extends java.lang.annotation.Annotation> annotation)
+            throws DeploymentException {
         try {
-            return new EndpointClassReader(type).read();
+            return new EndpointClassReader(type).read(annotation);
         } catch (IllegalStateException | IllegalArgumentException | TypeNotPresentException e) {
             throw new DeploymentException(name(type) + ": " + e.getMessage(), e);
         }
     }
 
-    private EndpointClass read() throws DeploymentException {
-        Annotation annotation = find(TypeArguments.classFile(type), ServerEndpoint.class).orElseThrow();
-        String path = value(annotation, "value") instanceof AnnotationValue.OfString s ? s.stringValue() : "";
-        variables = PathTemplate.parse(path).variables();
+    private EndpointClass read(Class<?> annotationType) throws DeploymentException {
+        Annotation annotation = find(TypeArguments.classFile(type), annotationType).orElseThrow();
+        String path = null;
+        if (annotationType == ServerEndpoint.class) {
+            path = value(annotation, "value") instanceof AnnotationValue.OfString s ? s.stringValue() : "";
+            variables = PathTemplate.parse(path).variables();
+        }
         List<Class<?>> encoders = classes(annotation, "encoders");
         List<Class<?>> decoders = classes(annotation, "decoders");
         for (Class<?> encoder : encoders) {
@@ -172,11 +178,16 @@ final class EndpointClassReader {
         }
         Class<?> configurator = value(annotation, "configurator") instanceof AnnotationValue.OfClass c
                 ? resolve(List.of(c.classSymbol().descriptorString()), type).getFirst()
-                : ServerEndpointConfig.Configurator.class;
+                : null;
         readMethods();
         return new EndpointClass(new EndpointDescriptor(path, strings(annotation, "subprotocols"), encoders, decoders,
-                configurator == ServerEndpointConfig.Configurator.class ? null : configurator, described),
+                isDefault(configurator) ? null : configurator, described),
                 List.copyOf(references));
+    }
+
+    private static boolean isDefault(Class<?> configurator) {
+        return configurator == ServerEndpointConfig.Configurator.class
+                || configurator == ClientEndpointConfig.Configurator.class;
     }
 
     // ---------------------------------------------------------------- annotations and types
@@ -380,6 +391,9 @@ final class EndpointClassReader {
         Class<?> parameterType = method.type().parameterType(index);
         Optional<String> variable = pathVariable(method.method(), index);
         if (variable.isPresent()) {
+            if (variables == null) {
+                throw new DeploymentException(method.label() + ": a @ClientEndpoint has no path, so no @PathParam");
+            }
             if (parameterType != String.class && !TextValues.isBuiltFromText(parameterType)) {
                 throw new DeploymentException(method.label() + ": a @PathParam is a String, a primitive or a boxed "
                         + "primitive, not " + name(parameterType));

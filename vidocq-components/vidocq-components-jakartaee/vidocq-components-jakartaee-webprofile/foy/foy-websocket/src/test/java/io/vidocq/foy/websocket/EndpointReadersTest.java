@@ -22,12 +22,15 @@ package io.vidocq.foy.websocket;
 import io.vidocq.foy.spi.gen.AnnotatedEndpoint;
 import io.vidocq.foy.spi.gen.EndpointDescriptor;
 import io.vidocq.foy.websocket.it.CompiledApplication;
+import jakarta.websocket.ClientEndpoint;
 import jakarta.websocket.DeploymentException;
+import jakarta.websocket.server.ServerEndpoint;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.lang.annotation.Annotation;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
@@ -97,6 +100,48 @@ class EndpointReadersTest {
         assertTrue(fromClassFile(withTheDefault).contains("configurator=null"));
     }
 
+    private static final String CLIENT = """
+            package a;
+            import jakarta.websocket.*;
+            import jakarta.websocket.server.*;
+            @ClientEndpoint(subprotocols = {"one", "two"}, encoders = PointText.class,
+                    decoders = {PointText.class, PointBinary.class}, configurator = E.Own.class)
+            public class E {
+                public static class Own extends ClientEndpointConfig.Configurator {}
+                @OnOpen public void open(Session s, EndpointConfig c) {}
+                @OnMessage public Point message(Point p) { return p; }
+            }
+            """;
+
+    /** A client endpoint has the methods of a server one, and no path (WEBSOCKET.md section 10.7). */
+    @Test
+    void aClientEndpointIsDescribedTheSame() throws Exception {
+        String fromSource = fromSource(CLIENT);
+
+        assertEquals(List.of("OPEN open(SESSION Session, CONFIG EndpointConfig) void", "MESSAGE message(MESSAGE Point) Point"),
+                rendered);
+        assertTrue(fromSource.contains("path=null") && fromSource.contains("a.E$Own")
+                && fromSource.contains("[one, two]"), fromSource);
+        assertEquals(fromSource, fromClassFile(CLIENT, ClientEndpoint.class));
+        String withTheDefault = CLIENT.replace("E.Own.class)", "ClientEndpointConfig.Configurator.class)");
+        assertTrue(fromSource(withTheDefault).contains("configurator=null"));
+        assertTrue(fromClassFile(withTheDefault, ClientEndpoint.class).contains("configurator=null"));
+    }
+
+    @Test
+    void aPathParameterOfAClientIsRefusedTheSame() throws Exception {
+        String source = CLIENT.replace("EndpointConfig c)", "@PathParam(\"id\") String id)");
+        String message = "a.E.open: a @ClientEndpoint has no path, so no @PathParam";
+
+        try (var application = new CompiledApplication(tmp.resolve("source"))) {
+            List<String> errors = application.errors(sources(source));
+            assertTrue(errors.stream().anyMatch(e -> e.contains(message)), errors::toString);
+        }
+        String refusal = assertThrows(DeploymentException.class, () -> fromClassFile(source, ClientEndpoint.class))
+                .getMessage();
+        assertTrue(refusal.contains(message), refusal);
+    }
+
     /** What the processor cannot check of a class it does not compile: the type variables a subclass leaves free. */
     @Test
     void aTypeVariableNothingBindsIsItsBound() throws Exception {
@@ -119,8 +164,8 @@ class EndpointReadersTest {
                 package a;
                 public class E {}
                 """))) {
-            assertFalse(EndpointClassReader.isDeployable(application.type("a.E")));
-            assertFalse(EndpointClassReader.isDeployable(int.class));
+            assertFalse(EndpointClassReader.isDeployable(application.type("a.E"), ServerEndpoint.class));
+            assertFalse(EndpointClassReader.isDeployable(int.class, ServerEndpoint.class));
         }
     }
 
@@ -138,11 +183,15 @@ class EndpointReadersTest {
     }
 
     private String fromClassFile(String source) throws Exception {
+        return fromClassFile(source, ServerEndpoint.class);
+    }
+
+    private String fromClassFile(String source, Class<? extends Annotation> annotation) throws Exception {
         try (var application = new CompiledApplication(tmp.resolve("class" + System.nanoTime()))
                 .archiveWithoutProcessor(sources(source))) {
             Class<?> type = application.type("a.E");
-            assertTrue(EndpointClassReader.isDeployable(type));
-            return EndpointClassReader.read(type).descriptor().toString();
+            assertTrue(EndpointClassReader.isDeployable(type, annotation));
+            return EndpointClassReader.read(type, annotation).descriptor().toString();
         }
     }
 

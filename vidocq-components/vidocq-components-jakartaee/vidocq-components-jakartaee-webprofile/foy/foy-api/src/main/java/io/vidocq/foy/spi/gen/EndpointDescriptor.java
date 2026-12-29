@@ -25,7 +25,7 @@ import java.util.List;
  * The annotations of a WebSocket endpoint class, as plain values: it names no type of {@code jakarta.websocket}, which
  * an application without WebSocket does not have.
  *
- * @param path         the path of the endpoint, relative to the web application
+ * @param path         the path of the endpoint, relative to the web application, {@code null} for a client endpoint
  * @param subprotocols the subprotocols it supports, by preference
  * @param encoders     the encoder classes, in order
  * @param decoders     the decoder classes, in order

@@ -21,7 +21,7 @@ package io.vidocq.foy.spi.gen;
 
 /**
  * What a generated {@link WebComponent} also is when its class is an annotated WebSocket endpoint
- * ({@code @ServerEndpoint}): the endpoint's annotations as plain values, and a direct call of each of its annotated
+ * ({@code @ServerEndpoint} or {@code @ClientEndpoint}): the endpoint's annotations as plain values, and a direct call of each of its annotated
  * methods. The caller builds the arguments, so that every conversion lives in one place.
  */
 public interface AnnotatedEndpoint {

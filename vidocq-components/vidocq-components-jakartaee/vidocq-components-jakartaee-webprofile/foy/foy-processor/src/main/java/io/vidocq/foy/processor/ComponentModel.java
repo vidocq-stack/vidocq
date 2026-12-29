@@ -92,12 +92,13 @@ record ComponentModel(String packageName,
     static final String INITIALIZER = PKG + "ServletContainerInitializer";
     /**
      * What the WebSocket container creates besides the annotated endpoints: the programmatic ones, the encoders, the
-     * decoders and the configurators, which the application names at run time or in {@code @ServerEndpoint}
+     * decoders and the configurators, which the application names at run time or in the annotation of an endpoint
      * (BUG-20261223-40), and the classes that choose the endpoints to deploy.
      */
     static final List<String> WEBSOCKET_COMPONENTS = List.of("jakarta.websocket.Endpoint",
             "jakarta.websocket.Encoder", "jakarta.websocket.Decoder",
             "jakarta.websocket.server.ServerEndpointConfig.Configurator",
+            "jakarta.websocket.ClientEndpointConfig.Configurator",
             "jakarta.websocket.server.ServerApplicationConfig");
 
     /** The listener interfaces a {@code @WebListener} class must implement at least one of. */

@@ -830,9 +830,9 @@ class HandshakeEndToEndTest {
         assertTrue(assertThrows(DeploymentException.class, () -> container.addEndpoint(EchoEndpoint.class))
                 .getMessage().contains(EchoEndpoint.class.getName()));
         assertTrue(assertThrows(DeploymentException.class, () -> container.connectToServer(endpoint, uri))
-                .getMessage().contains("lot 3"));
+                .getMessage().contains("@ClientEndpoint"));
         assertTrue(assertThrows(DeploymentException.class, () -> container.connectToServer(EchoEndpoint.class, uri))
-                .getMessage().contains("lot 3"));
+                .getMessage().contains("@ClientEndpoint"));
         assertEquals(Set.of(), container.getInstalledExtensions());
     }
 

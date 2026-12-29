@@ -49,15 +49,16 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Reads a {@code @ServerEndpoint} class, and reports what the specification refuses as compile errors
+ * Reads a {@code @ServerEndpoint} or a {@code @ClientEndpoint} class, and reports what the specification refuses as compile errors
  * (WEBSOCKET.md section 9.4, Jakarta WebSocket 2.2 chapter 4).
  */
 final class EndpointReader {
 
-    static final String SERVER_ENDPOINT = "jakarta.websocket.server.ServerEndpoint";
-
     private static final String PKG = "jakarta.websocket.";
-    private static final String DEFAULT_CONFIGURATOR = PKG + "server.ServerEndpointConfig.Configurator";
+    private static final String SERVER_ENDPOINT = PKG + "server.ServerEndpoint";
+    private static final String CLIENT_ENDPOINT = PKG + "ClientEndpoint";
+    private static final Set<String> DEFAULT_CONFIGURATORS = Set.of(PKG + "server.ServerEndpointConfig.Configurator",
+            PKG + "ClientEndpointConfig.Configurator");
     private static final String PATH_PARAM = PKG + "server.PathParam";
     private static final String SESSION = PKG + "Session";
     private static final String STRING = "java.lang.String";
@@ -123,6 +124,7 @@ final class EndpointReader {
     /** The method that takes each native type. */
     private final Map<Native, String> takers = new EnumMap<>(Native.class);
     private final Map<Kind, String> single = new EnumMap<>(Kind.class);
+    /** {@code null} for a client endpoint, which has none. */
     private EndpointPath path;
 
     private EndpointReader(TypeElement type, ProcessingEnvironment env) {
@@ -132,8 +134,13 @@ final class EndpointReader {
         this.types = env.getTypeUtils();
     }
 
-    /** Whether {@code type} is annotated with {@code @ServerEndpoint}. */
+    /** Whether {@code type} is annotated with {@code @ServerEndpoint} or {@code @ClientEndpoint}. */
     static boolean isAnnotated(TypeElement type) {
+        return isServer(type) || AnnotationReader.find(type, CLIENT_ENDPOINT) != null;
+    }
+
+    /** A class that is both is read as a server endpoint: the container reads the class file for the other side. */
+    private static boolean isServer(TypeElement type) {
         return AnnotationReader.find(type, SERVER_ENDPOINT) != null;
     }
 
@@ -148,7 +155,9 @@ final class EndpointReader {
         }
         if (!deployable) {
             env.getMessager().printMessage(Diagnostic.Kind.WARNING, "foy: " + type.getQualifiedName()
-                    + " is annotated with @ServerEndpoint but is not a public concrete class: it is not deployed", type);
+                    + (isServer(type) ? " is annotated with @ServerEndpoint but is not a public concrete class: it is not deployed"
+                    : " is annotated with @ClientEndpoint but is not a public concrete class: Foy does not connect it"),
+                    type);
         }
         return deployable;
     }
@@ -164,10 +173,12 @@ final class EndpointReader {
     }
 
     private EndpointModel read() throws Refused {
-        AnnotationMirror annotation = AnnotationReader.find(type, SERVER_ENDPOINT);
+        boolean server = isServer(type);
+        AnnotationMirror annotation = AnnotationReader.find(type, server ? SERVER_ENDPOINT : CLIENT_ENDPOINT);
         Map<String, AnnotationValue> values = AnnotationReader.values(annotation, env);
-        path = EndpointPath.parse((String) values.get(VALUE).getValue());
-        if (path.refusal() != null) {
+        String declared = server ? (String) values.get(VALUE).getValue() : null;
+        path = server ? EndpointPath.parse(declared) : null;
+        if (server && path.refusal() != null) {
             throw new Refused(type, type.getQualifiedName() + ": " + path.refusal());
         }
         List<TypeMirror> encoders = classes(values.get("encoders"));
@@ -183,9 +194,9 @@ final class EndpointReader {
             decoded.get(Native.BINARY).addAll(typeArguments(decoder, "Decoder", BINARY_FORMS));
         }
         String configurator = name((TypeMirror) values.get("configurator").getValue());
-        return new EndpointModel((String) values.get(VALUE).getValue(),
+        return new EndpointModel(declared,
                 AnnotationReader.strings(values.get("subprotocols")), names(encoders), names(decoders),
-                DEFAULT_CONFIGURATOR.equals(configurator) ? null : configurator, methods());
+                DEFAULT_CONFIGURATORS.contains(configurator) ? null : configurator, methods());
     }
 
     // ---------------------------------------------------------------- encoders and decoders
@@ -360,6 +371,9 @@ final class EndpointReader {
         String typeName = name(parameterType);
         AnnotationMirror pathParam = AnnotationReader.find(method.getParameters().get(index), PATH_PARAM);
         if (pathParam != null) {
+            if (path == null) {
+                throw new Refused(method, label + ": a @ClientEndpoint has no path, so no @PathParam");
+            }
             String variable = (String) AnnotationReader.values(pathParam, env).get(VALUE).getValue();
             if (!STRING.equals(typeName) && !isPrimitiveOrBoxed(parameterType)) {
                 throw new Refused(method, label + ": a @PathParam is a String, a primitive or a boxed primitive, not "

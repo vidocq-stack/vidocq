@@ -36,7 +36,7 @@ final class EndpointSourceWriter {
     /** Appends the descriptor of {@code endpoint} and the calls of its methods on a {@code type}. */
     static void append(StringBuilder sb, EndpointModel endpoint, String type) {
         sb.append("    private static final ").append(DESCRIPTOR).append(" ENDPOINT = new ").append(DESCRIPTOR)
-                .append('(').append(ComponentSourceWriter.literal(endpoint.path()))
+                .append('(').append(endpoint.path() == null ? "null" : ComponentSourceWriter.literal(endpoint.path()))
                 .append(", java.util.List.of(").append(ComponentSourceWriter.literals(endpoint.subprotocols()))
                 .append("), ").append(classes(endpoint.encoders())).append(", ").append(classes(endpoint.decoders()))
                 .append(", ").append(endpoint.configurator() == null ? "null" : endpoint.configurator() + ".class")
