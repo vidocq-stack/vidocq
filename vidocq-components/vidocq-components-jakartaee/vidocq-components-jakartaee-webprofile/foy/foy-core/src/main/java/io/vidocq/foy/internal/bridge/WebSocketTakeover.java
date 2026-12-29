@@ -437,8 +437,8 @@ final class WebSocketTakeover implements WebSocketHandler {
      * 1006 for a cut connection; a close this side initiated reports 1006 with its own reason instead
      * (Jakarta WebSocket 2.2 section 2.1.5): the undeploy's, or, after a failure chappe reported to
      * {@link #onError} and closed the connection on, which it reports with no code of the peer's (1005),
-     * a reason naming that failure ({@link #failureReason}); a message over the limit keeps its 1009. A no-op when the undeploy already ended it. While
-     * the undeploy's Close has not answered, this waits for that answer ({@link #isClosedByUndeploy()}).
+     * a reason naming that failure ({@link #failureReason}); a message over the limit keeps its 1009. A no-op when the
+     * undeploy already ended it. While the undeploy's Close has not answered, this waits for that answer ({@link #isClosedByUndeploy()}).
      */
     @Override
     public void onClose(WebSocket ws, int code, String reason) {

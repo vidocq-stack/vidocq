@@ -214,8 +214,8 @@ public class Chat {
 * **Not public, not deployed.** A class that is not public and concrete is left out, with a warning at compile time and another at start.
 * **One instance per connection**, unless the `configurator` of the annotation overrides `getEndpointInstance`. The configurator itself is created once. The endpoint is created through CDI when its class is a bean (<<websocket-cdi>>), and by its constructor otherwise.
 * **Superclasses.** A method annotated in a superclass counts, unless the subclass overrides it without the annotation.
-* **Messages.** A method takes a `String`, a `Reader`, a primitive or its boxed class (text), a `byte[]`, a `ByteBuffer` or an `InputStream` (binary), a `PongMessage`, or an object one of the `decoders` gives. A method with a `boolean` beside a `String`, a `byte[]` or a `ByteBuffer` takes the parts of a message; Foy gives it the whole message as its last part. What the method returns is sent before the next message is read; `null` sends nothing.
-* **`maxMessageSize`** replaces the limit of the session for the text or the binary messages, whichever the method takes: in bytes for the binary ones, in characters for the text ones. A larger message closes the session with 1009.
+* **Messages.** A method takes a `String`, a `Reader`, a primitive or its boxed class (text), a `byte[]`, a `ByteBuffer` or an `InputStream` (binary), a `PongMessage`, or an object one of the `decoders` gives. A method with a `boolean` beside a `String`, a `byte[]` or a `ByteBuffer` takes the parts of a message: each frame of a fragmented message as it arrives, a message of one frame as its last part. What the method returns is sent before the next message is read; `null` sends nothing.
+* **`maxMessageSize`** replaces the limit of the session for the text or the binary messages, whichever the method takes: in bytes for the binary ones, in characters for the text ones. A larger message closes the session with 1009. On a method that takes parts, it only lets larger parts in.
 * **Path parameters** are a `String`, a primitive or a boxed primitive. A name the path does not have gives `null`, and is a compile error for a primitive.
 * **Errors.** What a method throws, and a message, a path parameter or a return value that does not convert, reaches `@OnError`, and the session stays open, but for a failed opening, which closes it with 1011. Without `@OnError`, or when it fails too, the log has one `WARNING` a minute for the endpoint, the others at `DEBUG`.
 
@@ -303,7 +303,7 @@ Session session = ContainerProvider.getWebSocketContainer()
         .connectToServer(PriceListener.class, URI.create("wss://prices.example.com/feed"));
 ----
 
-* **`connectToServer` returns once `onOpen` has run.** A refusal of the server, or a network failure, is an `IOException`; a wrong endpoint, configuration or URI is a `DeploymentException`. It throws `IllegalStateException` while the application deploys: connect afterwards.
+* **`connectToServer` returns once `onOpen` has run.** A network failure is an `IOException`; a wrong endpoint, configuration or URI is a `DeploymentException`, and so is a server that answers with another status than `101`. It throws `IllegalStateException` while the application deploys: connect afterwards.
 * **Give the class, not an instance**, to have it injected: Foy creates one for each connection, by the rules of <<websocket-cdi>>, and destroys it with the connection. An instance you create yourself gets no injection and stays yours. An `@ApplicationScoped` class is one instance for all its connections.
 * **A subclass of `Endpoint`** connects too, with a `ClientEndpointConfig`; it declares its scope itself.
 * **`wss`** checks the certificate and the host name, with the default `SSLContext` of the JVM or the one of `ClientEndpointConfig.Builder.sslContext`.
@@ -354,7 +354,8 @@ A runtime that fills `io.vidocq.foy.websocket.allowed-origins` from its own conf
 * One event at a time per session: `onOpen`, the message handlers, `onClose` and `onError` run in order, each on a virtual thread, with the application class loader as context class loader.
 * An undeploy closes every open session with a 1001 Close frame and runs its `onClose`, with 1006 and the reason `the application is stopping` (see <<websocket-close-codes,close codes>>), before the application's `ServletContextListener.contextDestroyed`, on a virtual thread of the undeploy (one per session, all at once), without waiting for the peer to answer: `onClose` can still use what the application releases there. A callback in progress finishes first, and `onClose` follows it once the 1001 Close went out: on the connection's thread when the callback returns after that Close, on the undeploy's otherwise; no message read once the undeploy closed the session reaches the endpoint. A session already closing is given time to finish its closing handshake. A send blocked on a peer that does not read holds back the 1001 Close: the undeploy does not wait for it past 2 s, and cuts the connection without it. The peer then reads the end of the connection, with no Close frame; the blocked send fails with an `IOException` whose message says the connection was cut (thrown by `RemoteEndpoint.Basic`, or given to the `SendHandler` or the `Future` of `RemoteEndpoint.Async`). A later send fails too: with the same message until the session's `onClose` ran, then as on any closed session (`RemoteEndpoint.Basic` with "The WebSocket session … is not open", an asynchronous send with "… is closed"). The endpoint still gets the undeploy's `onClose`, 1006, and no `onError` for the cut, unless the application rethrows the failure from `onOpen` or a message handler, which reports it to `onError` before that `onClose`: a peer that does not read must not be able to hold the undeploy. All of it takes at most 2 s per session, half a second more for a session it cuts: a callback still running then is followed by `onClose` after `contextDestroyed`, as soon as it returns, or, after an `onOpen`, at the next message or at the peer's answer to the Close. An `onClose` already running on the connection's thread at that point is waited for. Since the sessions close together, it takes about that much for the whole undeploy: it waits for its upgraded connections until 3 s after it began, then goes on. An interrupt of the thread that runs `close()` stops that wait early: the sessions still closing finish on their own virtual threads, and their `onClose` may then come after `contextDestroyed`.
 * Asynchronous sends (`getAsyncRemote`) are drained by one virtual thread per session, started on demand. `getBasicRemote` blocks the caller.
-* Partial sends (`sendText(String, boolean)`, `getSendStream()`, `getSendWriter()`) are buffered and sent whole on the last part.
+* [[websocket-parts]]**Messages in parts** [.tag-new]#NEW#: `sendText(String, boolean)` and `sendBinary(ByteBuffer, boolean)` send each part at once, as a frame. A message another thread sends meanwhile, `getAsyncRemote()` included, waits for the last part; one the same thread sends gets an `IllegalStateException`. So always send the last part. `getSendStream()` and `getSendWriter()` keep the message in memory and send it whole at `close()`.
+* A `MessageHandler.Partial` gets each frame of a message as a part. The session keeps nothing of that message, so its maximum bounds each part, not their sum: a handler that gathers the parts bounds what it gathers.
 * The transport answers pings itself; applications see pongs through `PongMessage` handlers.
 * An exception thrown by a message handler reaches `onError`; the session stays open. An exception thrown by `onOpen` reaches `onError`, then the session closes with 1011 (`onClose`: 1006). An `Error` thrown by `onOpen` (a failed static initializer) closes the session with 1011 and runs `onClose` (1006), then propagates to the transport. An `Error` thrown by a message handler reaches `onError`, then the transport closes the session with 1011 (`onClose`: 1006).
 * Once an undeploy has closed a session, an I/O failure of the connection does not reach `onError`: a server that stops before the peer answers the 1001 cuts the connection, which is not an error of the session.
@@ -368,7 +369,7 @@ A runtime that fills `io.vidocq.foy.websocket.allowed-origins` from its own conf
 | Setting | Default
 
 | Maximum text and binary message
-| 64 KiB (`Session.setMaxTextMessageBufferSize`, `setMaxBinaryMessageBufferSize`); a larger message closes the session with 1009 (`onClose`: 1006). A message larger than the binary limit and than 3 bytes per character of the text limit is refused by Chappe from its frame header, before its payload is read (`onClose` reason `protocol error:` and Chappe's message).
+| 64 KiB (`Session.setMaxTextMessageBufferSize`, `setMaxBinaryMessageBufferSize`); a larger message closes the session with 1009, which `onClose` hears too. A message larger than the binary limit and than 3 bytes per character of the text limit is refused by Chappe from its frame header, before its payload is read.
 
 | Maximum idle timeout
 | Two minutes [.tag-new]#NEW#, kept alive by pings: a session quiet for one minute is pinged, and closed with 1001 (`onClose`: 1006, `idle timeout`) at the end of the second if the peer sent nothing since. A browser answers the ping by itself, so a live page stays open however long it is idle; a client that stays silent no longer holds its connection for ever. The pong of that ping reaches no pong handler. The context parameter `io.vidocq.foy.websocket.idle-timeout` sets that timeout in milliseconds (`0` for none). A timeout the application sets, `Session.setMaxIdleTimeout` or `WebSocketContainer.setDefaultMaxSessionIdleTimeout`, is the plain one of the API: no frame in or out for that long closes the session, and no ping is sent. It also sets Chappe's idle bound of the connection [.tag-new]#NEW#, which otherwise stays Chappe's own 60 seconds, kept alive by Chappe's pings: twice the timeout plus the time since the session's last frame, and 10 seconds, a backstop whose ping and expiry come after the session's own deadline, so a longer timeout is not cut short, and `0` leaves the connection without any idle bound. Each session with a timeout has one timer virtual thread.
@@ -384,7 +385,7 @@ A runtime that fills `io.vidocq.foy.websocket.allowed-origins` from its own conf
 `onClose` reports the reason of the side that closed first, as Jakarta WebSocket 2.2 section 2.1.5 asks:
 
 * the peer closed first: the code and reason of the peer's Close frame;
-* the container closed first: 1006 (`CloseCodes.CLOSED_ABNORMALLY`, a code never sent on the wire) with a reason naming the cause, while the peer reads the Close frame of the table below. The endpoint tells a close of the peer from a local one by the code alone;
+* the container closed first: 1006 (`CloseCodes.CLOSED_ABNORMALLY`, a code never sent on the wire) with a reason naming the cause, while the peer reads the Close frame of the table below. The endpoint tells a close of the peer from a local one by the code alone. A message over the limit is the exception: `onClose` hears the 1009 the peer reads, as the TCK asks;
 * the application closed first with `Session.close(...)`: the application's own code and reason, 1001 included. The rule of section 2.1.5 names the container, not the application;
 * the TCP connection was cut with no Close frame first: 1006 with an empty reason. Every queued asynchronous send then fails.
 
@@ -410,14 +411,14 @@ This holds also when a Close of the peer arrives just as the container or the ap
 
 | A message over the limit
 | 1009
-| 1006, `text message of N characters, the maximum is M` or `binary message of N bytes, the maximum is M`
+| 1009 and the reason of the Close frame, such as `text message of N characters, the maximum is M`
 
 | `onOpen` threw
 | 1011
 | 1006, `onOpen failed`
 
-| A protocol violation of the peer (a frame Chappe refuses, a text message that is not UTF-8, a message past the bound Foy gives Chappe from the session's limits)
-| 1002, 1007 or 1009
+| A protocol violation of the peer (a frame Chappe refuses, a text message that is not UTF-8)
+| 1002 or 1007
 | 1006, `protocol error:` and what Chappe found, after `onError`
 
 | A message handler threw an `Error`

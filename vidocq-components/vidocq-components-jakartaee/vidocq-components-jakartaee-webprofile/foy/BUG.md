@@ -1,5 +1,48 @@
 # BUG.md — foy
 
+## BUG-20261229-62 — Two tests of the WebSocket TCK name a path parameter with its braces
+
+- Date: 2026-12-29.
+- Module: none of Foy's (`foy-websocket-tck`, official TCK 2.2.0).
+- Symptom: `booleanToBooleanWithPathParamTest` and `stringToBooleanTest` of the `websocketmessage` package fail with a
+  `NullPointerException` in the endpoint of the TCK.
+- Repro: `WSFullBooleanAndSessionAndPathParamServer` declares `@PathParam("{param}")` for the path `{param}`; its sibling
+  `WSFullBooleanAndPathParamServer` writes `@PathParam("param")`.
+- Cause: the Javadoc of `PathParam.value()` says "the name of the variable used in the URI-template", with `guest-id` for
+  `{guest-id}`, and `null` when no variable has the name. Foy gives `null`, and the test unboxes it.
+- Status: OPEN, believed to be a mistake of the TCK. To decide: a challenge at the specification's project, or braces
+  accepted in the name. The tests are not excluded.
+
+## BUG-20261229-61 — A WebSocket message in parts was gathered in memory, both ways
+
+- Date: 2026-12-29.
+- Module: `foy-websocket`, `foy-core`, `foy-api`, and Chappe's `chappe-websocket`.
+- Symptom: `RemoteEndpoint.Basic.sendText(String, boolean)` and `sendBinary(ByteBuffer, boolean)` sent nothing before the
+  last part, and a `MessageHandler.Partial` got a fragmented message as one part. 19 tests of the WebSocket TCK failed.
+- Repro: `AnnotatedEndpointEndToEndTest.aMethodOfThePartsGetsEachFrame`, `WebSocketTakeoverPartsTest`, `SendTurnTest`,
+  and Chappe's `WebSocketMessagePartsTest`.
+- Cause: a choice of lot 1 (`WEBSOCKET.md` section 6): Chappe gave and took whole messages only.
+- Status: FIXED on `feat/websocket-tck`. Chappe gives the frames to a handler that asks for them and sends a message in
+  parts; Foy carries both. No message of another thread goes between two parts (`SendTurn`).
+
+## BUG-20261229-60 — What the WebSocket TCK found in the endpoints and the handshake
+
+- Date: 2026-12-29.
+- Module: `foy-websocket`, `foy-core`.
+- Symptom, each with its test:
+  - an endpoint refused while the application starts left the others deployed (section 5.2.1):
+    `EndpointDeploymentEndToEndTest`;
+  - a configuration that names an annotated class was refused by `addEndpoint` and `upgradeHttpToWebSocket`: same class;
+  - `onClose` heard 1006 for a message over the maximum, where the peer read 1009: `SessionEndToEndTest`;
+  - `HandshakeRequest.getParameterMap` left out the variables of the path: `HandshakeRequestImplTest`;
+  - the user properties counted the two addresses Foy answers among the application's: `FoySessionTest`;
+  - the default configurator ignored the extensions of the endpoint: `DefaultConfiguratorTest`;
+  - a `char` parameter refused a text longer than one character: `TextValuesTest`;
+  - `connectToServer` threw an `IOException`, not a `DeploymentException`, for a server that answers with another status
+    than 101: `ClientEndToEndTest.aRefusalIsADeploymentException`.
+- Cause: points where the TCK is stricter than, or differs from, the reading of the specification made in lots 1 to 3.
+- Status: FIXED on `feat/websocket-tck`.
+
 ## BUG-20261227-01 — Two servlets on one url-pattern are accepted when an annotation declares one of them
 
 - Date: 2026-12-27.

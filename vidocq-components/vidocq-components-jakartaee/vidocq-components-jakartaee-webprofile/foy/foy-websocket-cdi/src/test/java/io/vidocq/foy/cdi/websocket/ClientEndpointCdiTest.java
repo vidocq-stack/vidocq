@@ -92,7 +92,7 @@ class ClientEndpointCdiTest {
                         try {
                             %s
                             return "connected";
-                        } catch (java.io.IOException e) {
+                        } catch (java.io.IOException | jakarta.websocket.DeploymentException e) {
                             return "failed";
                         }
                     }

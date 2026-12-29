@@ -262,8 +262,10 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
   `IllegalStateException`. The one-argument form resolves the handler's type argument by
   reading its class's `Signature` attribute with the Class-File API (no reflection), and
   throws `IllegalStateException` when it cannot (a lambda). `MessageHandler.Partial` gets
-  each whole message as one part with `last = true`. A message larger than the session's
-  maximum closes with a 1009 Close frame (`onClose`: 1006).
+  each frame of a fragmented message as a part, and a message of one frame as its last part.
+  A message larger than the session's maximum closes with a 1009 Close frame, which `onClose`
+  hears too: the TCK asks for it (`maxLengthFailsTest`). The session holds nothing of a
+  message in parts, so the maximum bounds each part, not their sum.
 - **Sends.** `getBasicRemote()` sends block until written (`sendText`, `sendBinary`,
   `sendPing`, `sendPong`; `sendObject` for `String`, `ByteBuffer`, `byte[]` and boxed
   primitives, other types through the encoders of the endpoint, §9.7). `getAsyncRemote()` keeps a per-session FIFO drained by
@@ -318,12 +320,14 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
     | undeploy | 1001; none when it cuts a connection whose Close a send holds back (BUG-20261115-01) | `the application is stopping` |
     | idle timeout | 1001 | `idle timeout` |
     | send timeout | 1001 | `send timeout` |
-    | message over the session's maximum | 1009 | `text message of N characters, the maximum is M`, `binary message of N bytes, the maximum is M` |
     | `onOpen` throws | 1011 | `onOpen failed` |
-    | protocol violation Chappe detects in the peer's frames | 1002, 1007 or 1009 | `protocol error: ` and Chappe's message |
+    | protocol violation Chappe detects in the peer's frames | 1002 or 1007 | `protocol error: ` and Chappe's message |
     | a callback throws an `Error` (a message handler) | 1011 | `callback failed: ` and the throwable |
 
-    The session applies the rule to the closes it initiates (timeouts, size, `onOpen`); the
+    A message over the maximum is the exception: `onClose` hears the 1009 and the reason of
+    the Close frame, whether the session or Chappe refused it.
+
+    The session applies the rule to the closes it initiates (timeouts, `onOpen`); the
     takeover to the undeploy, and to the closes Chappe initiates after the `onError` of a
     failure, which Chappe reports with 1005 (no code of the peer's). Every reason fits the
     123 bytes of a Close reason. `onClose` hears the reason of the Close frame that went out:
@@ -355,9 +359,12 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
   handler reaches `onError` and the session stays open.
 - **Not in lot 1.** `connectToServer` (client API, lot 3) throws `DeploymentException` with
   a message naming lot 3. `ServerContainer.upgradeHttpToWebSocket` reuses steps 4 to 7 of
-  §5.3 and landed in lot 1. Partial sends
-  (`sendText(String, boolean)`, `getSendStream()`, `getSendWriter()`) buffer the message
-  and send it whole on the last part; they landed in lot 1 too.
+  §5.3 and landed in lot 1. The partial sends (`sendText(String, boolean)`) buffered the
+  message until lot 3; they now write each part as a frame. No other message may go between
+  two parts (RFC 6455 section 5.4): one of another thread waits for the last part, the
+  asynchronous ones included; one of the thread that sends the parts would wait for itself,
+  and gets the `IllegalStateException` the Javadoc allows (`SendTurn`). `getSendStream()` and
+  `getSendWriter()` still send one frame at `close()`.
 
 ### 5.5 Vidocq runtime
 
@@ -431,7 +438,8 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
   constraints, filters and request listeners apply to the handshake unchanged.
 - `addEndpoint` stays open after deployment (§5.3 step 2).
 - Default maximum message size 64 KiB; default idle timeout two minutes, kept alive by pings.
-- Partial receive is emulated by delivering each whole message as one part.
+- Partial receive was emulated by delivering each whole message as one part, until the TCK asked for the frames
+  (§5.4).
 - Endpoint instances come from Foy's component factory through a `foy-api` hook reached
   with a `ScopedValue` during the handshake, not from reflection (§5.2).
 - Callbacks run with the application's class loader; CDI contexts in callbacks wait for
@@ -456,9 +464,9 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
 
 ## 7. Open for lots 2 and 3
 
-- Whether the TCK needs real fragmentation (streaming a message larger than memory,
-  partial frames on the wire) from Chappe's `chappe-websocket` (the WebSocket types left
-  `chappe-api` in Vidocq/vidocq#685); if so, a change in the same monorepo pull request.
+- Answered in lot 3: the TCK needs real fragmentation, in and out (19 tests). Chappe hands the
+  frames of a message to a handler that asks for them (`WebSocketHandler.takesParts`) and sends
+  a message in parts (`WebSocket.sendTextPart`, `sendBinaryPart`); Foy's SPI carries both.
 - An abort in Chappe's WebSocket API (`chappe-api` then, `chappe-websocket` since Vidocq/vidocq#685), cutting a WebSocket without a Close frame. Chappe's `close()`
   takes its write lock interruptibly: when it throws before its frame is written, it arms
   no close deadline and nothing cuts TCP, so a vanished peer keeps the socket and the
@@ -596,7 +604,7 @@ companion. The session, its threads, its closes and its limits stay those of §5
   its type whose `willDecode` accepts. None accepts, or the decoder throws: `DecodeException` to the error method, and
   the session stays open.
 - **`maxMessageSize`** bounds the messages of its native type for the session; a larger one closes with 1009
-  (WSC-4.7.1-1).
+  (WSC-4.7.1-1). It is for whole messages (the Javadoc): on a method that takes parts, it only lets larger parts in.
 - **Return value**: sent before the next message is read, through the encoder of its type if there is one, else as
   §5.4 sends objects. A failure goes to the error method.
 - **Errors**: what a method throws goes to `@OnError` (WSC-5.2.2-2). Without one, or when it throws too, a WARNING
@@ -758,8 +766,9 @@ as a Java service, with its `META-INF/services` file for the class path. Without
 - It returns after `onOpen`, so a handler registered there misses no message. When `onOpen` fails, the session closes with
   1011, as on the server, and the method returns that closed session.
 - **Exceptions follow the Javadoc**: `DeploymentException` for an endpoint or a configuration that is wrong, before any
-  connection; `IOException` for the network, TLS and the handshake, a refusal of the server included. Its message gives
-  the status.
+  connection; `IOException` for the network, TLS and an answer that does not open a WebSocket. A server that answers with
+  another status than 101 gives a `DeploymentException` whose message holds the status: the Javadoc reads as an
+  `IOException`, but the TCK asks for this one (`urimatching`, `noMatch4ACDETest`).
 - `beforeRequest` receives a mutable map whose names ignore case. `afterResponse` runs for each complete response, a refusal
   included, and an exception of either fails the connection.
 - The extensions of the configuration are sent, as §3.2.2 asks. A server that accepts one fails the connection (§10.3).
@@ -816,5 +825,6 @@ which must not change; then the client's cost of masking, and of a `SecureRandom
 - `wss` without an `SSLContext` uses the JVM's default context, and never goes out in clear (§10.3).
 - `connectToServer` throws `IllegalStateException` while the application deploys: a startup listener cannot open a connection
   (§10.6).
-- A refusal of the server is an `IOException`, as the Javadoc says, and not a `DeploymentException` (§10.6).
+- A refusal of the server is an `IOException`, as the Javadoc says, and not a `DeploymentException`. Reversed in pull
+  request 4: the TCK asks for a `DeploymentException` (§10.6).
 - A client in a plain JVM needs `foy-core` and the Servlet API: no separate light client (§10.5).

@@ -36,10 +36,10 @@ You need the server engine too, `chappe-core`, on the path when the program runs
 | The factories of the routes: `webSocket(pattern, handler)` and `webSocket(pattern, handler, origins)`. Each returns a `Routes` for `Router.Builder#add(Routes)`.
 
 | `WebSocketHandler`
-| What your code implements: `onOpen`, `onText`, `onBinary`, `onPing`, `onPong`, `onClose` and `onError`, all with an empty default, and `onHandshakeFailed` [.tag-new]#NEW#, called instead of `onOpen` when the connection never opened: the `101` could not be written on a server, or the handshake failed on a client. The callbacks of one connection run one at a time, on its virtual thread.
+| What your code implements: `onOpen`, `onText`, `onBinary`, `onPing`, `onPong`, `onClose` and `onError`, all with an empty default, `takesParts`, `onTextPart` and `onBinaryPart` for a message in parts [.tag-new]#NEW# (<<parts>>), and `onHandshakeFailed` [.tag-new]#NEW#, called instead of `onOpen` when the connection never opened: the `101` could not be written on a server, or the handshake failed on a client. The callbacks of one connection run one at a time, on its virtual thread.
 
 | `WebSocket`
-| The connection handed to each callback: `sendText`, `sendBinary`, `sendPing`, `sendPong`, `close`, `sendClose`, `abort`, `isOpen`, `remoteAddress`, `isSecure`, `subprotocol`, `attribute`, `maxMessageSize` and `idleTimeout` (readable and settable).
+| The connection handed to each callback: `sendText`, `sendBinary`, `sendTextPart` and `sendBinaryPart` [.tag-new]#NEW#, `sendPing`, `sendPong`, `close`, `sendClose`, `abort`, `isOpen`, `remoteAddress`, `isSecure`, `subprotocol`, `attribute`, `maxMessageSize` and `idleTimeout` (readable and settable).
 
 | `WebSocketClient` [.tag-new]#NEW#
 | Opens connections to a `ws` or `wss` URI and runs a `WebSocketHandler` on each: `builder(uri)`, then `connect(handler)` (<<client>>).
@@ -98,6 +98,30 @@ public class Main {
 `add(WebSocketRoutes.webSocket(...))` is the whole registration: the route is a `GET` route of the router, with the path rules of any other (`{room}` parameters reach `onOpen` in the handshake `Request`), and the filters and the group prefix of the builder it is added to (xref:reference.adoc#router-add-routes[Reference, `add(Routes)`]).
 
 A `ByteBuffer` handed to `onBinary` is in read mode and must not be kept past the callback: its content may be recycled.
+
+[[parts]]
+== A message in parts [.tag-new]#NEW#
+
+A message longer than you want to hold goes frame by frame, both ways.
+
+[source,java]
+----
+new WebSocketHandler() {
+    @Override
+    public boolean takesParts(WebSocket ws, boolean text) {
+        return !text; // the binary messages, as they arrive
+    }
+
+    @Override
+    public void onBinaryPart(WebSocket ws, ByteBuffer part, boolean last) throws Exception {
+        ws.sendBinaryPart(part, last);
+    }
+}
+----
+
+* *Received.* `takesParts` is asked at the first frame of each fragmented message. A message of one frame still goes to `onText` or `onBinary`. A character split between two frames comes with the second.
+* *Limits.* Chappe holds nothing of the message: `maxMessageSize()` bounds each frame, not their sum, and the message has no deadline but the idle timeout. A handler that gathers the parts must bound what it gathers.
+* *Sent.* No other message may go out before the last part: `sendText` and `sendBinary` throw `IllegalStateException` meanwhile. Pings and pongs may.
 
 [[client]]
 == A client [.tag-new]#NEW#
@@ -160,7 +184,7 @@ ws.sendText("hello");
 |===
 
 * *A `wss` URI always checks the certificate and the host name*, and never goes out in clear. To trust a private authority, give an `SSLContext` that knows it.
-* *A refusal is an `IOException`*: a status other than `101`, a wrong `Sec-WebSocket-Accept`, a subprotocol nobody asked for, an extension (Chappe has none), a head longer than 16 KiB. The client follows no redirection and answers no request to authenticate: read them in `onResponse`.
+* *A refusal is an `IOException`*: a status other than `101` (a `WebSocketRefusedException`, which gives the status), a wrong `Sec-WebSocket-Accept`, a subprotocol nobody asked for, an extension (Chappe has none), a head longer than 16 KiB. The client follows no redirection and answers no request to authenticate: read them in `onResponse`.
 * *Messages and logs name the scheme, the host and the port*, never the path, the query, the user info nor a header: a token often travels there. The user info of the URI is not sent.
 * *The end of a session*: the server closes the TCP connection first (RFC 6455 section 7.1.1). The client waits for it 30 s at most, after `onClose`.
 * *Virtual threads do not keep a JVM alive*: a `main` that returns ends its connections.
