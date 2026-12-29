@@ -76,9 +76,9 @@ extension always bringing WebSocket as Tomcat and Jetty do, was declined.
 |---|---|---|
 | 1 | The programmatic server API Atmosphere uses, with the Chappe changes of §5.7; the runtime extension; a SNAPSHOT on maven.vidocq.dev | Vaadin `@Push(transport = WEBSOCKET_XHR)` in `vidocq:run`: a 101 on `/VAADIN/push`, the page stays connected more than 5 minutes without activity, then receives a push |
 | 2 | `@ServerEndpoint` endpoints generated at build time (APT) and at deployment (Class-File API) for jars compiled without the processor; encoders and decoders; `@PathParam`; CDI injection in endpoints under Vidocq. Design: §9 | The integration test of the assembled runtime with an annotated endpoint, compiled with and without the processor |
-| 3 | The client API (likely on `java.net.http.WebSocket`); what Chappe's WebSocket module (`chappe-websocket`, out of `chappe-api` since Vidocq/vidocq#685) must gain, if anything (§7); the official TCK runner under `-Ptck` and its convergence | official TCK green |
+| 3 | The client API, on a client that Chappe's WebSocket module (`chappe-websocket`, out of `chappe-api` since Vidocq/vidocq#685) gains; the official TCK runner under `-Ptck` and its convergence. Design: §10 | official TCK green |
 
-This document designs lot 1 (§5) and lot 2 (§9). Lot 3 gets its own design section when it starts.
+This document designs lot 1 (§5), lot 2 (§9) and lot 3 (§10).
 
 ## 5. Lot 1 design
 
@@ -466,8 +466,8 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
   interrupted: the undeploy closes each connection on a virtual thread of its own and sends
   the Close on another, which nothing interrupts, and Foy's timer and send threads never
   are. A close whose write fails without a cut still has no fallback.
-- The client API: `java.net.http.WebSocket` covers the protocol; `ClientEndpointConfig`
-  and its configurator map onto its builder.
+- The client API: designed in §10. `java.net.http.WebSocket`, the first idea, does not give the
+  headers of the response (§10.2).
 - Annotated endpoints: one model of the endpoint shared by the annotation processor and the
   deployment-time Class-File reader, as Foy already does for servlets
   (`ClassFileDescriptorReader`, hidden factories).
@@ -670,3 +670,148 @@ In `BENCH.md`, before and after:
 - An endpoint that is malformed stops the whole application, not only itself: the specification asks for it (§9.5).
 - The annotated methods of a superclass count (§9.5).
 - A message no decoder accepts leaves the session open (§9.6).
+
+## 10. Lot 3 design
+
+Status: proposed on 2026-12-29, waiting for the maintainer. The approach (§10.2) and the four pull requests (§10.9) are
+approved. References are to the Jakarta WebSocket 2.2 specification and its Javadoc.
+
+### 10.1 Goals and limits
+
+An application opens WebSocket connections with `connectToServer`, to a programmatic endpoint or a `@ClientEndpoint`
+class, inside a Foy application or in a plain JVM. Foy then passes the official TCK, which tests that client as much as
+the server: each exchange goes through `ContainerProvider.getWebSocketContainer()` of the implementation under test.
+
+Not in lot 3:
+
+- `permessage-deflate`: the specification requires no extension, and the tests read so far accept that none is negotiated;
+- HTTP and SOCKS proxies, redirects, answering a 401: neither the specification nor the TCK asks for them. An
+  application sends its `Authorization` header from `beforeRequest`;
+- WebSocket over HTTP/2 (RFC 8441), and one connection shared by several sessions, which §3.2.3 leaves optional;
+- messages larger than memory, as on the server (§5.4). If a TCK test needs them, §7 says where the change goes;
+- the certification itself (Vidocq/vidocq#874).
+
+### 10.2 Approaches considered
+
+| Approach | For | Against |
+|---|---|---|
+| A. `java.net.http.WebSocket` (the plan of §4 until now) | Little code | Gives no access to the headers of the 101, which `HandshakeResponse.getHeaders` returns and two TCK tests check. Refuses the `Sec-WebSocket-Extensions` header and the close codes 1002, 1003, 1007, 1009 and 1012. Checked on Java 25 |
+| **B. A client in `chappe-websocket`** (chosen on 2026-12-29) | One codec, already hardened, for both sides; a client for applications without Foy | Changes code the server runs on: §10.10 measures it |
+| C. A client of Foy's own | Chappe unchanged | A second implementation of RFC 6455 to harden and maintain |
+
+### 10.3 The client of Chappe
+
+`WebSocketClient`, in `io.vidocq.chappe.websocket`, opens a connection and runs a `WebSocketHandler` on it, the interface
+the server side uses. A builder takes the URI, the headers, the subprotocols, an `SSLContext`, the two timeouts, and
+two hooks: one sees the request's headers before they are sent, the other the status and the headers of the response.
+
+**Handshake** (RFC 6455 §4.1):
+
+- `ws` and `wss` only, no fragment. HTTP/1.1, on a socket of its own; ALPN offers nothing else.
+- **`wss` always checks the certificate and the host name.** Without an `SSLContext`, it uses the JVM's default one. The
+  specification reads a `null` context as an insecure connection (§3.2.3): here the scheme of the URI decides, and a
+  `wss` URI never goes out in clear.
+- The hook may change every header but the ones the handshake rests on: `Host`, `Upgrade`, `Connection`,
+  `Sec-WebSocket-Key` and `Sec-WebSocket-Version` are written by Chappe. Names and values are checked as the server
+  checks its own, so none can carry a line break.
+- The connection fails when the status is not 101, when `Upgrade`, `Connection` or `Sec-WebSocket-Accept` is wrong, when
+  the server picks a subprotocol nobody asked for, or when it accepts an extension: Chappe implements none.
+- **Bounds against a hostile server**: 10 s to connect, 10 s for TLS and the response together, 16 KiB for the
+  response's head. Both timeouts are settable. Every failure closes the socket.
+
+**Frames**: the reader and the writer take a role. A client masks each frame with a fresh key of a `SecureRandom`, on a
+copy: the application's buffer is never modified. It refuses a masked frame with 1002, as the server refuses an unmasked
+one. Everything else is shared: message size, idle timeout, ping budget, close handshake, abort. The one difference is
+the end: the server closes TCP first (RFC 6455 §7.1.1), so the client waits for it, no longer than the server waits today.
+
+**Threads**: one virtual thread per connection reads and runs the handler, as on the server. Virtual threads do not keep
+a JVM alive: a `main` that returns ends its connections, which the documentation says.
+
+**Logs and messages** name the scheme, the host and the port, never the user info, the path, the query or a header: a
+token often travels there.
+
+### 10.4 The hook in Foy
+
+`foy-websocket` keeps no dependency on Chappe. `foy-api` gains, in `io.vidocq.foy.spi.websocket`, a `WebSocketConnector`
+that opens a connection from plain values and gives its events to a `WebSocketListener`, through a `WebSocketPeer`: the
+types the server side uses already. A new project, `foy-websocket-client-chappe`, implements it on Chappe's client and is
+found as a Java service, with its `META-INF/services` file for the class path. Without it, `connectToServer` throws a
+`DeploymentException` that names the missing jar.
+
+### 10.5 Which container answers
+
+- **Inside an application**, `ContainerProvider.getWebSocketContainer()` returns its `ServerContainer`, the one instance
+  §2.1.7 asks for (WSC-2.1.7-1), found by the context class loader. The map is filled at the deployment, emptied at the
+  undeploy, and keeps no class loader alive. Two applications on the same loader get the last one deployed.
+- **Elsewhere** (a plain JVM, the TCK's test JVM), it returns a new container without server endpoints.
+- `FoyServerContainer` holds 736 lines and would take both roles. What they share (defaults, sessions, `connectToServer`)
+  moves to `FoyWebSocketContainer`, which `FoyServerContainer` extends. `FoySession` reads a small description of its
+  connection instead of the servlet handshake: a client has no `HttpSession`, no `Principal` and no path parameter.
+- In a plain JVM no servlet context gives the `ComponentInstantiator`: `foy-core` provides one as a Java service, without
+  CDI, with the companions and the hidden calls of §9.4. Such a client needs `foy-core` and the Servlet API on its path.
+
+### 10.6 `connectToServer`
+
+- It returns after `onOpen`, so a handler registered there misses no message. When `onOpen` fails, the session closes with
+  1011, as on the server, and the method returns that closed session.
+- **Exceptions follow the Javadoc**: `DeploymentException` for an endpoint or a configuration that is wrong, before any
+  connection; `IOException` for the network, TLS and the handshake, a refusal of the server included. Its message gives
+  the status.
+- `beforeRequest` receives a mutable map whose names ignore case. `afterResponse` runs for each complete response, a refusal
+  included, and an exception of either fails the connection.
+- The extensions of the configuration are sent, as §3.2.2 asks. A server that accepts one fails the connection (§10.3).
+- **During the deployment** of the application it throws `IllegalStateException`, as the Javadoc says: until its listeners
+  have run, the server does not answer, and a connection to itself would wait for its timeout.
+- `getOpenSessions` returns the open sessions of the same endpoint class in the same container.
+- The two timeouts have no setting in the API: the user properties of the configuration
+  `io.vidocq.foy.websocket.client.connect-timeout` and `io.vidocq.foy.websocket.client.handshake-timeout`, in
+  milliseconds, change them.
+- At the undeploy, the client sessions the application opened close with 1001, as the server's do.
+
+### 10.7 `@ClientEndpoint`
+
+- The companion, the descriptor, the two readers and their corpus are those of §9.3 and §9.4. `foy-processor` and
+  `EndpointClassReader` learn the annotation: no path, a `ClientEndpointConfig.Configurator`, and a refusal of
+  `@PathParam`, which has no path to name.
+- A class with neither a companion nor an accessible package is refused, with the `opens` to write.
+- One configurator per logical endpoint (Javadoc of `ClientEndpoint`), so one per call of `connectToServer`.
+- The variants that take an instance check its class and call it. Foy did not create it, and does not destroy it.
+- **CDI**, for the variants that take a class: injection, interceptors, request context in each callback, and destruction as
+  in §9.8. `foy-websocket-cdi` gives a `@ClientEndpoint` without a scope `@Dependent`. The Javadoc says that a given
+  instance gets no injection.
+
+### 10.8 The TCK
+
+- `websocket-tck-common` and `websocket-tck-spec-tests` 2.2.0 are on Maven Central: 737 tests in 93 classes in the sources of
+  the TCK's repository, to check against the 2.2.0 jar. They are JUnit 5 and Arquillian, in a client JVM that deploys a WAR.
+- A new project, `foy-websocket-tck`, runs them under `-Ptck`, with a script like the Servlet one's and a private
+  repository. It uses the Arquillian container of `foy-tck`, which becomes a test jar, not a copy.
+- The signature test runs too. `ci.tck.command` of Foy runs both suites, so that the nightly build covers it.
+- **No test is excluded without an entry in `BUG.md`**, and a test believed wrong is a challenge to file, not an exclusion.
+- **No TCK test uses TLS**: `wss`, the host name check and the bounds of §10.3 need tests of their own.
+
+### 10.9 Pull requests
+
+Each one can merge alone, and leaves `main` usable.
+
+| | Content | Proof |
+|---|---|---|
+| 1 | Chappe: `WebSocketClient`, the two roles of the codec (§10.3) | Unit tests; round trips with Chappe's server and with the JDK's client on the unchanged server; a hostile server (slow, endless head, wrong accept, masked frames); TLS with a wrong host name; the response parser in `chappe-fuzz`; the measures of §10.10 |
+| 2 | Foy: the hook, the containers, `connectToServer`, `@ClientEndpoint` (§10.4 to §10.7, without CDI) | The corpus through both readers; end-to-end tests against Foy, in an application and in a plain JVM; the Servlet TCK |
+| 3 | CDI, the Vidocq extension and its bundle, documentation, `WEB-PROFILE.md` | Integration test of the assembled runtime, and of its image |
+| 4 | The TCK runner, and the fixes until it is green (§10.8) | 0 failure, 0 unexplained skip; the nightly run |
+
+If the fixes of pull request 4 are large, they go first, in pull requests of their own.
+
+### 10.10 To measure
+
+In Chappe's `BENCH.md`, before and after pull request 1: the server's throughput and latency on small and large messages,
+which must not change; then the client's cost of masking, and of a `SecureRandom` key per frame.
+
+### 10.11 Decisions made by the designer (to check)
+
+- `wss` without an `SSLContext` uses the JVM's default context, and never goes out in clear (§10.3).
+- `connectToServer` throws `IllegalStateException` while the application deploys: a startup listener cannot open a connection
+  (§10.6).
+- A refusal of the server is an `IOException`, as the Javadoc says, and not a `DeploymentException` (§10.6).
+- A client in a plain JVM needs `foy-core` and the Servlet API: no separate light client (§10.5).
