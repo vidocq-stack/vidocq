@@ -34,7 +34,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import jakarta.servlet.http.HttpSessionEvent;
 import jakarta.servlet.http.HttpSessionListener;
-import jakarta.websocket.ClientEndpointConfig;
 import jakarta.websocket.CloseReason;
 import jakarta.websocket.DeploymentException;
 import jakarta.websocket.Endpoint;
@@ -819,12 +818,11 @@ class HandshakeEndToEndTest {
     }
 
     @Test
-    void aClassThatIsNoEndpointAndTheClientApiThrowDeploymentException() throws Exception {
+    void aClassThatIsNoEndpointIsADeploymentException() throws Exception {
         server = WebSocketTestServer.start(endpoints());
         ServerContainer container = container(server.context());
         var notAnEndpoint = config(NotAnEndpoint.class, "/annotated");
         var endpoint = new EchoEndpoint();
-        var clientConfig = ClientEndpointConfig.Builder.create().build();
         URI uri = server.uri("ws", "/ws");
 
         assertTrue(assertThrows(DeploymentException.class, () -> container.addEndpoint(notAnEndpoint))
@@ -835,10 +833,6 @@ class HandshakeEndToEndTest {
                 .getMessage().contains("lot 3"));
         assertTrue(assertThrows(DeploymentException.class, () -> container.connectToServer(EchoEndpoint.class, uri))
                 .getMessage().contains("lot 3"));
-        assertTrue(assertThrows(DeploymentException.class,
-                () -> container.connectToServer(endpoint, clientConfig, uri)).getMessage().contains("lot 3"));
-        assertTrue(assertThrows(DeploymentException.class,
-                () -> container.connectToServer(EchoEndpoint.class, clientConfig, uri)).getMessage().contains("lot 3"));
         assertEquals(Set.of(), container.getInstalledExtensions());
     }
 

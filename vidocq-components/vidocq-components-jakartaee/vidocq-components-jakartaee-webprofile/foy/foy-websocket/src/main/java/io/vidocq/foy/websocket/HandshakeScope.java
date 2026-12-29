@@ -19,12 +19,9 @@
  */
 package io.vidocq.foy.websocket;
 
-import io.vidocq.foy.spi.gen.ComponentInstance;
 import io.vidocq.foy.spi.gen.ComponentInstantiator;
-import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
@@ -34,20 +31,15 @@ import java.util.List;
  * {@link #CURRENT} around the configurator calls (WEBSOCKET.md section 5.2): the configurator
  * methods receive no context, and a {@code ThreadLocal} is not allowed in Foy.
  *
- * @param instantiator the component factory of the web application, {@code null} when the
- *                     container published none
+ * @param instances    creates what the handshake needs; the connection owns it once open
  * @param origins      the origin policy of the web application
  * @param host         the request's {@code Host} header, {@code null} when the request has none
  *                     or several: the origin check then fails closed for any origin the policy
  *                     does not list
  * @param secure       whether the handshake arrived on a secure connection, the request's {@code isSecure()}:
  *                     the scheme the policy compares when it requires the same scheme
- * @param created      what this handshake created, in order: the connection owns it once open
  */
-record HandshakeScope(ComponentInstantiator instantiator, OriginPolicy origins, String host, boolean secure,
-                      List<ComponentInstance<?>> created) {
-
-    private static final System.Logger LOG = System.getLogger(HandshakeScope.class.getName());
+record HandshakeScope(ConnectionInstances instances, OriginPolicy origins, String host, boolean secure) {
 
     /** The scope of the handshake running on this thread; unbound outside a handshake. */
     static final ScopedValue<HandshakeScope> CURRENT = ScopedValue.newInstance();
@@ -56,8 +48,8 @@ record HandshakeScope(ComponentInstantiator instantiator, OriginPolicy origins, 
     static HandshakeScope of(HttpServletRequest request, ComponentInstantiator instantiator, OriginPolicy origins) {
         Enumeration<String> lines = request.getHeaders("Host");
         List<String> hosts = lines == null ? List.of() : Collections.list(lines);
-        return new HandshakeScope(instantiator, origins, hosts.size() == 1 ? hosts.getFirst() : null,
-                request.isSecure(), new ArrayList<>());
+        return new HandshakeScope(new ConnectionInstances(instantiator), origins, hosts.size() == 1 ? hosts.getFirst() : null,
+                request.isSecure());
     }
 
     /** Whether the policy lets a handshake with this {@code Origin} header ({@code null}: none) open. */
@@ -70,45 +62,8 @@ record HandshakeScope(ComponentInstantiator instantiator, OriginPolicy origins, 
         return origins.refusesOnlyForTheScheme(origin, host, secure);
     }
 
-    /** Leaves what {@link #newInstance} created so far to the application, which may share it between connections. */
-    void leaveInstances() {
-        created.clear();
-    }
-
-    /**
-     * Destroys what {@link #newInstance} created, the last one first: with the connection, or with a handshake that
-     * opens none. One that fails is logged and the others are destroyed. Nothing is destroyed twice.
-     */
-    void destroyInstances() {
-        while (!created.isEmpty()) {
-            ComponentInstance<?> last = created.removeLast();
-            try {
-                last.destroy();
-            } catch (RuntimeException e) {
-                LOG.log(System.Logger.Level.WARNING, () -> "The destruction of "
-                        + last.instance().getClass().getName() + " failed", e);
-            }
-        }
-    }
-
-    /**
-     * A new instance of an endpoint, an encoder or a decoder from the web application's component factory.
-     *
-     * @throws InstantiationException when the factory cannot create it, the cause attached
-     */
+    /** A new instance of an endpoint, an encoder or a decoder: see {@link ConnectionInstances#newInstance}. */
     <T> T newInstance(Class<T> type) throws InstantiationException {
-        if (instantiator == null) {
-            throw new InstantiationException("no component instantiator in this web application for "
-                    + type.getName());
-        }
-        try {
-            ComponentInstance<T> instance = instantiator.createInstance(type);
-            created.add(instance);
-            return instance.instance();
-        } catch (ServletException e) {
-            var failure = new InstantiationException("cannot instantiate " + type.getName());
-            failure.initCause(e);
-            throw failure;
-        }
+        return instances.newInstance(type);
     }
 }

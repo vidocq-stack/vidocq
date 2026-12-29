@@ -24,6 +24,7 @@ import io.vidocq.foy.spi.gen.ComponentInstantiator;
 import io.vidocq.foy.spi.gen.EndpointDescriptor;
 import io.vidocq.foy.spi.gen.MethodCalls;
 import io.vidocq.foy.spi.log.WarningLimiter;
+import io.vidocq.foy.spi.websocket.WebSocketConnector;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -96,13 +97,20 @@ final class FoyServerContainer extends FoyWebSocketContainer implements ServerCo
         this(origins, instantiator, SessionLimits.DEFAULTS);
     }
 
+    /** A container without a connector: it opens no connection itself. */
+    FoyServerContainer(OriginPolicy origins, ComponentInstantiator instantiator, SessionLimits limits) {
+        this(origins, instantiator, limits, null);
+    }
+
     /**
      * @param limits the bounds of the sessions: the idle timeout, in milliseconds, until the application sets its
      *               own (a session quiet for half of it is pinged, and one that sent nothing since the ping when it
      *               expires is closed, BUG-20261210-11), and the bounds of the asynchronous sends that wait
+     * @param connector opens the connections of {@code connectToServer}, {@code null} when there is none
      */
-    FoyServerContainer(OriginPolicy origins, ComponentInstantiator instantiator, SessionLimits limits) {
-        super(instantiator, limits);
+    FoyServerContainer(OriginPolicy origins, ComponentInstantiator instantiator, SessionLimits limits,
+                       WebSocketConnector connector) {
+        super(instantiator, limits, connector);
         this.origins = origins;
         this.instantiator = instantiator;
     }
@@ -292,7 +300,7 @@ final class FoyServerContainer extends FoyWebSocketContainer implements ServerCo
             handedOver = answer(scope, config, origin, request, response, handshakeRequest, match);
         } finally {
             if (!handedOver) {
-                scope.destroyInstances();
+                scope.instances().destroy();
             }
         }
     }
@@ -404,7 +412,7 @@ final class FoyServerContainer extends FoyWebSocketContainer implements ServerCo
             instance = configurator.getEndpointInstance(config.getEndpointClass());
         } finally {
             if (EndpointOwnership.isOf(configurator)) {
-                scope.leaveInstances();
+                scope.instances().leave();
             }
         }
         AnnotatedEndpointConfig annotated = config.registered() instanceof AnnotatedEndpointConfig a ? a : null;
@@ -416,7 +424,7 @@ final class FoyServerContainer extends FoyWebSocketContainer implements ServerCo
         Coders coders = Coders.of(config, scope::newInstance);
         Endpoint endpoint = annotated == null ? (Endpoint) instance
                 : new AnnotatedEndpointAdapter(annotated, instance, coders, endpointWarnings());
-        return new Accepted(subprotocol == null ? "" : subprotocol, endpoint, coders, scope::destroyInstances);
+        return new Accepted(subprotocol == null ? "" : subprotocol, endpoint, coders, scope.instances()::destroy);
     }
 
     // ---------------------------------------------------------------- sessions

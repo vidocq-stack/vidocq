@@ -25,7 +25,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -109,7 +108,7 @@ class DefaultConfiguratorTest {
                 throw new ServletException("no instance of " + type.getName());
             }
         };
-        var scope = new HandshakeScope(failing, OriginPolicy.parse(null), null, false, new ArrayList<>());
+        var scope = new HandshakeScope(new ConnectionInstances(failing), OriginPolicy.parse(null), null, false);
         var inHandshake = ScopedValue.where(HandshakeScope.CURRENT, scope);
 
         var failure = assertThrows(InstantiationException.class,

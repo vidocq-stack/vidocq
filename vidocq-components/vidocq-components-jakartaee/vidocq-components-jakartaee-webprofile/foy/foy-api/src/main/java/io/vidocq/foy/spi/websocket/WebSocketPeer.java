@@ -121,6 +121,15 @@ public interface WebSocketPeer {
     InetSocketAddress remoteAddress();
 
     /**
+     * The address of this end.
+     *
+     * @return the local address, {@code null} when the transport does not tell it
+     */
+    default InetSocketAddress localAddress() {
+        return null;
+    }
+
+    /**
      * Whether the connection is secured by TLS.
      *
      * @return {@code true} for {@code wss}

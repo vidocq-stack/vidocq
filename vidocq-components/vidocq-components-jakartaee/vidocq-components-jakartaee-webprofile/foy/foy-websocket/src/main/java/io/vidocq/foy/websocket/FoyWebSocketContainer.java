@@ -21,6 +21,7 @@ package io.vidocq.foy.websocket;
 
 import io.vidocq.foy.spi.gen.ComponentInstantiator;
 import io.vidocq.foy.spi.log.WarningLimiter;
+import io.vidocq.foy.spi.websocket.WebSocketConnector;
 import jakarta.servlet.ServletException;
 import jakarta.websocket.ClientEndpointConfig;
 import jakarta.websocket.DeploymentException;
@@ -29,6 +30,7 @@ import jakarta.websocket.Extension;
 import jakarta.websocket.Session;
 import jakarta.websocket.WebSocketContainer;
 
+import java.io.IOException;
 import java.net.URI;
 import java.util.Map;
 import java.util.Set;
@@ -48,6 +50,7 @@ class FoyWebSocketContainer implements WebSocketContainer {
     /** Holds back the WARNING lines of the errors of the annotated endpoints, which a peer can repeat at will. */
     private final WarningLimiter endpointWarnings = new WarningLimiter();
     private final ComponentInstantiator instantiator;
+    private final WebSocketConnector connector;
     private final AtomicLong sessionIds = new AtomicLong();
     /** The open sessions, by {@link SessionConfig#scope()}. */
     private final Map<Object, Set<FoySession>> openSessions = new ConcurrentHashMap<>();
@@ -66,9 +69,11 @@ class FoyWebSocketContainer implements WebSocketContainer {
     /**
      * @param instantiator the component factory of the application, {@code null} when there is none
      * @param limits       the bounds of the sessions
+     * @param connector    opens the connections of {@code connectToServer}, {@code null} when there is none
      */
-    FoyWebSocketContainer(ComponentInstantiator instantiator, SessionLimits limits) {
+    FoyWebSocketContainer(ComponentInstantiator instantiator, SessionLimits limits, WebSocketConnector connector) {
         this.instantiator = instantiator;
+        this.connector = connector;
         this.limits = limits;
         this.sendBudget = new SendBudget(limits.maxTotalQueuedBytes(), () -> openSessions.values().stream()
                 .flatMap(Set::stream)
@@ -217,29 +222,75 @@ class FoyWebSocketContainer implements WebSocketContainer {
         return Set.of();
     }
 
+    // ---------------------------------------------------------------- client connections
+
     @Override
     public Session connectToServer(Object annotatedEndpointInstance, URI path) throws DeploymentException {
-        throw clientApiNotSupported();
+        throw annotatedClientNotSupported();
     }
 
     @Override
     public Session connectToServer(Class<?> annotatedEndpointClass, URI path) throws DeploymentException {
-        throw clientApiNotSupported();
+        throw annotatedClientNotSupported();
     }
 
+    private static DeploymentException annotatedClientNotSupported() {
+        return new DeploymentException("@ClientEndpoint is not supported yet (Foy WebSocket lot 3)");
+    }
+
+    /** Connects the given endpoint, which stays the application's: the container does not destroy it. */
     @Override
     public Session connectToServer(Endpoint endpointInstance, ClientEndpointConfig cec, URI path)
-            throws DeploymentException {
-        throw clientApiNotSupported();
+            throws DeploymentException, IOException {
+        return connect(endpointInstance.getClass(), cec, path, _ -> endpointInstance);
     }
 
+    /** Connects a new instance of {@code endpointClass}, which ends with the connection. */
     @Override
     public Session connectToServer(Class<? extends Endpoint> endpointClass, ClientEndpointConfig cec, URI path)
-            throws DeploymentException {
-        throw clientApiNotSupported();
+            throws DeploymentException, IOException {
+        return connect(endpointClass, cec, path, instances -> instances.newInstance(endpointClass));
     }
 
-    private static DeploymentException clientApiNotSupported() {
-        return new DeploymentException("The WebSocket client API is not supported yet (Foy WebSocket lot 3)");
+    /** Gives the endpoint of one connection. */
+    @FunctionalInterface
+    private interface EndpointSource {
+        Endpoint endpoint(ConnectionInstances instances) throws InstantiationException;
+    }
+
+    /** Checks that each encoder and decoder of {@code config} tells its type. */
+    private static void checkCoders(Class<?> endpointClass, ClientEndpointConfig config) throws DeploymentException {
+        try {
+            Coders.check(config);
+        } catch (IllegalStateException e) {
+            throw new DeploymentException("The endpoint " + endpointClass.getName() + " is refused: "
+                    + e.getMessage(), e);
+        }
+    }
+
+    private Session connect(Class<?> endpointClass, ClientEndpointConfig given, URI path, EndpointSource source)
+            throws DeploymentException, IOException {
+        if (connector == null) {
+            throw new DeploymentException("Nothing opens WebSocket connections here: foy-core is missing");
+        }
+        var config = new ClientConnectionConfig(
+                given == null ? ClientEndpointConfig.Builder.create().build() : given, endpointClass);
+        var instances = new ConnectionInstances(instantiator);
+        boolean opened = false;
+        try {
+            checkCoders(endpointClass, config);
+            Endpoint endpoint = source.endpoint(instances);
+            Coders coders = Coders.of(config, instances::newInstance);
+            Session session = new ClientConnection(this, config, endpoint, coders, instances, path).open(connector);
+            opened = true;
+            return session;
+        } catch (InstantiationException e) {
+            throw new DeploymentException("No instance of " + endpointClass.getName()
+                    + ", or of an encoder or a decoder of it", e);
+        } finally {
+            if (!opened) {
+                instances.destroy();
+            }
+        }
     }
 }

@@ -20,6 +20,7 @@
 package io.vidocq.foy.websocket;
 
 import io.vidocq.foy.spi.gen.ComponentInstantiator;
+import io.vidocq.foy.spi.websocket.WebSocketConnector;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.FilterRegistration;
 import jakarta.servlet.ServletContainerInitializer;
@@ -65,7 +66,8 @@ public final class WebSocketInitializer implements ServletContainerInitializer {
         }
         var instantiator = context.getAttribute(ComponentInstantiator.ATTRIBUTE) instanceof ComponentInstantiator i
                 ? i : null;
-        var container = new FoyServerContainer(origins, instantiator, SessionLimits.of(context::getInitParameter));
+        var container = new FoyServerContainer(origins, instantiator, SessionLimits.of(context::getInitParameter),
+                context.getAttribute(WebSocketConnector.ATTRIBUTE) instanceof WebSocketConnector c ? c : null);
         context.setAttribute(ServerContainer.class.getName(), container);
         context.addListener(new HttpSessionWatch(container));
         FilterRegistration.Dynamic filter = context.addFilter(FILTER_NAME, new HandshakeFilter(container));

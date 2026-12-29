@@ -78,7 +78,7 @@ public final class VidocqServletContext implements ServletContext {
             io.vidocq.foy.internal.security.SecuritySettings.DEFAULTS;
     private volatile io.vidocq.foy.internal.http.RequestLimits requestLimits =
             io.vidocq.foy.internal.http.RequestLimits.DEFAULTS;
-    private boolean initialized;
+    private volatile boolean initialized;
     /** {@link #freezeRegistrations()} ran: no servlet, filter or mapping can be added any more. */
     private boolean registrationsFrozen;
     private volatile Map<String, jakarta.servlet.MultipartConfigElement> multipartConfigs;

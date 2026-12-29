@@ -185,6 +185,7 @@ final class FoySession implements Session, WebSocketListener {
     /** The context class loader of the transport's callbacks: the application's. */
     private volatile ClassLoader applicationLoader;
     private volatile boolean open;
+    private final CountDownLatch onOpenReturned = new CountDownLatch(1);
     private volatile long maxIdleTimeout;
     /** The idle timeout is the container's default: a quiet session is pinged before it expires. */
     private volatile boolean keepAlive;
@@ -266,6 +267,19 @@ final class FoySession implements Session, WebSocketListener {
      */
     @Override
     public void onOpen(WebSocketPeer opened) {
+        try {
+            open(opened);
+        } finally {
+            onOpenReturned.countDown();
+        }
+    }
+
+    /** Waits until {@link #onOpen} returned, whatever it did. */
+    void awaitOnOpen() throws InterruptedException {
+        onOpenReturned.await();
+    }
+
+    private void open(WebSocketPeer opened) {
         applicationLoader = Thread.currentThread().getContextClassLoader();
         peer.set(opened);
         changeLimits(() -> { });
@@ -274,8 +288,9 @@ final class FoySession implements Session, WebSocketListener {
         if (opened.remoteAddress() != null) {
             properties.put(REMOTE_ADDRESS, opened.remoteAddress());
         }
-        if (request.localAddress() != null) {
-            properties.put(LOCAL_ADDRESS, request.localAddress());
+        InetSocketAddress local = request.localAddress() != null ? request.localAddress() : opened.localAddress();
+        if (local != null) {
+            properties.put(LOCAL_ADDRESS, local);
         }
         open = true;
         container.opened(this);

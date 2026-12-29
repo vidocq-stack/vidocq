@@ -218,7 +218,7 @@ final class WebSocketTakeover implements WebSocketHandler {
     public void onOpen(WebSocket ws, Request handshake) throws IOException {
         events.lock();
         try (var _ = ContextLoaderScope.enter(applicationLoader)) {
-            open(ws);
+            open(ws, handshake);
         } catch (VirtualMachineError e) {
             throw e;
         } catch (Error e) { // NOSONAR java:S1181 - deliberate: the boundary of the application's onOpen
@@ -264,7 +264,7 @@ final class WebSocketTakeover implements WebSocketHandler {
      * Registers the connection with the context, then opens the listener. Runs under {@link #events}: an
      * undeploy meanwhile ends the takeover only once {@code onOpen} returned.
      */
-    private void open(WebSocket ws) throws IOException {
+    private void open(WebSocket ws, Request handshake) throws IOException {
         AutoCloseable hook = () -> undeploy(ws);
         undeployHook.set(hook);
         if (context != null && !context.registerUpgradedConnection(hook)) {
@@ -278,7 +278,7 @@ final class WebSocketTakeover implements WebSocketHandler {
         try {
             var opened = handler.listener();
             listener.set(opened);
-            opened.onOpen(new Peer(ws));
+            opened.onOpen(new Peer(ws, handshake == null ? null : handshake.localAddress()));
             returned = true;
         } catch (Exception e) {
             // Chappe reports the failure through onError, but never calls onClose: onError closes and
@@ -741,9 +741,11 @@ final class WebSocketTakeover implements WebSocketHandler {
      */
     private final class Peer implements WebSocketPeer {
         private final WebSocket ws;
+        private final InetSocketAddress localAddress;
 
-        Peer(WebSocket ws) {
+        Peer(WebSocket ws, InetSocketAddress localAddress) {
             this.ws = ws;
+            this.localAddress = localAddress;
         }
 
         @Override public void sendText(String text) throws IOException { send(() -> ws.sendText(text)); }
@@ -756,6 +758,7 @@ final class WebSocketTakeover implements WebSocketHandler {
         @Override public void abort() { ws.abort(); }
         @Override public boolean isOpen() { return ws.isOpen(); }
         @Override public InetSocketAddress remoteAddress() { return ws.remoteAddress(); }
+        @Override public InetSocketAddress localAddress() { return localAddress; }
         @Override public boolean isSecure() { return ws.isSecure(); }
         @Override public void maxMessageSize(int bytes) {
             try {
