@@ -569,20 +569,26 @@ class CreateThenBuildIT {
             assertEquals("total=42", get(client, URI.create("http://" + authority + "/cart.jsp"), "nobody").strip());
             assertEquals("echo hi", ask(client, authority, "/echo"));
             assertEquals("cart 42 hi", ask(client, authority, "/cart"));
+            assertEquals("relayed cart 42 hi", ask(client, authority, "/relay"));
         } finally {
             stop(launcher, application);
         }
-        theImageServesTheInjectedEndpoint(project);
+        theImageServesTheInjectedEndpoints(project);
     }
 
-    /** The {@code jlink} image: the endpoint is a bean there too, without an extension that runs at start. */
-    private static void theImageServesTheInjectedEndpoint(Path project) throws Exception {
+    /**
+     * The {@code jlink} image: the endpoints, the client one included, are beans there too, without an extension that
+     * runs at start.
+     */
+    private static void theImageServesTheInjectedEndpoints(Path project) throws Exception {
         Path launcher = project.resolve("target/dist/bin/demo-app");
         Path log = logs().resolve("brought-extensions-image-run.log");
         Process application = launch(launcher, "-Dvidocq.http.host=127.0.0.1 -Dvidocq.http.port=0 " + ON_THE_RECORD)
                 .redirectOutput(log.toFile()).start();
         try (HttpClient client = HttpClient.newHttpClient()) {
-            assertEquals("cart 42 hi", ask(client, "127.0.0.1:" + boundPort(awaitStarted(application, log)), "/cart"));
+            String authority = "127.0.0.1:" + boundPort(awaitStarted(application, log));
+            assertEquals("cart 42 hi", ask(client, authority, "/cart"));
+            assertEquals("relayed cart 42 hi", ask(client, authority, "/relay"));
         } finally {
             stop(launcher, application);
         }
@@ -721,8 +727,76 @@ class CreateThenBuildIT {
                     }
                 }
                 """);
+        addTheRelay(sources);
         Path pages = Files.createDirectories(project.resolve("src/main/resources/META-INF/resources"));
         Files.writeString(pages.resolve("cart.jsp"), "<%@ page contentType=\"text/plain\" %>total=${cart.total}\n");
+    }
+
+    /** An endpoint that asks {@code /cart} of the same application through an injected {@code @ClientEndpoint}. */
+    private static void addTheRelay(Path sources) throws IOException {
+        Files.writeString(sources.resolve("Answers.java"), """
+                package com.acme.demo.app;
+
+                import jakarta.enterprise.context.ApplicationScoped;
+                import java.util.concurrent.BlockingQueue;
+                import java.util.concurrent.LinkedBlockingQueue;
+                import java.util.concurrent.TimeUnit;
+
+                @ApplicationScoped
+                public class Answers {
+                    private final BlockingQueue<String> heard = new LinkedBlockingQueue<>();
+
+                    public void add(String answer) {
+                        heard.add(answer);
+                    }
+
+                    public String next() throws InterruptedException {
+                        return heard.poll(10, TimeUnit.SECONDS);
+                    }
+                }
+                """);
+        Files.writeString(sources.resolve("RelayClient.java"), """
+                package com.acme.demo.app;
+
+                import jakarta.inject.Inject;
+                import jakarta.websocket.ClientEndpoint;
+                import jakarta.websocket.OnMessage;
+
+                @ClientEndpoint
+                public class RelayClient {
+                    @Inject
+                    Answers answers;
+
+                    @OnMessage
+                    public void heard(String text) {
+                        answers.add("relayed " + text);
+                    }
+                }
+                """);
+        Files.writeString(sources.resolve("RelayEndpoint.java"), """
+                package com.acme.demo.app;
+
+                import jakarta.inject.Inject;
+                import jakarta.websocket.ContainerProvider;
+                import jakarta.websocket.OnMessage;
+                import jakarta.websocket.Session;
+                import jakarta.websocket.server.ServerEndpoint;
+
+                @ServerEndpoint("/relay")
+                public class RelayEndpoint {
+                    @Inject
+                    Answers answers;
+
+                    @OnMessage
+                    public String relay(String text, Session session) throws Exception {
+                        try (Session cart = ContainerProvider.getWebSocketContainer().connectToServer(
+                                RelayClient.class, session.getRequestURI().resolve("/cart"))) {
+                            cart.getBasicRemote().sendText(text);
+                            return answers.next();
+                        }
+                    }
+                }
+                """);
     }
 
     /**

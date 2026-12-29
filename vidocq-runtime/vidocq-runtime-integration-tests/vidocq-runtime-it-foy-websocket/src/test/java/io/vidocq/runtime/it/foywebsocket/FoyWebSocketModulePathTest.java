@@ -104,6 +104,15 @@ class FoyWebSocketModulePathTest {
         assertEquals("hi1", echo("/injected", "hi"));
     }
 
+    /** The application connects to itself with a client endpoint, a bean too, in a module that opens nothing. */
+    @Test
+    void anAnnotatedClientEndpointConnectsAndIsInjected() throws Exception {
+        boot(null);
+
+        assertEquals("relayed blue:hi1", echo("/relay", "hi"));
+        assertEquals("relayed blue:ho1", echo("/relay", "ho"));
+    }
+
     @Test
     void anotherOriginIsRefusedUntilConfigured() throws Exception {
         // Default configurator: 403 proves Foy's DefaultConfigurator was found by ServiceLoader, since
