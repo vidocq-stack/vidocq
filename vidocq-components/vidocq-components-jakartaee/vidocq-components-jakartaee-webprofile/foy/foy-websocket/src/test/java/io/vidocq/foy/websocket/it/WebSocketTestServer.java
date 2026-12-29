@@ -27,6 +27,7 @@ import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletContextEvent;
 import jakarta.servlet.ServletContextListener;
 import jakarta.servlet.ServletException;
+import jakarta.websocket.Session;
 
 import javax.net.ssl.SSLContext;
 import java.io.ByteArrayInputStream;
@@ -38,6 +39,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
  * A Foy application on a Chappe server bound to a free port, for the end-to-end tests. The
@@ -240,5 +244,17 @@ final class WebSocketTestServer implements AutoCloseable {
         } finally {
             server.stop();
         }
+    }
+
+    /**
+     * Waits until {@code session} is closed. It is once {@code Endpoint.onClose} returned, so a read right after that
+     * callback was heard races the container.
+     */
+    static void awaitClosed(Session session) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (session.isOpen() && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+        }
+        assertFalse(session.isOpen(), "the session is still open");
     }
 }

@@ -903,7 +903,7 @@ class HandshakeEndToEndTest {
         assertNotNull(heard, "onClose did not run");
         assertEquals(CloseReason.CloseCodes.CLOSED_ABNORMALLY, heard.getCloseCode(), "a close of the container");
         assertEquals("the HTTP session ended", heard.getReasonPhrase());
-        assertFalse(session.isOpen());
+        WebSocketTestServer.awaitClosed(session);
         assertEquals(null, session.getUserPrincipal(), "the principal ended with the HTTP session");
     }
 

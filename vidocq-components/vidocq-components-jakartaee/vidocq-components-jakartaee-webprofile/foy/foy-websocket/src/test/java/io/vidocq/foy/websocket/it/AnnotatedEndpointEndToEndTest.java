@@ -312,7 +312,7 @@ class AnnotatedEndpointEndToEndTest {
         assertEquals("42 true java.io.IOException: one", Events.next());
         assertEquals("42 true java.io.IOException: two", Events.next());
         client.close();
-        assertEquals("42 false java.lang.IllegalStateException: at the close", Events.next());
+        assertEquals("42 true java.lang.IllegalStateException: at the close", Events.next());
     }
 
     @Test

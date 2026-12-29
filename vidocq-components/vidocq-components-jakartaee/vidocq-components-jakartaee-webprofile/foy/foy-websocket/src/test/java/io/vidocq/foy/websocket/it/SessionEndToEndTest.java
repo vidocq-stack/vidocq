@@ -663,7 +663,7 @@ class SessionEndToEndTest {
             assertNotNull(session, "the endpoint did not open");
 
             assertClosedByTheContainer(CLOSES.poll(WAIT, SECONDS), "idle timeout");
-            assertFalse(session.isOpen());
+            WebSocketTestServer.awaitClosed(session);
 
             assertEquals(CloseCodes.GOING_AWAY.getCode(),
                     RawHandshake.closeCodeAfterTheHead(socket.getInputStream().readAllBytes()));
