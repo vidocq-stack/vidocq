@@ -243,8 +243,13 @@ class WebSocketClientTest {
     void aWrongAcceptClosesTheSocket() throws Exception {
         try (var server = new ScriptedServer(peer -> {
             peer.readRequest();
-            peer.write("HTTP/1.1 101 OK\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                    + "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n");
+            peer.write("""
+                    HTTP/1.1 101 OK\r
+                    Upgrade: websocket\r
+                    Connection: Upgrade\r
+                    Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r
+                    \r
+                    """);
             assertTrue(peer.clientLeft(), "the client closed the connection");
         })) {
             var client = WebSocketClient.builder(server.uri("/")).build();

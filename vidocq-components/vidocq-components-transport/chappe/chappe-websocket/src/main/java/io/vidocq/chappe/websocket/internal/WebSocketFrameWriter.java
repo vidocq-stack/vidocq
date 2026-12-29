@@ -90,7 +90,7 @@ public final class WebSocketFrameWriter {
             out.putLong(start + i, out.getLong(start + i) ^ wide);
         }
         for (; i < length; i++) {
-            out.put(start + i, (byte) (out.get(start + i) ^ (key >>> (24 - 8 * (i & 3)))));
+            out.put(start + i, (byte) ((out.get(start + i) & 0xFF) ^ (key >>> (24 - 8 * (i & 3)))));
         }
     }
 

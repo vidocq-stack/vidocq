@@ -49,12 +49,14 @@ record ClientOrigin(boolean secure, String host, int port) {
         int defaultPort = secure ? WSS_PORT : WS_PORT;
         int port = uri.getPort() < 0 ? defaultPort : uri.getPort();
         if (port == 0 || port > 0xFFFF) throw new IllegalArgumentException("The port of a WebSocket URI is 1 to 65535");
-        return new ClientOrigin(secure, host.startsWith("[") ? host.substring(1, host.length() - 1) : host, port);
+        String name = host.startsWith("[") ? host.substring(1, host.length() - 1) : host;
+        return new ClientOrigin(secure, name, port);
     }
 
     /** The {@code Host} of the request: the port only when it is not the default one (RFC 6455 §4.1). */
     String hostHeader() {
-        return port == (secure ? WSS_PORT : WS_PORT) ? bracketed() : authority();
+        int defaultPort = secure ? WSS_PORT : WS_PORT;
+        return port == defaultPort ? bracketed() : authority();
     }
 
     /** {@code host:port}. */

@@ -42,6 +42,7 @@ import io.vidocq.chappe.api.internal.HeaderFields;
  */
 record ClientHandshake(ClientOrigin origin, String target, Headers headers) {
 
+    private static final String UPGRADE = "Upgrade";
     private static final String SUBPROTOCOL = "Sec-WebSocket-Protocol";
     private static final String KEY = "Sec-WebSocket-Key";
 
@@ -78,8 +79,8 @@ record ClientHandshake(ClientOrigin origin, String target, Headers headers) {
         KEYS.nextBytes(key);
         var own = List.of(
                 new Headers.Entry("Host", origin.hostHeader()),
-                new Headers.Entry("Upgrade", "websocket"),
-                new Headers.Entry("Connection", "Upgrade"),
+                new Headers.Entry(UPGRADE, "websocket"),
+                new Headers.Entry("Connection", UPGRADE),
                 new Headers.Entry(KEY, Base64.getEncoder().encodeToString(key)),
                 new Headers.Entry("Sec-WebSocket-Version", "13"));
 
@@ -124,7 +125,7 @@ record ClientHandshake(ClientOrigin origin, String target, Headers headers) {
             throw new IOException("The server at " + origin + " refused the WebSocket handshake with status "
                     + answer.status() + " (101 expected)");
         }
-        var upgrade = answer.headers().all("Upgrade");
+        var upgrade = answer.headers().all(UPGRADE);
         if (upgrade.size() != 1 || !upgrade.getFirst().equalsIgnoreCase("websocket")) {
             throw refused("its Upgrade header is not websocket");
         }
