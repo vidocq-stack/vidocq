@@ -207,7 +207,7 @@ final class AnnotatedEndpointAdapter extends Endpoint {
     /** Calls the message method {@code index}, then sends what it returned, if the session still takes messages. */
     private void receive(int index, Session session, Object message) {
         Object answer = call(index, session, message);
-        if (answer == null || session instanceof FoySession foy && !foy.takesMessages()) {
+        if (answer == null || (session instanceof FoySession foy && !foy.takesMessages())) {
             return;
         }
         try {
