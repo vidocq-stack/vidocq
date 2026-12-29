@@ -553,9 +553,9 @@ class FoySessionTest {
         assertEquals("mine", properties.get("jakarta.websocket.endpoint.remoteAddress"));
     }
 
-    /** The socket is open until the closing handshake ends; the TCK reads what onClose did once isOpen is false. */
+    /** {@code Endpoint.onClose} runs "immediately prior" to the close; the TCK reads what it did once isOpen is false. */
     @Test
-    void aSessionThatClosesIsOpenUntilOnClose() throws Exception {
+    void aSessionThatClosesIsOpenUntilOnCloseReturns() throws Exception {
         var openInOnClose = new AtomicReference<Boolean>();
         FoySession session = TestSessions.open(new Endpoint() {
             @Override
@@ -574,7 +574,7 @@ class FoySessionTest {
         session.onClose(CloseCodes.NORMAL_CLOSURE.getCode(), "");
 
         assertFalse(session.isOpen());
-        assertFalse(openInOnClose.get(), "an endpoint that sends to the open sessions leaves out the one that closes");
+        assertTrue(openInOnClose.get());
     }
 
     /** Jakarta WebSocket 2.2, {@code Endpoint.onError}; the TCK's close12Test. */

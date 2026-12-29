@@ -89,7 +89,7 @@
             The WebSocket 2.2 TCK follows, from its own bundle (install-tck-websocket.sh), red Servlet tests or not.
             The command exits non-zero on a red test of either; foy-tck/tck-baseline.txt holds the expected tally.
         -->
-        <ci.tck.command>./install-tck.sh &amp;&amp; ./install-tck-websocket.sh &amp;&amp; { ./run-official-tck-servlet6.1.sh --no-install --all || red=1; ./run-official-tck-websocket2.2.sh --no-install --all || red=1; test -z "${red:-}"; }</ci.tck.command>
+        <ci.tck.command>{ ./install-tck.sh &amp;&amp; ./run-official-tck-servlet6.1.sh --no-install --all || red=1; ./install-tck-websocket.sh &amp;&amp; ./run-official-tck-websocket2.2.sh --no-install --all || red=1; test -z "${red:-}"; }</ci.tck.command>
     </properties>
 
     <!--

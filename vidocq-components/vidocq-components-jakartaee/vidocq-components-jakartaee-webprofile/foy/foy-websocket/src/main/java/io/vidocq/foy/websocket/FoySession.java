@@ -469,11 +469,14 @@ final class FoySession implements Session, WebSocketListener {
         }
         sendTurn.end();
         CloseReason heard = local != null ? local : new CloseReason(closeCode(code), reason);
-        container.inRequestContext(() -> closeEndpoint(heard));
+        try {
+            container.inRequestContext(() -> closeEndpoint(heard));
+        } finally {
+            open = false;
+        }
     }
 
     private void closeEndpoint(CloseReason reason) {
-        open = false;
         try {
             tellTheEndpoint(reason);
         } finally {
@@ -568,8 +571,8 @@ final class FoySession implements Session, WebSocketListener {
     }
 
     /**
-     * Until {@code Endpoint.onClose} runs, the closing handshake included: the socket is open. A send may fail before,
-     * since nothing goes out after a Close frame.
+     * Until {@code Endpoint.onClose} returns, the closing handshake included: it runs "immediately prior" to the close.
+     * A send may fail before, since nothing goes out after a Close frame.
      */
     @Override
     public boolean isOpen() {

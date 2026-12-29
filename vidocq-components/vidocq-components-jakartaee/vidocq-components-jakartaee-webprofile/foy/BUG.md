@@ -7,13 +7,13 @@
 - Symptom: with the jars of the Eclipse bundle, 67 more tests of the WebSocket TCK run; 10 failed. Nine `close*Test` read
   what `onClose` did once `Session.isOpen()` is `false`, and `onClose` had not run. `getPathParametersTest` reads the path
   parameters in the order of the path.
-- Repro: `FoySessionTest.aSessionThatClosesIsOpenUntilOnClose`,
+- Repro: `FoySessionTest.aSessionThatClosesIsOpenUntilOnCloseReturns`,
   `EndpointRegistryTest.thePathParametersAreInTheOrderOfThePath`.
 - Cause: `isOpen()` was `false` as soon as a Close frame went out or came in, where its Javadoc says "if and only if the
   underlying socket is open"; `Map.copyOf` gives another order in each JVM.
 - Found with it: the `onClose` of a programmatic `Endpoint` that threw did not reach its `onError` (`close12Test`,
   `FoySessionTest.anOnCloseThatFailsReachesOnErrorOnce`); an annotated endpoint's did.
-- Status: FIXED on `feat/websocket-tck`. A failed `onClose` calls `onError`. The session is open until `onClose` runs; the parameters keep their order.
+- Status: FIXED on `feat/websocket-tck`. A failed `onClose` calls `onError`. The session is open until `onClose` returns; the parameters keep their order.
 
 ## BUG-20261229-62 — An unknown `@PathParam` of type `Boolean` gave `null`, and two tests of the WebSocket TCK count on `false`
 

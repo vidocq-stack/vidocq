@@ -18,6 +18,7 @@
 #   TCK_WEBSOCKET_SHA256   SHA-256 of the bundle (default: the one Eclipse publishes for 2.2.0)
 
 set -euo pipefail
+case "${1:-}" in -h|--help) sed -n '2,18p' "$0"; exit 0 ;; esac
 cd "$(dirname "$0")"
 
 BUNDLE_VER=2.2.0
@@ -45,7 +46,6 @@ case "$MODE" in
     --force) ;;
     install)
         if installed; then echo "Jakarta WebSocket TCK $BUNDLE_VER already installed"; exit 0; fi ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
     *) echo "Usage: $0 [--force|--verify]" >&2; exit 64 ;;
 esac
 

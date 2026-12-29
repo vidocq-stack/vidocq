@@ -11,8 +11,9 @@ usage() {
     cat <<'EOF'
 Usage: run-official-tck-websocket2.2.sh [options] [maven-args...]
 
-Runs the official Jakarta WebSocket 2.2 TCK (foy-websocket-tck) against Foy. With no
-selection option, a single class is run.
+Runs the official Jakarta WebSocket 2.2 TCK (foy-websocket-tck) against Foy, once
+install-tck-websocket.sh has installed its jars. With no selection option, a single class
+is run.
 
 Options:
   --all                    Run the WHOLE suite.
@@ -67,12 +68,16 @@ run() {
 LOCAL_REPOSITORY="${TCK_LOCAL_REPOSITORY:-$SCRIPT_DIR/.tck-repository}"
 MAVEN=(./mvnw -ntp "-Dmaven.repo.local=$LOCAL_REPOSITORY" "-Dmaven.repo.local.tail=$HOME/.m2/repository")
 
+if [ "$DRY_RUN" = false ]; then
+    ./install-tck-websocket.sh --verify
+fi
+
 if [ "$DO_INSTALL" = true ]; then
     echo "[1/3] Installing the Foy reactor into $LOCAL_REPOSITORY"
     run "${MAVEN[@]}" install -DskipTests
 fi
 
-# Also with --no-install: a build without the tck profile, the one of the TCK workflow, leaves foy-tck out.
+# Also with --no-install: a build without the tck profile leaves foy-tck out.
 echo "[2/3] Installing the Arquillian container of foy-tck"
 run "${MAVEN[@]}" -Ptck -pl foy-tck install -DskipTests
 
