@@ -363,7 +363,9 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
   message until lot 3; they now write each part as a frame. No other message may go between
   two parts (RFC 6455 section 5.4): one of another thread waits for the last part, the
   asynchronous ones included; one of the thread that sends the parts would wait for itself,
-  and gets the `IllegalStateException` the Javadoc allows (`SendTurn`). `getSendStream()` and
+  and gets the `IllegalStateException` the Javadoc allows (`SendTurn`). The last part may never
+  come, and the thread that waits may be the one that reads the connection: a wait ends when the
+  connection closes, and after 30 s in all, which closes the session with 1001 `send timeout`. `getSendStream()` and
   `getSendWriter()` still send one frame at `close()`.
 
 ### 5.5 Vidocq runtime

@@ -25,10 +25,15 @@ import org.junit.jupiter.api.Timeout;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.net.SocketTimeoutException;
+import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -41,7 +46,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Timeout(value = 30, unit = SECONDS)
 class SendTurnTest {
 
-    private final SendTurn turn = new SendTurn();
+    private static final Set<Thread.State> WAITS = Set.of(Thread.State.WAITING, Thread.State.TIMED_WAITING);
+
+    private final AtomicBoolean open = new AtomicBoolean(true);
+    private final AtomicInteger expired = new AtomicInteger();
+    private final SendTurn turn = new SendTurn(open::get, Duration.ofHours(1), expired::incrementAndGet);
     private final List<String> written = new CopyOnWriteArrayList<>();
 
     @Test
@@ -130,15 +139,29 @@ class SendTurnTest {
     }
 
     @Test
-    void aPartThatFailsLeavesNoMessageToWaitFor() throws Exception {
-        send(Message.TEXT, false, "one");
+    void aFirstPartThatFailsLeavesNoMessageToWaitFor() throws Exception {
         assertThrows(IOException.class, () -> turn.run(Message.TEXT, false, () -> {
             throw new IOException("Broken pipe");
         }));
 
         send(Message.BINARY, true, "binary");
 
-        assertEquals(List.of("one", "binary"), written);
+        assertEquals(List.of("binary"), written);
+    }
+
+    /** The peer still waits for the rest of the message: nothing else goes out before its last part. */
+    @Test
+    void aLaterPartThatFailsLeavesTheMessageOpen() throws Exception {
+        send(Message.TEXT, false, "one");
+        assertThrows(InterruptedIOException.class, () -> turn.run(Message.TEXT, true, () -> {
+            throw new InterruptedIOException("Interrupted before it wrote anything");
+        }));
+
+        assertThrows(IllegalStateException.class, () -> send(Message.WHOLE, true, "whole"));
+        send(Message.TEXT, true, "two");
+        send(Message.WHOLE, true, "whole");
+
+        assertEquals(List.of("one", "two", "whole"), written);
     }
 
     @Test
@@ -151,6 +174,29 @@ class SendTurnTest {
         assertInstanceOf(IOException.class, other.failure());
         assertThrows(IOException.class, () -> send(Message.TEXT, true, "late"));
         assertEquals(List.of("one"), written);
+    }
+
+    /** A cut connection has no last part, and the thread that waits may be the one that would report the cut. */
+    @Test
+    void aCutConnectionFailsWhatWaits() throws Exception {
+        send(Message.TEXT, false, "one");
+        var whole = waiting(Message.WHOLE);
+        var binary = waiting(Message.BINARY);
+
+        open.set(false);
+
+        assertInstanceOf(IOException.class, whole.failure());
+        assertInstanceOf(IOException.class, binary.failure());
+        assertEquals(0, expired.get());
+    }
+
+    @Test
+    void aLastPartThatNeverComesClosesTheSession() throws Exception {
+        var hurried = new SendTurn(open::get, Duration.ofMillis(1), expired::incrementAndGet);
+        Thread.ofVirtual().start(() -> assertDoesNotThrow(() -> hurried.run(Message.TEXT, false, () -> { }))).join();
+
+        assertThrows(SocketTimeoutException.class, () -> hurried.run(Message.WHOLE, true, () -> { }));
+        assertEquals(1, expired.get());
     }
 
     @Test
@@ -172,7 +218,7 @@ class SendTurnTest {
     private Sender waiting(Message message) throws InterruptedException {
         var sender = new Sender(message);
         sender.started.await();
-        while (sender.thread.getState() != Thread.State.WAITING) {
+        while (!WAITS.contains(sender.thread.getState())) {
             Thread.onSpinWait();
         }
         return sender;

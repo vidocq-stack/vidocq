@@ -39,6 +39,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 
@@ -95,6 +96,47 @@ class FoySessionTest {
 
         assertEquals(List.of("123", "456"), received);
         assertEquals(CloseCodes.TOO_BIG.getCode(), peer.closeCode());
+    }
+
+    /** Else the handler takes a message with a hole for a complete one: the peer sent the rest before it read the Close. */
+    @Test
+    void nothingFollowsAPartThatWasRefused() {
+        FoySession session = TestSessions.open(new Recorder(), peer);
+        var received = new ArrayList<String>();
+        session.addMessageHandler(String.class, (MessageHandler.Partial<String>) (part, last) ->
+                received.add(part + "|" + last));
+        session.setMaxTextMessageBufferSize(3);
+
+        session.onTextPart("123", false);
+        session.onTextPart("4567", false);
+        session.onTextPart("89", true);
+        session.onText("new");
+
+        assertEquals(List.of("123|false"), received);
+    }
+
+    /** Its thread may be the one that reads the connection, and so the one that would tell the session it ended. */
+    @Test
+    void aSendThatWaitsForALastPartFailsWhenTheConnectionCloses() throws Exception {
+        FoySession session = TestSessions.open(new Recorder(), peer);
+        session.getBasicRemote().sendText("one", false);
+        var failure = new CompletableFuture<Throwable>();
+        Thread waiting = Thread.ofVirtual().start(() -> {
+            try {
+                session.getBasicRemote().sendText("whole");
+                failure.complete(null);
+            } catch (IOException e) {
+                failure.complete(e);
+            }
+        });
+        while (waiting.getState() != Thread.State.WAITING && waiting.getState() != Thread.State.TIMED_WAITING) {
+            Thread.onSpinWait();
+        }
+
+        session.close();
+
+        assertInstanceOf(IOException.class, failure.get(WAIT, SECONDS));
+        assertEquals(List.of("text:one|false"), peer.parts);
     }
 
     @Test

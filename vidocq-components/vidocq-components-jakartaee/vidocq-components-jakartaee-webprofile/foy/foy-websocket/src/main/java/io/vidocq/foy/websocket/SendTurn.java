@@ -21,8 +21,12 @@ package io.vidocq.foy.websocket;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.net.SocketTimeoutException;
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 
 /**
  * Whose turn it is to send a message of a session. RFC 6455 section 5.4 lets no other message between the parts of
@@ -31,6 +35,10 @@ import java.util.concurrent.locks.ReentrantLock;
  * and pongs take no turn.
  *
  * <p>The next part may come from another thread: a part of the same kind always continues the message.
+ *
+ * <p>Nobody may ever send the last part, and the thread that waits may be the one that reads the connection. So a wait
+ * ends once the connection is no longer open, and after {@link #MAX_WAIT} in all, the writes in progress left out: the
+ * session then closes.
  */
 final class SendTurn {
 
@@ -50,6 +58,14 @@ final class SendTurn {
         void run() throws IOException;
     }
 
+    /** The longest a send waits for the last part of a message, as long as Chappe's default write timeout. */
+    static final Duration MAX_WAIT = Duration.ofSeconds(30);
+    /** How often a send that waits checks that the connection is open: nothing tells it of a cut. */
+    private static final long CHECK_NANOS = TimeUnit.MILLISECONDS.toNanos(100);
+
+    private final BooleanSupplier open;
+    private final Duration maxWait;
+    private final Runnable expired;
     /** Never held while the transport writes. */
     private final ReentrantLock lock = new ReentrantLock();
     private final Condition freed = lock.newCondition();
@@ -64,21 +80,37 @@ final class SendTurn {
     private boolean ended;
 
     /**
+     * @param open    whether the connection is open
+     * @param maxWait the longest a send waits for the last part of a message
+     * @param expired what a send that waited that long runs before it fails: it closes the session
+     */
+    SendTurn(BooleanSupplier open, Duration maxWait, Runnable expired) {
+        this.open = open;
+        this.maxWait = maxWait;
+        this.expired = expired;
+    }
+
+    /**
      * Runs {@code write} once it is the turn of {@code message}.
      *
      * @param last whether the message ends with this write
-     * @throws IOException           when the session ends first, when the thread is interrupted, or the write's own
+     * @throws IOException           when the session ends first, when the thread is interrupted, when the last part
+     *                               of another message does not come in time, or the write's own
      * @throws IllegalStateException when this thread has not sent the last part of another message
      */
     void run(Message message, boolean last, Write write) throws IOException {
-        take(message);
+        try {
+            take(message);
+        } catch (SocketTimeoutException e) {
+            expired.run();
+            throw e;
+        }
         boolean written = false;
         try {
             write.run();
             written = true;
         } finally {
-            // A write that failed leaves no message to go on with.
-            give(message, written && !last);
+            give(message, written, last);
         }
     }
 
@@ -97,9 +129,7 @@ final class SendTurn {
         lock.lock();
         try {
             if (message == Message.WHOLE) {
-                while (!ended && (isInside(message) || waitingParts > 0)) {
-                    freed.await();
-                }
+                await(() -> isInside(message) || waitingParts > 0);
             } else {
                 awaitPart(message);
             }
@@ -119,15 +149,34 @@ final class SendTurn {
         }
     }
 
-    private void awaitPart(Message message) throws InterruptedException {
+    private void awaitPart(Message message) throws InterruptedException, IOException {
         waitingParts++;
         try {
-            while (!ended && (wholes > 0 || isInside(message))) {
-                freed.await();
-            }
+            await(() -> wholes > 0 || isInside(message));
         } finally {
             waitingParts--;
             freed.signalAll();
+        }
+    }
+
+    /** Waits while {@code blocked}, the session has not ended, and the connection is open. */
+    private void await(BooleanSupplier blocked) throws InterruptedException, IOException {
+        long left = maxWait.toNanos();
+        while (!ended && blocked.getAsBoolean()) {
+            if (!open.getAsBoolean()) {
+                throw new IOException("The WebSocket session is not open");
+            }
+            if (left <= 0) {
+                throw new SocketTimeoutException("The last part of another message was not sent within "
+                        + maxWait.toMillis() + " ms");
+            }
+            // The transport bounds a write: only the time nothing is written counts.
+            boolean writing = writingPart || wholes > 0;
+            long step = Math.min(left, CHECK_NANOS);
+            long waited = step - freed.awaitNanos(step);
+            if (!writing) {
+                left -= waited;
+            }
         }
     }
 
@@ -142,15 +191,21 @@ final class SendTurn {
         return true;
     }
 
-    private void give(Message message, boolean unfinished) {
+    /**
+     * A part that failed changes nothing: the first one began no message, and after a later one the peer still waits
+     * for the rest.
+     */
+    private void give(Message message, boolean written, boolean last) {
         lock.lock();
         try {
             if (message == Message.WHOLE) {
                 wholes--;
             } else {
                 writingPart = false;
-                started = unfinished ? message : null;
-                sender = unfinished ? Thread.currentThread() : null;
+                if (written) {
+                    started = last ? null : message;
+                    sender = last ? null : Thread.currentThread();
+                }
             }
             freed.signalAll();
         } finally {

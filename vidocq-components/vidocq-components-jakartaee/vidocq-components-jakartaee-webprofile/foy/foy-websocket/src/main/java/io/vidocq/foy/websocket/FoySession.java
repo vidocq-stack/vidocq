@@ -149,7 +149,10 @@ final class FoySession implements Session, WebSocketListener {
     private final Runnable destruction;
     private final MessageHandlers handlers;
     private final SessionTimer timer;
-    private final SendTurn sendTurn = new SendTurn();
+    private final SendTurn sendTurn = new SendTurn(this::isOpen, SendTurn.MAX_WAIT,
+            () -> closeByContainer(new CloseReason(CloseCodes.GOING_AWAY, "send timeout")));
+    /** A message over the maximum closed the session. Read and written by the thread that reads the connection. */
+    private boolean messageRefused;
     private final BasicRemote basicRemote;
     private final AsyncRemote asyncRemote;
     private final AtomicReference<WebSocketPeer> peer = new AtomicReference<>();
@@ -324,7 +327,7 @@ final class FoySession implements Session, WebSocketListener {
             tooManyCharacters(text);
             return;
         }
-        deliver(() -> handlers.text(text));
+        deliverMessage(() -> handlers.text(text));
     }
 
     @Override
@@ -334,7 +337,7 @@ final class FoySession implements Session, WebSocketListener {
             tooManyBytes(data);
             return;
         }
-        deliver(() -> handlers.binary(data));
+        deliverMessage(() -> handlers.binary(data));
     }
 
     @Override
@@ -350,7 +353,7 @@ final class FoySession implements Session, WebSocketListener {
             tooManyCharacters(part);
             return;
         }
-        deliver(() -> handlers.textPart(part, last));
+        deliverMessage(() -> handlers.textPart(part, last));
     }
 
     /** As {@link #onTextPart(String, boolean)}, for a binary message. */
@@ -361,7 +364,14 @@ final class FoySession implements Session, WebSocketListener {
             tooManyBytes(part);
             return;
         }
-        deliver(() -> handlers.binaryPart(part, last));
+        deliverMessage(() -> handlers.binaryPart(part, last));
+    }
+
+    /** Nothing follows a message refused for its size: what the peer sent before it read the Close has a hole. */
+    private void deliverMessage(Delivery delivery) {
+        if (!messageRefused) {
+            deliver(delivery);
+        }
     }
 
     private void tooManyCharacters(String text) {
@@ -1010,6 +1020,7 @@ final class FoySession implements Session, WebSocketListener {
      * other closes of the container: the TCK asks for it.
      */
     private void closeForAMessageTooBig(CloseReason reason) {
+        messageRefused = true;
         closeByContainer(reason, reason);
     }
 
