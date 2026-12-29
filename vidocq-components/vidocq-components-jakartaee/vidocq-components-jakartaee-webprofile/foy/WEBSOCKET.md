@@ -673,8 +673,7 @@ In `BENCH.md`, before and after:
 
 ## 10. Lot 3 design
 
-Status: proposed on 2026-12-29, waiting for the maintainer. The approach (§10.2) and the four pull requests (§10.9) are
-approved. References are to the Jakarta WebSocket 2.2 specification and its Javadoc.
+Status: approved by the maintainer on 2026-12-29. References are to the Jakarta WebSocket 2.2 specification and its Javadoc.
 
 ### 10.1 Goals and limits
 
@@ -808,7 +807,7 @@ If the fixes of pull request 4 are large, they go first, in pull requests of the
 In Chappe's `BENCH.md`, before and after pull request 1: the server's throughput and latency on small and large messages,
 which must not change; then the client's cost of masking, and of a `SecureRandom` key per frame.
 
-### 10.11 Decisions made by the designer (to check)
+### 10.11 Decisions made by the designer (approved on 2026-12-29)
 
 - `wss` without an `SSLContext` uses the JVM's default context, and never goes out in clear (§10.3).
 - `connectToServer` throws `IllegalStateException` while the application deploys: a startup listener cannot open a connection
