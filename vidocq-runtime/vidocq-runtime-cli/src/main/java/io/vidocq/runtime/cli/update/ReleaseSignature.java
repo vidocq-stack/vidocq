@@ -49,7 +49,8 @@ import java.util.Set;
  *
  * <p>The keys are pinned here, in the CLI: a repository or a mirror that serves another archive cannot serve a
  * signature of a pinned key for it. A new release key is added to {@link #RELEASE_KEYS} in a release signed with the
- * current one, before any release is signed with the new key.</p>
+ * current one, before any release is signed with the new key. A stolen key is replaced at once instead: the CLIs that
+ * pin it must be installed again.</p>
  */
 final class ReleaseSignature {
 
@@ -63,10 +64,11 @@ final class ReleaseSignature {
 
     /**
      * The signing subkey of the Vidocq releases, published on keys.openpgp.org with its primary key
-     * E0EF05543AFF7A006939691D78018B89CC9D6D31.
+     * EA4EB7E25B1013EB3366FEE30795A127F7FC67F1. The former key, E0EF05543AFF7A006939691D78018B89CC9D6D31, was stolen
+     * and revoked in December 2026: never pin it again.
      */
-    static final List<TrustedKey> RELEASE_KEYS = List.of(new TrustedKey("A5D71AAB9C48DB15712D5916548349A058142443",
-            "b574e153a457d4bdbcd35cc66efd82c955ea16fa4bf4492c8f949ed1347a7a24"));
+    static final List<TrustedKey> RELEASE_KEYS = List.of(new TrustedKey("5D56B5A942BEA8A712281903BD9D3DE367A4F3A1",
+            "1e75ee837f18a1b3d75fe00f562fd77d4ef1ab49ae59f4bf27e1071ac8dde5b2"));
 
     private static final String BEGIN = "-----BEGIN PGP SIGNATURE-----";
     private static final String END = "-----END PGP SIGNATURE-----";

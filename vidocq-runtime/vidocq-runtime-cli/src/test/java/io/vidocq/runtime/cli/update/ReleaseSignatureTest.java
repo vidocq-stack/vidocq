@@ -54,8 +54,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * {@code vidocq update} installs a release only when its archive carries an OpenPGP signature of the release key the
- * CLI pins. The signatures are made here with a key generated for the test, plus one real signature from Maven
- * Central; nothing reaches the network.
+ * CLI pins. The signatures are made here with a key generated for the test, plus two made by GnuPG with the
+ * release keys, the current one and the revoked one; nothing reaches the network.
  */
 class ReleaseSignatureTest {
 
@@ -74,24 +74,40 @@ class ReleaseSignatureTest {
 
     // ---- the real release key ----------------------------------------------------------------------------------
 
-    /** The pom of 0.5.0 as Maven Central serves it, with the {@code .asc} the release published next to it. */
+    /** The pom of 0.5.0, signed by GnuPG with the current release key. */
     @Test
-    void aFileFromMavenCentralVerifiesAgainstThePinnedReleaseKey() throws IOException {
+    void aFileSignedWithTheReleaseKeyVerifiesAgainstThePinnedOne() throws IOException {
         Path pom = Files.write(dir.resolve("pom"), resource("vidocq-runtime-cli-0.5.0.pom"));
-        String asc = new String(resource("vidocq-runtime-cli-0.5.0.pom.asc"), StandardCharsets.US_ASCII);
+        String asc = new String(resource("vidocq-runtime-cli-0.5.0.pom.current-key.asc"), StandardCharsets.US_ASCII);
 
         assertDoesNotThrow(() -> ReleaseSignature.verify(pom, asc, ReleaseSignature.RELEASE_KEYS));
     }
 
     @Test
-    void aFileFromMavenCentralChangedByOneByteIsRefused() throws IOException {
+    void aFileSignedWithTheReleaseKeyThenChangedByOneByteIsRefused() throws IOException {
         byte[] bytes = resource("vidocq-runtime-cli-0.5.0.pom");
         bytes[bytes.length / 2] ^= 1;
         Path pom = Files.write(dir.resolve("pom"), bytes);
+        String asc = new String(resource("vidocq-runtime-cli-0.5.0.pom.current-key.asc"), StandardCharsets.US_ASCII);
+
+        assertNotSignedByTheReleaseKey(pom, asc);
+    }
+
+    /**
+     * The former release key was stolen on 2026-12-24 and revoked. The CLI reads no key server, so it refuses every
+     * signature of that key, the genuine ones too: here the {@code .asc} Maven Central serves for 0.5.0.
+     */
+    @Test
+    void aSignatureOfTheRevokedReleaseKeyIsRefused() throws IOException {
+        Path pom = Files.write(dir.resolve("pom"), resource("vidocq-runtime-cli-0.5.0.pom"));
         String asc = new String(resource("vidocq-runtime-cli-0.5.0.pom.asc"), StandardCharsets.US_ASCII);
 
+        assertNotSignedByTheReleaseKey(pom, asc);
+    }
+
+    private static void assertNotSignedByTheReleaseKey(Path file, String asc) {
         IOException refused = assertThrows(IOException.class,
-                () -> ReleaseSignature.verify(pom, asc, ReleaseSignature.RELEASE_KEYS));
+                () -> ReleaseSignature.verify(file, asc, ReleaseSignature.RELEASE_KEYS));
         assertTrue(refused.getMessage().contains("not signed by the Vidocq release key"), refused.getMessage());
     }
 
@@ -102,13 +118,13 @@ class ReleaseSignatureTest {
         byte[] raw = HexFormat.of().parseHex(pinned.ed25519());
         // A version 4 EdDSA key packet: version, creation time, algorithm, curve OID, the key as a 263-bit MPI.
         ByteBuffer body = ByteBuffer.allocate(1 + 4 + 1 + 10 + 2 + 1 + 32)
-                .put((byte) 4).putInt(1_779_656_433).put((byte) EDDSA_LEGACY)
+                .put((byte) 4).putInt(1_798_504_079).put((byte) EDDSA_LEGACY)
                 .put(HexFormat.of().parseHex("092B06010401DA470F01")).putShort((short) 263).put((byte) 0x40).put(raw);
         byte[] fingerprint = sha1(ByteBuffer.allocate(3 + body.capacity())
                 .put((byte) 0x99).putShort((short) body.capacity()).put(body.array()).array());
 
         assertEquals(HexFormat.of().withUpperCase().formatHex(fingerprint), pinned.fingerprint());
-        assertEquals("A5D71AAB9C48DB15712D5916548349A058142443", pinned.fingerprint());
+        assertEquals("5D56B5A942BEA8A712281903BD9D3DE367A4F3A1", pinned.fingerprint());
     }
 
     // ---- signatures made in the test ---------------------------------------------------------------------------
