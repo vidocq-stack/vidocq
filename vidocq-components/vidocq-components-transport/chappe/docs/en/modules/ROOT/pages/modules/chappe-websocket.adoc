@@ -1,8 +1,8 @@
 = WebSocket (`chappe-websocket`)
-:description: WebSocket (RFC 6455) routes and sessions for Chappe's router, with a per-route origin policy, on virtual threads and no dependency outside the JDK and Chappe.
+:description: WebSocket (RFC 6455) routes and sessions for Chappe's router, with a per-route origin policy, and a WebSocket client, on virtual threads and no dependency outside the JDK and Chappe.
 
 [.lead]
-`chappe-websocket` serves WebSocket (RFC 6455) endpoints on a Chappe server. A route does the handshake (version, key, origin), then Chappe runs the session on the HTTP/1.1 connection: framing, fragmentation, UTF-8 validation, the close handshake, automatic pongs, an idle timeout and a message size limit. Your code sees a `WebSocketHandler` and its events. The module is new in 1.0.0 [.tag-new]#NEW#: up to 0.5.0 these types were in `chappe-api` (xref:migration.adoc#protocol-modules[Migration]).
+`chappe-websocket` serves WebSocket (RFC 6455) endpoints on a Chappe server. A route does the handshake (version, key, origin), then Chappe runs the session on the HTTP/1.1 connection: framing, fragmentation, UTF-8 validation, the close handshake, automatic pongs, an idle timeout and a message size limit. Your code sees a `WebSocketHandler` and its events. It also has a client, `WebSocketClient` [.tag-new]#NEW#, which runs the same handler on a connection it opens (<<client>>). The module is new in 1.0.0 [.tag-new]#NEW#: up to 0.5.0 these types were in `chappe-api` (xref:migration.adoc#protocol-modules[Migration]).
 
 == Getting the module
 
@@ -36,10 +36,13 @@ You need the server engine too, `chappe-core`, on the path when the program runs
 | The factories of the routes: `webSocket(pattern, handler)` and `webSocket(pattern, handler, origins)`. Each returns a `Routes` for `Router.Builder#add(Routes)`.
 
 | `WebSocketHandler`
-| What your code implements: `onOpen`, `onText`, `onBinary`, `onPing`, `onPong`, `onClose` and `onError`, all with an empty default, and `onHandshakeFailed` [.tag-new]#NEW#, called instead of `onOpen` when the `101` could not be written. The callbacks of one connection run one at a time, on its virtual thread.
+| What your code implements: `onOpen`, `onText`, `onBinary`, `onPing`, `onPong`, `onClose` and `onError`, all with an empty default, and `onHandshakeFailed` [.tag-new]#NEW#, called instead of `onOpen` when the connection never opened: the `101` could not be written on a server, or the handshake failed on a client. The callbacks of one connection run one at a time, on its virtual thread.
 
 | `WebSocket`
 | The connection handed to each callback: `sendText`, `sendBinary`, `sendPing`, `sendPong`, `close`, `sendClose`, `abort`, `isOpen`, `remoteAddress`, `isSecure`, `subprotocol`, `attribute`, `maxMessageSize` and `idleTimeout` (readable and settable).
+
+| `WebSocketClient` [.tag-new]#NEW#
+| Opens connections to a `ws` or `wss` URI and runs a `WebSocketHandler` on each: `builder(uri)`, then `connect(handler)` (<<client>>).
 
 | `CloseCodes`
 | The close status codes of RFC 6455 section 7.4 as `int` constants (`NORMAL_CLOSURE` 1000 ... `TLS_HANDSHAKE` 1015), and `isValidOnWire(int)`.
@@ -96,6 +99,72 @@ public class Main {
 
 A `ByteBuffer` handed to `onBinary` is in read mode and must not be kept past the callback: its content may be recycled.
 
+[[client]]
+== A client [.tag-new]#NEW#
+
+[source,java]
+----
+import java.net.URI;
+
+import io.vidocq.chappe.websocket.WebSocket;
+import io.vidocq.chappe.websocket.WebSocketClient;
+import io.vidocq.chappe.websocket.WebSocketHandler;
+
+WebSocketClient client = WebSocketClient.builder(URI.create("wss://example.org/chat"))
+        .header("Authorization", "Bearer " + token)
+        .subprotocols("chat.v2", "chat.v1")
+        .build();
+
+WebSocket ws = client.connect(new WebSocketHandler() {
+    @Override
+    public void onText(WebSocket ws, String message) {
+        System.out.println(message);
+    }
+});
+ws.sendText("hello");
+----
+
+`connect` waits for the server to accept the connection, then returns it, or throws an `IOException`. The handler is the one a route runs, with the same rules: message size, idle timeout, close handshake, `abort()`. Its callbacks run on a virtual thread of the connection, so `onOpen` may still run when `connect` returns. Its `Request` is the one the client sent: `uri()` is the `ws` or `wss` URI, `remoteAddress()` the server.
+
+[cols="2,2,4"]
+|===
+| Builder method | Default | Meaning
+
+| `header(name, value)`
+| none
+| Adds a header to the request. The headers Chappe writes itself (`Host`, `Upgrade`, `Connection`, `Sec-WebSocket-*` of the handshake) and those that announce a body are refused.
+
+| `subprotocols(...)`
+| none
+| The subprotocols asked for, the preferred one first. `WebSocket.subprotocol()` is the one the server chose, or `null`.
+
+| `sslContext(context)`
+| `SSLContext.getDefault()`
+| The certificates a `wss` URI trusts, and the client's own if it has one.
+
+| `connectTimeout(duration)`
+| 10 s
+| Bounds the resolution of the host name and the TCP connection.
+
+| `handshakeTimeout(duration)`
+| 10 s
+| Bounds the TLS handshake and the whole answer of the server, both together.
+
+| `onRequest(function)`
+| none
+| Sees every header of the request before the connection opens, and returns the ones to send.
+
+| `onResponse(consumer)`
+| none
+| Sees the status and the headers of the answer, a refusal included.
+|===
+
+* *A `wss` URI always checks the certificate and the host name*, and never goes out in clear. To trust a private authority, give an `SSLContext` that knows it.
+* *A refusal is an `IOException`*: a status other than `101`, a wrong `Sec-WebSocket-Accept`, a subprotocol nobody asked for, an extension (Chappe has none), a head longer than 16 KiB. The client follows no redirection and answers no request to authenticate: read them in `onResponse`.
+* *Messages and logs name the scheme, the host and the port*, never the path, the query, the user info nor a header: a token often travels there. The user info of the URI is not sent.
+* *The end of a session*: the server closes the TCP connection first (RFC 6455 section 7.1.1). The client waits for it 30 s at most, after `onClose`.
+* *Virtual threads do not keep a JVM alive*: a `main` that returns ends its connections.
+
 == Origins
 
 A browser sends the `Origin` header on a WebSocket handshake, and nothing else stops a page of another site from opening a socket to your server with the cookies of your user (cross-site WebSocket hijacking). So a route accepts the server's own origin only, until you give it a policy:
@@ -148,6 +217,7 @@ Router.builder()
 
 == Behaviour on the wire
 
+* *Masking.* A client masks each frame with a fresh random key, a server none (RFC 6455 section 5.1). Each side closes with `1002` a peer that does otherwise.
 * *HTTP/1.1 only.* A handshake that is not HTTP/1.1 is answered `400 Bad Request` by the route. WebSocket over HTTP/2 (RFC 8441) is not supported. A `WebSocketUpgrade` that a container answers on an HTTP/2 stream is refused by the transport with `505 HTTP Version Not Supported`, as any connection takeover is: HTTP/2 has no Upgrade (RFC 9113 section 8.6).
 * *Handshake checks.* Without `Upgrade: websocket` and `Connection: Upgrade`, or with a `Sec-WebSocket-Key` that is not the base64 of 16 bytes, `400`. A `Sec-WebSocket-Version` other than 13: `426 Upgrade Required` with `Sec-WebSocket-Version: 13`.
 * *A takeover stays a takeover.* `Filter.addHeader` and the like, `Filter.gzip` and HSTS leave an upgrade alone, or rebuild it through `Takeover#withHeaders`: a header filter in front of a WebSocket route does not break the handshake. A filter of your own must do the same (xref:migration.adoc#protocol-modules-filters[Migration, a filter of your own]).
@@ -171,5 +241,6 @@ The types moved from `io.vidocq.chappe.api` to `io.vidocq.chappe.websocket`, `Ro
 == Tests
 
 * `chappe-websocket`: the handshake, the frames, the idle timeout and the message limit, the origin policies and `WebSocketOrigins.read`, a header filter in front of a route.
-* `chappe-tests`: end-to-end sessions, the origin refusals, the message limits, the timeouts and `abort()`.
+* `chappe-websocket`, for the client: its handshake, its frames, and a server that answers wrong, slowly or without end.
+* `chappe-tests`: end-to-end sessions, Chappe's client with Chappe's server in clear and over TLS, the origin refusals, the message limits, the timeouts and `abort()`.
 * `chappe-conformance`: the RFC 6455 cases (`WebSocketRfc6455Test`).

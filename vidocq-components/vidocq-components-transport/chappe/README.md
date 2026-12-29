@@ -461,7 +461,7 @@ Chappe's goal is a transport that holds under load and over time; no ranking aga
 | `chappe-api` | Public API: routing, handling, filters, `Accept-Encoding` negotiation, extension point (`Router.Builder#add(Routes)`, `Takeover`), settings (`ChappeSettings`); no protocol |
 | `chappe-http` | HTTP/1.1 and HTTP/2 protocols, TLS, buffer pool |
 | `chappe-core` | Server engine, virtual threads, protocol detection |
-| `chappe-websocket` | WebSocket (RFC 6455): `WebSocketRoutes`, `WebSocketHandler`, `WebSocketOrigins`, `WebSocketUpgrade` |
+| `chappe-websocket` | WebSocket (RFC 6455): `WebSocketRoutes`, `WebSocketHandler`, `WebSocketOrigins`, `WebSocketUpgrade`, and the client, `WebSocketClient` |
 | `chappe-grpc` | gRPC and gRPC-Web transport: `GrpcRoutes`, `GrpcHandler`, `GrpcCall`, `GrpcStatus` |
 | `chappe-files` | Static files: `StaticFileHandler` |
 | `chappe-grpc-client` | gRPC unary client over HTTP/2 (h2c prior knowledge or TLS with ALPN `h2`), on `chappe-http`; gRPC-Web client (`GrpcWebClient`) over the JDK's `HttpClient` |

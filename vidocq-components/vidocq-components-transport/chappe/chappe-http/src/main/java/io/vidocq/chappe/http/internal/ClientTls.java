@@ -31,13 +31,15 @@ public final class ClientTls {
 
     /**
      * Sets {@code parameters} for a connection to {@code host}: the certificate is checked against the host name
-     * (RFC 9110 §4.3.4), which SNI sends unless it is an IP address, and ALPN offers {@code protocol} alone.
+     * (RFC 9110 §4.3.4), which SNI sends unless it is an IP address, without the dot of the DNS root it may end with
+     * (RFC 6066 §3), and ALPN offers {@code protocol} alone.
      */
     public static SSLParameters verifying(SSLParameters parameters, String host, String protocol) {
         parameters.setApplicationProtocols(new String[] {protocol});
         parameters.setEndpointIdentificationAlgorithm("HTTPS");
         if (!isIpLiteral(host)) {
-            parameters.setServerNames(List.of(new SNIHostName(host)));
+            String name = host.endsWith(".") ? host.substring(0, host.length() - 1) : host;
+            parameters.setServerNames(List.of(new SNIHostName(name)));
         }
         return parameters;
     }

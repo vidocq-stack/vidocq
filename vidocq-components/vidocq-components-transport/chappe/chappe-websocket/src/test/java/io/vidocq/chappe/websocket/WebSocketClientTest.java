@@ -177,7 +177,7 @@ class WebSocketClientTest {
             peer.accept("");
             peer.write(0x81, 0x80 | 1, 1, 2, 3, 4, 'x');
             byte[] close = peer.readFrame(0x88);
-            assertEquals(1002, (close[0] & 0xFF) << 8 | close[1] & 0xFF);
+            assertEquals(1002, closeCode(close));
         })) {
             var recorder = new Recorder();
             WebSocketClient.builder(server.uri("/")).build().connect(recorder);
@@ -335,7 +335,7 @@ class WebSocketClientTest {
         try (var server = new ScriptedServer(peer -> {
             peer.accept("");
             byte[] close = peer.readFrame(0x88);
-            assertEquals(1011, (close[0] & 0xFF) << 8 | close[1] & 0xFF);
+            assertEquals(1011, closeCode(close));
         })) {
             var error = new CompletableFuture<Throwable>();
             WebSocketClient.builder(server.uri("/")).build().connect(new WebSocketHandler() {
@@ -384,6 +384,10 @@ class WebSocketClientTest {
         assertThrows(IllegalArgumentException.class, () -> builder.subprotocols("a", "a"));
         assertThrows(IllegalArgumentException.class, () -> builder.connectTimeout(Duration.ZERO));
         assertThrows(IllegalArgumentException.class, () -> builder.handshakeTimeout(Duration.ofSeconds(-1)));
+    }
+
+    private static int closeCode(byte[] closePayload) {
+        return java.nio.ByteBuffer.wrap(closePayload).getShort() & 0xFFFF;
     }
 
     private static byte[] bytes(String text) {

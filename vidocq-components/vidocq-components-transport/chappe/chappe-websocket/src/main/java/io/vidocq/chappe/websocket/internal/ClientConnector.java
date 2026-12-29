@@ -96,7 +96,7 @@ public final class ClientConnector {
             handler.onHandshakeFailed(cause);
         } catch (RuntimeException e) {
             // A handler may throw the very failure it was given, which cannot suppress itself.
-            if (e != cause) cause.addSuppressed(e);
+            if (!e.equals(cause)) cause.addSuppressed(e);
         }
     }
 

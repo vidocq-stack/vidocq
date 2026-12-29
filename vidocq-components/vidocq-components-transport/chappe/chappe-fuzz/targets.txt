@@ -7,3 +7,4 @@ GrpcFrameReaderFuzzTest#readMessages
 GrpcWebBufferedCallFuzzTest#receive
 SslHandlerFuzzTest#handshake
 SslHandlerFuzzTest#afterHandshake
+ResponseHeadFuzzTest#readHead

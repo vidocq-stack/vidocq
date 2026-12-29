@@ -6,6 +6,42 @@ Every published figure (README, commit, post) must point to an entry here. Older
 
 ---
 
+## BENCH-20261229-01 — The WebSocket frame codec, before and after it serves a client too
+
+- **Date**: 2026-12-29 (16:18 to 16:23)
+- **Commits**: before, `7cfe649c38` (main) with the benchmark alone; after, the branch `feat/websocket-client`
+- **JVM**: Temurin 25 (`openjdk version "25" 2025-09-16 LTS`)
+- **Hardware**: Apple M5 Max, 18 cores, macOS (Darwin 27.2.0). A workstation in use, load average about 7: the two builds ran in turn, four times each, so that the rest of the machine weighs on both.
+- **Exact commands**, on the class path of each build:
+  ```bash
+  java --enable-preview -cp <build> org.openjdk.jmh.Main WebSocketEchoBench -bm sample -f 1 -wi 3 -w 1 -i 5 -r 2   # x 4, in turn
+  java --enable-preview -cp <after> org.openjdk.jmh.Main FrameMaskingBench -f 2
+  ```
+- **Purpose**: the server must pay nothing for the client (Foy's `WEBSOCKET.md` §10.10).
+
+### The server: one message echoed over loopback, one connection (µs, the four runs)
+
+| Message | Build | mean | median | p99 |
+|---|---|---|---|---|
+| 64 B | before | 25.56 25.78 24.95 25.72 | 23.81 23.65 23.26 24.00 | 65.9 72.1 64.4 64.6 |
+| 64 B | after | 25.57 24.87 25.24 26.05 | 23.78 23.14 23.65 24.03 | 65.5 62.0 61.2 67.2 |
+| 64 KiB | before | 82.75 84.69 80.01 80.25 | 78.46 77.82 76.42 76.67 | 163.3 188.8 156.7 154.1 |
+| 64 KiB | after | 82.41 79.49 80.49 79.96 | 77.44 76.03 76.93 76.42 | 171.5 152.1 155.8 152.8 |
+
+Mean of the runs: 25.50 then 25.43 µs, 81.9 then 80.6 µs. The difference is smaller than the spread between two runs of one build: no change. One message is in flight at a time, so the throughput of the connection is the inverse of the mean, about 39 200 and 12 300 messages a second.
+
+### The client: one frame written to a channel that drops it (ns)
+
+| Benchmark | 64 B | 64 KiB |
+|---|--:|--:|
+| `serverFrame`: header, payload as it is | 1.03 ± 0.03 | 1.98 ± 0.05 |
+| `clientFrame`: key, copy, mask | 53.5 ± 3.0 | 2 015 ± 37 |
+| `key`: `SecureRandom.nextInt()` alone | 47.5 ± 1.7 | 46.6 ± 1.8 |
+
+The key is most of the cost of a small frame, the copy and the mask that of a large one (about 32 GB/s). Both are small next to a message's way through the socket.
+
+---
+
 ## BENCH-20261026-01 — Shootout noise band, ten identical runs of 0.4.0-RC1
 
 - **Date**: 2026-10-26 (12:21 to 15:52 UTC)

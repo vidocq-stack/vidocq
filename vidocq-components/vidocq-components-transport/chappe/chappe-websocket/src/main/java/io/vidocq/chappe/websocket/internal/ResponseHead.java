@@ -67,9 +67,9 @@ record ResponseHead(int status, Headers headers) {
             }
         }
         // The head's own bytes, without the empty line that ends it; one char per byte, as HTTP writes them.
-        String head = new String(buffer.array(), 0, length - 2, StandardCharsets.ISO_8859_1);
-        buffer.position(length);
-        return parse(head);
+        var head = new byte[length - 2];
+        buffer.get(head).position(length);
+        return parse(new String(head, StandardCharsets.ISO_8859_1));
     }
 
     /** The length of the head, its empty line included, {@code -1} while its end has not arrived. */
