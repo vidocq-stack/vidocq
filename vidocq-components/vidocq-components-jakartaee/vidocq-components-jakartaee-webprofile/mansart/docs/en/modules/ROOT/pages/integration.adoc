@@ -79,6 +79,9 @@ Which extension for what:
 
 | `jdbc-telemetry`
 | A span per statement. The CLI adds it by itself when the application has `pool-mansart` and `telemetry-humboldt`.
+
+| `datasource-webxml`
+| The `<data-source>` elements of `web.xml` as pools: xref:configuration.adoc#web-xml-data-source[`<data-source>` in `web.xml`]. It needs `servlet-foy` and `pool-mansart`. A `@DataSourceDefinition` needs no extension beyond `pool-mansart`: xref:configuration.adoc#data-source-definition[`@DataSourceDefinition`].
 |===
 
 [#vidocq-add]

@@ -198,6 +198,10 @@ The CLI is a convenience, not a requirement. The project above is plain Maven â€
             <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
         </dependency>
         <dependency>
+            <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+            <artifactId>vidocq-runtime-ravel-config-extension</artifactId>
+        </dependency>
+        <dependency>
             <groupId>io.vidocq.runtime</groupId>
             <artifactId>vidocq-runtime-junit</artifactId>
             <scope>test</scope>
@@ -245,6 +249,8 @@ module com.acme.todo {
     requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
 }
 ----
+
+`vidocq-runtime-ravel-config-extension` is `config-ravel`, which `vidocq create` adds to a project that names no other implementation: the runtime reads its configuration through MicroProfile Config, and without an implementation the start stops with `No MicroProfile Config implementation` (xref:migration.adoc#one-configuration-engine[One configuration engine]). The module needs no `requires` for it.
 
 No `requires jakarta.*`: the extension gives the application the Jakarta APIs it is written with (CDI, Inject, REST,
 JSON-B) through `requires transitive`. No `opens`: the routes of the resources and the JSON-B bindings of their

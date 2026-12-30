@@ -190,7 +190,7 @@ vidocq.pool.audit.username=audit
 vidocq.pool.audit.maxSize=4
 ----
 
-Every key of `PoolConfig` has its property twin (`minIdle`, `maxSize`, `acquireTimeout`, `idleTimeout`, `maxLifetime`, `validationTimeout`, `validation`, `validationQuery`, `leakDetectionThreshold`), plus `password`, `xa` (XA enlistment) and `xaDataSourceClass`, for the default and for each name: xref:configuration.adoc#with-vidocq[Configuration] explains each of them. Names can also be declared with `@VidocqDataSources({"audit"})` on the application class; the two declaration paths are merged and deduplicated.
+Every key of `PoolConfig` has its property twin (`minIdle`, `maxSize`, `acquireTimeout`, `idleTimeout`, `maxLifetime`, `validationTimeout`, `validation`, `validationQuery`, `leakDetectionThreshold`), plus `password`, `xa` (XA enlistment) and `xaDataSourceClass`, for the default and for each name: xref:configuration.adoc#with-vidocq[Configuration] explains each of them. Names can also be declared with `@VidocqDataSources({"audit"})` on the application class; the two declaration paths are merged and deduplicated. Code that comes from an application server keeps its declarations: a xref:configuration.adoc#data-source-definition[`@DataSourceDefinition`] declares a named pool too, and so does a xref:configuration.adoc#web-xml-data-source[`<data-source>` of `web.xml`], with the `datasource-webxml` extension.
 
 Route a repository to a named datasource with the standard Jakarta Data attribute:
 

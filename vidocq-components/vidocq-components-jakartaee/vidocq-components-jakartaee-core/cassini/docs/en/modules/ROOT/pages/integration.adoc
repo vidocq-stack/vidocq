@@ -101,7 +101,7 @@ Behaviour change:: Up to 0.5.0, `vidocq doctor` passed on such a project and `--
 [#vidocq-maven]
 === With Maven alone, without the CLI
 
-The CLI is not required. A Vidocq application is a Maven project with the BOM, the runtime, its plugin, and one dependency per extension:
+The CLI is not required. A Vidocq application is a Maven project with the BOM, the runtime, its plugin, and one dependency per extension, `config-ravel` among them: the runtime reads its configuration through MicroProfile Config, and does not start without an implementation of it.
 
 [source,xml,subs=attributes+]
 ----
@@ -125,6 +125,10 @@ The CLI is not required. A Vidocq application is a Maven project with the BOM, t
     <dependency>
         <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
         <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+        <artifactId>vidocq-runtime-ravel-config-extension</artifactId>
     </dependency>
 </dependencies>
 
