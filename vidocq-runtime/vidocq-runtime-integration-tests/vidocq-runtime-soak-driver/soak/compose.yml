@@ -1,5 +1,5 @@
 # The soak test (#272): the reference application and its driver, on a network of their own, no published port.
-# Started by run.sh, which gives TAG, DURATION and RESULTS.
+# Started by run.sh, which gives TAG, DURATION, RESULTS and DRIVER_USER.
 services:
   app:
     image: vidocq/soak-app:${TAG}
@@ -18,6 +18,7 @@ services:
       options: { max-size: "200m", max-file: "5" }
   driver:
     image: vidocq/soak-driver:${TAG}
+    user: ${DRIVER_USER}
     depends_on: [app]
     mem_limit: 1g
     environment:

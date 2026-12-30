@@ -1,4 +1,9 @@
 # The load driver and sampler of the soak test. Build context: the driver module.
 FROM eclipse-temurin:25-jdk
 COPY target/vidocq-runtime-soak-driver-*.jar /opt/soak/driver.jar
+# Unprivileged. run.sh replaces it with the user who runs it, who owns the results directory.
+USER 10001:10001
+# The driver has no port: it is healthy while its series grows (one sample every 10 s).
+HEALTHCHECK --interval=1m --timeout=5s --start-period=2m --retries=3 \
+    CMD find "${SOAK_RESULTS:-soak-results}/samples.csv" -mmin -5 | grep -q .
 ENTRYPOINT ["java", "-Xms128m", "-Xmx512m", "-p", "/opt/soak/driver.jar", "-m", "io.vidocq.runtime.soak.driver/io.vidocq.runtime.soak.driver.SoakDriver"]

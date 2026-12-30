@@ -19,7 +19,9 @@ results=$(cd "$results" && pwd)
 openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj /CN=app -addext subjectAltName=DNS:app \
     -keyout "$results/tls/key.pem" -out "$results/tls/cert.pem" 2>/dev/null
 chmod 644 "$results/tls/key.pem" "$results/tls/cert.pem"
-export TAG=$tag DURATION=$duration RESULTS=$results
+# The driver writes in the results directory, and this script adds to its files: both are the same user.
+DRIVER_USER=$(id -u):$(id -g)
+export TAG=$tag DURATION=$duration RESULTS=$results DRIVER_USER
 compose=(docker compose -p "soak-$tag" -f "$here/compose.yml")
 probes=
 trap '[[ -n $probes ]] && kill "$probes" 2>/dev/null; "${compose[@]}" down -t 30 >/dev/null 2>&1' EXIT
