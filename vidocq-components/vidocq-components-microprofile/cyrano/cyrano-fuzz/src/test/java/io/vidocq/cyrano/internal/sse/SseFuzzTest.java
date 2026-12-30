@@ -161,7 +161,7 @@ class SseFuzzTest {
             field.setAccessible(true);
             return field.get(parser);
         } catch (ReflectiveOperationException e) {
-            throw new AssertionError(e);
+            throw new LinkageError(e.getMessage(), e);
         }
     }
 

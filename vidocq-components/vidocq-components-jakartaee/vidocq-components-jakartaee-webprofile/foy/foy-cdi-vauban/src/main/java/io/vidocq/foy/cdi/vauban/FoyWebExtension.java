@@ -21,7 +21,6 @@ package io.vidocq.foy.cdi.vauban;
 
 import io.vidocq.foy.spi.cdi.CdiWebComponents;
 import io.vidocq.foy.spi.cdi.DefaultScope;
-import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.inject.build.compatible.spi.BeanInfo;
 import jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension;
 import jakarta.enterprise.inject.build.compatible.spi.ClassConfig;

@@ -270,6 +270,7 @@ class EntityBindingsTest {
     }
 
     @Test
+    @SuppressWarnings("JavaUtilDate") // the legacy date types are what this test binds
     void theLegacyDateTypesGetABindingAndAreMappedAsTheRuntimeMapsThem() throws Exception {
         assertTrue(shop.hasBinding("shop.Opening"), shop.notes()::toString);
         Object opening = shop.newInstance("shop.Opening");

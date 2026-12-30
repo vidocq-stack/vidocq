@@ -213,7 +213,7 @@ class ResponseFuzzTest {
     /** What the HTTP client can put in a header value: visible ISO-8859-1 characters, spaces and tabs inside. */
     private static String headerValue(String any) {
         StringBuilder value = new StringBuilder();
-        any.chars().filter(c -> c == ' ' || c == '\t' || c > 0x20 && c < 0x7f || c >= 0x80 && c <= 0xff)
+        any.chars().filter(c -> c == ' ' || c == '\t' || (c > 0x20 && c < 0x7f) || (c >= 0x80 && c <= 0xff))
                 .forEach(c -> value.append((char) c));
         int start = 0;
         int end = value.length();

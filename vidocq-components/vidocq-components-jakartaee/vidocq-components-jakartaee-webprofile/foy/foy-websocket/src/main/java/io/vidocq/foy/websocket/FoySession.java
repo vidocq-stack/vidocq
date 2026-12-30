@@ -36,7 +36,6 @@ import jakarta.websocket.WebSocketContainer;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
-import java.net.InetSocketAddress;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.ByteBuffer;
@@ -183,6 +182,7 @@ final class FoySession implements Session, WebSocketListener {
     private boolean localCloseFailed;
     private final AtomicBoolean closed = new AtomicBoolean();
     /** The context class loader of the transport's callbacks: the application's. */
+    @SuppressWarnings("java:S3077") // only the reference is published, and a class loader is thread-safe
     private volatile ClassLoader applicationLoader;
     private volatile boolean open;
     private final CountDownLatch onOpenReturned = new CountDownLatch(1);
@@ -1148,14 +1148,6 @@ final class FoySession implements Session, WebSocketListener {
         return value;
     }
 
-    private static ByteBuffer controlPayload(ByteBuffer data) {
-        if (required(data, "application data").remaining() > MAX_CONTROL_PAYLOAD) {
-            throw new IllegalArgumentException("The application data of a ping or a pong is at most "
-                    + MAX_CONTROL_PAYLOAD + " bytes, not " + data.remaining());
-        }
-        return data;
-    }
-
     // ---------------------------------------------------------------- nested types
 
     /** One outgoing message, as both remotes send it. */
@@ -1187,6 +1179,14 @@ final class FoySession implements Session, WebSocketListener {
 
         Remote(FoySession session) {
             this.session = session;
+        }
+
+        private static ByteBuffer controlPayload(ByteBuffer data) {
+            if (required(data, "application data").remaining() > MAX_CONTROL_PAYLOAD) {
+                throw new IllegalArgumentException("The application data of a ping or a pong is at most "
+                        + MAX_CONTROL_PAYLOAD + " bytes, not " + data.remaining());
+            }
+            return data;
         }
 
         /** Sends a ping, blocking until it is written; the pong reaches the pong handler. */
