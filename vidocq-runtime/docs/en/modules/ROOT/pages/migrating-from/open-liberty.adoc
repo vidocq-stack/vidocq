@@ -486,9 +486,8 @@ vidocq.persistence.ledger.datasource=ledgerdb
 
 The other way is to edit the file, `<jta-data-source>ledgerdb</jta-data-source>`, which also works. Three more things:
 
-* *The pool must not be named like the unit.* With the pool `ledger` and the unit `ledger`, the start stops:
-  `Duplicate bean name 'ledger' on non-alternative beans: [..._ledger$DataSource, jakarta.persistence.EntityManagerFactory]`
-  (Vidocq/vidocq#1293). Applications often name both `orders`.
+* *The pool may be named like the unit*, as applications often name both `orders`: the bean name is the pool's, and
+  the factory of the unit is injected by its qualifiers and type (Vidocq/vidocq#1293).
 * *Without `persistence.xml`*, the unit is `default`, on the default pool, and the schema action is a key:
   `vidocq.persistence.default.properties.jakarta.persistence.schema-generation.database.action=drop-and-create`
   (xref:modules/vidocq-runtime-extensions.adoc#noether-persistence-keys[Units declared with keys]).

@@ -1202,10 +1202,6 @@ What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap
 | `@Inject`, `@ConfigProperty`, links of `vidocq.naming.*`; each descriptor moved by hand (<<bites-first>>).
 | Vidocq/vidocq#1291
 
-| A `resource-ref` without a `lookup-name`
-| `@Inject`, `@ConfigProperty`, links of `vidocq.naming.*` (<<resource-injection>>).
-| Listed in the naming extension as not covered yet, no ticket yet
-
 | `@ConfigProperty` on a parameter of a producer method
 | On a field (<<custom-resources>>).
 | BUG-20261223-03

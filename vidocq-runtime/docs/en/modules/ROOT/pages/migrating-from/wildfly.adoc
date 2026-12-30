@@ -811,9 +811,6 @@ vidocq.pool.orders.validationQuery=select 1
   pool needs `vidocq-runtime-mansart-pool-datasources-codegen` on the processor path
   (xref:migrating-from/jakarta-ee-server.adoc#data-sources[Data sources and JNDI names]).
 
-NOTE: The pool above is called `orders`. If the application also has a persistence unit called `orders`, the start
-stops: name the pool differently (<<pool-unit-name>>).
-
 The attributes of a WildFly 42 `data-source` (feature pack documentation, `subsystem=datasources`) against the keys of
 a Mansart pool:
 
@@ -887,11 +884,10 @@ vidocq.naming.comp/env/jdbc/orders=java:comp/env/ordersdb
 ----
 
 [#pool-unit-name]
-*The pool is not called `orders` because the persistence unit is.* The unit gives a bean named `orders`, the pool gives
-one named after itself, and CDI refuses the two: the start stops with `Duplicate bean name 'orders' on non-alternative
-beans: [com.acme.orders._orders$DataSource, jakarta.persistence.EntityManagerFactory]` (Vidocq/vidocq#1293; checked
-again on `main`; Noether's page documents it, xref:{page-component-version}@noether::vidocq-extension.adoc#noether-persistence-inject[Noether, Injection with @Inject]).
-WildFly applications often name the data source and the unit alike, and the message does not say which key to rename.
+*The pool may be called like the persistence unit.* WildFly applications often name the data source and the unit
+alike, `orders`: the bean name `orders` is then the pool's, and the factory of the unit, which has none, is injected by
+its qualifiers and type (Vidocq/vidocq#1293,
+xref:{page-component-version}@noether::vidocq-extension.adoc#noether-persistence-inject[Noether, Injection with @Inject]).
 
 *The default pool is injected as it is.* The pool extension adds the bean of the default pool when the application
 starts and declares it for the build, so `@Inject DataSource` is the pool of `vidocq.pool.url`, with the extension
@@ -2029,8 +2025,8 @@ They are in <<what-bites-first,What bites first>>, <<hibernate>>, <<resteasy>> a
 * [ ] `grep -r "@Resource\|jboss\|org.jboss\|org.hibernate\|org.jboss.resteasy\|javax.ejb\|jakarta.ejb"` finds nothing that
   is not on purpose.
 * [ ] Each `jboss-*.xml` is deleted, and what it decided has a key (<<deployment-descriptors>>).
-* [ ] Every `@Inject DataSource` of the default pool is an `Instance<DataSource>`, and the pool has another name than the
-  persistence unit (<<datasources>>).
+* [ ] Every pool the application injects or looks up is declared, and the named ones are on the processor path of
+  `vidocq-runtime-mansart-pool-datasources-codegen` (<<datasources>>).
 * [ ] A class that another bean injects has a scope, even with `bean-discovery-mode="all"` in `beans.xml` (<<deployment-descriptors>>).
 * [ ] Every `BigDecimal` column and every table a native query names is explicit (<<hibernate>>).
 * [ ] `@RolesAllowed` is on each resource that needs it, and the verification key is configured (<<elytron>>).
