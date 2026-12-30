@@ -29,9 +29,10 @@ while IFS= read -r list; do lists+=("$list"); done \
 count=$(cat "${lists[@]}" | grep -c '#')
 seconds=$((total / count))
 
-# The files of a module that are not build output.
+# The files of a module that are not build output. In the C locale, like comm below: in another one, comm may refuse the
+# order sort gave.
 sources() {
-    find "$1" -type f -not -path "$1/target/*" -not -path "$1/.cifuzz-corpus/*" | sort
+    find "$1" -type f -not -path "$1/target/*" -not -path "$1/.cifuzz-corpus/*" | LC_ALL=C sort
 }
 
 failed=0
@@ -54,7 +55,7 @@ for list in "${lists[@]}"; do
             -Dtest="$target" -Djazzer.max_duration="${seconds}s" < /dev/null > "$log" 2>&1 || result=FAIL
         # A name that matches no test is a successful build that fuzzed nothing.
         grep -q '^Done [0-9]' "$log" || result=FAIL
-        comm -13 <(printf '%s\n' "$before") <(sources "$module") | while IFS= read -r finding; do
+        LC_ALL=C comm -13 <(printf '%s\n' "$before") <(sources "$module") | while IFS= read -r finding; do
             mkdir -p "$logs/findings/$(dirname "$finding")"
             mv "$finding" "$logs/findings/$finding"
         done

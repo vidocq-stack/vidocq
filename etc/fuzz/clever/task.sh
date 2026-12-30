@@ -13,6 +13,7 @@
 set -euo pipefail
 
 remote=${FUZZ_REMOTE:-cellar:${FUZZ_BUCKET:?FUZZ_BUCKET or FUZZ_REMOTE is required}}
+export RCLONE_CONFIG=/dev/null
 if [ -n "${CELLAR_ADDON_HOST:-}" ]; then
     export RCLONE_CONFIG_CELLAR_TYPE=s3 RCLONE_CONFIG_CELLAR_PROVIDER=Other RCLONE_CONFIG_CELLAR_REGION=us-east-1
     export RCLONE_CONFIG_CELLAR_ENDPOINT="${CELLAR_ENDPOINT:-https://$CELLAR_ADDON_HOST}"
@@ -55,7 +56,7 @@ keep() {
 trap keep EXIT
 trap 'exit 143' TERM INT
 
-if [ -n "$(rclone lsf "$remote" --include corpus.tar.gz)" ]; then
+if [ -n "$(rclone lsf "$remote" --files-only --include corpus.tar.gz)" ]; then
     rclone copyto "$remote/corpus.tar.gz" "$HOME/corpus.tar.gz"
     tar -C "$private" -xzf "$HOME/corpus.tar.gz"
 fi
