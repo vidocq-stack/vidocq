@@ -33,8 +33,8 @@ import javax.naming.NamingException;
  * Checks, when the application starts, that every {@code java:} name a {@code @Resource} site of the deployment
  * denotes is bound, and that the resource it answers is a {@code type()} the annotation declares — and fails the
  * start with one {@link DeploymentException} listing every problem, as an unsatisfied injection point would.
- * A name nothing binds is a problem only in the {@link ResourceUnbound#FAIL fail} policy: in
- * {@link ResourceUnbound#NULL null} mode it injects {@code null} instead. A broken naming table and a
+ * A name nothing binds is a problem only in the {@link ResourceUnbound.Policy#FAIL fail} policy: in
+ * {@link ResourceUnbound.Policy#NULL null} mode it injects {@code null} instead. A broken naming table and a
  * {@code type()} mismatch fail in both modes.
  *
  * <p>{@link ResourcesExtension} registers this class as a synthetic observer of {@link Startup}, with what it
@@ -84,6 +84,7 @@ public final class ResourceStartCheck implements SyntheticObserver<Startup> {
     }
 
     /** What one name denotes: a problem when it must resolve and does not, or answers the wrong type. */
+    @SuppressWarnings("BanJNDI") // Vidocq's own java: naming, which deserializes nothing
     private static void check(String name, String site, String type, ResourceUnbound.Policy policy,
                               List<String> problems) {
         try {

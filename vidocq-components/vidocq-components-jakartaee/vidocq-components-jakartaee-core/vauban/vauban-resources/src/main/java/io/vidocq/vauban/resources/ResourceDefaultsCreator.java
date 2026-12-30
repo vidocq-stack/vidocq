@@ -76,6 +76,7 @@ public final class ResourceDefaultsCreator implements SyntheticBeanCreator<JndiN
         }
     }
 
+    @SuppressWarnings("BanJNDI") // Vidocq's own java: naming, which deserializes nothing
     private static Object resource(JndiName name, String platformDefault) throws NamingException {
         try {
             return new InitialContext().lookup(platformDefault);

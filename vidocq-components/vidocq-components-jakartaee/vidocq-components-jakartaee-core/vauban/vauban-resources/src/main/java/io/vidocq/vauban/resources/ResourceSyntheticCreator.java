@@ -41,6 +41,7 @@ import javax.naming.NamingException;
 public final class ResourceSyntheticCreator implements SyntheticBeanCreator<Object> {
 
     @Override
+    @SuppressWarnings("BanJNDI") // Vidocq's own java: naming, which deserializes nothing
     public Object create(Instance<Object> lookup, Parameters params) {
         InjectionPoint injectionPoint = lookup.select(InjectionPoint.class).get();
         String name = null;
