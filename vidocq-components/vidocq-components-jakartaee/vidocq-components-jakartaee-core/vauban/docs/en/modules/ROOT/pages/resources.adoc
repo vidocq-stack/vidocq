@@ -89,6 +89,10 @@ hierarchy by name. `authenticationType()` and `shareable()` have no meaning here
 is no injection site and is left alone. Several `@Resource` on one site, or a `@Resource` method that is not a
 setter (one parameter), is a definition error.
 
+NOTE: A field declared `Object`, its resource type in `type()` only, such as `@Resource(type = DataSource.class)
+Object ds;`, fails the start with `Ambiguous dependency` when the bean has a `@Resource` of another type too
+(BUG-20261227-72, open). Declare the field with the type of the resource.
+
 A `@Resource` site of a class that is no bean injects nothing and checks nothing: only the injection points of
 the beans themselves are collected.
 
