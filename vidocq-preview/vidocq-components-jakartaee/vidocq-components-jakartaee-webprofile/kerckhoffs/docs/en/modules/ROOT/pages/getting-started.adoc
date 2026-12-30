@@ -24,7 +24,7 @@ cd my-shop
 
 In an existing application, `vidocq extension add security-kerckhoffs` does the same: xref:integration.adoc#vidocq-add[what it writes].
 
-The command writes the two first lines of `module-info.java`. Add the six others, for the servlets and the beans below:
+The command writes `module-info.java`, and the servlets and the beans below need nothing more:
 
 .src/main/java/module-info.java
 [source,java]
@@ -32,17 +32,10 @@ The command writes the two first lines of `module-info.java`. Add the six others
 module com.acme.my.shop {
     requires io.vidocq.runtime.extensions.jakartaee.web.kerckhoffs;
     requires io.vidocq.runtime.extensions.jakartaee.web.foy;
-
-    requires io.vidocq.foy.api;
-    requires io.vidocq.vauban.api;
-    requires jakarta.cdi;
-    requires jakarta.inject;
-    requires jakarta.security;
-    requires jakarta.servlet;
 }
 ----
 
-The extension brings the Jakarta Security API: do not declare it.
+The two extensions give the application the APIs it is written with through `requires transitive`: Jakarta Security, Servlet, CDI and Inject, and Vauban's API. Do not declare them (Vidocq/vidocq#1241).
 
 === A protected servlet
 

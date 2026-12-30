@@ -76,7 +76,7 @@ vidocq dev
 `extension add` writes in your files, and shows what it did:
 
 * in the `pom.xml`, the extension and the two it runs on, the connection pool and the transactions; the PostgreSQL driver; the dev service that starts a PostgreSQL in Docker during development and tests;
-* in `module-info.java`, the `requires` of the three extensions, and `requires io.vidocq.noether.jpa.core;` for the code generated from your entities;
+* in `module-info.java`, the `requires` of the three extensions; the Persistence extension gives the application the Persistence API and `io.vidocq.noether.jpa.core`, which the code generated from your entities reads, through `requires transitive`;
 * in `vidocq.properties`, the keys of the pool, commented out, for `vidocq run` and the packaged application.
 
 [source,xml]
@@ -123,7 +123,6 @@ A Vidocq application is a Maven project with the BOM, the runtime and its plugin
 requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
 requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
 requires io.vidocq.runtime.extensions.jakartaee.web.noether.persistence;
-requires io.vidocq.noether.jpa.core;
 ----
 . the database in `vidocq.properties`: xref:configuration.adoc#with-vidocq[Configuration].
 

@@ -149,9 +149,10 @@ module com.acme.shop {
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data;
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
-    opens com.acme.shop;
 }
 ----
+
+No `opens`: the entity models and the repositories are generated at build, in the module (Vidocq/vidocq#1241).
 
 The plugin gives the compiler the annotation processors of the extensions.
 

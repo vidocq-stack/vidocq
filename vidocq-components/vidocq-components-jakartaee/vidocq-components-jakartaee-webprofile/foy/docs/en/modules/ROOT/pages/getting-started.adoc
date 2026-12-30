@@ -15,13 +15,12 @@ vidocq create --name web-app --group-id com.acme --extension servlet-foy
 cd web-app
 ----
 
-Add `requires io.vidocq.foy.api;` to `src/main/java/module-info.java`: it brings the Servlet API, and the CLI does not write it.
+The CLI writes `src/main/java/module-info.java`; the extension gives the Servlet API and `io.vidocq.foy.api` through `requires transitive`, so it needs nothing more:
 
 [source,java]
 ----
 module com.acme.web.app {
     requires io.vidocq.runtime.extensions.jakartaee.web.foy; // vidocq:servlet-foy
-    requires io.vidocq.foy.api;
 }
 ----
 

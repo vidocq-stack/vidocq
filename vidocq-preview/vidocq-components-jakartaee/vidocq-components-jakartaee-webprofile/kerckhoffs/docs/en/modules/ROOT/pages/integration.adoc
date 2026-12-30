@@ -68,19 +68,12 @@ It writes two dependencies in the `pom.xml`, the extension and the Servlet conta
 </dependency>
 ----
 
-and in `module-info.java` the first two lines below. *The other six are yours to add*, as soon as the application has a servlet and a bean:
+and in `module-info.java` the two lines below. The application needs no other: the two extensions give it Jakarta Security, Servlet, CDI and Inject, and Vauban's API, through `requires transitive` (Vidocq/vidocq#1241).
 
 [source,java]
 ----
 requires io.vidocq.runtime.extensions.jakartaee.web.kerckhoffs;
 requires io.vidocq.runtime.extensions.jakartaee.web.foy;
-
-requires io.vidocq.foy.api;
-requires io.vidocq.vauban.api;
-requires jakarta.cdi;
-requires jakarta.inject;
-requires jakarta.security;
-requires jakarta.servlet;
 ----
 
 Without `io.vidocq.foy.api`, the compiler says `package io.vidocq.foy.spi.gen is not visible`, about a class you did not write: it is the one that creates your servlet.

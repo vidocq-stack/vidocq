@@ -61,10 +61,10 @@ Open `src/main/java/module-info.java` and add one line. The code generated for y
 ----
 module com.acme.web.app {
     requires io.vidocq.runtime.extensions.jakartaee.web.foy; // vidocq:servlet-foy
-    requires io.vidocq.foy.api;                              // <1>
 }
 ----
-<1> Added by hand: the CLI does not write it. Without it, the first servlet does not compile, `package jakarta.servlet.http is not visible`. `requires jakarta.servlet` is not enough.
+
+The extension gives the Servlet API and `io.vidocq.foy.api` through `requires transitive` (Vidocq/vidocq#1241): the module declares neither.
 
 A first servlet, `src/main/java/com/acme/web/app/HelloServlet.java`:
 
@@ -108,7 +108,7 @@ vidocq extension add servlet-foy
 vidocq dev
 ----
 
-`extension add` writes in your files, and shows what it did: the dependency in the `pom.xml`, and `requires io.vidocq.runtime.extensions.jakartaee.web.foy;` in `module-info.java`. Add `requires io.vidocq.foy.api;` yourself, as above.
+`extension add` writes in your files, and shows what it did: the dependency in the `pom.xml`, and `requires io.vidocq.runtime.extensions.jakartaee.web.foy;` in `module-info.java`. Nothing to add by hand: the extension gives the Servlet API (Vidocq/vidocq#1241).
 
 [source,xml]
 ----
@@ -169,7 +169,7 @@ Your servlets, filters, listeners and `web.xml` stay as they are. What changes i
 | everything else in `src/main/webapp/`
 | `src/main/resources/META-INF/resources/`
 |===
-. In `module-info.java`, `requires io.vidocq.foy.api;`, then:
+. Add the extension, which writes its `requires` in `module-info.java`:
 +
 [source,bash]
 ----
@@ -295,10 +295,10 @@ module com.acme.chat {
     requires io.vidocq.runtime.extensions.jakartaee.web.foy;       // vidocq:servlet-foy
     requires io.vidocq.runtime.extensions.jakartaee.web.websocket; // vidocq:websocket-foy
     requires jakarta.websocket;                                    // vidocq:websocket-foy
-    requires io.vidocq.foy.api;               // <1>
 }
 ----
-<1> By hand, as for every servlet application. No `opens`: Foy creates one endpoint per connection from the companion `foy-processor` generated for `EchoEndpoint` (BUG-20261223-40).
+
+The CLI writes the three lines. No `opens`: Foy creates one endpoint per connection from the companion `foy-processor` generated for `EchoEndpoint` (BUG-20261223-40).
 
 From the console of the browser, on a page of `http://localhost:8080/`:
 
