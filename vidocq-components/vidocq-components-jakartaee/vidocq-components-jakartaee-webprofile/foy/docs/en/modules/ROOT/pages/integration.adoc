@@ -239,7 +239,7 @@ The log tells which one you have: `The REST resources are served as a Servlet of
 vidocq extension add servlet-foy websocket-foy
 ----
 
-Declare both. With `websocket-foy` alone the application starts, but the `@WebListener` below is never called, and the address is a `404`.
+`websocket-foy` brings `servlet-foy`: `vidocq extension add websocket-foy` writes both, and the `@WebListener` below runs with `websocket-foy` alone in the `pom.xml` too (BUG-20261204-72).
 
 An endpoint is a class. One annotated `@ServerEndpoint` is deployed when the application starts (xref:usage.adoc#websocket-annotated[Annotated endpoints]); the one below is a subclass of `Endpoint`, which the application registers.
 

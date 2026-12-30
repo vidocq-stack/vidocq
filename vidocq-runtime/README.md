@@ -236,7 +236,7 @@ Metrics 5.1 is a standalone MicroProfile spec, not part of the 7.2 platform; it 
 | Spec | Extension | Status |
 |------|-----------|--------|
 | JAX-RS 4.0 (REST) | `vidocq-runtime-cassini-rest-extension` | Done |
-| Jakarta Servlet 6.1 | Foy (`io.vidocq.foy`, separate repository) | `vidocq-runtime-foy-servlet-extension` (+ `-codegen`), request and session scopes, next to REST (brick TCK 921/1714 raw, `api.*` 95.6%) |
+| Jakarta Servlet 6.1 | Foy (`io.vidocq.foy`, in `vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/foy/`) | `vidocq-runtime-foy-servlet-extension` (+ `-codegen`), request and session scopes, next to REST (brick TCK 1707 passing / 1714 run, 7 skipped) |
 | MicroProfile Config 3.1 | `vidocq-runtime-ravel-config-extension` | Done |
 | MicroProfile Health 4.0 | `vidocq-runtime-knock-health-extension` | Done |
 | MicroProfile Metrics 5.1 (standalone, not in the 7.2 platform) | `vidocq-runtime-dirac-metrics-extension` | Done |
@@ -248,47 +248,23 @@ Metrics 5.1 is a standalone MicroProfile spec, not part of the 7.2 platform; it 
 
 ## Jakarta Servlet 6.1 TCK
 
-The Servlet 6.1 implementation lives in **Foy**, a standalone project (`io.vidocq.foy`),
-not in this repository. Foy is validated against the **official Jakarta Servlet 6.1
-TCK** (Eclipse Foundation): the latest run recorded in Foy's `TCK.md` (2026-06-12)
-passes 921/1714 tests raw, with the core `api.*` family at 95.6%.
+The Servlet 6.1 implementation is **Foy** (`io.vidocq.foy`), a component of this monorepo
+(`vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/foy/`). It passes the
+**official Jakarta Servlet 6.1 TCK** (Eclipse Foundation): 1707 passing / 1714 run, 7 skipped (HTTP/2 server
+push), 0 errors, 0 failures, as Foy's `TCK.md` records; the same folder runs the Jakarta WebSocket 2.2 TCK,
+737 / 737. Both run in the `TCK nightly` workflow of the monorepo.
 
-> The TCK runner (`foy-tck`) is in the Foy reactor, behind the `tck` Maven profile:
-> a plain `mvn install` neither downloads nor runs anything from the TCK. Launch it
-> from the root of the Foy repository, via the dedicated script or
-> `./mvnw -Ptck,tck-official -pl foy-tck test`.
-
-### Prerequisites
-
-The TCK artifacts are not on Maven Central. Install them once:
-
-```bash
-curl -Lo /tmp/tck.zip \
-  https://download.eclipse.org/jakartaee/servlet/6.1/jakarta-servlet-tck-6.1.0.zip
-unzip /tmp/tck.zip -d /tmp/servlet-tck
-
-mvn install:install-file \
-  -Dfile=/tmp/servlet-tck/jakarta-servlet-tck/lib/servlet-tck-runtime-6.1.0.jar \
-  -DgroupId=jakarta.tck -DartifactId=servlet-tck-runtime -Dversion=6.1.0 -Dpackaging=jar
-mvn install:install-file \
-  -Dfile=/tmp/servlet-tck/jakarta-servlet-tck/lib/servlet-tck-util-6.1.0.jar \
-  -DgroupId=jakarta.tck -DartifactId=servlet-tck-util -Dversion=6.1.0 -Dpackaging=jar
-```
-
-### Launch
-
-From the root of the Foy repository:
+> The TCK runner (`foy-tck`) is in the reactor, behind the `tck` Maven profile: a plain `mvn install` neither
+> downloads nor runs anything from the TCK. From Foy's folder:
 
 ```bash
 ./run-official-tck-servlet6.1.sh                     # smoke test
-./run-official-tck-servlet6.1.sh --all               # full suite (~10 min)
+./run-official-tck-servlet6.1.sh --all               # full suite
 ./run-official-tck-servlet6.1.sh -Dtest=ServletTests # a targeted class
 ```
 
-The script installs the Foy modules into the local M2, then runs the `foy-tck`
-module with the `tck-official` profile.
-
-Details in the `README.md` and `TCK.md` of the Foy repository.
+`install-tck.sh` installs the TCK artifacts, which are not on Maven Central, from the bundle Eclipse publishes.
+Details in Foy's `README.md` and `TCK.md`.
 
 ## License
 

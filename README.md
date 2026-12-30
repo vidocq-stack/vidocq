@@ -62,7 +62,9 @@ vidocq/
 │   └── vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/
 │       ├── kerckhoffs           Security 4.0
 │       └── noether              Persistence 3.2
-├── vidocq-incubator/            built and tested, never released (empty for now)
+├── vidocq-incubator/            built and tested, never released
+│   └── vidocq-components-jakartaee/
+│       └── tassis               Messaging 3.1
 └── vidocq-runtime/              the runtime: extensions, Maven plugin, CLI, dev mode, BOM
 ```
 

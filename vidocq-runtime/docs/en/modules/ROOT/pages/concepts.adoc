@@ -61,7 +61,7 @@ Priorities express real ordering constraints. In the HTTP stack, for example, `C
 
 | Runtime CDI
 | ArC (custom)
-| xref:vauban::index.adoc[Vauban] (CDI 4.1 Lite, TCK 774/774)
+| xref:vauban::index.adoc[Vauban] (CDI 4.1 Lite, TCK 775/775)
 
 | Bytecode generation
 | Gizmo (ASM)

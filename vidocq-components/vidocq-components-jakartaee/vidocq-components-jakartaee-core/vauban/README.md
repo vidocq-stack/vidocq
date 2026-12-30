@@ -240,6 +240,9 @@ vauban/
 ├── vauban-indexer            Bytecode indexer (replaces Jandex), zero dependency
 ├── vauban-api                Public Vauban API
 ├── vauban-core               CDI 4.1 Lite container runtime
+├── vauban-webcontexts        The CDI session context, independent of any transport
+├── vauban-naming             A read-only JNDI java: namespace backed by CDI
+├── vauban-resources          @Resource injection into CDI beans, through the java: namespace
 ├── vauban-processor          Annotation processor (compile-time)
 ├── vauban-maven-plugin       Maven plugin: scan, generation, encryption, distribution
 ├── vauban-classloader-spi    SPI for class-loading plugins (extensible)
@@ -248,7 +251,11 @@ vauban/
 ├── vauban-sjar               In-JAR AES-256-GCM encryption (SPI implementation)
 ├── vauban-junit              JUnit 6 extension for CDI tests
 ├── vauban-tck-runner         CDI TCK 4.1 runner (775/775)
-├── vauban-test-suite         Placeholder module, currently empty
+├── vauban-atinject-tck-runner Jakarta Dependency Injection 2.0 TCK runner
+├── vauban-module-it, vauban-producer-module-it   Module path regression tests
+├── vauban-bench              JMH benchmarks
+├── vauban-architecture-tests The architecture rules, as tests (test only)
+├── vauban-coverage           Aggregated JaCoCo report (quality profile only)
 └── vauban-examples           Runnable examples: plain, encrypted, every proxying case, modularize, enhance-dependencies
 ```
 

@@ -247,9 +247,9 @@ Bodoni **does not provide** a naming implementation.
 `vidocq-runtime-naming-extension` — a read-only `java:` context backed by CDI, where a
 `@Named("x") DataSource` answers `java:comp/env/jdbc/x`
 ([vidocq#297](https://codefloe.com/Vidocq/vidocq/issues/297)). Bodoni keeps the standard
-`InitialContext` lookup and is not designed around it. Until #297 lands, `sql:` with a JNDI
-string fails under Vidocq; the object and JDBC-string forms work without it, and the Bodoni
-runtime extension can set the default CDI `DataSource` through `Config.SQL_DATA_SOURCE`.
+`InitialContext` lookup and is not designed around it. #297 has landed: under Vidocq, `sql:` with a
+JNDI string resolves through the runtime naming extension; the object and JDBC-string forms work without
+it, and the Bodoni runtime extension can set the default CDI `DataSource` through `Config.SQL_DATA_SOURCE`.
 
 `sql:transaction` uses `Connection.setAutoCommit(false)` / `commit` / `rollback` on a
 connection it owns; interplay with Jakarta Transactions (Mansart) is not a JSTL
@@ -626,7 +626,7 @@ Decided with the maintainer on 2026-10-23.
 | Topic | Decision |
 |---|---|
 | Module split (open question 8) | **One jar.** `sql:` lives in `bodoni-core`, exported package `io.vidocq.bodoni.core.tags.sql`; the shared machinery is in `io.vidocq.bodoni.core.internal` (not exported) or package-private in `tags.sql` |
-| Data-source resolution | Spec §10.1.1 / §10.2, in the order of "`sql:` — DataSource resolution" above. Bodoni provides no naming implementation. Under Vidocq the JNDI form fails until [vidocq#297](https://codefloe.com/Vidocq/vidocq/issues/297) lands (open question 7); the object and JDBC-string forms work |
+| Data-source resolution | Spec §10.1.1 / §10.2, in the order of "`sql:` — DataSource resolution" above. Bodoni provides no naming implementation. Under Vidocq the JNDI form resolves through the runtime naming extension since [vidocq#297](https://codefloe.com/Vidocq/vidocq/issues/297) landed (open question 7); the object and JDBC-string forms work |
 | JDBC driver loading | Settled by the probe below; the JDBC-string `DataSource` is internal and unpooled |
 | Tests | H2 in memory at test scope (`bodoni-core` unit tests and `bodoni-it-ibarra`); JNDI tested with a test-only `InitialContextFactory` |
 | URIs | `jakarta.tags.sql` **and** `http://java.sun.com/jsp/jstl/sql`, same classes (`sql.tld`, `sql-1_2.tld`); ~~no `<validator>` (B1 precedent)~~ superseded 2026-10-24 by Ruling 4 of the TCK fixes (BOD-006): every `sql` TLD names `SqlTagLibraryValidator` |
