@@ -86,6 +86,12 @@ BASIC header are wiped.
 * No class of Kerckhoffs logs: no credential, no token, no caller name reaches a log.
 * A FORM login, and a login under `@AutoApplySession`, renew the session id. The page a FORM login redirects to is
 the one kept in the session when the protected page was asked, never a parameter of the login request.
+* A FORM login posted from another site, `Sec-Fetch-Site: cross-site` or an `Origin` that is neither `null` nor the
+server's own, answers `403` before the credentials are read: Foy refuses it at `j_security_check`, for the
+container's mechanism and for Kerckhoffs's alike (xref:{page-component-version}@foy::configuration.adoc#security-keys[`vidocq.servlet.form-login-origin-check`]).
+* One caller holds ten logged-in sessions at most: Foy counts the sessions of the FORM mechanisms and of
+`@AutoApplySession` for the caller Kerckhoffs names, and invalidates the oldest idle one past the bound
+(xref:{page-component-version}@foy::configuration.adoc#session-limit[`vidocq.servlet.max-sessions-per-principal`]).
 * The PBKDF2 hash stores its algorithm, iterations and salt with the key
 (`algorithm:iterations:base64(salt):base64(hash)`), accepts `PBKDF2WithHmacSHA224` to `SHA512` with at least 1024
 iterations, a 16-byte salt and a 16-byte key, and answers `false` for a stored hash outside that range, never an

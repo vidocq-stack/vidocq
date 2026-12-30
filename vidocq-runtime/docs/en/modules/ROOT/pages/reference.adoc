@@ -483,6 +483,21 @@ environment or in a system property.
 
 | `vidocq:idea`
 | Experimental — IntelliJ IDEA shared run configurations (`.run/*.run.xml`) for the reactor's applications, and a shared JUnit template that starts tests with the Vidocq test agent (`-Dvidocq.idea.junitTemplate=false` leaves it out), or a CI check of them. xref:modules/vidocq-runtime-maven-plugin.adoc#idea[Details], xref:modules/vidocq-runtime-maven-plugin.adoc#idea-junit-template[the JUnit template].
+
+| `vidocq:vscode`, `vidocq:eclipse`
+| The `.vscode/` and `.eclipse/` files of the project: the dev, run and test tasks per application, and a debug configuration that attaches to `vidocq:dev` (xref:modules/vidocq-runtime-maven-plugin.adoc#vscode[VS Code], xref:modules/vidocq-runtime-maven-plugin.adoc#eclipse[Eclipse]).
+
+| `vidocq:test`
+| The application's tests on every change, without the application: the dev services session opens once, every test runs, then again on each change (xref:modules/vidocq-runtime-maven-plugin.adoc#test[Details]).
+
+| `vidocq:analyze-deps`
+| Prints which dependencies `vidocq:generate` scans for CDI beans and why, then the `<scanDependencies>` block that makes it explicit (xref:modules/vidocq-runtime-maven-plugin.adoc#analyze-deps[Details]).
+
+| `vidocq:create`, `vidocq:doctor`, `vidocq:add-extension`, `vidocq:remove-extension`, `vidocq:list-extensions`
+| What `vidocq create`, `vidocq doctor`, `vidocq extension add`, `remove` and `list` do, from Maven, with the same code (xref:modules/vidocq-runtime-maven-plugin.adoc#create-goal[`create`], xref:modules/vidocq-runtime-maven-plugin.adoc#extension-goals[the extension goals]).
+
+| `vidocq:migrate-analyze`
+| What `vidocq migrate analyze` reports: what moves to Vidocq from another runtime, read from the sources, changing nothing (xref:modules/vidocq-runtime-maven-plugin.adoc#migrate-analyze-goal[Details]).
 |===
 
 See xref:modules/vidocq-runtime-maven-plugin.adoc[the dedicated page] for the exhaustive parameter list.
