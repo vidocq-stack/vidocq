@@ -5,6 +5,25 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261230-75 — A class-level `@Resource` that links to a name a provider answers stops the start
+
+- **Date**: 2026-12-30
+- **Status**: FIXED (`fix/vauban-resource-class-links`)
+- **Module**: `vauban-naming` (`DefaultNamingService.validate`)
+- **Symptom**: `@Resource(name = "jdbc/ledger", lookup = "java:comp/env/orders")` on the class of a bean, where
+  `java:comp/env/orders` is a pool, `java:comp/DefaultDataSource` or the name of a `@DataSourceDefinition`: the start
+  fails, `java:comp/env/jdbc/ledger (declared by io.vidocq.vauban.naming.JndiBindings) links to java:comp/env/orders,
+  which is not declared`. A lookup of the same link would have answered the pool. Found by a documentation audit,
+  reproduced in the assembled runtime (`ClassLevelPoolLinkModulePathTest` of `vidocq-runtime-it-naming`).
+- **Repro**: `DeclarationValidationTest.aLinkToANameAProviderAnswersStarts`,
+  `ResourceClassLinkTest.aClassLevelReferenceToANameAProviderAnswersIsBound`.
+- **Cause**: `vauban-resources` binds each class-level reference as a `JndiBindings` link. A lookup follows a link to
+  the `JndiNameProvider`s when no binding declares its end, but the start check refused every link whose end no
+  binding declares. Only the links of `vidocq.properties` escaped it, because the naming extension leaves the links to
+  a pool to its provider and does not bind them.
+- **Fix**: the start check asks the providers for the end of a chain of links, as a lookup does; the link is wrong
+  when none answers it, or when they fail (two answer it).
+
 ## BUG-20261230-70 — An `@Enhancement` that removes `@Observes` alone leaves the method an observer
 
 - **Date**: 2026-12-30

@@ -20,6 +20,7 @@
 package io.vidocq.vauban.naming;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -95,6 +96,27 @@ class DeclarationValidationTest {
     void aLinkToAnUndeclaredNameFailsTheStart() {
         assertMentions(startFails(LinkNames.class), "java:comp/env/jdbc/legacy", "java:comp/env/jdbc/orders",
                 "not declared");
+    }
+
+    /** A lookup of the link follows it to the providers: the start checks it the same way (BUG-20261230-75). */
+    @Test
+    void aLinkToANameAProviderAnswersStarts() throws Exception {
+        try (var container = start(QueueNames.class, QueueLinkNames.class)) {
+            assertEquals(QueueNames.ORDERS_QUEUE,
+                    container.select(NamingService.class).lookup("java:comp/env/jms/legacy"));
+        }
+    }
+
+    @Test
+    void aLinkToANameNoProviderAnswersFailsTheStart() {
+        assertMentions(startFails(QueueNames.class, LinkNames.class), "java:comp/env/jdbc/legacy",
+                "java:comp/env/jdbc/orders", "not declared", "no provider answers it");
+    }
+
+    @Test
+    void aLinkToANameTwoProvidersAnswerFailsTheStart() {
+        assertMentions(startFails(QueueNames.class, RivalQueueNames.class, QueueLinkNames.class),
+                "java:comp/env/jms/legacy", "java:comp/env/jms/orders", "ambiguous");
     }
 
     @Test

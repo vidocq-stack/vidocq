@@ -92,7 +92,8 @@ class DefaultNamingService implements NamingService {
     /**
      * Checks every declared name when the container starts, as an injection point is checked: a name declared
      * twice, a bean target no bean or several beans match, a {@code @Dependent} one, a qualifier that is none, a
-     * link to an undeclared name or a loop of links fails the start, every problem named at once.
+     * link to a name neither declared nor answered by a provider or a loop of links fails the start, every problem
+     * named at once.
      */
     void validate(@Observes Startup startup, BeanManager beanManager) {
         NameTable declared;
@@ -152,7 +153,7 @@ class DefaultNamingService implements NamingService {
         return null;
     }
 
-    private static String problem(JndiName name, JndiTarget.Link link, NameTable declared) {
+    private String problem(JndiName name, JndiTarget.Link link, NameTable declared) {
         Set<JndiName> chain = new LinkedHashSet<>(List.of(name));
         JndiTarget target = link;
         while (target instanceof JndiTarget.Link(JndiName linked)) {
@@ -164,11 +165,25 @@ class DefaultNamingService implements NamingService {
             chain.add(linked);
             Optional<JndiTarget> found = declared.target(linked);
             if (found.isEmpty()) {
-                return "links to " + linked + ", which is not declared";
+                return unprovided(linked);
             }
             target = found.get();
         }
         return null;
+    }
+
+    /**
+     * The end of a chain of links that no {@link JndiBindings} declares: a lookup of the link asks the providers for
+     * it, so the start does too, and the link is right when one of them answers (BUG-20261230-75). A pool, the
+     * default data source or the name of a {@code @DataSourceDefinition} is answered that way.
+     */
+    private String unprovided(JndiName linked) {
+        try {
+            return provided(linked).isPresent() ? null
+                    : "links to " + linked + ", which is not declared, and no provider answers it";
+        } catch (NamingException wrong) {
+            return "links to " + linked + ", which is not declared, and its providers fail: " + wrong.getMessage();
+        }
     }
 
     @Override
