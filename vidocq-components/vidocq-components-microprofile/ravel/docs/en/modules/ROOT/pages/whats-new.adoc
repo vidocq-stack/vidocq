@@ -4,6 +4,8 @@
 [.lead]
 New in the `{project-version}` development line — everything listed here landed **after the {release-version} release** and is not part of it. Every entry links to the section that documents it, and those sections carry the [.tag-new]#NEW# badge. Each brick of the suite keeps its own page of this kind; xref:home::whats-new.adoc[the ecosystem index] gathers them. When the next release train ships, this page is frozen with it and restarts empty on the dev line.
 
+* `META-INF/microprofile-config.properties` is read as UTF-8, and as ISO-8859-1 when its bytes are not UTF-8, as Java reads a resource bundle; `Sébastien` read `SÃ©bastien` (Vidocq/vidocq#1005).
+* A value that does not convert is no longer quoted in the error: it may be a secret typed in the wrong key. The message names the key and the target type, for the built-in, implicit and generated converters (Vidocq/vidocq#277).
 * Lists, sets and arrays injected inside `Optional`, `Provider` or `Supplier`, and what a value of separators only
 means: xref:cdi-integration.adoc#multi-valued[Multi-valued properties].
 * Releasing a configuration closes its `AutoCloseable` sources and converters:
