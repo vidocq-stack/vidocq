@@ -97,7 +97,7 @@ Two more things are yours to add, when the pages need them:
 | `vidocq extension add el-peano`, and `requires io.vidocq.vauban.api`, `jakarta.cdi` and `jakarta.inject`. Without `el-peano`, the request is a `500`: xref:vidocq-extension.adoc#cdi-beans[CDI beans in a page].
 
 | are behind a servlet of yours: `getRequestDispatcher("/WEB-INF/views/cart.jsp")`
-| `vidocq extension add servlet-foy`, and `requires io.vidocq.foy.api`, `io.vidocq.vauban.api`, `jakarta.cdi` and `jakarta.inject`. Without them, the compiler says `package io.vidocq.foy.spi.gen is not visible`.
+| `vidocq extension add servlet-foy`. The Servlet extension gives `io.vidocq.foy.api`, `io.vidocq.vauban.api`, `jakarta.cdi` and `jakarta.inject` through `requires transitive`: no `requires` to add (xref:{page-component-version}@vidocq::java-modules.adoc#requires[An application requires its extensions only]).
 |===
 
 [#vidocq-existing-maven]

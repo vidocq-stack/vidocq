@@ -171,7 +171,7 @@ There are no self-metrics yet: a full queue (dropped span or log record) and a l
 
 == Fuzz testing
 
-What Humboldt reads from the network is fuzzed with https://github.com/CodeIntelligenceTesting/jazzer[Jazzer] (`com.code-intelligence:jazzer-junit`, Apache-2.0), a coverage-guided fuzzer. It is a test dependency of the `humboldt-fuzz` project alone, which is never published: Humboldt's runtime dependencies do not change. The module has no `module-info.java`, as Jazzer cannot be on the module path.
+What Humboldt reads from the network is fuzzed with https://github.com/CodeIntelligenceTesting/jazzer[Jazzer] (`com.code-intelligence:jazzer-junit`, Apache-2.0), a coverage-guided fuzzer. It is a test dependency of the `humboldt-fuzz` project alone, which is never published: Humboldt's runtime dependencies do not change. The project has no `module-info.java`, as Jazzer cannot be on the module path.
 
 The targets cover the incoming `traceparent`, `tracestate` and `baggage` headers, one or several lines each, and what a collector answers. Whatever a header holds, extraction throws nothing, keeps within the limits of the W3C specifications, and what it reads is written back as a valid header that reads the same; baggage an application built is sent as a valid header too. A collector's body is kept within its bounds, and its text goes into one log line of bounded length. The answers of a gRPC collector are decoded by Chappe and are not fuzzed here, and neither are the propagators of other formats (B3, Jaeger).
 

@@ -93,7 +93,7 @@ interfaces (IIOP) and message-driven beans have no equivalent. <<ejb>> has what 
 | Checks in the code (<<validation>>); an executor of virtual threads (<<executors>>).
 
 | Messaging on OpenMQ, JMS resources
-| Not planned; Vidocq/vidocq#1288 asks for a position
+| Not decided (Vidocq/vidocq#1288)
 | <<messaging>>
 
 | XML Web Services on Metro (JAX-WS, JAXB), SOAP with attachments

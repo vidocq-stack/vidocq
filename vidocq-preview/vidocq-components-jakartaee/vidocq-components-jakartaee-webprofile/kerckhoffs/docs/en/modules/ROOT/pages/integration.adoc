@@ -76,8 +76,6 @@ requires io.vidocq.runtime.extensions.jakartaee.web.kerckhoffs;
 requires io.vidocq.runtime.extensions.jakartaee.web.foy;
 ----
 
-Without `io.vidocq.foy.api`, the compiler says `package io.vidocq.foy.spi.gen is not visible`, about a class you did not write: it is the one that creates your servlet.
-
 Adding the extension changes nothing until the application declares a way to log in, a _mechanism_: xref:configuration.adoc#mechanism[Configuration, How callers log in]. To protect REST resources, they must be served as a servlet: xref:usage.adoc#rest-resources[REST resources].
 
 [#vidocq-existing-maven]

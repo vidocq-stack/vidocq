@@ -27,7 +27,7 @@ Every setting of Vauban, by the way you use it. A setting that needs more than o
 [#keys-where]
 == Which keys work where
 
-The `vidocq.*` keys and the parameters of the Vidocq Maven plugin are read by the Vidocq runtime only. Without Vidocq, you start the container yourself and give it the same choices in Java, with the builder or `SeContainerInitializer`. The options of the annotation processor and the system properties belong to Vauban itself: they work wherever Vauban runs. Open Liberty, Quarkus, WildFly and the other servers that have CDI run their own container, not Vauban: none of these settings applies there (xref:integration.adoc#open-liberty[Integration]). On Tomcat, which has no CDI, Vauban runs as from a `main`.
+The `vidocq.*` keys and the parameters of the Vidocq Maven plugin are read by the Vidocq runtime only, except `vidocq.resources.unbound`, which `vauban-resources` also reads as a system property. Without Vidocq, you start the container yourself and give it the same choices in Java, with the builder or `SeContainerInitializer`. The options of the annotation processor and the system properties belong to Vauban itself: they work wherever Vauban runs. Open Liberty, Quarkus, WildFly and the other servers that have CDI run their own container, not Vauban: none of these settings applies there (xref:integration.adoc#open-liberty[Integration]). On Tomcat, which has no CDI, Vauban runs as from a `main`.
 
 [cols="3,2,2,2",options="header"]
 |===

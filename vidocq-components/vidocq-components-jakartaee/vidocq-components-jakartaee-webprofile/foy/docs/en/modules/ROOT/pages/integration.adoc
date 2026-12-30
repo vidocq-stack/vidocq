@@ -123,7 +123,7 @@ vidocq dev
 [#vidocq-existing-maven]
 === Make a Vidocq application of an existing Maven project
 
-The three things to add first are the same for every extension: xref:{page-component-version}@cassini::integration.adoc#vidocq-existing-maven[Make a Vidocq application of an existing Maven project]. Then `vidocq extension add servlet-foy`, and `requires io.vidocq.foy.api;`. A project with `<packaging>war</packaging>` has a few files to move too: <<war>>.
+The three things to add first are the same for every extension: xref:{page-component-version}@cassini::integration.adoc#vidocq-existing-maven[Make a Vidocq application of an existing Maven project]. Then `vidocq extension add servlet-foy`. A project with `<packaging>war</packaging>` has a few files to move too: <<war>>.
 
 [#vidocq-maven]
 === With Maven alone, without the CLI

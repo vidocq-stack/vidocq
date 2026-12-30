@@ -219,7 +219,7 @@ Key traits:
 
 == Fuzz testing
 
-The parsers that read what a client sends are fuzzed with https://github.com/CodeIntelligenceTesting/jazzer[Jazzer] (`com.code-intelligence:jazzer-junit`, Apache-2.0), a coverage-guided fuzzer. It is a test dependency of the `champollion-fuzz` project alone, which is never published: Champollion's runtime dependencies do not change. The module has no `module-info.java`, as Jazzer cannot be on the module path.
+The parsers that read what a client sends are fuzzed with https://github.com/CodeIntelligenceTesting/jazzer[Jazzer] (`com.code-intelligence:jazzer-junit`, Apache-2.0), a coverage-guided fuzzer. It is a test dependency of the `champollion-fuzz` project alone, which is never published: Champollion's runtime dependencies do not change. The project has no `module-info.java`, as Jazzer cannot be on the module path.
 
 The targets cover the JSON-P streaming parser (its two tokenizers and the encoding detection), the object model, JSON Patch, merge patch and pointers, JSON-B deserialization, and Protobuf binary decoding. A target accepts the documented refusal, and checks that two ways of reading the same input agree.
 
