@@ -151,7 +151,7 @@ public interface Server extends AutoCloseable {
 
 The builder is the nested `Server.Builder` interface. Its methods, with their defaults and when to change them: xref:configuration.adoc#server-builder[Configuration, `Server.builder()`]. What the table there does not say:
 
-* `maxHeaderSize(int)` — the request header section, 8 KiB by default. HTTP/1.1 counts its raw bytes and answers `431` past it. Over HTTP/2 it also sets the limits on a header list:
+* [[header-size]]`maxHeaderSize(int)` — the request header section, 8 KiB by default. HTTP/1.1 counts its raw bytes and answers `431` past it. Over HTTP/2 it also sets the limits on a header list:
 ** the advertised `SETTINGS_MAX_HEADER_LIST_SIZE`, S below, is `maxHeaderSize + 32 * 100` (11,392 bytes by default), measured as RFC 9113 §6.5.2 does (each name and value plus 32 per field), so a section HTTP/1.1 accepts fits;
 ** a list past it is still decoded, so the HPACK context of the connection stays intact, and its stream alone gets `431 Request Header Fields Too Large`, then `RST_STREAM(NO_ERROR)` if its body has not ended; the handler is not called. A gRPC call gets the same HTTP `431` before it is routed, which gRPC clients report as `UNKNOWN` (the gRPC mapping of HTTP statuses). Trailers past it reset their stream with `RST_STREAM(ENHANCE_YOUR_CALM)`;
 ** the hard caps answer abuse with `GOAWAY(ENHANCE_YOUR_CALM)`, which ends the connection: a header block (HEADERS plus CONTINUATION) of more than `max(4 * S, 64 KiB)` encoded bytes (65,536 by default), each empty CONTINUATION frame counting as its 9-byte frame header, so an endless run of them ends the connection (BUG-20261203-23), or a list of more than `max(8 * S, 256 KiB)` decoded bytes (262,144 by default, an HPACK amplification);
