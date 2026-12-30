@@ -63,7 +63,7 @@ class ResourceClassLinkTest {
 
     @Test
     void aClassLevelReferenceToANameAProviderAnswersIsBound() throws Exception {
-        try (VaubanContainer container = deployment(ProvidedNames.class).build()) {
+        try (var _ = deployment(ProvidedNames.class).build()) {
             assertSame(CDI.current().select(DataSource.class, NamedLiteral.of("orders")).get(),
                     new InitialContext().lookup("java:comp/env/jdbc/provided-alias"));
         }
@@ -73,7 +73,8 @@ class ResourceClassLinkTest {
     void aClassLevelReferenceToANameNothingAnswersStillFailsTheStart() {
         VaubanContainerBuilder builder = deployment();
 
-        var failure = assertThrows(RuntimeException.class, () -> builder.build().close());
+        // a container that starts is a failure of the test: it is not closed
+        var failure = assertThrows(RuntimeException.class, builder::build);
 
         StringBuilder messages = new StringBuilder();
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
