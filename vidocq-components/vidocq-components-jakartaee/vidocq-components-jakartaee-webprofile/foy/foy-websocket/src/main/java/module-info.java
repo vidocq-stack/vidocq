@@ -27,7 +27,7 @@ module io.vidocq.foy.websocket {
             io.vidocq.foy.websocket.WebSocketInitializerComponent;
     provides jakarta.websocket.ContainerProvider with io.vidocq.foy.websocket.FoyContainerProvider;
 
-    // A client without a web application: foy-core provides both.
+    // A client without a web application: foy-core provides the first, foy-chappe the second.
     uses io.vidocq.foy.spi.gen.ComponentInstantiator;
     uses io.vidocq.foy.spi.websocket.WebSocketConnector;
 }

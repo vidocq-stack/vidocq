@@ -12,7 +12,7 @@
 
     <artifactId>foy-chappe</artifactId>
     <name>Foy :: Chappe Adapter</name>
-    <description>Chappe HTTP adapter for Foy: bridges Chappe's request and response to FoyHttpExchange and hands them to the Servlet engine through the foy-api SPI.</description>
+    <description>Chappe adapter for Foy: deploys a Servlet application behind a Chappe handler, and runs its WebSocket connections on chappe-websocket.</description>
 
     <dependencies>
         <dependency>
@@ -26,6 +26,10 @@
         <dependency>
             <groupId>io.vidocq.chappe</groupId>
             <artifactId>chappe-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-websocket</artifactId>
         </dependency>
         <dependency>
             <groupId>jakarta.servlet</groupId>

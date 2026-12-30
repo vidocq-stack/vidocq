@@ -30,7 +30,6 @@ import io.vidocq.chappe.api.RequestContext;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.StatusCode;
 import io.vidocq.chappe.api.Takeover;
-import io.vidocq.chappe.websocket.WebSocketUpgrade;
 import io.vidocq.foy.internal.container.ContextLoaderScope;
 import io.vidocq.foy.spi.security.CurrentRequest;
 import io.vidocq.foy.spi.websocket.WebSocketUpgradeHandler;
@@ -134,6 +133,8 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
     private final VidocqServletContext servletContext;
     private final SessionManager sessionManager;
     private final String contextPath;
+    /** {@code null}: a WebSocket upgrade is answered with a 500. */
+    private final WebSocketTransport webSockets;
     /** Whether a {@code TRACE} request reaches the application ({@value #ALLOW_TRACE_PARAMETER}). */
     private final boolean allowTrace;
     /** See {@value #ASYNC_DRAIN_TIMEOUT_PARAMETER}. */
@@ -148,6 +149,17 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
                                VidocqServletContext servletContext,
                                SessionManager sessionManager,
                                String contextPath) {
+        this(dispatcher, filterRegistry, servletContext, sessionManager, contextPath, null);
+    }
+
+    /** @param webSockets the WebSocket protocol of the transport, {@code null} for none */
+    public ChappeServletBridge(ServletDispatcher dispatcher,
+                               FilterRegistry filterRegistry,
+                               VidocqServletContext servletContext,
+                               SessionManager sessionManager,
+                               String contextPath,
+                               WebSocketTransport webSockets) {
+        this.webSockets = webSockets;
         this.dispatcher = dispatcher;
         this.filterRegistry = filterRegistry;
         this.servletContext = servletContext;
@@ -492,7 +504,7 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
      * reads the body concurrently with a pump, and a pump still blocked on a read is interrupted
      * (the connection closes) so nothing waits without bound. The same release ends the requests
      * ({@link HttpServletRequestImpl#endExchange()}), once the response and its trailers went out.
-     * A {@link Takeover} (a {@link ConnectionUpgrade}, a {@link WebSocketUpgrade}, any other protocol's) is never
+     * A {@link Takeover} (a {@link ConnectionUpgrade}, a WebSocket's, any other protocol's) is never
      * wrapped: chappe recognises it by its type. The wrapper hides a {@code FileBody} from chappe's sendfile
      * path; it is applied to every HTTP/1.x response of a servlet request, committed or buffered,
      * never over HTTP/2, which hands each stream a request of its own and has no pump to hand back.
@@ -793,7 +805,7 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
     /** The upgrade is not performed: a WebSocket handler, {@code null} for none, releases what it prepared. */
     private static void abandon(HttpUpgradeHandler handler, HttpServletRequestImpl req) {
         if (handler instanceof WebSocketUpgradeHandler ws) {
-            WebSocketTakeover.abandon(ws, req.applicationClassLoader());
+            WebSocketTransport.abandon(ws, req.applicationClassLoader());
         }
     }
 
@@ -1011,9 +1023,16 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         VidocqServletContext upgradeContext =
                 req.upgradeContext() instanceof VidocqServletContext v ? v : servletContext;
         if (handler instanceof WebSocketUpgradeHandler ws) {
-            // A WebSocket takeover: chappe speaks RFC 6455 and writes the 101 itself.
+            if (webSockets == null) {
+                LOG.log(System.Logger.Level.WARNING,
+                        "WebSocket upgrade to {0} not performed: this deployment has no WebSocket transport",
+                        handler.getClass().getName());
+                abandon(handler, req);
+                return plainInternalServerError();
+            }
+            // A WebSocket takeover: the transport speaks RFC 6455 and writes the 101 itself.
             try {
-                return new WebSocketTakeover(ws, upgradeContext, loader).response(req.chappeRequest(), headers.build());
+                return webSockets.upgrade(ws, upgradeContext, loader, req.chappeRequest(), headers.build());
             } catch (IllegalArgumentException e) {
                 LOG.log(System.Logger.Level.WARNING,
                         "WebSocket upgrade to {0} not performed, the upgrade response is invalid: {1}",

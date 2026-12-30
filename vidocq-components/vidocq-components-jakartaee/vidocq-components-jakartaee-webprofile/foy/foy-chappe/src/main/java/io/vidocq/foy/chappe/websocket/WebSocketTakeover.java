@@ -17,14 +17,15 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.foy.internal.bridge;
+package io.vidocq.foy.chappe.websocket;
 
 import io.vidocq.chappe.api.Headers;
 import io.vidocq.chappe.api.Request;
-import io.vidocq.chappe.api.Response;
+import io.vidocq.chappe.api.Takeover;
 import io.vidocq.chappe.websocket.WebSocket;
 import io.vidocq.chappe.websocket.WebSocketHandler;
 import io.vidocq.chappe.websocket.WebSocketUpgrade;
+import io.vidocq.foy.internal.bridge.WebSocketTransport;
 import io.vidocq.foy.internal.container.ContextLoaderScope;
 import io.vidocq.foy.internal.container.VidocqServletContext;
 import io.vidocq.foy.spi.websocket.WebSocketListener;
@@ -213,7 +214,7 @@ final class WebSocketTakeover implements WebSocketHandler {
      * @param handshake the request the bridge received, or {@code null} for the connection's own
      * @throws IllegalArgumentException when chappe refuses the subprotocol or a header
      */
-    Response response(Request handshake, Headers headers) {
+    Takeover response(Request handshake, Headers headers) {
         return WebSocketUpgrade.of(this, handler.subprotocol(), handshake, headers);
     }
 
@@ -246,20 +247,8 @@ final class WebSocketTakeover implements WebSocketHandler {
     /** The end of a takeover whose listener never started, once: {@code destroy()} alone. */
     private void neverOpened() {
         if (closed.compareAndSet(false, true)) {
-            abandon(handler, applicationLoader);
+            WebSocketTransport.abandon(handler, applicationLoader);
             ended.countDown();
-        }
-    }
-
-    /**
-     * Destroys the handler of a connection that never opens, so that it releases what the handshake prepared. A
-     * failure is logged: the answer to the client does not depend on it.
-     */
-    static void abandon(WebSocketUpgradeHandler handler, ClassLoader applicationLoader) {
-        try (var _ = ContextLoaderScope.enter(applicationLoader)) {
-            handler.destroy();
-        } catch (RuntimeException e) {
-            LOG.log(System.Logger.Level.WARNING, "the destroy() of a WebSocket upgrade handler failed", e);
         }
     }
 

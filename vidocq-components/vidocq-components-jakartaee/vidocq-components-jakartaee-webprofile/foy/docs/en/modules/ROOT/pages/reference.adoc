@@ -17,7 +17,7 @@ Consolidated technical reference. Use this page as an anchor for external links 
 | Servlet 6.1 engine — dispatcher, filter chain, sessions, error pages, listeners, security, `web.xml` parser, multipart, and the Chappe bridge (`ChappeServletBridge`, package `io.vidocq.foy.internal.bridge`).
 
 | `io.vidocq.foy:foy-chappe:{project-version}`
-| Bootstrap on the xref:chappe::index.adoc[Chappe] transport (`FoyChappeBoot`, which builds the `foy-core` bridge).
+| Bootstrap on the xref:chappe::index.adoc[Chappe] transport (`FoyChappeBoot`, which builds the `foy-core` bridge), and the WebSocket connections, server and client, on `chappe-websocket`.
 
 | `io.vidocq.foy:foy-cdi-vauban:{project-version}`
 | CDI bridge to xref:vauban::index.adoc[Vauban] (`FoyVaubanBootstrap`).
@@ -62,8 +62,7 @@ module io.vidocq.foy.core {
     requires static jakarta.annotation;
     requires java.xml;
     requires static java.net.http;
-    requires io.vidocq.chappe.api;        // M1 coupling — will become an SPI in M2
-    requires io.vidocq.chappe.websocket;  // the Jakarta WebSocket upgrade runs on Chappe's WebSocket protocol
+    requires io.vidocq.chappe.api;        // the neutral contract of the HTTP transport
 
     exports io.vidocq.foy.internal.async;
     exports io.vidocq.foy.internal.boot;
@@ -86,11 +85,14 @@ module io.vidocq.foy.chappe {
     requires transitive io.vidocq.foy.api;
     requires io.vidocq.foy.core;
     requires io.vidocq.chappe.api;
+    requires io.vidocq.chappe.websocket;  // the WebSocket connections run on Chappe's WebSocket protocol
     requires jakarta.servlet;
     requires static jakarta.cdi;          // only with Builder.beanManager(...)
 
     exports io.vidocq.foy.chappe;         // FoyChappeBoot
     uses io.vidocq.foy.spi.cdi.CdiContextListeners;
+    provides io.vidocq.foy.spi.websocket.WebSocketConnector
+            with io.vidocq.foy.chappe.websocket.ChappeWebSocketConnector;
 }
 ----
 

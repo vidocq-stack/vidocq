@@ -71,9 +71,9 @@ final class ArchitectureRules {
 
     /**
      * Workspace AGENTS.md, "Zero external dependency for what ships", and the module descriptor of foy-core: the
-     * Servlet API, the CDI and annotation APIs read statically, foy-api, and chappe-api for the HTTP transport
-     * (README, "transport decoupling"), plus chappe-websocket, whose handler and connection Foy's WebSocket
-     * takeover implements. Never Chappe's engine, never Vauban.
+     * Servlet API, the CDI and annotation APIs read statically, foy-api, and chappe-api, the contract of the HTTP
+     * transport (README, "Transport"). Never chappe-websocket, which brings Chappe's engine (foy-chappe uses it),
+     * never that engine, never Vauban.
      */
     static final ArchRule CORE_DEPENDENCIES = VidocqArchRules.dependOnlyOn(
             new String[] {"io.vidocq.foy.internal.."},
@@ -83,7 +83,6 @@ final class ArchitectureRules {
                     "jakarta.annotation..",
                     "jakarta.enterprise..",
                     "io.vidocq.chappe.api..",
-                    "io.vidocq.chappe.websocket..",
                     "io.vidocq.foy.spi..",
                     "io.vidocq.foy.internal.."),
             "workspace AGENTS.md, zero external dependency; module-info.java of foy-core");
@@ -111,8 +110,8 @@ final class ArchitectureRules {
                     + " module-info.java of foy-cdi-vauban");
 
     /**
-     * README, Modules: foy-chappe is the Chappe HTTP adapter. Its module descriptor reads foy-core and
-     * chappe-api: Chappe's engine (chappe-core, chappe-http) is the application's choice, never Foy's.
+     * README, Modules: foy-chappe is the Chappe adapter. Its module descriptor reads foy-core,
+     * chappe-api and chappe-websocket; it never names Chappe's engine (chappe-core, chappe-http).
      */
     static final ArchRule CHAPPE_ADAPTER_DEPENDENCIES = VidocqArchRules.dependOnlyOn(
             new String[] {"io.vidocq.foy.chappe.."},
@@ -121,6 +120,7 @@ final class ArchitectureRules {
                     "jakarta.servlet..",
                     "jakarta.enterprise..",
                     "io.vidocq.chappe.api..",
+                    "io.vidocq.chappe.websocket..",
                     "io.vidocq.foy.spi..",
                     "io.vidocq.foy.internal..",
                     "io.vidocq.foy.chappe.."),

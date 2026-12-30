@@ -34,7 +34,7 @@ module to become an independent project usable outside the Vidocq Runtime ecosys
 | `foy-core` | Servlet 6.1 engine — dispatcher, filter chain, session, error pages, listeners, security, web.xml, multipart. |
 | `foy-processor` | Build-time annotation processor generating `X$$FoyComponent` companions and indexes. Zero dependency (`java.compiler` only); never shipped in the application. |
 | `foy-cdi-vauban` | Bridge to the [Vauban](https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/vauban) CDI container (`FoyVaubanBootstrap.beanManager()`). Drives Vauban's session context for each request, and provides the `HttpServletRequest`, `HttpSession` and `ServletContext` beans an application injects, with no declaration on its side. |
-| `foy-chappe` | [Chappe](https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-components/vidocq-components-transport/chappe) HTTP adapter (`FoyChappeBoot.builder().beanManager(bm).build()`). |
+| `foy-chappe` | [Chappe](https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-components/vidocq-components-transport/chappe) adapter, HTTP and WebSocket (`FoyChappeBoot.builder().beanManager(bm).build()`). |
 | `foy-websocket` | Optional Jakarta WebSocket 2.2 server and client, programmatic and annotated endpoints (`ServerContainer`, handshake, sessions) on the Servlet engine; depends on `foy-api`, the Servlet API and the WebSocket API only. |
 | `foy-websocket-cdi` | The build compatible extension that makes the `@ServerEndpoint` and `@ClientEndpoint` classes CDI beans, on the processor path of the application. |
 | `foy-architecture-tests` | The architecture rules (ArchUnit, test scope only) applied to the classes of every shipped module. Never released. |
@@ -69,21 +69,15 @@ passes. CLIENT-CERT authenticates from the TLS client certificate (`certificateU
 TLS request attributes are set. The one gap left in the suite is HTTP/2 server push.
 Per-family breakdown, root causes and roadmap in [`TCK.md`](TCK.md).
 
-**TODO M2 — transport decoupling**:
+**Transport**: `foy-core` depends on `chappe-api` alone, a neutral HTTP contract without a dependency. Another HTTP
+server can carry Foy by implementing it: `Request` in, `Response` out, through the `Handler` that `FoyChappeBoot`
+builds. The WebSocket protocol comes from `foy-chappe`. No other adapter is planned until someone needs one.
 
-- `foy-core` still depends directly on `chappe-api` (the bridges
-  `HttpServletRequestImpl`, `HttpServletResponseImpl`, `ServletOutputStreamImpl`
-  and `ChappeServletBridge` reference `chappe.api.Request/Response`).
-  To be decoupled via a `FoyHttpExchange` SPI in `foy-api` (Cassini pattern:
-  `CassiniHttpAdapter` + `CassiniHttpExchange`).
+**TODO**:
+
 - Promote a `BeanProvider` SPI in `foy-api` to decouple
   `WebAppDiscovery` (which feeds `WebAppModel` for `WebAppDeployer`) from the direct `BeanManager` (enabling alternative CDI
   integrations — Weld, OpenWebBeans).
-- Introduce a `FoyServletEngine` (equivalent to `CassiniStack`) with
-  `Builder` + `BuilderFactory` discovered via `ServiceLoader`.
-
-Once M2 is done, `foy-jdk-http`, `foy-jetty`, `foy-netty` can be written
-without touching `foy-core`.
 
 ## Running the Jakarta Servlet 6.1 TCK
 

@@ -172,7 +172,7 @@ class ProgrammaticEndpointModuleTest {
         path.addFirst(app);
         Configuration configuration = ModuleLayer.boot().configuration()
                 .resolve(ModuleFinder.of(path.toArray(Path[]::new)), ModuleFinder.of(),
-                        Set.of(MODULE, CORE, "io.vidocq.foy.websocket"));
+                        Set.of(MODULE, CORE, "io.vidocq.foy.chappe", "io.vidocq.foy.websocket"));
         return ModuleLayer.defineModulesWithOneLoader(configuration, List.of(ModuleLayer.boot()),
                 ClassLoader.getPlatformClassLoader()).layer();
     }

@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.foy.internal.bridge;
+package io.vidocq.foy.chappe.websocket;
 
 import org.junit.jupiter.api.Test;
 

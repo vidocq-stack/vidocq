@@ -21,6 +21,7 @@ module io.vidocq.foy.chappe {
     requires transitive io.vidocq.foy.api;
     requires io.vidocq.foy.core;
     requires io.vidocq.chappe.api;
+    requires io.vidocq.chappe.websocket;
     requires jakarta.servlet;
     // FoyChappeBoot.Builder.beanManager is optional: without it Foy deploys without CDI, and the CDI API stays
     // provided in the POM (BUG-20261123-56).
@@ -29,4 +30,8 @@ module io.vidocq.foy.chappe {
     exports io.vidocq.foy.chappe;
 
     uses io.vidocq.foy.spi.cdi.CdiContextListeners;
+
+    // The client of foy-websocket in a JVM without a web application; an application publishes its own as an attribute.
+    provides io.vidocq.foy.spi.websocket.WebSocketConnector
+            with io.vidocq.foy.chappe.websocket.ChappeWebSocketConnector;
 }

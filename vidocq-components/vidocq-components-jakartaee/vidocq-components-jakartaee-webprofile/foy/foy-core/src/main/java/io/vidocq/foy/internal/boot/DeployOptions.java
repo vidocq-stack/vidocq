@@ -19,6 +19,7 @@
  */
 package io.vidocq.foy.internal.boot;
 
+import io.vidocq.foy.internal.bridge.WebSocketTransport;
 import io.vidocq.foy.internal.container.VidocqServletContext;
 import io.vidocq.foy.internal.http.RequestLimits;
 import io.vidocq.foy.internal.listener.ListenerRegistry;
@@ -53,6 +54,8 @@ import java.util.function.Consumer;
  * @param containerListeners   registers the container's own listeners (those that drive the CDI contexts) in the
  *                             deployment's registry, before the initializers run and {@code contextInitialized}
  *                             fires; {@code null} registers none
+ * @param webSockets           the WebSocket protocol of the transport; {@code null}: a WebSocket upgrade is answered
+ *                             with a 500, and the application gets no client connector
  */
 public record DeployOptions(SecuritySettings security,
                             VidocqServletContext.ResourceProvider resourceProvider,
@@ -66,7 +69,8 @@ public record DeployOptions(SecuritySettings security,
                             Path tempDirRoot,
                             RequestLimits requestLimits,
                             ClassLoader applicationLoader,
-                            Consumer<ListenerRegistry> containerListeners) {
+                            Consumer<ListenerRegistry> containerListeners,
+                            WebSocketTransport webSockets) {
 
     public DeployOptions {
         if (security == null) security = SecuritySettings.DEFAULTS;
@@ -94,7 +98,7 @@ public record DeployOptions(SecuritySettings security,
                          ComponentFactory componentFactory,
                          HandlesTypesResolver handlesTypes) {
         this(security, resourceProvider, servletContextName, reservedServletNames, reservedFilterNames,
-                reservedUrlPatterns, componentFactory, handlesTypes, null, null, null, null, null);
+                reservedUrlPatterns, componentFactory, handlesTypes, null, null, null, null, null, null);
     }
 
     /**
@@ -112,7 +116,7 @@ public record DeployOptions(SecuritySettings security,
         return new DeployOptions(null, null, null, Set.of(), Set.of(), Set.of(),
                 new io.vidocq.foy.internal.gen.RegistryComponentFactory(registry, loader),
                 new io.vidocq.foy.internal.gen.IndexedHandlesTypesResolver(registry, loader),
-                null, null, null, loader, null);
+                null, null, null, loader, null, null);
     }
 
     /**
@@ -141,25 +145,25 @@ public record DeployOptions(SecuritySettings security,
                 new io.vidocq.foy.internal.gen.RegistryComponentFactory(registry, loader),
                 new io.vidocq.foy.internal.gen.IndexedHandlesTypesResolver(registry, loader,
                         java.util.List.copyOf(handlesTypesRoots), excludedRoots),
-                null, null, null, loader, null);
+                null, null, null, loader, null, null);
     }
 
     public DeployOptions withComponentFactory(ComponentFactory f) {
         return new DeployOptions(security, resourceProvider, servletContextName, reservedServletNames,
                 reservedFilterNames, reservedUrlPatterns, f, handlesTypes, virtualServerName, tempDirRoot, requestLimits,
-                applicationLoader, containerListeners);
+                applicationLoader, containerListeners, webSockets);
     }
 
     public DeployOptions withHandlesTypes(HandlesTypesResolver r) {
         return new DeployOptions(security, resourceProvider, servletContextName, reservedServletNames,
                 reservedFilterNames, reservedUrlPatterns, componentFactory, r, virtualServerName, tempDirRoot,
-                requestLimits, applicationLoader, containerListeners);
+                requestLimits, applicationLoader, containerListeners, webSockets);
     }
 
     public DeployOptions withSecurity(SecuritySettings s) {
         return new DeployOptions(s, resourceProvider, servletContextName, reservedServletNames,
                 reservedFilterNames, reservedUrlPatterns, componentFactory, handlesTypes, virtualServerName,
-                tempDirRoot, requestLimits, applicationLoader, containerListeners);
+                tempDirRoot, requestLimits, applicationLoader, containerListeners, webSockets);
     }
 
     public DeployOptions withIdentityStore(IdentityStore store) {
@@ -169,44 +173,44 @@ public record DeployOptions(SecuritySettings security,
     public DeployOptions withResourceProvider(VidocqServletContext.ResourceProvider p) {
         return new DeployOptions(security, p, servletContextName, reservedServletNames, reservedFilterNames,
                 reservedUrlPatterns, componentFactory, handlesTypes, virtualServerName, tempDirRoot, requestLimits,
-                applicationLoader, containerListeners);
+                applicationLoader, containerListeners, webSockets);
     }
 
     public DeployOptions withServletContextName(String n) {
         return new DeployOptions(security, resourceProvider, n, reservedServletNames, reservedFilterNames,
                 reservedUrlPatterns, componentFactory, handlesTypes, virtualServerName, tempDirRoot, requestLimits,
-                applicationLoader, containerListeners);
+                applicationLoader, containerListeners, webSockets);
     }
 
     public DeployOptions withReserved(Set<String> servletNames, Set<String> filterNames, Set<String> urlPatterns) {
         return new DeployOptions(security, resourceProvider, servletContextName, servletNames, filterNames,
                 urlPatterns, componentFactory, handlesTypes, virtualServerName, tempDirRoot, requestLimits,
-                applicationLoader, containerListeners);
+                applicationLoader, containerListeners, webSockets);
     }
 
     public DeployOptions withVirtualServerName(String name) {
         return new DeployOptions(security, resourceProvider, servletContextName, reservedServletNames,
                 reservedFilterNames, reservedUrlPatterns, componentFactory, handlesTypes, name, tempDirRoot,
-                requestLimits, applicationLoader, containerListeners);
+                requestLimits, applicationLoader, containerListeners, webSockets);
     }
 
     public DeployOptions withTempDirRoot(Path root) {
         return new DeployOptions(security, resourceProvider, servletContextName, reservedServletNames,
                 reservedFilterNames, reservedUrlPatterns, componentFactory, handlesTypes, virtualServerName, root,
-                requestLimits, applicationLoader, containerListeners);
+                requestLimits, applicationLoader, containerListeners, webSockets);
     }
 
     public DeployOptions withRequestLimits(RequestLimits limits) {
         return new DeployOptions(security, resourceProvider, servletContextName, reservedServletNames,
                 reservedFilterNames, reservedUrlPatterns, componentFactory, handlesTypes, virtualServerName,
-                tempDirRoot, limits, applicationLoader, containerListeners);
+                tempDirRoot, limits, applicationLoader, containerListeners, webSockets);
     }
 
     /** The application's class loader ({@code null}: the context class loader is left untouched). */
     public DeployOptions withApplicationLoader(ClassLoader loader) {
         return new DeployOptions(security, resourceProvider, servletContextName, reservedServletNames,
                 reservedFilterNames, reservedUrlPatterns, componentFactory, handlesTypes, virtualServerName,
-                tempDirRoot, requestLimits, loader, containerListeners);
+                tempDirRoot, requestLimits, loader, containerListeners, webSockets);
     }
 
     /**
@@ -218,6 +222,13 @@ public record DeployOptions(SecuritySettings security,
     public DeployOptions withContainerListeners(Consumer<ListenerRegistry> registration) {
         return new DeployOptions(security, resourceProvider, servletContextName, reservedServletNames,
                 reservedFilterNames, reservedUrlPatterns, componentFactory, handlesTypes, virtualServerName,
-                tempDirRoot, requestLimits, applicationLoader, registration);
+                tempDirRoot, requestLimits, applicationLoader, registration, webSockets);
+    }
+
+    /** The WebSocket protocol of the transport; {@code null}, the default: the application has none. */
+    public DeployOptions withWebSockets(WebSocketTransport transport) {
+        return new DeployOptions(security, resourceProvider, servletContextName, reservedServletNames,
+                reservedFilterNames, reservedUrlPatterns, componentFactory, handlesTypes, virtualServerName,
+                tempDirRoot, requestLimits, applicationLoader, containerListeners, transport);
     }
 }

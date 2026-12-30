@@ -21,6 +21,7 @@ package io.vidocq.foy.chappe;
 
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Request;
+import io.vidocq.foy.chappe.websocket.ChappeWebSockets;
 import io.vidocq.foy.internal.boot.ApplicationSources;
 import io.vidocq.foy.internal.boot.ApplicationSources.Initializer;
 import io.vidocq.foy.internal.boot.CdiComponentFactory;
@@ -801,7 +802,7 @@ public final class FoyChappeBoot {
                                 Set.copyOf(sources.excluded()))
                         .withComponentFactory(context.factory()).withResourceProvider(resources)
                         .withVirtualServerName(virtualServerName).withSecurity(security)
-                        .withRequestLimits(requestLimits)
+                        .withRequestLimits(requestLimits).withWebSockets(new ChappeWebSockets())
                         .withContainerListeners(beanManager == null ? null
                                 : listeners -> registerCdiListeners(listeners, adapters)),
                         applicationLayer, engine);

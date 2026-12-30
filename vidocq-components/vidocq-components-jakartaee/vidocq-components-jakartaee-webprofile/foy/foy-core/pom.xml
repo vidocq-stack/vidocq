@@ -38,16 +38,10 @@
             <artifactId>jakarta.enterprise.cdi-api</artifactId>
             <scope>provided</scope>
         </dependency>
-        <!-- Temporary HTTP transport coupling (M1): ChappeServletBridge and
-             the HttpServletRequest/Response impls reference chappe-api. To be
-             decoupled in M2 through FoyHttpExchange in foy-api. -->
+        <!-- The neutral contract of the HTTP transport; Chappe's protocols and engine stay out of foy-core. -->
         <dependency>
             <groupId>io.vidocq.chappe</groupId>
             <artifactId>chappe-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.vidocq.chappe</groupId>
-            <artifactId>chappe-websocket</artifactId>
         </dependency>
 
         <dependency>

@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.foy.internal;
+package io.vidocq.foy.chappe.websocket;
 
 import io.vidocq.chappe.api.ForwardingRequest;
 import io.vidocq.chappe.api.Request;
@@ -27,6 +27,7 @@ import io.vidocq.foy.internal.container.VidocqServletContext;
 import io.vidocq.foy.internal.dispatcher.FilterRegistry;
 import io.vidocq.foy.internal.dispatcher.ServletDispatcher;
 import io.vidocq.foy.internal.dispatcher.UrlPatternMatcher;
+import io.vidocq.foy.internal.security.WebSecurity;
 import io.vidocq.foy.internal.session.InMemorySessionStore;
 import io.vidocq.foy.internal.session.SessionManager;
 import io.vidocq.foy.spi.websocket.WebSocketListener;
@@ -157,7 +158,7 @@ class WebSocketTakeoverEndToEndTest {
     private static final byte[] STOPPING = STOPPING_REASON.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
     /** The reason of the close of a failed {@code onOpen}, on the wire and to the listener. */
     private static final String ON_OPEN_FAILED = "onOpen failed";
-    private static final String TAKEOVER_LOGGER = "io.vidocq.foy.internal.bridge.WebSocketTakeover";
+    private static final String TAKEOVER_LOGGER = "io.vidocq.foy.chappe.websocket.WebSocketTakeover";
     /** The prefix of the virtual threads the context runs its undeploy hooks on. */
     private static final String HOOK_THREAD = "foy-upgrade-close-";
 
@@ -1207,11 +1208,14 @@ class WebSocketTakeoverEndToEndTest {
         };
         var bridge = new ChappeServletBridge(new ServletDispatcher(
                 List.of(new ServletDispatcher.Mapping(UrlPatternMatcher.of("/ws"), servlet, "WS"))),
-                new FilterRegistry(List.of()), TestSecurity.permitAll(context),
-                new SessionManager(new InMemorySessionStore(), context, 1800), "/");
-        var r = TestServerLauncher.start(request -> bridge.handle(view.apply(request)));
-        this.server = r.server;
-        this.port = r.port;
+                new FilterRegistry(List.of()), context,
+                new SessionManager(new InMemorySessionStore(), context, 1800), "/", new ChappeWebSockets());
+        // A context that is not deployed has no security, and refuses every request.
+        context.setSecurity(WebSecurity.permitAll(context.securitySettings()));
+        server = Server.builder().host("127.0.0.1").port(0).handler(request -> bridge.handle(view.apply(request)))
+                .build();
+        server.start();
+        port = server.port();
     }
 
     /** The client side: the echoed text, and the close code the server sent. */

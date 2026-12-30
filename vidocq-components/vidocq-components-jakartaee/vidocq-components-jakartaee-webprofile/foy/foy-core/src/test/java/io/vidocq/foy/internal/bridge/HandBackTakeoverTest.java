@@ -24,8 +24,6 @@ import io.vidocq.chappe.api.Headers;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.StatusCode;
 import io.vidocq.chappe.api.Takeover;
-import io.vidocq.chappe.websocket.WebSocketHandler;
-import io.vidocq.chappe.websocket.WebSocketUpgrade;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -68,12 +66,10 @@ class HandBackTakeoverTest {
     }
 
     @Test
-    void theUpgradesOfTheBridgeAreNeverWrapped() {
+    void theUpgradeOfTheBridgeIsNeverWrapped() {
         Response upgrade = new ConnectionUpgrade(StatusCode.SWITCHING_PROTOCOLS, Headers.empty(), _ -> {});
-        Response webSocket = WebSocketUpgrade.of(new WebSocketHandler() {});
 
         assertSame(upgrade, ChappeServletBridge.handBack(upgrade, List.of()));
-        assertSame(webSocket, ChappeServletBridge.handBack(webSocket, List.of()));
     }
 
     @Test

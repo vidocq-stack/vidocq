@@ -310,7 +310,7 @@ Session session = ContainerProvider.getWebSocketContainer()
 * **Headers.** The `beforeRequest` method of a `ClientEndpointConfig.Configurator` adds some, such as `Authorization`; `afterResponse` reads those of the answer.
 * **Timeouts.** The user properties `io.vidocq.foy.websocket.client.connect-timeout` and `io.vidocq.foy.websocket.client.handshake-timeout` of the configuration, in milliseconds, replace the ten seconds of each.
 * **Stopping the application** closes the connections it opened, with 1001.
-* **In a JVM without a web application**, the same `ContainerProvider` works with `foy-core` and the Servlet API on the path, without CDI. The threads of the connections do not keep the JVM alive.
+* **In a JVM without a web application**, the same `ContainerProvider` works with `foy-chappe` and the Servlet API on the path, without CDI. The threads of the connections do not keep the JVM alive.
 
 === The handshake
 

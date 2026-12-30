@@ -20,6 +20,7 @@
 package io.vidocq.foy.tck;
 
 import io.vidocq.foy.internal.boot.ComponentFactory;
+import io.vidocq.foy.chappe.websocket.ChappeWebSockets;
 import io.vidocq.foy.internal.boot.DeployOptions;
 import io.vidocq.foy.internal.boot.HandlesTypesResolver;
 import io.vidocq.foy.internal.boot.Deployment;
@@ -325,7 +326,8 @@ public final class ServletTestHarness implements AutoCloseable {
                     .withComponentFactory(factory)
                     .withIdentityStore(identityStore)
                     .withResourceProvider(resourceProvider)
-                    .withReserved(reservedServletNames, reservedFilterNames, reservedUrlPatterns);
+                    .withReserved(reservedServletNames, reservedFilterNames, reservedUrlPatterns)
+                    .withWebSockets(new ChappeWebSockets());
             if (handlesTypes != null) options = options.withHandlesTypes(handlesTypes);
             Deployment d = WebAppDeployer.deploy(built, options, pagesLayer, jspEngine);
             boolean owned = host == null;

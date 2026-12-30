@@ -392,7 +392,7 @@ class SessionEndToEndTest {
      * The server stops right after the undeploy, before the peer answers its Close: the endpoint hears
      * {@code onClose} alone. The undeploy ended the session before the stop (BUG-20261114-08), so the read
      * the stop cuts finds it closed; the case where the stop reaches a session still open, which
-     * BUG-20261114-07 fixed, is pinned in foy-core by
+     * BUG-20261114-07 fixed, is pinned in foy-chappe by
      * {@code WebSocketTakeoverEndToEndTest.aServerStopWhileTheUndeployWaitsForItsCloseReportsNoError}.
      */
     @Test

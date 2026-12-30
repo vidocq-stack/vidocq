@@ -250,7 +250,7 @@ Router.builder()
 
 == With Foy, Cassini and the Vidocq runtime
 
-* *Foy* implements Jakarta WebSocket on `chappe-websocket`: `foy-core` requires `io.vidocq.chappe.websocket` and answers a `WebSocketUpgrade` itself after its own handshake checks. A Servlet application uses `@ServerEndpoint` and never touches this module.
+* *Foy* implements Jakarta WebSocket on `chappe-websocket`: `foy-chappe` requires `io.vidocq.chappe.websocket` and answers a `WebSocketUpgrade` itself after the handshake checks of Foy. A Servlet application uses `@ServerEndpoint` and never touches this module.
 * *Cassini* (REST) does not use WebSocket and does not need the module.
 * *The Vidocq runtime*: the Chappe web server extension requires `chappe-websocket`, so an application that uses it has the module on its path. It serves `vidocq.http.mount.<name>.type=websocket` mounts, whose handler class implements `io.vidocq.chappe.websocket.WebSocketHandler`, and `ChappeMountPoint.webSocket(listener, pattern, handler)` for an extension. Both take the policy of `vidocq.websocket.*`, read once at the start, and an invalid value stops the start: xref:vidocq-extension.adoc#chappe-websocket-origins[With Vidocq, WebSocket origins].
 

@@ -62,8 +62,8 @@ Terminology section of the workspace `AGENTS.md`.
 
 What Foy ships depends only on the JDK, the Jakarta APIs it implements or reads
 (`jakarta.servlet`, `jakarta.annotation`, `jakarta.enterprise`, `jakarta.websocket`), Chappe's API
-(`chappe-api`, never `chappe-core` or `chappe-http`) and, in `foy-cdi-vauban` only,
-Vauban (workspace rule "Zero external dependency for what ships").
+(`chappe-api`, and `chappe-websocket` in `foy-chappe` only, never `chappe-core` or
+`chappe-http`) and, in `foy-cdi-vauban` only, Vauban (workspace rule "Zero external dependency for what ships").
 
 Test-scope libraries are never shipped: **JUnit**, and **ArchUnit**
 (`com.tngtech.archunit:archunit`, Apache-2.0, through the shared `vidocq-archrules`

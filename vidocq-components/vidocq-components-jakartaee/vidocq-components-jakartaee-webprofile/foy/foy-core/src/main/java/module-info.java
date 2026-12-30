@@ -25,13 +25,9 @@ module io.vidocq.foy.core {
     requires java.xml;
     requires static java.net.http;
 
-    // Temporary HTTP transport coupling (M1): HttpServletRequestImpl,
-    // HttpServletResponseImpl, ServletOutputStreamImpl and ChappeServletBridge
-    // still reference chappe-api directly. To be decoupled in M2 by
-    // introducing a FoyHttpExchange SPI in foy-api.
+    // The contract of the HTTP transport: neutral, without a dependency, and free for another server to implement.
+    // Chappe's protocols and engine stay out (foy-chappe brings the WebSocket one, see WebSocketTransport).
     requires io.vidocq.chappe.api;
-    // WebSocketTakeover: the Jakarta WebSocket upgrade runs on Chappe's WebSocket protocol.
-    requires io.vidocq.chappe.websocket;
 
     uses io.vidocq.foy.spi.gen.WebComponent;
     uses jakarta.servlet.ServletContainerInitializer;
@@ -42,8 +38,6 @@ module io.vidocq.foy.core {
     // The client of foy-websocket in a JVM without a web application; an application publishes its own as attributes.
     provides io.vidocq.foy.spi.gen.ComponentInstantiator
             with io.vidocq.foy.internal.gen.StandaloneComponentInstantiator;
-    provides io.vidocq.foy.spi.websocket.WebSocketConnector
-            with io.vidocq.foy.internal.bridge.ChappeWebSocketConnector;
 
     exports io.vidocq.foy.internal.async;
     exports io.vidocq.foy.internal.boot;

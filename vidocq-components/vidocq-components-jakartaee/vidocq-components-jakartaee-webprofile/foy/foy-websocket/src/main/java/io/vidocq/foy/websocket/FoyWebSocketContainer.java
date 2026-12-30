@@ -362,7 +362,7 @@ class FoyWebSocketContainer implements WebSocketContainer {
     private Session connect(Class<?> endpointClass, ClientEndpointConfig given, URI path, EndpointSource source)
             throws DeploymentException, IOException {
         if (connector == null) {
-            throw new DeploymentException("Nothing opens WebSocket connections here: foy-core is missing");
+            throw new DeploymentException("Nothing opens WebSocket connections here: foy-chappe is missing");
         }
         var config = new ClientConnectionConfig(
                 given == null ? ClientEndpointConfig.Builder.create().build() : given, endpointClass);

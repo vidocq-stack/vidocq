@@ -32,7 +32,6 @@ import io.vidocq.foy.internal.container.FilterConfigImpl;
 import io.vidocq.foy.internal.container.ServletConfigImpl;
 import io.vidocq.foy.internal.container.VidocqServletContext;
 import io.vidocq.foy.internal.dispatcher.FilterMapping;
-import io.vidocq.foy.internal.bridge.ChappeWebSocketConnector;
 import io.vidocq.foy.internal.dispatcher.FilterRegistry;
 import io.vidocq.foy.internal.dispatcher.ServletDispatcher;
 import io.vidocq.foy.internal.dispatcher.UrlPatternMatcher;
@@ -167,7 +166,9 @@ public final class WebAppDeployer {
             // and set before the listener registry: the application's attribute listeners never hear
             // this container attribute.
             ctx.setAttribute(ComponentInstantiator.ATTRIBUTE, new ContextComponentInstantiator(ctx));
-            ctx.setAttribute(WebSocketConnector.ATTRIBUTE, new ChappeWebSocketConnector(ctx));
+            if (options.webSockets() != null) {
+                ctx.setAttribute(WebSocketConnector.ATTRIBUTE, options.webSockets().connector(ctx));
+            }
             ctx.setListenerRegistry(registry);
             // A container ServletContextListener hears the context before the initializers, so what it sets up
             // (the ServletContext bean of foy-cdi-vauban) is there for onStartup; it is told last that it ended.
@@ -201,7 +202,7 @@ public final class WebAppDeployer {
             sessions.setListenerRegistry(registry);
             sessions.start();
             var bridge = new ChappeServletBridge(liveServlets,
-                    new FilterRegistry(filterMappings), ctx, sessions, model.contextPath());
+                    new FilterRegistry(filterMappings), ctx, sessions, model.contextPath(), options.webSockets());
             // Register the context for cross-context lookups (§4.8 / cross-context async dispatch).
             CrossContextRegistry.register(ctx);
             return rollback.deployed(new Deployment(bridge, ctx, registry, rollback.initializedServlets,

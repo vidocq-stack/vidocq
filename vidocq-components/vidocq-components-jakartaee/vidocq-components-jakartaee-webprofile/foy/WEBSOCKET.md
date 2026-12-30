@@ -123,11 +123,11 @@ reads `jakarta.websocket` once that module is in the boot layer). Read from its 
   `HttpUpgradeHandler` subtype that asks the bridge for a WebSocket takeover instead of a
   raw connection, a listener of connection events (open, text, binary, ping, pong, close,
   error) and a peer handle (send text, binary, ping, pong, close, `isOpen`, remote address,
-  secure). It does not name Chappe: `foy-api` stays transport-free, the direction
-  `foy-core`'s `module-info` already announces for M2.
+  secure). It does not name Chappe: `foy-api` stays transport-free.
 - **`foy-core`**: in `ChappeServletBridge.upgraded(...)`, an upgrade handler of that
   subtype is answered with Chappe's `WebSocketUpgrade` (handler adapted to the listener,
-  the negotiated subprotocol, the handshake request) instead of a `ConnectionUpgrade`.
+  the negotiated subprotocol, the handshake request) instead of a `ConnectionUpgrade`;
+  `foy-chappe` builds that answer (`WebSocketTakeover`, moved out of `foy-core` on 2026-12-30).
   Everything before stays as it is: security constraints, filters, `requestDestroyed`.
   Foy tracks these connections per context, so an undeploy closes them with a 1001 (Going
   Away) Close frame as it closes raw upgraded connections today, and calls `destroy()` on the
@@ -742,13 +742,14 @@ token often travels there.
 
 ### 10.4 The hook in Foy
 
-`foy-websocket` keeps no dependency on Chappe. `foy-api` gains, in `io.vidocq.foy.spi.websocket`, a `WebSocketConnector`
-that opens a connection from plain values and gives its events to a `WebSocketListener`, through a `WebSocketPeer`: the
-types the server side uses already. `foy-core` implements it on Chappe's client, through the takeover of the server side:
-the same order of events, the same close codes, and the undeploy that closes the connections. It holds that takeover and
-depends on `chappe-websocket` already, so a project of its own would copy the first and save nothing (decided on
-2026-12-29, after the design was approved). An application finds the connector as a `ServletContext` attribute, a plain JVM
-as a Java service, with its `META-INF/services` file for the class path. Without `foy-core`, `connectToServer` throws a
+`foy-websocket` keeps no dependency on Chappe. `foy-api` gains, in `io.vidocq.foy.spi.websocket`, a
+`WebSocketConnector` that opens a connection from plain values and gives its events to a `WebSocketListener`, through
+a `WebSocketPeer`: the types the server side uses already. `foy-chappe` implements it on Chappe's client, through the
+takeover of the server side: the same order of events, the same close codes, and the undeploy that closes the
+connections. Both were in `foy-core` until 2026-12-30, which then brought Chappe's engine with it; `foy-chappe` gives
+them to the deployment through `WebSocketTransport`. No project of its own: it would save nothing (decided on
+2026-12-29). An application finds the connector as a `ServletContext` attribute, a plain JVM as a Java service, with
+its `META-INF/services` file for the class path. Without `foy-chappe`, `connectToServer` throws a
 `DeploymentException` that names it.
 
 ### 10.5 Which container answers
@@ -762,7 +763,8 @@ as a Java service, with its `META-INF/services` file for the class path. Without
   moves to `FoyWebSocketContainer`, which `FoyServerContainer` extends. `FoySession` reads a small description of its
   connection instead of the servlet handshake: a client has no `HttpSession`, no `Principal` and no path parameter.
 - In a plain JVM no servlet context gives the `ComponentInstantiator`: `foy-core` provides one as a Java service, without
-  CDI, with the companions and the hidden calls of §9.4. Such a client needs `foy-core` and the Servlet API on its path.
+  CDI, with the companions and the hidden calls of §9.4. `foy-chappe` provides the
+  connector the same way: such a client needs it, with `foy-core` behind it, and the Servlet API on its path.
 
 ### 10.6 `connectToServer`
 
@@ -830,4 +832,4 @@ which must not change; then the client's cost of masking, and of a `SecureRandom
   (§10.6).
 - A refusal of the server is an `IOException`, as the Javadoc says, and not a `DeploymentException`. Reversed in pull
   request 4: the TCK asks for a `DeploymentException` (§10.6).
-- A client in a plain JVM needs `foy-core` and the Servlet API: no separate light client (§10.5).
+- A client in a plain JVM needs `foy-chappe` and the Servlet API: no separate light client (§10.5).
