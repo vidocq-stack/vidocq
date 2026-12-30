@@ -571,7 +571,8 @@ class SessionCoreTest {
         assertTrue(probe.unbound.await(5, TimeUnit.SECONDS), "valueUnbound not fired by the reaper");
         assertSame(probe, probe.attributeSeenOnDestroy, "attributes are readable in sessionDestroyed");
         assertTrue(s.isInvalidated());
-        assertEquals(0, store.size());
+        // The reaper removes the session after it unbinds the attributes.
+        SessionWaits.isEmpty(store);
     }
 
     @Test

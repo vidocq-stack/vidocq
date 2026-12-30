@@ -26,7 +26,8 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * What the session tests wait for, instead of a fixed sleep: a time that the wall clock reaches (the
- * session code compares its stamps with {@link System#currentTimeMillis()}), and a thread that is blocked.
+ * session code compares its stamps with {@link System#currentTimeMillis()}), a thread that is blocked, and a store that
+ * another thread empties.
  */
 final class SessionWaits {
 
@@ -38,6 +39,15 @@ final class SessionWaits {
     static void clockAdvances(long millis) {
         long target = System.currentTimeMillis() + millis;
         while (System.currentTimeMillis() < target) {
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
+        }
+    }
+
+    /** Returns once {@code store} holds no session: the thread that ends one removes it last. */
+    static void isEmpty(InMemorySessionStore store) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(LIMIT_SECONDS);
+        while (store.size() > 0) {
+            if (System.nanoTime() > deadline) fail("the store still holds " + store.size() + " session(s)");
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
         }
     }
