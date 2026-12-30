@@ -162,6 +162,8 @@ annotation | jakarta.ejb.Remote | all | NONE_YET | migrating-from/jakarta-ee-ser
 annotation | jakarta.ejb.MessageDriven | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#enterprise-beans | No equivalent
 annotation | jakarta.websocket.server.ServerEndpoint | all | SAME | migrating-from/jakarta-ee-server.adoc#features | `websocket-foy`
 annotation | jakarta.websocket.ClientEndpoint | all | SAME | migrating-from/jakarta-ee-server.adoc#features | `websocket-foy`
+annotation | jakarta.annotation.sql.DataSourceDefinition | all | SAME | migrating-from/jakarta-ee-server.adoc#resource-injection | Kept: `pool-mansart` creates its pool, with the generator of named pools on the processor path | `java:app/jdbc/orders` is the pool `jdbc/orders`, whose keys `vidocq.pool.jdbc/orders.*` have the last word. With `naming`, a lookup of the name gives the pool.
+annotation | jakarta.annotation.sql.DataSourceDefinitions | all | SAME | migrating-from/jakarta-ee-server.adoc#resource-injection | Kept: `pool-mansart` creates a pool for each, with the generator of named pools on the processor path | `java:app/jdbc/orders` is the pool `jdbc/orders`, whose keys `vidocq.pool.jdbc/orders.*` have the last word. With `naming`, a lookup of the name gives the pool.
 
 # Judgement: the import (every server) rows below are not checked against a guide table with a Status column. Their status is the
 # author's reading of the guide prose, to be reviewed by a person.
@@ -173,15 +175,15 @@ import | jakarta.xml.ws | all | NONE_YET | migrating-from/jakarta-ee-server.adoc
 
 # Judgement: the annotation (open-liberty) rows below are not checked against a guide table with a Status column. Their status is the
 # author's reading of the guide prose, to be reviewed by a person.
-annotation | jakarta.annotation.Resource | open-liberty | CHANGE | migrating-from/open-liberty.adoc#resources | `@Inject @Named("<pool>") DataSource`, `@ConfigProperty` | `@Resource` injection compiles and starts, and the field stays `null` (Vidocq/vidocq#1291).
+annotation | jakarta.annotation.Resource | open-liberty | CHANGE | migrating-from/open-liberty.adoc#resources | `@Resource` on a standard `java:` name with `naming`, or `@Inject @Named("<pool>") DataSource`, `@ConfigProperty` | A Liberty name such as `lookup = "jdbc/orders"` stops the start: write `name = "jdbc/orders"` and link it to the pool in `vidocq.properties`. Without the `naming` extension the field stays `null` (Vidocq/vidocq#1291).
 
 # Judgement: the annotation (wildfly) rows below are not checked against a guide table with a Status column. Their status is the
 # author's reading of the guide prose, to be reviewed by a person.
-annotation | jakarta.annotation.Resource | wildfly | CHANGE | migrating-from/wildfly.adoc#jndi | `@Inject`, `@ConfigProperty`
+annotation | jakarta.annotation.Resource | wildfly | CHANGE | migrating-from/wildfly.adoc#jndi | `@Resource` on a standard `java:` name with `naming`, or `@Inject`, `@ConfigProperty` | A `java:jboss/...` or `java:/...` name stops the start. Without the `naming` extension the field stays `null` (Vidocq/vidocq#1291).
 
 # Judgement: the annotation (glassfish) rows below are not checked against a guide table with a Status column. Their status is the
 # author's reading of the guide prose, to be reviewed by a person.
-annotation | jakarta.annotation.Resource | glassfish | CHANGE | migrating-from/glassfish.adoc#resource-injection | `@Inject @Named("orders") DataSource` | A `@Resource` field stays `null`: the code compiles, the application starts, and the first use fails.
+annotation | jakarta.annotation.Resource | glassfish | CHANGE | migrating-from/glassfish.adoc#resource-injection | `@Resource` on a standard `java:` name with `naming`, or `@Inject @Named("orders") DataSource` | `lookup = "jdbc/orders"` stops the start: write `name = "jdbc/orders"` and declare that name in `vidocq.properties`. Without the `naming` extension the field stays `null`: the code compiles, the application starts, and the first use fails.
 
 # Judgement: the file (open-liberty) rows below are not checked against a guide table with a Status column. Their status is the
 # author's reading of the guide prose, to be reviewed by a person.
