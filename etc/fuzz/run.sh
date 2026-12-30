@@ -6,6 +6,7 @@
 # The CI log of this repository is public and a crashing input is not to be read there before its fix: this script
 # prints the module, the target, its result and its duration, and nothing else of a run. Maven's output, the inputs and
 # reproducers Jazzer writes, and the corpus kept from one night to the next all go under <private-dir>.
+# FUZZ_ONLY names one module, such as chappe-fuzz, and gives it the whole budget.
 # FUZZ_MAVEN replaces ./mvnw with its options (run-test.sh uses it).
 set -euo pipefail
 
@@ -23,8 +24,8 @@ options=(-ntp -B -Dgib.disable=true -Dsurefire.failIfNoSpecifiedTests=false)
 
 lists=()
 while IFS= read -r list; do lists+=("$list"); done \
-    < <(find . -name targets.txt -path '*-fuzz/*' -not -path '*/target/*' | sed 's#^\./##' | sort)
-[ ${#lists[@]} -gt 0 ] || { echo "no *-fuzz/targets.txt found" >&2; exit 2; }
+    < <(find . -name targets.txt -path "*/${FUZZ_ONLY:-*-fuzz}/*" -not -path '*/target/*' | sed 's#^\./##' | sort)
+[ ${#lists[@]} -gt 0 ] || { echo "no ${FUZZ_ONLY:-*-fuzz}/targets.txt found" >&2; exit 2; }
 count=$(cat "${lists[@]}" | grep -c '#')
 seconds=$((total / count))
 
