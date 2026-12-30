@@ -84,6 +84,41 @@ class UnitDataSourcesTest {
         assertTrue(refused.getMessage().contains("vidocq.pool.billing.url"), refused.getMessage());
     }
 
+    /** A server's JNDI name is not a pool name: the message gives the pool name to write (BUG-20261230-86). */
+    @Test
+    void aUnitThatNamesAJndiNameIsToldThePoolNameToWrite() {
+        for (String prefix : new String[] {"java:app/", "java:comp/env/", "java:module/", "java:global/"}) {
+            UnitTransactions server = jta(prefix + "jdbc/orders", null);
+            PersistenceException refused = assertThrows(PersistenceException.class,
+                    () -> UnitDataSources.properties("shop", server, false, BOTH_POOLS, ENLIST));
+
+            String message = refused.getMessage();
+            assertTrue(message.contains("<jta-data-source>jdbc/orders</jta-data-source>"), message);
+            assertFalse(message.contains("@VidocqDataSources(\"java:"), message);
+            assertFalse(message.contains("vidocq.pool.java:"), message);
+        }
+    }
+
+    @Test
+    void aJtaUnitWhoseNonJtaSourceIsAJndiNameIsToldThePoolNameToWrite() {
+        UnitTransactions server = jta(null, "java:app/jdbc/orders");
+        PersistenceException refused = assertThrows(PersistenceException.class,
+                () -> UnitDataSources.properties("shop", server, false, BOTH_POOLS, ENLIST));
+
+        assertTrue(refused.getMessage().contains("<non-jta-data-source>jdbc/orders</non-jta-data-source>"),
+                refused.getMessage());
+    }
+
+    @Test
+    void aUnitThatNamesTheDefaultDataSourceIsToldToLeaveTheElementOut() {
+        UnitTransactions server = jta("java:comp/DefaultDataSource", null);
+        PersistenceException refused = assertThrows(PersistenceException.class,
+                () -> UnitDataSources.properties("shop", server, false, BOTH_POOLS, ENLIST));
+
+        assertTrue(refused.getMessage().contains("leave the jta-data-source out"), refused.getMessage());
+        assertFalse(refused.getMessage().contains("vidocq.pool.java:"), refused.getMessage());
+    }
+
     @Test
     void aJtaUnitWithoutADefaultPoolIsRefusedWithTheKeyToSet() {
         UnitTransactions unnamed = jta(null, null);

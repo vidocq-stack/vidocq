@@ -24,6 +24,7 @@ import io.vidocq.noether.jpa.core.spi.PersistenceDescriptors.UnitTransactions;
 import jakarta.persistence.PersistenceException;
 import java.sql.SQLException;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
@@ -43,12 +44,23 @@ import javax.sql.DataSource;
  *       not set, counts as none for a unit that has a {@code jakarta.persistence.jdbc.url} (BUG-20261204-63).</li>
  * </ul>
  *
- * A named pool that does not exist refuses the unit, with the key that would create it.
+ * A named pool that does not exist refuses the unit, with the key that would create it. An element names a pool as
+ * written, not a JNDI name: one that names a server's JNDI name, such as {@code java:app/jdbc/orders}, is refused
+ * with the pool name to write instead, {@code jdbc/orders} (BUG-20261230-86).
  */
 final class UnitDataSources {
 
     static final String JTA_DATA_SOURCE = "jakarta.persistence.jtaDataSource";
     static final String NON_JTA_DATA_SOURCE = "jakarta.persistence.nonJtaDataSource";
+
+    private static final String JTA_ELEMENT = "jta-data-source";
+    private static final String NON_JTA_ELEMENT = "non-jta-data-source";
+
+    /** The namespaces a pool name drops from the JNDI name of a {@code @DataSourceDefinition} (Mansart). */
+    private static final List<String> NAMESPACES =
+            List.of("java:comp/env/", "java:module/", "java:app/", "java:global/");
+
+    private static final String DEFAULT_DATA_SOURCE = "java:comp/DefaultDataSource";
 
     /** The pools of the application: the {@code @Named} ones and the {@code @Default} one. */
     interface Lookup {
@@ -74,12 +86,13 @@ final class UnitDataSources {
         String nonJtaName = blankToNull(transactions.nonJtaDataSourceName());
         String jtaName = blankToNull(transactions.jtaDataSourceName());
         if (transactions.jta()) {
-            DataSource pool = jtaName != null ? named(unit, jtaName, pools)
+            DataSource pool = jtaName != null ? named(unit, JTA_ELEMENT, jtaName, pools)
                     : pools.byDefault().orElseThrow(() -> noDefaultPool(unit));
             properties.put(JTA_DATA_SOURCE, enlisting.apply(pool));
-            properties.put(NON_JTA_DATA_SOURCE, nonJtaName != null ? named(unit, nonJtaName, pools) : pool);
+            properties.put(NON_JTA_DATA_SOURCE,
+                    nonJtaName != null ? named(unit, NON_JTA_ELEMENT, nonJtaName, pools) : pool);
         } else if (nonJtaName != null) {
-            properties.put(NON_JTA_DATA_SOURCE, named(unit, nonJtaName, pools));
+            properties.put(NON_JTA_DATA_SOURCE, named(unit, NON_JTA_ELEMENT, nonJtaName, pools));
         } else {
             pools.byDefault().filter(pool -> !hasJdbcUrl || hasDatabase(pool))
                     .ifPresent(pool -> properties.put(NON_JTA_DATA_SOURCE, pool));
@@ -110,11 +123,28 @@ final class UnitDataSources {
         }
     }
 
-    private static DataSource named(String unit, String name, Lookup pools) {
+    private static DataSource named(String unit, String element, String name, Lookup pools) {
         return pools.named(name).orElseThrow(() -> new PersistenceException("Persistence unit " + unit
-                + " names the data source '" + name + "', and the application has no Mansart pool of that name:"
-                + " declare it with @VidocqDataSources(\"" + name + "\") and set vidocq.pool." + name + ".url"
-                + " (vidocq.properties, -D or the environment)"));
+                + " names the data source '" + name + "', and the application has no Mansart pool of that name: "
+                + fix(element, name)));
+    }
+
+    /** What to write: the pool name of a JNDI name, or the declaration of the pool a plain name names. */
+    private static String fix(String element, String name) {
+        if (name.equals(DEFAULT_DATA_SOURCE)) {
+            return "the " + element + " names a pool as written, not a JNDI name; leave the " + element
+                    + " out for the default pool (vidocq.pool.url)";
+        }
+        for (String namespace : NAMESPACES) {
+            if (name.startsWith(namespace) && name.length() > namespace.length()) {
+                String pool = name.substring(namespace.length());
+                return "the " + element + " names a pool as written, not a JNDI name: write <" + element + ">" + pool
+                        + "</" + element + ">, the pool of @DataSourceDefinition(name = \"" + name
+                        + "\") or of vidocq.pool." + pool + ".url";
+            }
+        }
+        return "declare it with @VidocqDataSources(\"" + name + "\") and set vidocq.pool." + name + ".url"
+                + " (vidocq.properties, -D or the environment)";
     }
 
     private static PersistenceException noDefaultPool(String unit) {

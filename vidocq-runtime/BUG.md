@@ -5,6 +5,26 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261230-86 — A persistence unit that names a JNDI data source is told to create a pool of that name
+
+- **Date**: 2026-12-30
+- **Status**: FIXED (`fix/resource-links-and-migration-data`)
+- **Module**: `vidocq-runtime-noether-persistence-extension` (`UnitDataSources.named`)
+- **Symptom**: a unit moved from a server keeps `<jta-data-source>java:app/jdbc/orders</jta-data-source>`, the name
+  of its `@DataSourceDefinition`. The start stops, as it should (an element names a pool as written, and that pool is
+  `jdbc/orders`), but the message sends the reader the wrong way: "declare it with
+  `@VidocqDataSources("java:app/jdbc/orders")` and set `vidocq.pool.java:app/jdbc/orders.url`". The fix is to write
+  `jdbc/orders`. Found by a documentation audit, reproduced by a run.
+- **Repro**: `UnitDataSourcesTest.aUnitThatNamesAJndiNameIsToldThePoolNameToWrite`,
+  `aJtaUnitWhoseNonJtaSourceIsAJndiNameIsToldThePoolNameToWrite`,
+  `aUnitThatNamesTheDefaultDataSourceIsToldToLeaveTheElementOut`.
+- **Cause**: the message of a missing pool was written for a plain pool name only.
+- **Fix**: a name in `java:comp/env/`, `java:module/`, `java:app/` or `java:global/` gets the pool name to write in
+  the element that named it, as Mansart names the pool of a `@DataSourceDefinition`; `java:comp/DefaultDataSource`
+  gets "leave the element out". The name is still matched as written: the JNDI name is not resolved here, since a
+  `vidocq.naming.*` link may give the same `java:` name another target, and the documented contract (a unit names a
+  pool) stays.
+
 ## BUG-20261226-21 — The class loader of `vidocq:generate` closes jar files that other modules of a parallel build read
 
 - **Date**: 2026-12-26
