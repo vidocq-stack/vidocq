@@ -19,6 +19,7 @@
  */
 package io.vidocq.vauban.core.extensions;
 
+import io.vidocq.vauban.core.bean.discovery.BeanDiscovery;
 import io.vidocq.vauban.core.bean.model.BeanDescriptor;
 import io.vidocq.vauban.core.bean.model.EnhancedBindings;
 import io.vidocq.vauban.core.bean.model.ScopeInfo;
@@ -30,6 +31,8 @@ import io.vidocq.vauban.core.langmodel.LangModelAnnotations;
 import io.vidocq.vauban.core.loading.DeploymentClasses;
 import io.vidocq.vauban.indexer.VaubanIndex;
 import io.vidocq.vauban.indexer.model.DotName;
+import jakarta.enterprise.event.Observes;
+import jakarta.enterprise.event.ObservesAsync;
 import jakarta.enterprise.lang.model.AnnotationInfo;
 import jakarta.enterprise.lang.model.AnnotationMember;
 
@@ -154,7 +157,8 @@ final class EnhancementApplier {
     /**
      * Apply enhancement modifications to observer descriptors. Returns the modified list.
      * Parameter-level modifications on observer method parameters update observer qualifiers.
-     * If removeAllAnnotations() was called on the observed parameter, the observer is removed entirely.
+     * An observer whose observed parameter loses {@code @Observes} or {@code @ObservesAsync}, with every annotation or
+     * alone, is removed.
      */
     static List<ObserverDescriptor> applyObserverEnhancements(
             List<ObserverDescriptor> observers,
@@ -173,7 +177,7 @@ final class EnhancementApplier {
             if (modified != null) {
                 result.add(modified);
             }
-            // null means the observer was removed (removeAllAnnotations removed @Observes)
+            // null means the observer was removed: its parameter lost @Observes
         }
         return result;
     }
@@ -184,7 +188,10 @@ final class EnhancementApplier {
 
         for (var config : configs) {
             for (var methodConfig : config.getMethodConfigs()) {
-                if (methodConfig.info().name().equals(observer.methodName()) && methodConfig.isModified()) {
+                if (methodConfig.isModified() && configures(methodConfig, observer)) {
+                    if (losesObserves(methodConfig)) {
+                        return null;
+                    }
                     removed |= applyObservedParameterConfig(methodConfig, qualifiers);
                 }
             }
@@ -200,6 +207,34 @@ final class EnhancementApplier {
                 observer.reception(), observer.transactionPhase(), observer.syntheticInvoker(),
                 observer.parameterTypes()
         );
+    }
+
+    /** Whether {@code methodConfig} is the one of the method of {@code observer}, and not of an overload of it. */
+    private static boolean configures(VaubanMethodConfig methodConfig, ObserverDescriptor observer) {
+        if (!methodConfig.info().name().equals(observer.methodName())) {
+            return false;
+        }
+        // An observer method has a parameter: no type means that the descriptor does not tell them
+        return observer.parameterTypes().isEmpty() || observer.parameterTypes().equals(
+                methodConfig.info().parameters().stream()
+                        .map(parameter -> String.valueOf(BeanDiscovery.erasedName(
+                                LangModelTypeMapper.toIndexType(parameter.type()))))
+                        .toList());
+    }
+
+    /** Whether a parameter of the method had {@code @Observes} or {@code @ObservesAsync}, lost it and did not regain one. */
+    private static boolean losesObserves(VaubanMethodConfig methodConfig) {
+        return methodConfig.getParameterConfigs().stream().anyMatch(parameter ->
+                parameter.info().annotations().stream()
+                        .filter(annotation -> isObserves(annotation.name()))
+                        .anyMatch(annotation -> parameter.isAllAnnotationsRemoved() || parameter.getRemovePredicates()
+                                .stream().anyMatch(predicate -> predicate.test(annotation)))
+                        && parameter.getAddedAnnotationClasses().stream().noneMatch(added -> isObserves(added.getName()))
+                        && parameter.getAddedAnnotations().stream().noneMatch(added -> isObserves(added.name())));
+    }
+
+    private static boolean isObserves(String annotationName) {
+        return annotationName.equals(Observes.class.getName()) || annotationName.equals(ObservesAsync.class.getName());
     }
 
     /**

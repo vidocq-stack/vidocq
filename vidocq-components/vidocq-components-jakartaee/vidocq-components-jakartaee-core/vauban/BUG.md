@@ -5,6 +5,22 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261230-70 — An `@Enhancement` that removes `@Observes` alone leaves the method an observer
+
+- **Date**: 2026-12-30
+- **Status**: FIXED (`fix/vauban-removed-observes`)
+- **Module**: `vauban-core` (`EnhancementApplier.applyObserverEnhancements`)
+- **Symptom**: an extension calls `ParameterConfig.removeAnnotation` with a predicate that matches `@Observes`: the
+  container still notifies the method. Found by the Jakarta Agentic AI 1.0.0-RC1 TCK run on Vidocq with the
+  build compatible extension of langchain4j-cdi, which replaces the observer of each `@Trigger` method by a synthetic
+  one: the method ran twice, or outside its workflow (40 of 99 tests).
+- **Repro**: `EnhancementRemovesObservesTest`.
+- **Cause**: a removal predicate was applied to the qualifiers of the observer only; `removeAllAnnotations()` alone
+  removed the observer, and only when the observed parameter was the first. The method was matched by its name, so a
+  change to one overload also reached the observers of the others.
+- **Fix**: the observer goes when the parameter that had `@Observes` or `@ObservesAsync` loses it and does not regain
+  one; the method is matched by its name and its erased parameter types.
+
 ## BUG-20261227-02 — The platform default of a `@Resource` site hides the derived name another provider answers
 
 - **Date**: 2026-12-27
