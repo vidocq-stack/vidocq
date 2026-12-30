@@ -114,7 +114,7 @@ feature | Concurrency (`ManagedExecutorService`, `@Asynchronous` of Concurrency)
 feature | Validation (`@NotNull`, `@Valid`) | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | 1.1.0
 feature | Faces | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | 1.3.0
 feature | CDI Full | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | 1.2.0
-feature | Messaging (JMS) | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | Not planned
+feature | Messaging (JMS) | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | Not decided (Vidocq/vidocq#1288)
 feature | Batch | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | Not planned
 feature | Mail | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | Not planned
 feature | Connectors (JCA), XML Web Services, the full Enterprise Beans | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | Not planned
@@ -167,7 +167,7 @@ annotation | jakarta.annotation.sql.DataSourceDefinitions | all | SAME | migrati
 
 # Judgement: the import (every server) rows below are not checked against a guide table with a Status column. Their status is the
 # author's reading of the guide prose, to be reviewed by a person.
-import | jakarta.jms | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | Messaging (JMS): not planned.
+import | jakarta.jms | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | Messaging (JMS): not decided (Vidocq/vidocq#1288).
 import | jakarta.batch | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | Batch: not planned.
 import | jakarta.mail | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | Mail: not planned.
 import | jakarta.resource | all | NONE_YET | migrating-from/jakarta-ee-server.adoc#no-equivalent-yet | None | Connectors (JCA): not planned.
