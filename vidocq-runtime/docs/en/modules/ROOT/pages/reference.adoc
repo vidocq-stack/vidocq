@@ -599,7 +599,7 @@ Source: `vidocq-runtime-devconsole-spi/src/main/java/io/vidocq/runtime/spi/devco
 [#startup-anomaly-codes]
 == Startup anomaly codes
 
-Each is one WARNING record on `io.vidocq.startup.anomaly`, its code first, logged at every level of the startup report, except `VIDOCQ-DEVC-005`, which the dev console logs on `io.vidocq.devconsole` when a panel fails to sample. See xref:modules/vidocq-runtime-core.adoc#startup-anomalies[Anomalies].
+Each is one WARNING record on `io.vidocq.startup.anomaly`, its code first, logged at every level of the startup report, except `VIDOCQ-DEVC-005` and `VIDOCQ-DEVC-006`, which the dev console logs on `io.vidocq.devconsole` when a panel fails to sample and when it refuses a request. See xref:modules/vidocq-runtime-core.adoc#startup-anomalies[Anomalies].
 
 [cols="1,3"]
 |===
@@ -655,6 +655,9 @@ Each is one WARNING record on `io.vidocq.startup.anomaly`, its code first, logge
 
 | xref:dev-console.adoc#vidocq-devc-005[`VIDOCQ-DEVC-005`]
 | A dev console panel failed to sample; that poll misses its live values.
+
+| xref:dev-console.adoc#vidocq-devc-006[`VIDOCQ-DEVC-006`]
+| In a `dev` launch, the dev console refused an action request, or a dev MCP request, that did not come from its own page: for its `Origin`, its token, its secret, or because the actions are off on a console open to the network. Logged once per origin.
 
 | xref:dev-services.adoc#vidocq-devs-001[`VIDOCQ-DEVS-001`]
 | The state file of the dev services exists but could not be read.

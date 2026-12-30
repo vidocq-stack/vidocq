@@ -28,6 +28,9 @@ Consolidated technical reference. Use this page as an anchor for external links 
 | `io.vidocq.foy:foy-websocket:{project-version}`
 | Optional Jakarta WebSocket 2.2 server and client on the Servlet engine; see <<websocket-module>>. Depends on `foy-api`, the Servlet API and `jakarta.websocket-api` and `jakarta.websocket-client-api` 2.2.0, both at `compile` scope: the server API's Java Module requires the client API.
 
+| `io.vidocq.foy:foy-websocket-cdi:{project-version}`
+| CDI in the WebSocket endpoints: the build compatible extension that makes a `@ServerEndpoint` or `@ClientEndpoint` class without a scope a `@Dependent` bean; see <<websocket-module>>. It belongs on the annotation processor path of the application, where the codegen bundle of the Vidocq WebSocket extension brings it. Depends on `foy-api`, the CDI API and `jakarta.websocket-api`.
+
 | `io.vidocq.foy:foy-tck`
 | Arquillian harness for the official TCK — **in-reactor, gated behind the `tck` Maven profile** (a plain `mvn install` neither downloads nor runs anything TCK-related; see xref:tck.adoc[TCK status]). Its `sigtest` profile runs the TCK's API signature test with two build-time tools, never shipped: `jakarta.tck:sigtest-maven-plugin` 2.5 (test scope) and `maven-dependency-plugin` (copies the `jakarta.servlet-api` jar under test).
 

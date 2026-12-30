@@ -40,12 +40,12 @@ Foy is at **{project-version}** and the official TCK passes **99.6 %** over the 
 | Declare users with `FoyChappeBoot.builder().user(...)`, or implement `io.vidocq.foy.spi.security.IdentityStore`. `login-config` BASIC, FORM and CLIENT-CERT; see xref:usage.adoc#application-security[Application security].
 
 | JNDI lookups (`@Resource`)
-| `@Inject` via `foy-cdi-vauban`
-| Datasources / pools are CDI Vauban beans.
+| `@Inject` via `foy-cdi-vauban`; under Vidocq, kept as they are
+| Datasources / pools are CDI Vauban beans. Under Vidocq, the `naming` extension answers the `java:` names, `new InitialContext().lookup(...)` included, and injects the `@Resource` fields and setters: xref:{page-component-version}@vauban::vidocq-extension.adoc#naming[JNDI names with Vidocq].
 
 | `Context.xml` resources
-| CDI Vauban beans
-| Foy ships no JNDI tree — port each `<Resource>` entry to a Vauban bean and inject it with `@Inject`.
+| CDI Vauban beans; under Vidocq, Mansart pools
+| Foy alone ships no JNDI tree — port each `<Resource>` entry to a Vauban bean and inject it with `@Inject`. Under Vidocq, a data source is a Mansart pool, declared by `vidocq.pool.<name>.*` keys, a `@DataSourceDefinition` or a `<data-source>` of `web.xml` (xref:{page-component-version}@mansart::configuration.adoc#several-data-sources[Mansart, Several databases]), and `java:comp/env/<name>` answers it with the `naming` extension.
 |===
 
 == From Jetty (Servlet)
@@ -102,7 +102,7 @@ No real-world migration has been documented yet — the Tomcat and Jetty tables 
 
 * **HTTP/2 server push** — not supported; `newPushBuilder()` returns `null` (push is deprecated in Servlet 6.1, and Chappe sends no `PUSH_PROMISE`). `103 Early Hints` are not offered either. xref:usage.adoc#http2-server-push[Details].
 * **Directory listings and `multipart/byteranges`** — the default servlet serves single files only (404 for a directory) and answers several ranges with the whole body.
-* **Jakarta WebSocket 2.2** — server and client APIs, programmatic and annotated (`@ServerEndpoint`, `@ClientEndpoint`), with CDI. xref:usage.adoc#websocket[Details].
+* **WebSocket extensions** — `permessage-deflate` is not negotiated. Jakarta WebSocket 2.2 itself is delivered, server and client APIs, programmatic and annotated (`@ServerEndpoint`, `@ClientEndpoint`), with CDI, and passes its official TCK (xref:tck.adoc#websocket[737 tests]). xref:usage.adoc#websocket[Details].
 * **JSP** — not supported by Foy itself; a page engine such as xref:ibarra::index.adoc[Ibarra] (Jakarta Pages 4.0) plugs into the xref:reference.adoc#jsp-engine[JSP-engine service]. For dynamic pages use xref:cassini::index.adoc[Cassini] (REST) or HTML-emitting Servlets.
 * **DIGEST not supported** — it fails closed (`403`). CLIENT-CERT is supported: see xref:usage.adoc#client-cert[Client certificates].
 
@@ -343,7 +343,7 @@ or with `ServletContext.setSessionTrackingModes(EnumSet.of(SessionTrackingMode.C
 * [[websocket-cdi]]**A CDI request context is active in every callback of a WebSocket endpoint**, programmatic or annotated: a `@RequestScoped` bean, which threw `ContextNotActiveException` there, now works, with a new instance for each callback. Code that started a request context itself, with `RequestContextController`, gets `false` from `activate()`, as the CDI specification says, and shares Foy's. See xref:usage.adoc#websocket-cdi[CDI in the endpoints].
 * [[websocket-endpoint-companion]]**`foy-processor` generates a companion for every concrete `jakarta.websocket.Endpoint` subclass** (BUG-20261223-40), as for a servlet: Foy creates a programmatic endpoint without the `opens <package> to io.vidocq.foy.core` it needed, which can go. A module that declares its providers by hand lists the new `X$$FoyComponent` classes in its `provides io.vidocq.foy.spi.gen.WebComponent` (the processor prints the line to add); a Vidocq build declares them itself.
 * [[one-servlet-per-pattern]]**One `url-pattern` on two servlets fails the deployment** (BUG-20261211-24, BUG-20261227-01), as section 12.2 requires, with a `ServletException` that names the pattern and both servlets: two servlets of one `web.xml`, two `@WebServlet` classes, or one of each, disabled servlets included. Foy refused it between web fragments only, and otherwise let one of the two serve the pattern. Remove one mapping; to move an annotated servlet, give its name a `<servlet-mapping>` in `web.xml`, which replaces the annotation's patterns.
-* [[environment-elements-read]]**The Jakarta EE environment elements of the descriptors are read** (`<env-entry>`, `<resource-ref>`, `<data-source>` and the others), where they were ignored without a word. Foy still binds no name and creates no resource; it now says so in one warning at deployment. These descriptors now fail the deployment: an element with an `<injection-target>`, whose field used to stay `null` (annotate the field or the setter with `@Resource` instead); an element without its name; one name declared twice with different contents in one descriptor, or in two web fragments when `web.xml` does not declare it (section 8.2.3).
+* [[environment-elements-read]]**The Jakarta EE environment elements of the descriptors are read** (`<env-entry>`, `<resource-ref>`, `<data-source>` and the others), where they were ignored without a word. Foy alone still binds no name and creates no resource; it now says so in one warning at deployment. Under Vidocq, the `naming` extension answers them (xref:{page-component-version}@vauban::vidocq-extension.adoc#naming-descriptors[The environment elements of `web.xml`]). These descriptors now fail the deployment: an element with an `<injection-target>`, whose field used to stay `null` (annotate the field or the setter with `@Resource` instead); an element without its name; one name declared twice with different contents in one descriptor, or in two web fragments when `web.xml` does not declare it (section 8.2.3).
 
 == Common pitfalls
 
