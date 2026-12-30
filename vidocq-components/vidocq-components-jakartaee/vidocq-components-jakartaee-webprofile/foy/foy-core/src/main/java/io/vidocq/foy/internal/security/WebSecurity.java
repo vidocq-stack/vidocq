@@ -49,7 +49,7 @@ public final class WebSecurity {
     private static final System.Logger LOG = System.getLogger(WebSecurity.class.getName());
 
     /** Reason codes of the security audit log ({@link SecurityAudit}) for a request this class refuses. */
-    private static final String EXCLUDED = "excluded";
+    private static final String EXCLUDED_RESOURCE = "excluded";
     private static final String ROLE = "role";
     private static final String UNAUTHENTICATED = "unauthenticated";
     private static final String POLICY = "policy";
@@ -282,7 +282,7 @@ public final class WebSecurity {
         }
         switch (decision.access()) {
             case UNCHECKED -> { return true; }
-            case EXCLUDED -> { return deny(req, res, EXCLUDED); }
+            case EXCLUDED -> { return deny(req, res, EXCLUDED_RESOURCE); }
             case ROLES -> {
                 // Authenticated access: the identity and its roles are checked below.
             }
@@ -316,7 +316,7 @@ public final class WebSecurity {
                                      Decision decision, String canonicalPath) throws IOException, ServletException {
         AccessControl control = settings.accessControl();
         if (control == null && decision.access() == Decision.Access.EXCLUDED) {
-            return deny(req, res, EXCLUDED);
+            return deny(req, res, EXCLUDED_RESOURCE);
         }
         boolean mandatory = decision.access() == Decision.Access.ROLES;
         switch (hook.validateRequest(req, res, mandatory)) {
