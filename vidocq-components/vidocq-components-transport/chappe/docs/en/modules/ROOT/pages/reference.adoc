@@ -431,7 +431,7 @@ Behaviour change:: Up to 0.5.0, the router matched the path as it came: `GET /pu
 [#websocket-origins]
 ==== WebSocket routes: origin policy
 
-A browser sends the `Origin` header on a WebSocket handshake, and nothing else stops a page from another site from opening a socket to your server with the user's cookies (cross-site WebSocket hijacking). Every route of `WebSocketRoutes.webSocket(...)` (module `chappe-websocket`, package `io.vidocq.chappe.websocket`, like `WebSocketOrigins`) therefore checks `Origin` against a `WebSocketOrigins` policy before the handler runs. A refused origin gets `403 Forbidden`, the handler is not called, and Chappe logs a `WARNING` that names the origin.
+A browser sends the `Origin` header on a WebSocket handshake, and nothing else stops a page from another site from opening a socket to your server with the user's cookies (cross-site WebSocket hijacking). Every route of `WebSocketRoutes.webSocket(...)` (artifact `chappe-websocket`, package `io.vidocq.chappe.websocket`, like `WebSocketOrigins`) therefore checks `Origin` against a `WebSocketOrigins` policy before the handler runs. A refused origin gets `403 Forbidden`, the handler is not called, and Chappe logs a `WARNING` that names the origin.
 
 * The policy is a value of each route [.tag-new]#NEW#: `WebSocketRoutes.webSocket(pattern, handler, origins)` takes it, and `webSocket(pattern, handler)` takes `sameOrigin()`. A route keeps the policy it was given wherever it is added, in a group or in a router mounted with `mount(prefix, router)`, and two routes of one router may have two policies. Up to 0.5.0, `Router.Builder.webSocketOrigins(WebSocketOrigins)` set one policy for every WebSocket route of the root builder; it is removed.
 * `WebSocketOrigins.read(ChappeSettings)` [.tag-new]#NEW# reads the policy of the settings: `websocket.allowed-origins` (`ALLOWED_ORIGINS_KEY`) as `parse` reads it, the server's own origin only when unset, and `websocket.require-same-scheme` (`REQUIRE_SAME_SCHEME_KEY`), `true` or `false` ignoring case, `true` when unset or blank, which gives `requireSameScheme()` below. A refusal names the key that configured it, and an invalid value throws `IllegalArgumentException` naming the key. In a Vidocq application, `ChappeMountPoint.webSocket(...)` gives its routes the configured policy (`vidocq.websocket.*`); a route an extension builds with `WebSocketRoutes` itself gets the policy it passes.
@@ -690,7 +690,7 @@ Loaded once at startup from `chappe-build.properties` at the jar root (generated
 
 === `StaticFileHandler`
 
-`io.vidocq.chappe.files.StaticFileHandler`, in the module `chappe-files` [.tag-new]#NEW# (`requires io.vidocq.chappe.files;`); it was `io.vidocq.chappe.api.StaticFileHandler` up to 0.5.0. `StaticFileHandler.of(MountSettings)` is the handler of a mount of type `static`.
+`io.vidocq.chappe.files.StaticFileHandler`, in the artifact `chappe-files` [.tag-new]#NEW# (`requires io.vidocq.chappe.files;`); it was `io.vidocq.chappe.api.StaticFileHandler` up to 0.5.0. `StaticFileHandler.of(MountSettings)` is the handler of a mount of type `static`.
 
 [source,java]
 ----

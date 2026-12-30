@@ -946,7 +946,7 @@ Router router = Router.builder()
         .build();
 ----
 
-`StaticFileHandler` is in the module `chappe-files` [.tag-new]#NEW#, package `io.vidocq.chappe.files`: add the dependency `io.vidocq.chappe:chappe-files` and `requires io.vidocq.chappe.files;`.
+`StaticFileHandler` is in the artifact `chappe-files` [.tag-new]#NEW#, package `io.vidocq.chappe.files`: add the dependency `io.vidocq.chappe:chappe-files` and `requires io.vidocq.chappe.files;`.
 
 [cols="3,2,5"]
 |===
