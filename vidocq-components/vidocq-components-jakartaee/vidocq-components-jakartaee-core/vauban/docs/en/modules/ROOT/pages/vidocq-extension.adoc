@@ -146,7 +146,7 @@ naming        Naming (JNDI) | 0 ms
 [#naming-limits]
 === Not covered yet
 
-The `jms/` names of Tassis, which will come as a `JndiNameProvider` of its extension (vidocq#297).
+The `jms/` names of Jakarta Messaging: Tassis, its implementation, is in the monorepo's incubator and has no Vidocq extension (whether it gets one is an open decision, Vidocq/vidocq#1288), so nothing binds them. A `vidocq.naming.*` key can bind such a name to a bean of the application.
 
 [#cdi-report]
 == CDI in the startup report

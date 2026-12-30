@@ -692,8 +692,8 @@ or security context into its tasks.
 | <<cdi-full>>.
 
 | Messaging (JMS)
-| Not planned
-| The implementation, Tassis, lives outside the runtime and has no Vidocq extension. Keep the messaging part on
+| Not decided (Vidocq/vidocq#1288)
+| The implementation, Tassis, is in the incubator of the monorepo, not released, and has no Vidocq extension. Keep the messaging part on
 the server, or use the broker's own client library.
 
 | Batch
