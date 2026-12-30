@@ -396,6 +396,16 @@ The extension depends on the OpenTelemetry API only, which Telemetry already bri
 
 Each connection the application gets, from the `@Default` pool and from each `@Named` one, goes through the `JdbcConnectionDecorator` services on the module path, with the name of the data source. It is how the database spans are made. Without any such service, the pool's own connection is returned.
 
+[#mansart-pool-declarations]
+=== Declare pools from another extension
+
+An extension that reads pools from somewhere else gives them to the pool extension through the `PoolDeclarations` service (`provides io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.PoolDeclarations with …` in its `module-info.java`). It is how `vidocq-runtime-mansart-pool-webxml-extension` opens the xref:configuration.adoc#web-xml-data-source[`<data-source>` elements of `web.xml`]. The pool extension asks each provider once per start, then opens, closes, suspends and reports these pools as its own.
+
+* *A declaration* is what declares it (`<data-source>`, as the messages name it), its absolute JNDI name (`java:app/jdbc/orders` is the pool `jdbc/orders`), its values among `url`, `user`, `password`, `minPoolSize`, `maxPoolSize` and `maxIdleTime` (in seconds), named as in `@DataSourceDefinition`, and the properties of its driver.
+* *The configuration keeps the last word*, as over a xref:configuration.adoc#data-source-definition[`@DataSourceDefinition`]: a `vidocq.pool.<name>.url` leaves the declaration out whole, any other key replaces that value alone.
+* *A declaration replaces* the `@DataSourceDefinition` of the same pool whole. Two different declarations of one pool stop the start.
+* *The `@Named` `DataSource` bean* of such a pool is not the provider's to give: `vidocq-runtime-mansart-pool-datasources-codegen` generates it at build, or the start logs <<mansart-pool-002>>.
+
 [#mansart-transactions-jdbc-bridge]
 == Mansart Data writes join the transaction
 

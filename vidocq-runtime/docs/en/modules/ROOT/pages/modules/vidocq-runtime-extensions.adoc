@@ -67,7 +67,7 @@ How to add one: xref:integration.adoc#vidocq-add[Integration, Add an extension].
 
 | `vidocq-runtime-naming-extension`
 | `jakartaee-web`
-| Answers the JNDI `java:` names `vidocq.properties` declares from the running container, through xref:{page-component-version}@vauban::jndi.adoc[Vauban Naming]: `vidocq.naming.comp/env/jdbc/orders = javax.sql.DataSource @Named("orders")`. The pools answer `java:comp/DefaultDataSource` and `java:comp/env/<name>` without a declaration. See <<naming>>.
+| Answers the JNDI `java:` names `vidocq.properties` declares from the running container, through xref:{page-component-version}@vauban::jndi.adoc[Vauban Naming]: `vidocq.naming.comp/env/jdbc/orders = javax.sql.DataSource @Named("orders")`. The pools answer `java:comp/DefaultDataSource` and `java:comp/env/<name>` without a declaration. It also answers the environment elements of `web.xml`, and injects the `@Resource` sites of the beans. See <<naming>>.
 
 | `vidocq-runtime-mansart-pool-extension`
 | `jakartaee-web`
@@ -237,7 +237,17 @@ Jakarta WebSocket 2.2, the server and client APIs, on the Servlet extension: `vi
 [[naming]]
 == JNDI `java:` names
 
-`vidocq-runtime-naming-extension` answers the JNDI `java:` names from the running CDI container: those `vidocq.properties` declares with `vidocq.naming.*`, and those of the connection pools and of the transactions. Its keys, its checks at startup and its section of the startup report: xref:{page-component-version}@vauban::vidocq-extension.adoc#naming[Vauban, JNDI names with Vidocq].
+`vidocq-runtime-naming-extension` answers the JNDI `java:` names from the running CDI container: those `vidocq.properties` declares with `vidocq.naming.*`, those of the connection pools and of the transactions, those of a `@DataSourceDefinition`, and the environment elements of `web.xml` (xref:{page-component-version}@vauban::vidocq-extension.adoc#naming-descriptors[`<env-entry>`, `<resource-ref>`, ...]). It injects the `@Resource` fields, setters and class-level references of the beans with what their name answers (xref:{page-component-version}@vauban::vidocq-extension.adoc#naming-resources[`@Resource` injection]). Its keys, its checks at startup and its section of the startup report: xref:{page-component-version}@vauban::vidocq-extension.adoc#naming[Vauban, JNDI names with Vidocq].
+
+[#naming-001]
+=== NAMING-001 — a reference of `web.xml` nothing answers
+
+`web.xml` or a web fragment declares a reference, a `<resource-ref>` or an `<ejb-ref>` for instance, whose lookup fails. The start goes on; a `@Resource` site of that name still fails it. The message names the `vidocq.naming.*` key to add, or the extension that answers the element. See xref:{page-component-version}@vauban::vidocq-extension.adoc#naming-descriptors[The environment elements of `web.xml`].
+
+[#naming-002]
+=== NAMING-002 — a lifecycle callback of `web.xml` is never called
+
+`web.xml` or a web fragment declares a `<post-construct>` or a `<pre-destroy>` method: it is not run. Annotate it with `@PostConstruct` or `@PreDestroy`, and remove the element. See xref:{page-component-version}@vauban::vidocq-extension.adoc#naming-descriptors[The environment elements of `web.xml`].
 
 [[vaadin]]
 == Vaadin
@@ -457,6 +467,11 @@ A pool whose `minIdle` asks for connections at start opened none of them. See xr
 === MANSART-POOL-002 — named pool without its bean
 
 A named pool is open, but the application was compiled without the bean that serves it. See xref:{page-component-version}@mansart::vidocq-extension.adoc#mansart-pool-002[MANSART-POOL-002 — named pool without its bean].
+
+[#mansart-pool-003]
+=== MANSART-POOL-003 — data source without a URL
+
+A `@DataSourceDefinition`, a `<data-source>` of `web.xml` or another declaration of a pool has no URL, and the configuration gives none: its pool is not open, and its first use fails. See xref:{page-component-version}@mansart::vidocq-extension.adoc#mansart-pool-003[MANSART-POOL-003 — data source without a URL].
 
 [#mansart-data-catalogue]
 == The Mansart Data catalogue in the startup report and the dev console

@@ -43,6 +43,11 @@ The `vidocq.*` keys and the parameters of the Vidocq Maven plugin are read by th
 | No: the names of the server
 | No
 
+| `vidocq.resources.unbound` (<<vidocq-naming-keys>>)
+| Yes, with the naming extension, in `vidocq.properties` or as a `-D` option
+| No: the server injects `@Resource`
+| Yes, as a `-D` option, with `vauban-resources`
+
 | The parameters of `vidocq-runtime-maven-plugin` (<<vidocq-maven-settings>>)
 | Yes
 | No
@@ -121,6 +126,10 @@ With the naming extension, `vidocq-runtime-naming-extension`. How to add it: xre
 | `vidocq.naming.*`
 | none
 | One key per name: `vidocq.naming.` then the JNDI name without `java:`. The value is a bean, or another name that starts with `java:`. <<naming-explained,How to write one>>
+
+| `vidocq.resources.unbound`
+| `fail`
+| What a `@Resource` site whose `java:` name nothing binds does: `fail` stops the start, naming every such site; `null` injects `null`. The system property of the same name wins over `vidocq.properties`. xref:vidocq-extension.adoc#naming-resources[`@Resource` injection with Vidocq]
 |===
 
 [#naming-explained%collapsible]
@@ -290,7 +299,7 @@ try (SeContainer container = SeContainerInitializer.newInstance().initialize()) 
 | Ignored, without a message: decorators and portable extensions belong to CDI Full, and Vauban implements CDI Lite.
 
 | `addProperty`, `setProperties`
-| Accepted; no property has an effect.
+| Accepted. One property has an effect: `io.vidocq.vauban.instanceOverrides`, `true` (the boolean, or the string in any case), lets a test put an instance behind the client proxies (xref:reference.adoc#instance-overrides[Instance overrides]). The others are ignored.
 |===
 
 [#se-explained%collapsible]
