@@ -75,6 +75,11 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
         if (shutdown) {
             throw new RejectedExecutionException("Executor '" + name + "' is shut down");
         }
+        // The context of the submitting thread is captured here, and applied when the
+        // task runs on one of the executor's threads.
+        Runnable contextual = context instanceof HuygensContextService huygens
+                ? huygens.propagate(command)
+                : command;
         boolean tracked = command instanceof Future<?>;
         if (tracked) {
             tasks.add((Future<?>) command);
@@ -82,7 +87,7 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
         try {
             delegate.execute(() -> {
                 try {
-                    runBounded(command);
+                    runBounded(contextual);
                 } finally {
                     if (tracked) {
                         tasks.remove(command);

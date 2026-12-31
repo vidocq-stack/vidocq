@@ -19,6 +19,7 @@
  */
 package io.vidocq.jakartaee.huygens.core;
 
+import io.vidocq.jakartaee.huygens.core.internal.HuygensContextService;
 import io.vidocq.jakartaee.huygens.core.internal.HuygensExecutor;
 import jakarta.enterprise.concurrent.ContextService;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
@@ -35,7 +36,7 @@ public final class Huygens {
     }
 
     public static ContextService contextService(ContextServiceSettings settings) {
-        throw new UnsupportedOperationException();
+        return new HuygensContextService(settings);
     }
 
     public static ManagedExecutorService managedExecutorService(String name, ExecutorSettings settings, ContextService context) {
