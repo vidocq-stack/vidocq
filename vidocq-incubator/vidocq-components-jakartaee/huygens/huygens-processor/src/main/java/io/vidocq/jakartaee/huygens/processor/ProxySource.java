@@ -56,6 +56,10 @@ final class ProxySource {
             List<String> parameterTypes, List<String> parameterNames, List<String> thrownTypes) {
     }
 
+    /** The methods of a proxy, or the reason no proxy can be generated for its interfaces. */
+    private record MethodSet(List<MethodModel> methods, String problem) {
+    }
+
     private final Types types;
     private final Elements elements;
     private final Set<String> objectMethods = new HashSet<>();
@@ -72,8 +76,36 @@ final class ProxySource {
         }
     }
 
-    /** The source of the proxy class of one interface list. */
+    /**
+     * The reason no proxy can be generated for these interfaces, or null when the
+     * proxy can be generated. A list that cannot be proxied is left to the
+     * reflective fallback of the runtime, so the build of the application never
+     * breaks.
+     */
+    String unsupportedReason(List<TypeElement> interfaces) {
+        for (TypeElement intf : interfaces) {
+            if (intf.getModifiers().contains(Modifier.SEALED)) {
+                // A final class cannot implement a sealed interface.
+                return intf.getQualifiedName() + " is a sealed interface";
+            }
+        }
+        return methodSet(interfaces).problem();
+    }
+
+    /**
+     * The source of the proxy class of one interface list. The caller has checked
+     * {@link #unsupportedReason(List)} first.
+     */
     String proxy(String packageName, String className, List<TypeElement> interfaces) {
+        List<MethodModel> methods = methodSet(interfaces).methods();
+        Set<String> parameterNames = new HashSet<>();
+        for (MethodModel method : methods) {
+            parameterNames.addAll(method.parameterNames());
+        }
+        // The generated identifiers must not be shadowed by a parameter of a forwarded method.
+        String instanceField = freshName("instance", parameterNames);
+        String contextField = freshName("context", parameterNames);
+        String scopeVariable = freshName("scope", parameterNames);
         StringBuilder source = new StringBuilder();
         if (!packageName.isEmpty()) {
             source.append("package ").append(packageName).append(";\n\n");
@@ -86,14 +118,15 @@ final class ProxySource {
             source.append(interfaces.get(i).getQualifiedName());
         }
         source.append(", io.vidocq.jakartaee.huygens.core.spi.ContextualProxyInfo {\n\n");
-        source.append("    private final Object instance;\n");
-        source.append("    private final io.vidocq.jakartaee.huygens.core.spi.ContextRunner context;\n\n");
-        source.append("    public ").append(className)
-                .append("(Object instance, io.vidocq.jakartaee.huygens.core.spi.ContextRunner context) {\n");
-        source.append("        this.instance = instance;\n");
-        source.append("        this.context = context;\n");
+        source.append("    private final Object ").append(instanceField).append(";\n");
+        source.append("    private final io.vidocq.jakartaee.huygens.core.spi.ContextRunner ")
+                .append(contextField).append(";\n\n");
+        source.append("    public ").append(className).append("(Object ").append(instanceField)
+                .append(", io.vidocq.jakartaee.huygens.core.spi.ContextRunner ").append(contextField).append(") {\n");
+        source.append("        this.").append(instanceField).append(" = ").append(instanceField).append(";\n");
+        source.append("        this.").append(contextField).append(" = ").append(contextField).append(";\n");
         source.append("    }\n");
-        for (MethodModel method : methodsOf(interfaces)) {
+        for (MethodModel method : methods) {
             source.append("\n    @Override\n");
             source.append("    public ");
             if (!method.typeParameters().isEmpty()) {
@@ -111,21 +144,35 @@ final class ProxySource {
                 source.append(" throws ").append(String.join(", ", method.thrownTypes()));
             }
             source.append(" {\n");
-            source.append("        try (var scope = context.enter()) {\n");
+            source.append("        try (var ").append(scopeVariable).append(" = ").append(contextField)
+                    .append(".enter()) {\n");
             source.append("            ");
             if (!method.returnType().equals("void")) {
                 source.append("return ");
             }
-            source.append("((").append(method.castInterface()).append(") instance).")
+            source.append("((").append(method.castInterface()).append(") ").append(instanceField).append(").")
                     .append(method.name()).append('(');
             source.append(String.join(", ", method.parameterNames()));
             source.append(");\n");
             source.append("        }\n");
             source.append("    }\n");
         }
+        // The Object methods reach the instance without the context, as the reflective fallback does.
+        source.append("\n    @Override\n");
+        source.append("    public boolean equals(Object obj) {\n");
+        source.append("        return ").append(instanceField).append(".equals(obj);\n");
+        source.append("    }\n");
+        source.append("\n    @Override\n");
+        source.append("    public int hashCode() {\n");
+        source.append("        return ").append(instanceField).append(".hashCode();\n");
+        source.append("    }\n");
+        source.append("\n    @Override\n");
+        source.append("    public String toString() {\n");
+        source.append("        return ").append(instanceField).append(".toString();\n");
+        source.append("    }\n");
         source.append("\n    @Override\n");
         source.append("    public java.util.Map<String, String> executionProperties() {\n");
-        source.append("        return context.executionProperties();\n");
+        source.append("        return ").append(contextField).append(".executionProperties();\n");
         source.append("    }\n");
         source.append("}\n");
         return source.toString();
@@ -163,60 +210,113 @@ final class ProxySource {
     /**
      * All the instance methods of the interfaces, inherited ones and default ones
      * included, each with the signature it has in the first interface of the list
-     * that declares it.
+     * that declares it. The methods of a generic interface are erased: the generated
+     * class implements that interface raw. The problem is set when no proxy can be
+     * generated for the list.
      */
-    private List<MethodModel> methodsOf(List<TypeElement> interfaces) {
-        Map<String, MethodModel> bySignature = new LinkedHashMap<>();
+    private MethodSet methodSet(List<TypeElement> interfaces) {
+        MethodCollector collector = new MethodCollector();
         for (TypeElement interfaceType : interfaces) {
-            collect(interfaceType, interfaceType, new HashSet<>(), bySignature);
+            collector.collect(interfaceType, interfaceType, !interfaceType.getTypeParameters().isEmpty(),
+                    new HashSet<>());
         }
-        return List.copyOf(bySignature.values());
+        return new MethodSet(List.copyOf(collector.bySignature.values()), collector.problem);
     }
 
-    private void collect(TypeElement current, TypeElement listInterface, Set<TypeElement> seen,
-            Map<String, MethodModel> methods) {
-        if (!seen.add(current)) {
-            return;
-        }
-        for (Element member : current.getEnclosedElements()) {
-            if (member.getKind() != ElementKind.METHOD) {
-                continue;
+    /** Collects the methods of one proxy, stopping at the first problem. */
+    private final class MethodCollector {
+
+        private final Map<String, MethodModel> bySignature = new LinkedHashMap<>();
+        private String problem;
+
+        private void collect(TypeElement current, TypeElement listInterface, boolean erase, Set<TypeElement> seen) {
+            if (problem != null || !seen.add(current)) {
+                return;
             }
-            ExecutableElement method = (ExecutableElement) member;
-            Set<Modifier> modifiers = method.getModifiers();
-            if (modifiers.contains(Modifier.STATIC) || modifiers.contains(Modifier.PRIVATE)) {
-                continue;
+            for (Element member : current.getEnclosedElements()) {
+                if (member.getKind() != ElementKind.METHOD) {
+                    continue;
+                }
+                ExecutableElement method = (ExecutableElement) member;
+                Set<Modifier> modifiers = method.getModifiers();
+                if (modifiers.contains(Modifier.STATIC) || modifiers.contains(Modifier.PRIVATE)) {
+                    continue;
+                }
+                if (method.getSimpleName().contentEquals("executionProperties") && method.getParameters().isEmpty()) {
+                    // Clashes with the executionProperties() that ContextualProxyInfo requires.
+                    problem = listInterface.getQualifiedName() + " declares a method executionProperties()";
+                    return;
+                }
+                ExecutableType executable =
+                        (ExecutableType) types.asMemberOf((DeclaredType) listInterface.asType(), method);
+                String signature = signatureKey(method.getSimpleName().toString(), executable);
+                if (objectMethods.contains(signature)) {
+                    continue;
+                }
+                MethodModel model = model(listInterface, method, executable, erase);
+                MethodModel existing = bySignature.get(signature);
+                if (existing != null) {
+                    if (!sameSignature(existing, model)) {
+                        problem = "conflicting methods " + signature + " in " + listInterface.getQualifiedName();
+                    }
+                    continue;
+                }
+                bySignature.put(signature, model);
             }
-            String signature = signatureKey(method);
-            if (objectMethods.contains(signature) || methods.containsKey(signature)) {
-                continue;
+            if (problem != null) {
+                return;
             }
-            ExecutableType executable = (ExecutableType) types.asMemberOf((DeclaredType) listInterface.asType(), method);
-            methods.put(signature, model(listInterface, method, executable));
-        }
-        for (TypeMirror superInterface : current.getInterfaces()) {
-            if (types.asElement(superInterface) instanceof TypeElement superType) {
-                collect(superType, listInterface, seen, methods);
+            for (TypeMirror superInterface : current.getInterfaces()) {
+                if (types.asElement(superInterface) instanceof TypeElement superType) {
+                    collect(superType, listInterface, erase, seen);
+                }
             }
         }
     }
 
-    private MethodModel model(TypeElement castInterface, ExecutableElement method, ExecutableType executable) {
+    /** A generated identifier that no parameter of the proxy uses. */
+    private static String freshName(String base, Set<String> parameterNames) {
+        String name = base;
+        while (parameterNames.contains(name)) {
+            name += "_";
+        }
+        return name;
+    }
+
+    /** Whether two collected methods have the same signature, so one implementation covers both. */
+    private static boolean sameSignature(MethodModel a, MethodModel b) {
+        return a.returnType().equals(b.returnType()) && a.parameterTypes().equals(b.parameterTypes())
+                && a.thrownTypes().equals(b.thrownTypes());
+    }
+
+    private MethodModel model(TypeElement castInterface, ExecutableElement method, ExecutableType executable,
+            boolean erase) {
         List<? extends TypeMirror> parameterTypes = executable.getParameterTypes();
         List<? extends VariableElement> parameters = method.getParameters();
         List<String> typeNames = new ArrayList<>();
         List<String> names = new ArrayList<>();
+        Set<String> used = new HashSet<>();
         for (int i = 0; i < parameterTypes.size(); i++) {
-            typeNames.add(parameterTypes.get(i).toString());
+            TypeMirror type = erase ? types.erasure(parameterTypes.get(i)) : parameterTypes.get(i);
+            typeNames.add(type.toString());
             String name = i < parameters.size() ? parameters.get(i).getSimpleName().toString() : "";
-            names.add(SourceVersion.isName(name) ? name : "p" + i);
+            if (!SourceVersion.isName(name) || used.contains(name)) {
+                name = "p" + i;
+                while (used.contains(name)) {
+                    name += "_";
+                }
+            }
+            used.add(name);
+            names.add(name);
         }
         List<String> thrown = new ArrayList<>();
         for (TypeMirror thrownType : executable.getThrownTypes()) {
-            thrown.add(thrownType.toString());
+            thrown.add((erase ? types.erasure(thrownType) : thrownType).toString());
         }
-        return new MethodModel(castInterface.getQualifiedName().toString(), typeParameters(method),
-                executable.getReturnType().toString(), method.getSimpleName().toString(), typeNames, names, thrown);
+        TypeMirror returnType = executable.getReturnType();
+        return new MethodModel(castInterface.getQualifiedName().toString(), erase ? "" : typeParameters(method),
+                (erase ? types.erasure(returnType) : returnType).toString(), method.getSimpleName().toString(),
+                typeNames, names, thrown);
     }
 
     private String typeParameters(ExecutableElement method) {
@@ -245,6 +345,16 @@ final class ProxySource {
         return declaration.append('>').toString();
     }
 
+    /** The erased signature of a method as it appears in the list interface. */
+    private String signatureKey(String name, ExecutableType executable) {
+        StringBuilder signature = new StringBuilder(name).append('(');
+        for (TypeMirror parameter : executable.getParameterTypes()) {
+            signature.append(types.erasure(parameter));
+        }
+        return signature.append(')').toString();
+    }
+
+    /** The erased signature of a method as declared, for the methods of Object. */
     private String signatureKey(ExecutableElement method) {
         StringBuilder signature = new StringBuilder(method.getSimpleName()).append('(');
         for (VariableElement parameter : method.getParameters()) {

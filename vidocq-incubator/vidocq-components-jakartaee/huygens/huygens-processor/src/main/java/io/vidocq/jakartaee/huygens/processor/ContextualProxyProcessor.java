@@ -281,6 +281,14 @@ public class ContextualProxyProcessor extends AbstractProcessor {
         Map<List<String>, String> proxyByList = new LinkedHashMap<>();
         for (Map.Entry<List<String>, Registration> entry : registrations.entrySet()) {
             Registration registration = entry.getValue();
+            String reason = sources.unsupportedReason(registration.interfaces());
+            if (reason != null) {
+                // The build must not break: no proxy is generated for this call,
+                // the reflective fallback of the runtime serves it.
+                warning("No contextual proxy is generated for " + entry.getKey() + ": " + reason
+                        + "; the reflective fallback will be used at runtime");
+                continue;
+            }
             String packageName = registration.packageName();
             int index = counters.merge(packageName, 1, Integer::sum) - 1;
             String simpleName = "_HuygensContextualProxy" + index;
@@ -290,16 +298,22 @@ public class ContextualProxyProcessor extends AbstractProcessor {
         }
         for (Map.Entry<String, LinkedHashSet<List<String>>> entry : listsByPackage.entrySet()) {
             String packageName = entry.getKey();
-            String providerName =
-                    packageName.isEmpty() ? "_HuygensContextualProxies" : packageName + "._HuygensContextualProxies";
             List<ProxySource.ProviderEntry> entries = new ArrayList<>();
             for (List<String> interfaces : entry.getValue()) {
-                entries.add(new ProxySource.ProviderEntry(interfaces, proxyByList.get(interfaces)));
+                String proxyClass = proxyByList.get(interfaces);
+                if (proxyClass != null) {
+                    entries.add(new ProxySource.ProviderEntry(interfaces, proxyClass));
+                }
             }
+            if (entries.isEmpty()) {
+                continue;
+            }
+            String providerName =
+                    packageName.isEmpty() ? "_HuygensContextualProxies" : packageName + "._HuygensContextualProxies";
             write(providerName, ProxySource.provider(packageName, entries));
             generatedProviders.add(providerName);
         }
-        if (!moduleMode) {
+        if (!moduleMode && !generatedProviders.isEmpty()) {
             // A named module uses the provides directive of its descriptor, not a services file.
             writeServices();
         }
@@ -359,6 +373,10 @@ public class ContextualProxyProcessor extends AbstractProcessor {
                         "Add to the module descriptor: provides " + PROVIDER_SERVICE + " with " + provider + ";");
             }
         }
+    }
+
+    private void warning(String message) {
+        processingEnv.getMessager().printMessage(Diagnostic.Kind.WARNING, message);
     }
 
     private void error(String message) {

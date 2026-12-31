@@ -39,6 +39,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
@@ -533,5 +534,321 @@ class ContextualProxyProcessorTest {
                         """));
         assertTrue(result.success(), diagnostics(result));
         assertTrue(noWarnings(result), diagnostics(result));
+    }
+
+    @Test
+    void genericInterfacesGenerateARunnableProxy() throws Exception {
+        CompileResult result = compile(Map.of(
+                "demo/Box.java", """
+                        package demo;
+                        public interface Box<T> {
+                            T get();
+                            void put(T value);
+                        }
+                        """,
+                "demo/StringBox.java", """
+                        package demo;
+                        public class StringBox implements Box<String> {
+                            private String value = "initial";
+                            public String get() { return value; }
+                            public void put(String value) { this.value = value; }
+                        }
+                        """,
+                "demo/LengthFunction.java", """
+                        package demo;
+                        import java.util.function.Function;
+                        public class LengthFunction implements Function<String, Integer> {
+                            public Integer apply(String s) { return s.length(); }
+                        }
+                        """,
+                "demo/CallSites.java", """
+                        package demo;
+                        import jakarta.enterprise.concurrent.ContextService;
+                        import java.util.function.Function;
+                        public class CallSites {
+                            public Object box(ContextService context, Object instance) {
+                                return context.createContextualProxy(instance, Box.class);
+                            }
+                            public Object function(ContextService context, Object instance) {
+                                return context.createContextualProxy(instance, Function.class);
+                            }
+                        }
+                        """));
+        assertTrue(result.success(), diagnostics(result));
+
+        try (URLClassLoader loader = loader(result)) {
+            ContextualProxyProvider provider = provider(loader, "demo");
+
+            Class<?> box = loader.loadClass("demo.Box");
+            Object boxInstance = loader.loadClass("demo.StringBox").getDeclaredConstructor().newInstance();
+            RecordingRunner boxRunner = new RecordingRunner(Map.of());
+            Object boxProxy = provider.create(List.of(box), boxInstance, boxRunner);
+
+            // The generic methods are implemented with their erased signatures.
+            assertEquals("initial", box.getMethod("get").invoke(boxProxy));
+            box.getMethod("put", Object.class).invoke(boxProxy, "changed");
+            assertEquals("changed", box.getMethod("get").invoke(boxProxy));
+            assertEquals(List.of("enter", "close", "enter", "close", "enter", "close"), boxRunner.events);
+
+            Object functionInstance = loader.loadClass("demo.LengthFunction").getDeclaredConstructor().newInstance();
+            RecordingRunner functionRunner = new RecordingRunner(Map.of());
+            Object functionProxy = provider.create(List.of(Function.class), functionInstance, functionRunner);
+
+            assertEquals(5, Function.class.getMethod("apply", Object.class).invoke(functionProxy, "hello"));
+            assertEquals(List.of("enter", "close"), functionRunner.events);
+        }
+    }
+
+    @Test
+    void parametersNamedLikeTheGeneratedFieldsDoNotShadowThem() throws Exception {
+        CompileResult result = compile(Map.of(
+                "demo/Tricky.java", """
+                        package demo;
+                        public interface Tricky {
+                            String echo(String instance);
+                            String echoContext(String context);
+                            String echoScope(String scope);
+                        }
+                        """,
+                "demo/TrickyImpl.java", """
+                        package demo;
+                        public class TrickyImpl implements Tricky {
+                            public String echo(String instance) { return "echo:" + instance; }
+                            public String echoContext(String context) { return "ctx:" + context; }
+                            public String echoScope(String scope) { return "scope:" + scope; }
+                        }
+                        """,
+                "demo/CallSites.java", """
+                        package demo;
+                        import jakarta.enterprise.concurrent.ContextService;
+                        public class CallSites {
+                            public Object make(ContextService context, Object instance) {
+                                return context.createContextualProxy(instance, Tricky.class);
+                            }
+                        }
+                        """));
+        assertTrue(result.success(), diagnostics(result));
+
+        try (URLClassLoader loader = loader(result)) {
+            ContextualProxyProvider provider = provider(loader, "demo");
+            Class<?> tricky = loader.loadClass("demo.Tricky");
+            Object instance = loader.loadClass("demo.TrickyImpl").getDeclaredConstructor().newInstance();
+            RecordingRunner runner = new RecordingRunner(Map.of());
+            Object proxy = provider.create(List.of(tricky), instance, runner);
+
+            // The calls reach the instance, not the parameters of the same names.
+            assertEquals("echo:a", tricky.getMethod("echo", String.class).invoke(proxy, "a"));
+            assertEquals("ctx:b", tricky.getMethod("echoContext", String.class).invoke(proxy, "b"));
+            assertEquals("scope:c", tricky.getMethod("echoScope", String.class).invoke(proxy, "c"));
+            assertEquals(List.of("enter", "close", "enter", "close", "enter", "close"), runner.events);
+        }
+    }
+
+    @Test
+    void objectMethodsAreForwardedToTheInstanceWithoutTheContext() throws Exception {
+        CompileResult result = compile(Map.of(
+                "demo/Greeting.java", """
+                        package demo;
+                        public interface Greeting { String greet(String name); }
+                        """,
+                "demo/Greeter.java", """
+                        package demo;
+                        public class Greeter implements Greeting {
+                            public String greet(String name) { return "Hello, " + name; }
+                            @Override public String toString() { return "Greeter"; }
+                        }
+                        """,
+                "demo/CallSites.java", """
+                        package demo;
+                        import jakarta.enterprise.concurrent.ContextService;
+                        public class CallSites {
+                            public Object make(ContextService context, Object instance) {
+                                return context.createContextualProxy(instance, Greeting.class);
+                            }
+                        }
+                        """));
+        assertTrue(result.success(), diagnostics(result));
+
+        try (URLClassLoader loader = loader(result)) {
+            ContextualProxyProvider provider = provider(loader, "demo");
+            Class<?> greeting = loader.loadClass("demo.Greeting");
+            Object instance = loader.loadClass("demo.Greeter").getDeclaredConstructor().newInstance();
+            RecordingRunner runner = new RecordingRunner(Map.of());
+            Object proxy = provider.create(List.of(greeting), instance, runner);
+
+            // An interface method still runs in the context.
+            assertEquals("Hello, World", greeting.getMethod("greet", String.class).invoke(proxy, "World"));
+            assertEquals(List.of("enter", "close"), runner.events);
+
+            // equals, hashCode and toString reach the instance without entering the context.
+            runner.events.clear();
+            assertEquals("Greeter", proxy.toString());
+            assertEquals(instance.hashCode(), proxy.hashCode());
+            assertTrue(proxy.equals(instance));
+            assertTrue(runner.events.isEmpty(), "the Object methods entered the context: " + runner.events);
+        }
+    }
+
+    @Test
+    void anInterfaceRedeclaringAnInheritedGenericMethodCompiles() throws Exception {
+        CompileResult result = compile(Map.of(
+                "demo/StringConsumer.java", """
+                        package demo;
+                        public interface StringConsumer extends java.util.function.Consumer<String> {
+                            @Override void accept(String value);
+                        }
+                        """,
+                "demo/StringConsumerImpl.java", """
+                        package demo;
+                        public class StringConsumerImpl implements StringConsumer {
+                            public String recorded;
+                            public void accept(String value) { recorded = value; }
+                        }
+                        """,
+                "demo/CallSites.java", """
+                        package demo;
+                        import jakarta.enterprise.concurrent.ContextService;
+                        public class CallSites {
+                            public Object make(ContextService context, Object instance) {
+                                return context.createContextualProxy(instance, StringConsumer.class);
+                            }
+                        }
+                        """));
+        assertTrue(result.success(), diagnostics(result));
+
+        try (URLClassLoader loader = loader(result)) {
+            ContextualProxyProvider provider = provider(loader, "demo");
+            Class<?> stringConsumer = loader.loadClass("demo.StringConsumer");
+            Object instance = loader.loadClass("demo.StringConsumerImpl").getDeclaredConstructor().newInstance();
+            RecordingRunner runner = new RecordingRunner(Map.of());
+            Object proxy = provider.create(List.of(stringConsumer), instance, runner);
+
+            // A single accept method, forwarded to the instance in the context.
+            stringConsumer.getMethod("accept", String.class).invoke(proxy, "x");
+            assertEquals("x", loader.loadClass("demo.StringConsumerImpl").getField("recorded").get(instance));
+            assertEquals(List.of("enter", "close"), runner.events);
+        }
+    }
+
+    @Test
+    void aSealedInterfaceIsLeftToTheFallback() throws Exception {
+        CompileResult result = compile(Map.of(
+                "demo/Shape.java", """
+                        package demo;
+                        public sealed interface Shape permits Circle { String name(); }
+                        """,
+                "demo/Circle.java", """
+                        package demo;
+                        public non-sealed interface Circle extends Shape { }
+                        """,
+                "demo/CircleImpl.java", """
+                        package demo;
+                        public class CircleImpl implements Circle {
+                            public String name() { return "circle"; }
+                        }
+                        """,
+                "demo/Greeting.java", """
+                        package demo;
+                        public interface Greeting { String greet(String name); }
+                        """,
+                "demo/Greeter.java", """
+                        package demo;
+                        public class Greeter implements Greeting {
+                            public String greet(String name) { return "Hello, " + name; }
+                        }
+                        """,
+                "demo/CallSites.java", """
+                        package demo;
+                        import jakarta.enterprise.concurrent.ContextService;
+                        public class CallSites {
+                            public Object shape(ContextService context, Object instance) {
+                                return context.createContextualProxy(instance, Shape.class);
+                            }
+                            public Object greeting(ContextService context, Object instance) {
+                                return context.createContextualProxy(instance, Greeting.class);
+                            }
+                        }
+                        """));
+        // A sealed interface cannot be implemented by the generated class: it is skipped,
+        // the build succeeds and the reflective fallback serves the call at runtime.
+        assertTrue(result.success(), diagnostics(result));
+        assertTrue(result.diagnostics().stream().anyMatch(d -> d.getKind() == Diagnostic.Kind.WARNING
+                && d.getMessage(null).contains("sealed") && d.getMessage(null).contains("fallback")),
+                diagnostics(result));
+
+        try (URLClassLoader loader = loader(result)) {
+            ContextualProxyProvider provider = provider(loader, "demo");
+            RecordingRunner runner = new RecordingRunner(Map.of());
+
+            Class<?> shape = loader.loadClass("demo.Shape");
+            Object circle = loader.loadClass("demo.CircleImpl").getDeclaredConstructor().newInstance();
+            assertNull(provider.create(List.of(shape), circle, runner));
+
+            Class<?> greeting = loader.loadClass("demo.Greeting");
+            Object greeter = loader.loadClass("demo.Greeter").getDeclaredConstructor().newInstance();
+            Object proxy = provider.create(List.of(greeting), greeter, runner);
+            assertEquals("Hello, World", greeting.getMethod("greet", String.class).invoke(proxy, "World"));
+        }
+    }
+
+    @Test
+    void aUserExecutionPropertiesMethodIsLeftToTheFallback() throws Exception {
+        CompileResult result = compile(Map.of(
+                "demo/WithProps.java", """
+                        package demo;
+                        public interface WithProps {
+                            String name();
+                            String executionProperties();
+                        }
+                        """,
+                "demo/WithPropsImpl.java", """
+                        package demo;
+                        public class WithPropsImpl implements WithProps {
+                            public String name() { return "named"; }
+                            public String executionProperties() { return "user"; }
+                        }
+                        """,
+                "demo/Greeting.java", """
+                        package demo;
+                        public interface Greeting { String greet(String name); }
+                        """,
+                "demo/Greeter.java", """
+                        package demo;
+                        public class Greeter implements Greeting {
+                            public String greet(String name) { return "Hello, " + name; }
+                        }
+                        """,
+                "demo/CallSites.java", """
+                        package demo;
+                        import jakarta.enterprise.concurrent.ContextService;
+                        public class CallSites {
+                            public Object withProps(ContextService context, Object instance) {
+                                return context.createContextualProxy(instance, WithProps.class);
+                            }
+                            public Object greeting(ContextService context, Object instance) {
+                                return context.createContextualProxy(instance, Greeting.class);
+                            }
+                        }
+                        """));
+        // A user method executionProperties() clashes with the one of ContextualProxyInfo:
+        // the proxy is skipped with a warning and the fallback serves the call.
+        assertTrue(result.success(), diagnostics(result));
+        assertTrue(result.diagnostics().stream().anyMatch(d -> d.getKind() == Diagnostic.Kind.WARNING
+                && d.getMessage(null).contains("executionProperties") && d.getMessage(null).contains("fallback")),
+                diagnostics(result));
+
+        try (URLClassLoader loader = loader(result)) {
+            ContextualProxyProvider provider = provider(loader, "demo");
+            RecordingRunner runner = new RecordingRunner(Map.of());
+
+            Class<?> withProps = loader.loadClass("demo.WithProps");
+            Object withPropsInstance = loader.loadClass("demo.WithPropsImpl").getDeclaredConstructor().newInstance();
+            assertNull(provider.create(List.of(withProps), withPropsInstance, runner));
+
+            Class<?> greeting = loader.loadClass("demo.Greeting");
+            Object greeter = loader.loadClass("demo.Greeter").getDeclaredConstructor().newInstance();
+            Object proxy = provider.create(List.of(greeting), greeter, runner);
+            assertEquals("Hello, World", greeting.getMethod("greet", String.class).invoke(proxy, "World"));
+        }
     }
 }
