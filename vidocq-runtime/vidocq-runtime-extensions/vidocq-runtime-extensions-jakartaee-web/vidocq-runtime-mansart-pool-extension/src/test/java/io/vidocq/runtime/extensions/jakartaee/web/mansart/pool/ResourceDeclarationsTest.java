@@ -47,7 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The pools another extension declares, such as the {@code <data-source>}s of web.xml: under the configuration. */
-class PoolDeclarationsTest {
+class ResourceDeclarationsTest {
 
     private static final String POOL = "jdbc/orders";
     private static final String NAME = "java:app/jdbc/orders";
