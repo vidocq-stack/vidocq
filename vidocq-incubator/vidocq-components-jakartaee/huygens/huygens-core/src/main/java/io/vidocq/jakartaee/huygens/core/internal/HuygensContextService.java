@@ -55,14 +55,28 @@ public final class HuygensContextService implements ContextService {
     private final ContextServiceSettings settings;
     // The built-in providers first, then the services, in discovery order.
     private final List<ThreadContextProvider> providers;
+    // The executor of the managed executor service this service belongs to,
+    // or null for a plain context service. Used as the default executor of
+    // the futures created by withContextCapture.
+    private final Executor executor;
 
     public HuygensContextService(ContextServiceSettings settings) {
+        this(settings, null);
+    }
+
+    private HuygensContextService(ContextServiceSettings settings, Executor executor) {
         this.settings = Objects.requireNonNull(settings);
+        this.executor = executor;
         List<ThreadContextProvider> loaded = new ArrayList<>();
         loaded.add(new ApplicationContextProvider());
         ServiceLoader.load(ThreadContextProvider.class).forEach(loaded::add);
         this.providers = List.copyOf(loaded);
         checkKnownTypes();
+    }
+
+    /** A copy of this service that uses the given executor as its default executor. */
+    HuygensContextService withExecutor(Executor executor) {
+        return new HuygensContextService(settings, executor);
     }
 
     /**
@@ -181,7 +195,7 @@ public final class HuygensContextService implements ContextService {
     public <T> CompletableFuture<T> withContextCapture(CompletableFuture<T> stage) {
         Objects.requireNonNull(stage);
         ContextCapture capture = capture();
-        HuygensCompletableFuture<T> result = new HuygensCompletableFuture<>(null, capture);
+        HuygensCompletableFuture<T> result = new HuygensCompletableFuture<>(executor, this);
         stage.whenComplete((value, error) -> capture.run(() -> {
             if (error != null) {
                 result.completeExceptionally(error);

@@ -21,6 +21,7 @@ package io.vidocq.jakartaee.huygens.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.enterprise.concurrent.ContextService;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
@@ -97,6 +98,32 @@ class ManagedCompletableFutureTest {
 
     private static String currentContextValue() {
         return TestThreadContextProvider.VALUE.get();
+    }
+
+    /** Calls the action on a new thread and returns its result; rethrows any failure. */
+    private static <T> T callOnWorker(java.util.concurrent.Callable<T> action) throws Exception {
+        AtomicReference<T> result = new AtomicReference<>();
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        Thread worker = new Thread(() -> {
+            try {
+                result.set(action.call());
+            } catch (Throwable t) {
+                failure.set(t);
+            }
+        });
+        worker.start();
+        worker.join();
+        Throwable t = failure.get();
+        if (t instanceof AssertionError assertionError) {
+            throw assertionError;
+        }
+        if (t instanceof Exception exception) {
+            throw exception;
+        }
+        if (t != null) {
+            throw new AssertionError("The worker thread failed", t);
+        }
+        return result.get();
     }
 
     @Test
@@ -195,12 +222,92 @@ class ManagedCompletableFutureTest {
         });
         worker.start();
         worker.join();
-        // A stage added after completion, from another context, sees the captured context.
+        // A stage added after completion, from another context, sees the context
+        // of the thread that registers the stage, not the withContextCapture call.
         TestThreadContextProvider.VALUE.set("adder");
-        assertEquals("captured", captured.thenApply(ignored -> currentContextValue())
+        assertEquals("adder", captured.thenApply(ignored -> currentContextValue())
                 .get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-        assertEquals("captured", captured.thenApplyAsync(ignored -> currentContextValue())
+        assertEquals("adder", captured.thenApplyAsync(ignored -> currentContextValue())
                 .get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void dependentStageCapturesTheRegisteringThreadContext() throws Exception {
+        ManagedExecutorService executor = executor();
+        try {
+            // The future is created on a thread with value "A".
+            CompletableFuture<String> future = callOnWorker(() -> {
+                TestThreadContextProvider.VALUE.set("A");
+                return executor.newIncompleteFuture();
+            });
+            // The dependent stage is registered on a thread with value "B".
+            CompletableFuture<String> dependent = callOnWorker(() -> {
+                TestThreadContextProvider.VALUE.set("B");
+                return future.thenApply(ignored -> currentContextValue());
+            });
+            // The future is completed by a third thread with value "C".
+            Thread completer = new Thread(() -> {
+                TestThreadContextProvider.VALUE.set("C");
+                future.complete("done");
+            });
+            completer.start();
+            completer.join();
+            // The action sees "B", the context of the thread that registered the stage.
+            assertEquals("B", dependent.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    void withContextCaptureFromExecutorUsesTheExecutorForAsync() throws Exception {
+        ManagedExecutorService executor = executor();
+        try {
+            ContextService context = executor.getContextService();
+            TestThreadContextProvider.VALUE.set("submitter");
+            CompletableFuture<Integer> source = new CompletableFuture<>();
+            CompletableFuture<Integer> captured = context.withContextCapture(source);
+            // Complete the source so the captured future completes.
+            source.complete(1);
+            // thenApplyAsync without an explicit executor must use the executor,
+            // not the common pool. We verify this by checking the thread name.
+            AtomicReference<String> threadName = new AtomicReference<>();
+            captured.thenApplyAsync(ignored -> {
+                threadName.set(Thread.currentThread().getName());
+                return currentContextValue();
+            }).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            assertTrue(threadName.get().startsWith("future-"),
+                    "Expected the executor thread, got: " + threadName.get());
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    void minimalCompletionStageKeepsTheContext() throws Exception {
+        ManagedExecutorService executor = executor();
+        try {
+            TestThreadContextProvider.VALUE.set("submitter");
+            CompletableFuture<String> future = executor.newIncompleteFuture();
+            CompletionStage<String> minimal = future.minimalCompletionStage();
+            CompletableFuture<String> cf = minimal.toCompletableFuture();
+            // cf must be a Huygens-aware future: a dependent stage added to it
+            // must run in the context captured at registration time, on whatever
+            // thread completes the future.
+            CompletableFuture<String> dependent = callOnWorker(() -> {
+                TestThreadContextProvider.VALUE.set("registrar");
+                return cf.thenApply(ignored -> currentContextValue());
+            });
+            Thread completer = new Thread(() -> {
+                TestThreadContextProvider.VALUE.set("completer");
+                cf.complete("done");
+            });
+            completer.start();
+            completer.join();
+            assertEquals("registrar", dependent.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        } finally {
+            Huygens.shutdown(executor);
+        }
     }
 
     @Test

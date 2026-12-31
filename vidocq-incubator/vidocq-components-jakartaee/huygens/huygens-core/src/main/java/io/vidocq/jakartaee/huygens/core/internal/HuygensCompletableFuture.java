@@ -30,32 +30,43 @@ import java.util.function.Supplier;
 
 /**
  * The {@link CompletableFuture} of Huygens: every dependent stage created from
- * it runs its action in the {@link ContextCapture} captured when this future
- * was created, on whatever thread that is. The {@code executor} is the default
- * asynchronous execution facility for the dependent stages created without an
- * explicit executor; it may be null, in which case the JDK default is used.
+ * it runs its action in the {@link ContextCapture} captured from the thread that
+ * creates the stage, with the settings of the {@link HuygensContextService}. The
+ * {@code executor} is the default asynchronous execution facility for the
+ * dependent stages created without an explicit executor; it may be null, in which
+ * case the JDK default is used.
  * <p>
  * The dependent stages are {@link HuygensCompletableFuture} instances too, so
- * the capture propagates to every stage of the chain.
+ * each stage of the chain captures its own context when it is created.
  */
 public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
 
     private final Executor executor;
-    private final ContextCapture capture;
+    private final HuygensContextService contextService;
 
-    public HuygensCompletableFuture(Executor executor, ContextCapture capture) {
+    public HuygensCompletableFuture(Executor executor, HuygensContextService contextService) {
         this.executor = executor;
-        this.capture = capture;
+        this.contextService = contextService;
     }
 
     @Override
     public <U> CompletableFuture<U> newIncompleteFuture() {
-        return new HuygensCompletableFuture<>(executor, capture);
+        return new HuygensCompletableFuture<>(executor, contextService);
+    }
+
+    @Override
+    public CompletionStage<T> minimalCompletionStage() {
+        return new HuygensMinimalStage<>(this);
     }
 
     // --- context wrappers ----------------------------------------------------
 
+    private ContextCapture capture() {
+        return contextService != null ? contextService.captureContext() : null;
+    }
+
     private <R> Function<T, R> contextual(Function<? super T, ? extends R> fn) {
+        ContextCapture capture = capture();
         if (capture == null) {
             return fn::apply;
         }
@@ -63,6 +74,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
     }
 
     private Consumer<T> contextual(Consumer<? super T> action) {
+        ContextCapture capture = capture();
         if (capture == null) {
             return t -> action.accept(t);
         }
@@ -70,6 +82,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
     }
 
     private Runnable contextual(Runnable action) {
+        ContextCapture capture = capture();
         if (capture == null) {
             return action;
         }
@@ -77,6 +90,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
     }
 
     private <U, R> BiFunction<T, U, R> contextual(BiFunction<? super T, ? super U, ? extends R> fn) {
+        ContextCapture capture = capture();
         if (capture == null) {
             return (t, u) -> fn.apply(t, u);
         }
@@ -84,6 +98,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
     }
 
     private <U> BiConsumer<T, U> contextual(BiConsumer<? super T, ? super U> action) {
+        ContextCapture capture = capture();
         if (capture == null) {
             return (t, u) -> action.accept(t, u);
         }
@@ -91,6 +106,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
     }
 
     private <R> Supplier<R> contextual(Supplier<? extends R> supplier) {
+        ContextCapture capture = capture();
         if (capture == null) {
             return supplier::get;
         }
@@ -205,12 +221,14 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
 
     @Override
     public CompletableFuture<T> exceptionally(Function<Throwable, ? extends T> fn) {
+        ContextCapture capture = capture();
         return capture == null ? super.exceptionally(fn)
                 : super.exceptionally(t -> capture.get(() -> fn.apply(t)));
     }
 
     @Override
     public CompletableFuture<T> exceptionallyAsync(Function<Throwable, ? extends T> fn) {
+        ContextCapture capture = capture();
         Function<Throwable, ? extends T> wrapped = capture == null ? fn : t -> capture.get(() -> fn.apply(t));
         Executor exec = defaultExecutor(null);
         return exec != null ? super.exceptionallyAsync(wrapped, exec) : super.exceptionallyAsync(wrapped);
@@ -218,6 +236,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
 
     @Override
     public CompletableFuture<T> exceptionallyAsync(Function<Throwable, ? extends T> fn, Executor executor) {
+        ContextCapture capture = capture();
         return capture == null ? super.exceptionallyAsync(fn, executor)
                 : super.exceptionallyAsync(t -> capture.get(() -> fn.apply(t)), executor);
     }
@@ -341,6 +360,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
     @Override
     public CompletableFuture<T> exceptionallyCompose(
             Function<Throwable, ? extends CompletionStage<T>> fn) {
+        ContextCapture capture = capture();
         return capture == null ? super.exceptionallyCompose(fn)
                 : super.exceptionallyCompose(t -> capture.get(() -> fn.apply(t)));
     }
@@ -348,6 +368,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
     @Override
     public CompletableFuture<T> exceptionallyComposeAsync(
             Function<Throwable, ? extends CompletionStage<T>> fn) {
+        ContextCapture capture = capture();
         Function<Throwable, ? extends CompletionStage<T>> wrapped = capture == null ? fn
                 : t -> capture.get(() -> fn.apply(t));
         Executor exec = defaultExecutor(null);
@@ -358,6 +379,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
     @Override
     public CompletableFuture<T> exceptionallyComposeAsync(
             Function<Throwable, ? extends CompletionStage<T>> fn, Executor executor) {
+        ContextCapture capture = capture();
         return capture == null ? super.exceptionallyComposeAsync(fn, executor)
                 : super.exceptionallyComposeAsync(t -> capture.get(() -> fn.apply(t)), executor);
     }
