@@ -31,7 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * An extension reads the configuration through {@link VidocqConfig} alone: the text-only view
- * {@code VidocqConfiguration}, deprecated since 0.6.0, is gone before the 1.x promise starts (Vidocq/vidocq#925).
+ * {@code VidocqConfiguration}, deprecated earlier on the 1.0.0 line, is gone before the 1.x promise starts
+ * (Vidocq/vidocq#925).
  */
 class OneConfigurationViewTest {
 

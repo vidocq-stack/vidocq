@@ -71,7 +71,7 @@ The `api-scope` goal of `vidocq-build-info-maven-plugin` (bound at `process-clas
 | a module that exports nothing to every module (the `chappe-http` transport, most annotation processors and runtime extensions) | no, nothing to compare |
 | a module that is never released (`maven.deploy.skip=true`: tests, examples, benchmarks, integration tests) | no |
 | the artifacts of `japicmp.out-of-scope`: `vauban-core` (the extension SPI names no type of the container, #1175; `vauban-api` stays in), `vidocq-runtime-h2-repackaged` (H2's own API) | no |
-| a module with no earlier release (new, or renamed: the Chappe protocol modules and the repackaged H2 of 0.6.0) | nothing to compare with (`ignoreMissingOldVersion`) |
+| a module with no earlier release (new, or renamed: the Chappe protocol modules and the repackaged H2 of 1.0.0) | nothing to compare with (`ignoreMissingOldVersion`) |
 
 japicmp's filter for a package takes the packages below it (`a.b` names `a.b.c`), so the goal also excludes, below an API
 package, every package of the module that is not API, and every package named `internal`, in the release too.
@@ -80,7 +80,7 @@ The log of each module says which packages were compared (`API scope: 2 exported
 
 A class of the old release that names a type absent from the class path of the comparison (a `jakarta.*`,
 `javax.*` or `org.eclipse.microprofile.*` type a brick leaves `provided`, and the protocol types Chappe moved out of
-`chappe-api` in 0.6.0, #685) is loaded without failing: the parent and the Chappe parent list them in
+`chappe-api` in 1.0.0, #685) is loaded without failing: the parent and the Chappe parent list them in
 `ignoreMissingClassesByRegularExpressions`.
 
 ## The properties

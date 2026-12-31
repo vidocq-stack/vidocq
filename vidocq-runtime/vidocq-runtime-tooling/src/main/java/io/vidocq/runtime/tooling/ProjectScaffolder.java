@@ -540,8 +540,9 @@ public final class ProjectScaffolder {
     }
 
     /**
-     * The first test. From 0.6.0 {@code @VidocqTest} starts the application in the test JVM: the test injects the
-     * resource and calls it over HTTP too. Before, the application ran in a JVM of its own: HTTP only.
+     * The first test. From 1.0.0 (and its 0.6.0-SNAPSHOT line) {@code @VidocqTest} starts the application in the test
+     * JVM: the test injects the resource and calls it over HTTP too. Before, the application ran in a JVM of its own:
+     * HTTP only.
      */
     private static String buildHelloResourceTest(ProjectSpec c, boolean inTheTestJvm) {
         if (!inTheTestJvm) {
@@ -607,7 +608,10 @@ public final class ProjectScaffolder {
                 """.formatted(c.pkg());
     }
 
-    /** Whether {@code @VidocqTest} of {@code parentVersion} starts the application in the test JVM: from 0.6.0. */
+    /**
+     * Whether {@code @VidocqTest} of {@code parentVersion} starts the application in the test JVM: from 1.0.0, and its
+     * 0.6.0-SNAPSHOT line.
+     */
     static boolean runsInTheTestJvm(String parentVersion) {
         String[] parts = parentVersion.split("[.-]", -1);
         try {

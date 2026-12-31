@@ -80,7 +80,7 @@
             <build>
                 <plugins>
                     <!-- API compatibility (Vidocq/vidocq#288, configured in vidocq-parent). A class of the last release
-                         names VidocqConfiguration, which 0.6.0 removed from vidocq-runtime-spi (#925): japicmp loads it
+                         names VidocqConfiguration, which 1.0.0 removed from vidocq-runtime-spi (#925): japicmp loads it
                          without failing, as it does for the types a brick leaves provided. -->
                     <plugin>
                         <groupId>com.github.siom79.japicmp</groupId>

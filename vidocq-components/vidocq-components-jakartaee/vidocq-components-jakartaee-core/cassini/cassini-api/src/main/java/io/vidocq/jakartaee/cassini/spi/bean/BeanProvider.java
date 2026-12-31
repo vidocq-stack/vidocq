@@ -93,7 +93,7 @@ public interface BeanProvider {
      *
      * <p>Default implementation: {@code false}, as for a provider that hands out a new instance per request.</p>
      *
-     * @since 0.6
+     * @since 1.0.0
      */
     default boolean sharedAcrossRequests(Class<?> type) {
         return false;

@@ -211,7 +211,7 @@
             <build>
                 <plugins>
                     <!-- API compatibility (Vidocq/vidocq#288, configured in vidocq-parent). The last release names protocol
-                         types that 0.6.0 moved out of chappe-api into chappe-websocket, chappe-grpc, chappe-files and
+                         types that 1.0.0 moved out of chappe-api into chappe-websocket, chappe-grpc, chappe-files and
                          chappe-grpc-client (#685): japicmp loads them without failing on those. chappe-http, the
                          transport, exports to Chappe's own modules only (#685): nothing to compare. -->
                     <plugin>

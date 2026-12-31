@@ -27,7 +27,7 @@ import java.util.Set;
  * ordinal and what it holds. Read-only, for an extension that says where a value comes from, such as the dev console,
  * or that compares two keys by the source that sets them.
  *
- * <p>Not a way to add a source: the runtime does not look for implementations (it did before 0.6.0). A source of an
+ * <p>Not a way to add a source: the runtime does not look for implementations (it did before 1.0.0). A source of an
  * application or of an extension is a MicroProfile {@code org.eclipse.microprofile.config.spi.ConfigSource}, found by
  * {@link java.util.ServiceLoader}.</p>
  *

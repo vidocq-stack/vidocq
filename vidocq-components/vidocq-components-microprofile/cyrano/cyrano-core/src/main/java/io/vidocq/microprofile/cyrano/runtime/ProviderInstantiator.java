@@ -79,7 +79,7 @@ public interface ProviderInstantiator {
      * as {@code incomingHeaders}. Empty, the default, when the client is not called while such a request is served.
      *
      * @return the headers, never {@code null}; the caller does not change them
-     * @since 0.6.0
+     * @since 1.0.0
      */
     default MultivaluedMap<String, String> inboundHeaders() {
         return new MultivaluedHashMap<>();
