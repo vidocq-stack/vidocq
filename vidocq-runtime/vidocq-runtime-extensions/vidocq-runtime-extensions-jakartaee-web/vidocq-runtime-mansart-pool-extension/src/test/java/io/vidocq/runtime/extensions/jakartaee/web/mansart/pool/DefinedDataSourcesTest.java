@@ -328,4 +328,20 @@ class DefinedDataSourcesTest {
                     message);
         }
     }
+
+    /** A well formed file whose setting is not a number: the definition is named, its value never shown. */
+    @Test
+    void aSettingThatIsNotANumberAsksForABuild() throws IOException {
+        var configuration = TestContexts.config();
+        Path file = application.resolve(ResourceDefinitionFile.path("datasource"));
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "0.type=datasource\n0.name=java:app/a\n0.origin=@DataSourceDefinition\n"
+                + "0.setting.maxPoolSize=many\nend=1\n");
+
+        String message = assertThrows(IllegalStateException.class, () -> extension.configure(configuration))
+                .getMessage();
+
+        assertTrue(message.contains("java:app/a") && message.contains("build"), message);
+        assertFalse(message.contains("many"), message);
+    }
 }

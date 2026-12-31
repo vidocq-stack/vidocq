@@ -41,11 +41,21 @@ final class DefinedDataSources {
         Map<String, PoolDefinition> annotated = new TreeMap<>();
         Map<String, PoolDefinition> declared = new TreeMap<>();
         for (ResourceDefinition definition : definitions) {
-            add(PoolDefinition.of(definition.origin(), definition.name(), definition.settings(), definition.properties()),
-                    definition.origin().equals(PoolDefinition.ANNOTATION) ? annotated : declared);
+            add(poolOf(definition), definition.origin().equals(PoolDefinition.ANNOTATION) ? annotated : declared);
         }
         annotated.putAll(declared);
         return annotated;
+    }
+
+    /** The definition as the pool knows it: a size or a time that is not a number names its definition and asks for a build. */
+    private static PoolDefinition poolOf(ResourceDefinition definition) {
+        try {
+            return PoolDefinition.of(definition.origin(), definition.name(), definition.settings(),
+                    definition.properties());
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException("The " + definition.origin() + " " + definition.name()
+                    + " sets a size or a time that is not a number: build the application again", e);
+        }
     }
 
     private static void add(PoolDefinition definition, Map<String, PoolDefinition> byPool) {

@@ -80,7 +80,7 @@ final class TestLayerDirectory {
      * The files both outputs may hold that are joined, not won by the test output: each lists what its own compilation
      * found, and is read line by line. The Foy class index of the test output alone hid the application's classes from
      * a {@code @HandlesTypes} initializer, such as cassini-servlet's (BUG-20261210-123); a data source a test class
-     * declares hid those of the application. The definitions are keyed by class: no key is in both outputs.
+     * declares hid those of the application.
      */
     private static final Set<String> JOINED = Set.of("META-INF/foy/class-index.list",
             "META-INF/vidocq/datasources.list", "META-INF/vidocq/jndi-links.properties");
@@ -160,10 +160,7 @@ final class TestLayerDirectory {
                 if (relative.startsWith(SERVICES)) {
                     services.computeIfAbsent(copy, _ -> new LinkedHashSet<>()).addAll(providers(file));
                 } else if (relative.startsWith(RESOURCE_DEFINITIONS)) {
-                    try (var in = Files.newInputStream(file)) {
-                        resourceDefinitions.computeIfAbsent(copy, _ -> new ArrayList<>())
-                                .addAll(ResourceDefinitionFile.read(in));
-                    }
+                    resourceDefinitions.computeIfAbsent(copy, _ -> new ArrayList<>()).addAll(readDefinitions(file));
                 } else if (Files.notExists(copy)) {
                     Files.createDirectories(copy.getParent());
                     Files.copy(file, copy, StandardCopyOption.COPY_ATTRIBUTES);
@@ -179,6 +176,15 @@ final class TestLayerDirectory {
         for (var entry : resourceDefinitions.entrySet()) {
             Files.createDirectories(entry.getKey().getParent());
             Files.writeString(entry.getKey(), ResourceDefinitionFile.write(entry.getValue()));
+        }
+    }
+
+    /** The definitions of one file; a file the build did not write whole names itself. */
+    private static List<ResourceDefinition> readDefinitions(Path file) throws IOException {
+        try (var in = Files.newInputStream(file)) {
+            return ResourceDefinitionFile.read(in);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("Cannot read the resource definitions file " + file, e);
         }
     }
 

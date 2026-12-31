@@ -37,6 +37,7 @@ import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -124,6 +125,19 @@ class TestLayerDirectoryTest {
             assertTrue(definitions.stream().anyMatch(d -> d.name().equals("java:app/ds1")));
             assertTrue(definitions.stream().anyMatch(d -> d.name().equals("java:app/ds2")));
         }
+    }
+
+    @Test
+    @DisplayName("a truncated resource definitions file names itself")
+    void aTruncatedResourceDefinitionsFileNamesItself() throws IOException {
+        String path = "META-INF/vidocq/resource-definitions/datasource.properties";
+        write(dir.resolve("main"), path, "0.type=datasource\n0.name=java:app/ds1\n0.origin=main\n");
+
+        var roots = List.of(dir.resolve("main"));
+        String message = assertThrows(IllegalStateException.class,
+                () -> TestLayerDirectory.merge(roots, dir.resolve("merged"))).getMessage();
+
+        assertTrue(message.contains(dir.resolve("main").resolve(path).toString()), message);
     }
 
     @Test

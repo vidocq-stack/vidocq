@@ -255,12 +255,14 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
         }
     }
 
-    /** Empties the resource definitions file: {@code end=0}, so no definition is left to open a pool. */
+    /**
+     * Empties the resource definitions file: {@code end=0}, so no definition is left to open a pool. A file an
+     * interrupted build left at 0 byte is emptied too, since the reader refuses it; only a missing file is left
+     * alone.
+     */
     private void emptyDefinitions() {
         try (InputStream in = filer.getResource(StandardLocation.CLASS_OUTPUT, "", DEFINITIONS).openInputStream()) {
-            if (in.read() < 0) {
-                return;
-            }
+            in.read(); // the file exists, even at 0 byte: empty it. Only a missing file is left alone.
         } catch (IOException _) {
             return; // no earlier compilation wrote it
         }

@@ -326,6 +326,19 @@ class DataSourceDefinitionProcessorTest {
         assertEquals("", Files.readString(root.resolve("gone/classes").resolve(LINKS)));
     }
 
+    /** A 0 byte definitions file, left by an interrupted build, is emptied too: only a missing file is left alone. */
+    @Test
+    void aZeroByteDefinitionsFileIsEmptiedToo() throws IOException {
+        Path resource = compile("interrupted", ORDERS).classes().resolve(DEFINITIONS);
+        assertTrue(Files.exists(resource));
+        Files.write(resource, new byte[0]);
+        Files.writeString(root.resolve("interrupted").resolve("module-info.java"), "module interrupted { }");
+
+        compileModule(root.resolve("interrupted"));
+
+        assertEquals("end=0\n", Files.readString(resource));
+    }
+
     /** Neither the pool extension nor what opens the pool is in the module graph. */
     @Test
     void aModuleWithoutThePoolExtensionIsTold() throws IOException {
