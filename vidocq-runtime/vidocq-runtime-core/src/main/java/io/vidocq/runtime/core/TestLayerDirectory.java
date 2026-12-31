@@ -19,6 +19,9 @@
  */
 package io.vidocq.runtime.core;
 
+import io.vidocq.runtime.spi.resource.ResourceDefinition;
+import io.vidocq.runtime.spi.resource.ResourceDefinitionFile;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -66,20 +69,28 @@ final class TestLayerDirectory {
     private static final String SERVICES = "META-INF/services/";
 
     /**
+     * The resource definition files, merged rather than shadowed: the test compilation writes its own, and the main
+     * definitions must stay. Each file is read with {@link ResourceDefinitionFile#read} and the definitions of every
+     * root are written back with {@link ResourceDefinitionFile#write}; equal definitions count once, two different
+     * ones of one name throw {@link IllegalStateException}.
+     */
+    private static final String RESOURCE_DEFINITIONS = "META-INF/vidocq/resource-definitions/";
+
+    /**
      * The files both outputs may hold that are joined, not won by the test output: each lists what its own compilation
      * found, and is read line by line. The Foy class index of the test output alone hid the application's classes from
      * a {@code @HandlesTypes} initializer, such as cassini-servlet's (BUG-20261210-123); a data source a test class
      * declares hid those of the application. The definitions are keyed by class: no key is in both outputs.
      */
     private static final Set<String> JOINED = Set.of("META-INF/foy/class-index.list",
-            "META-INF/vidocq/datasources.list", "META-INF/vidocq/datasource-definitions.properties",
-            "META-INF/vidocq/jndi-links.properties");
+            "META-INF/vidocq/datasources.list", "META-INF/vidocq/jndi-links.properties");
 
     private TestLayerDirectory() {}
 
     /**
      * Merges {@code roots} into a directory of {@code merges}: a file of an earlier root wins over the same path in a
-     * later one, except a services file ({@code META-INF/services}), which lists the providers of every root, and the
+     * later one, except a services file ({@code META-INF/services}), which lists the providers of every root, the resource
+     * definition files ({@code META-INF/vidocq/resource-definitions/}), which merge the definitions of every root, and the
      * lists of {@link #JOINED}, which join the lines of every root, the earlier root's first; a root that does not exist (no
      * test output yet) is skipped.
      *
@@ -141,12 +152,18 @@ final class TestLayerDirectory {
 
     private static void copy(List<Path> roots, Path merged) throws IOException {
         var services = new LinkedHashMap<Path, LinkedHashSet<String>>();
+        var resourceDefinitions = new LinkedHashMap<Path, List<ResourceDefinition>>();
         for (var root : roots) {
             for (var file : files(root)) {
                 var relative = root.relativize(file).toString().replace('\\', '/');
                 var copy = merged.resolve(relative);
                 if (relative.startsWith(SERVICES)) {
                     services.computeIfAbsent(copy, _ -> new LinkedHashSet<>()).addAll(providers(file));
+                } else if (relative.startsWith(RESOURCE_DEFINITIONS)) {
+                    try (var in = Files.newInputStream(file)) {
+                        resourceDefinitions.computeIfAbsent(copy, _ -> new ArrayList<>())
+                                .addAll(ResourceDefinitionFile.read(in));
+                    }
                 } else if (Files.notExists(copy)) {
                     Files.createDirectories(copy.getParent());
                     Files.copy(file, copy, StandardCopyOption.COPY_ATTRIBUTES);
@@ -158,6 +175,10 @@ final class TestLayerDirectory {
         for (var entry : services.entrySet()) {
             Files.createDirectories(entry.getKey().getParent());
             Files.writeString(entry.getKey(), String.join("\n", entry.getValue()) + "\n");
+        }
+        for (var entry : resourceDefinitions.entrySet()) {
+            Files.createDirectories(entry.getKey().getParent());
+            Files.writeString(entry.getKey(), ResourceDefinitionFile.write(entry.getValue()));
         }
     }
 

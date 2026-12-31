@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.core;
 
+import io.vidocq.runtime.spi.resource.ResourceDefinitionFile;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -96,14 +97,49 @@ class TestLayerDirectoryTest {
     @Test
     @DisplayName("the data sources of the application stay when a test class declares one")
     void theDataSourcesOfBothRootsAreJoined() throws IOException {
-        for (String file : List.of("META-INF/vidocq/datasources.list", "META-INF/vidocq/datasource-definitions.properties",
-                "META-INF/vidocq/jndi-links.properties")) {
+        for (String file : List.of("META-INF/vidocq/datasources.list", "META-INF/vidocq/jndi-links.properties")) {
             write(dir.resolve("main"), file, "app\n");
             write(dir.resolve("test"), file, "test\n");
 
             var target = TestLayerDirectory.merge(List.of(dir.resolve("test"), dir.resolve("main")), dir.resolve("merged"));
 
             assertEquals("test\napp\n", Files.readString(target.resolve(file)), file);
+        }
+    }
+
+    @Test
+    @DisplayName("the resource definitions of both roots are merged into one file")
+    void theResourceDefinitionsOfBothRootsAreMerged() throws IOException {
+        String path = "META-INF/vidocq/resource-definitions/datasource.properties";
+        write(dir.resolve("main"), path,
+                "0.type=datasource\n0.name=java:app/ds1\n0.origin=main\nend=1\n");
+        write(dir.resolve("test"), path,
+                "0.type=datasource\n0.name=java:app/ds2\n0.origin=test\nend=1\n");
+
+        var target = TestLayerDirectory.merge(List.of(dir.resolve("test"), dir.resolve("main")), dir.resolve("merged"));
+
+        try (var in = Files.newInputStream(target.resolve(path))) {
+            var definitions = ResourceDefinitionFile.read(in);
+            assertEquals(2, definitions.size());
+            assertTrue(definitions.stream().anyMatch(d -> d.name().equals("java:app/ds1")));
+            assertTrue(definitions.stream().anyMatch(d -> d.name().equals("java:app/ds2")));
+        }
+    }
+
+    @Test
+    @DisplayName("the same resource definition in both roots counts once")
+    void theSameResourceDefinitionInBothRootsCountsOnce() throws IOException {
+        String path = "META-INF/vidocq/resource-definitions/datasource.properties";
+        String definition = "0.type=datasource\n0.name=java:app/ds1\n0.origin=same\nend=1\n";
+        write(dir.resolve("main"), path, definition);
+        write(dir.resolve("test"), path, definition);
+
+        var target = TestLayerDirectory.merge(List.of(dir.resolve("test"), dir.resolve("main")), dir.resolve("merged"));
+
+        try (var in = Files.newInputStream(target.resolve(path))) {
+            var definitions = ResourceDefinitionFile.read(in);
+            assertEquals(1, definitions.size());
+            assertEquals("java:app/ds1", definitions.getFirst().name());
         }
     }
 

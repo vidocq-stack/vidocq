@@ -19,6 +19,7 @@
  */
 module io.vidocq.runtime.core {
     requires transitive io.vidocq.runtime.spi;
+    requires io.vidocq.runtime.spi.resource;
     requires io.vidocq.vauban.core;
     // Vidocq.run(Class, args): the VidocqApp callback is resolved as a CDI bean first
     requires jakarta.cdi;
