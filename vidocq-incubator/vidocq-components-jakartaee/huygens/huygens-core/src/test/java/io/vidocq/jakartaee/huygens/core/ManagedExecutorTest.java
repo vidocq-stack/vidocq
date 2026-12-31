@@ -28,10 +28,14 @@ import jakarta.enterprise.concurrent.ManagedExecutorService;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
@@ -164,6 +168,101 @@ class ManagedExecutorTest {
         assertTrue(queued.isDone());
         assertEquals(0, ran.get());
         release.countDown();
+    }
+
+    @Test
+    void cancelledQueuedSupplyAsyncDoesNotRunSupplier() throws Exception {
+        ManagedExecutorService executor = Huygens.managedExecutorService("cancelled-supply",
+                new ExecutorSettings(true, 1), Huygens.contextService(ContextServiceSettings.defaults()));
+        CountDownLatch release = new CountDownLatch(1);
+        try {
+            CountDownLatch blockerStarted = new CountDownLatch(1);
+            // Hold the single permit so the next task stays queued.
+            executor.execute(() -> {
+                blockerStarted.countDown();
+                awaitQuietly(release);
+            });
+            assertTrue(blockerStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+
+            AtomicBoolean supplierRan = new AtomicBoolean(false);
+            CompletableFuture<String> future = executor.supplyAsync(() -> {
+                supplierRan.set(true);
+                return "result";
+            });
+
+            // Cancel the future while it is queued: no permit is free.
+            assertTrue(future.cancel(false));
+            assertTrue(future.isCancelled());
+
+            // Release the blocker so the queued task can acquire the permit and run.
+            release.countDown();
+            Thread.sleep(500);
+
+            // The supplier must not have run although the task was dequeued.
+            assertFalse(supplierRan.get(), "The supplier ran although the future was cancelled");
+        } finally {
+            release.countDown();
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    void cancelledQueuedRunAsyncDoesNotRunRunnable() throws Exception {
+        ManagedExecutorService executor = Huygens.managedExecutorService("cancelled-run",
+                new ExecutorSettings(true, 1), Huygens.contextService(ContextServiceSettings.defaults()));
+        CountDownLatch release = new CountDownLatch(1);
+        try {
+            CountDownLatch blockerStarted = new CountDownLatch(1);
+            executor.execute(() -> {
+                blockerStarted.countDown();
+                awaitQuietly(release);
+            });
+            assertTrue(blockerStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+
+            AtomicBoolean runnableRan = new AtomicBoolean(false);
+            CompletableFuture<Void> future = executor.runAsync(() -> runnableRan.set(true));
+
+            assertTrue(future.cancel(false));
+            assertTrue(future.isCancelled());
+
+            release.countDown();
+            Thread.sleep(500);
+
+            assertFalse(runnableRan.get(), "The runnable ran although the future was cancelled");
+        } finally {
+            release.countDown();
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    void queuedFutureTaskIsCancelledOnShutdownWhileQueued() throws Exception {
+        ManagedExecutorService executor = Huygens.managedExecutorService("queued-future",
+                new ExecutorSettings(true, 1), Huygens.contextService(ContextServiceSettings.defaults()));
+        CountDownLatch release = new CountDownLatch(1);
+        try {
+            CountDownLatch blockerStarted = new CountDownLatch(1);
+            executor.execute(() -> {
+                blockerStarted.countDown();
+                awaitQuietly(release);
+            });
+            assertTrue(blockerStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+
+            // A plain FutureTask submitted through execute(): the context service
+            // wraps it, so the wrapper is not a Future and cannot be cancelled
+            // by the runBounded interruption handler.
+            FutureTask<String> futureTask = new FutureTask<>(() -> "result");
+            executor.execute(futureTask);
+
+            Huygens.shutdown(executor);
+
+            // The FutureTask must be cancelled so that get() does not hang.
+            assertThrows(CancellationException.class,
+                    () -> futureTask.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        } finally {
+            release.countDown();
+            Huygens.shutdown(executor);
+        }
     }
 
     private static void awaitQuietly(CountDownLatch latch) {

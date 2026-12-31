@@ -22,14 +22,20 @@ package io.vidocq.jakartaee.huygens.core.internal;
 import io.vidocq.jakartaee.huygens.core.ExecutorSettings;
 import jakarta.enterprise.concurrent.ContextService;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.AbstractExecutorService;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -38,6 +44,7 @@ import java.util.concurrent.RunnableFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 
 /**
@@ -94,7 +101,7 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
         try {
             delegate.execute(() -> {
                 try {
-                    runBounded(contextual);
+                    runBounded(contextual, command);
                 } finally {
                     if (tracked) {
                         tasks.remove(command);
@@ -121,13 +128,96 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
                 context instanceof HuygensContextService huygens ? huygens : null);
     }
 
+    /**
+     * Submits each task directly through {@link #execute(Runnable)} with the
+     * {@link HuygensFutureTask} created by {@link #newTaskFor(Callable)}, so the
+     * {@link jakarta.enterprise.concurrent.ManagedTaskListener} is notified of
+     * {@code taskSubmitted} with this executor. The default
+     * {@link AbstractExecutorService#invokeAny} would go through an
+     * {@link java.util.concurrent.ExecutorCompletionService}, which wraps the task
+     * in a {@code QueueingFuture} that hides the {@link HuygensFutureTask} from
+     * {@code execute()}.
+     */
+    @Override
+    public <T> T invokeAny(Collection<? extends Callable<T>> tasks)
+            throws InterruptedException, ExecutionException {
+        try {
+            return doInvokeAny(tasks, false, 0);
+        } catch (TimeoutException cannotHappen) {
+            throw new AssertionError(cannotHappen);
+        }
+    }
+
+    @Override
+    public <T> T invokeAny(Collection<? extends Callable<T>> tasks, long timeout, TimeUnit unit)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        return doInvokeAny(tasks, true, unit.toNanos(timeout));
+    }
+
+    private <T> T doInvokeAny(Collection<? extends Callable<T>> tasks, boolean timed, long timeoutNanos)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        if (tasks.isEmpty()) {
+            throw new IllegalArgumentException("tasks is empty");
+        }
+        List<RunnableFuture<T>> futures = new ArrayList<>(tasks.size());
+        for (Callable<T> task : tasks) {
+            RunnableFuture<T> future = newTaskFor(task);
+            futures.add(future);
+            execute(future);
+        }
+        long deadline = timed ? System.nanoTime() + timeoutNanos : 0;
+        Set<RunnableFuture<T>> pending = new HashSet<>(futures);
+        ExecutionException lastException = null;
+        while (!pending.isEmpty()) {
+            Iterator<RunnableFuture<T>> it = pending.iterator();
+            while (it.hasNext()) {
+                RunnableFuture<T> future = it.next();
+                if (future.isDone()) {
+                    it.remove();
+                    try {
+                        T result = future.get();
+                        // The first successful task wins: cancel the others.
+                        for (RunnableFuture<T> f : pending) {
+                            f.cancel(true);
+                        }
+                        return result;
+                    } catch (ExecutionException e) {
+                        lastException = e;
+                    } catch (CancellationException ignored) {
+                        // Cancelled: just remove it from the pending set.
+                    }
+                }
+            }
+            if (pending.isEmpty()) {
+                break;
+            }
+            if (timed && System.nanoTime() >= deadline) {
+                for (RunnableFuture<T> f : pending) {
+                    f.cancel(true);
+                }
+                throw new TimeoutException();
+            }
+            Thread.sleep(10);
+        }
+        if (lastException != null) {
+            throw lastException;
+        }
+        throw new ExecutionException(new CancellationException("All tasks were cancelled"));
+    }
+
     /** The Huygens context service of this executor, or null if there is none. */
     private HuygensContextService huygensContext() {
         return context instanceof HuygensContextService huygens ? huygens : null;
     }
 
-    /** Runs the task, holding a permit of the bound while it runs. */
-    private void runBounded(Runnable task) {
+    /**
+     * Runs the task, holding a permit of the bound while it runs. The {@code original}
+     * command is the one passed to {@link #execute(Runnable)}, before the context
+     * service wrapped it: when the thread is interrupted while queued, the original
+     * command is cancelled if it is a {@link Future}, so a submission racing the
+     * shutdown does not leave its {@code get()} hanging.
+     */
+    private void runBounded(Runnable task, Runnable original) {
         if (bound == null) {
             task.run();
             return;
@@ -140,7 +230,7 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
         } catch (InterruptedException e) {
             // Shut down while queued: the task never runs. A submission racing the shutdown may
             // have missed the cancellation there, and its get() must not hang.
-            if (task instanceof Future<?> future) {
+            if (original instanceof Future<?> future) {
                 future.cancel(false);
             }
             Thread.currentThread().interrupt();
@@ -253,6 +343,10 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
 
         @Override
         public void run() {
+            if (future.isDone()) {
+                // Cancelled while queued: the supplier must not run.
+                return;
+            }
             try {
                 U value = capture != null ? capture.get(supplier) : supplier.get();
                 future.complete(value);

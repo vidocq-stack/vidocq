@@ -20,6 +20,7 @@
 package io.vidocq.jakartaee.huygens.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -38,6 +39,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -290,36 +292,96 @@ class ManagedTaskListenerTest {
     static class RecordingListener implements ManagedTaskListener {
         final List<String> events = new CopyOnWriteArrayList<>();
         final List<String> contexts = new CopyOnWriteArrayList<>();
+        final List<ManagedExecutorService> executors = new CopyOnWriteArrayList<>();
         private final CountDownLatch done = new CountDownLatch(1);
 
         boolean awaitDone() throws InterruptedException {
             return done.await(TIMEOUT_SECONDS, TimeUnit.SECONDS);
         }
 
-        private void record(String event) {
+        private void record(String event, ManagedExecutorService executor) {
             events.add(event);
             contexts.add(TestThreadContextProvider.VALUE.get());
+            executors.add(executor);
         }
 
         @Override
         public void taskSubmitted(Future<?> future, ManagedExecutorService executor, Object task) {
-            record("submitted");
+            record("submitted", executor);
         }
 
         @Override
         public void taskAborted(Future<?> future, ManagedExecutorService executor, Object task, Throwable exception) {
-            record("aborted:" + exception.getClass().getSimpleName());
+            record("aborted:" + exception.getClass().getSimpleName(), executor);
         }
 
         @Override
         public void taskDone(Future<?> future, ManagedExecutorService executor, Object task, Throwable exception) {
-            record("done:" + (exception == null ? "null" : exception.getClass().getSimpleName()));
+            record("done:" + (exception == null ? "null" : exception.getClass().getSimpleName()), executor);
             done.countDown();
         }
 
         @Override
         public void taskStarting(Future<?> future, ManagedExecutorService executor, Object task) {
-            record("starting");
+            record("starting", executor);
+        }
+    }
+
+    @Test
+    void invokeAnyFiresListenerEventsWithThisExecutor() throws Exception {
+        ManagedExecutorService executor = executor();
+        try {
+            RecordingListener listener = new RecordingListener();
+            String result = executor.invokeAny(List.of(new TestCallable("result", listener)));
+            assertEquals("result", result);
+            assertTrue(listener.awaitDone(), "taskDone was not called");
+            // The listener must see the three events, each with this executor.
+            assertEquals(List.of("submitted", "starting", "done:null"), listener.events);
+            for (ManagedExecutorService seen : listener.executors) {
+                assertEquals(executor, seen, "The listener saw a null or different executor");
+            }
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    void invokeAnyReturnsOrThrowsAfterShutdown() throws Exception {
+        ManagedExecutorService executor = Huygens.managedExecutorService("invokeAnyShutdown",
+                new ExecutorSettings(true, 1), Huygens.contextService(ContextServiceSettings.defaults()));
+        CountDownLatch release = new CountDownLatch(1);
+        try {
+            CountDownLatch blockerStarted = new CountDownLatch(1);
+            // Hold the single permit so the invokeAny tasks stay queued.
+            executor.execute(() -> {
+                blockerStarted.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            assertTrue(blockerStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+
+            // invokeAny on another thread: its tasks are queued, none can run.
+            AtomicReference<Throwable> outcome = new AtomicReference<>();
+            Thread invoking = new Thread(() -> {
+                try {
+                    executor.invokeAny(List.of(() -> "a", () -> "b"));
+                } catch (Throwable t) {
+                    outcome.set(t);
+                }
+            });
+            invoking.start();
+            // Give invokeAny time to submit its tasks (they queue on the bound).
+            Thread.sleep(200);
+            Huygens.shutdown(executor);
+            // invokeAny must return or throw, not hang.
+            invoking.join(TIMEOUT_SECONDS * 1000);
+            assertFalse(invoking.isAlive(), "invokeAny hung after Huygens.shutdown");
+        } finally {
+            release.countDown();
+            Huygens.shutdown(executor);
         }
     }
 }
