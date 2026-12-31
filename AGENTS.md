@@ -11,6 +11,16 @@ family), `vidocq-preview/` (usable, not complete or not certified: kerckhoffs, n
 and tested, never released: tassis), `vidocq-runtime/` (the runtime, its extensions, Maven plugin, CLI and BOM).
 `components.json` lists every component with its PR title tag, folder and maturity level.
 
+**Coordinates name the family of the specification, folders do not** (Vidocq/vidocq#1477). A brick's groupId, Java
+modules and packages are `io.vidocq.jakartaee.<brick>` (a Jakarta EE specification), `io.vidocq.microprofile.<brick>`
+(a MicroProfile one) or `io.vidocq.transport.<brick>` (Chappe), whatever its folder and maturity level: a brick that
+moves from `vidocq-incubator/` to `vidocq-preview/` or `vidocq-components/` keeps its coordinates, and the profile
+(core, web, full) is never part of them. A new brick takes the family of its specification from its first commit. The
+Jakarta EE extensions of the runtime share `io.vidocq.runtime.extensions.jakartaee` (folder
+`vidocq-runtime-extensions-jakartaee/`), the MicroProfile ones `io.vidocq.runtime.extensions.microprofile`.
+Configuration keys keep `io.vidocq.<brick>.*` and `vidocq.*`. The names of 0.5 and their replacement are in
+`LegacyCoordinates` of `vidocq-runtime-tooling`, which `vidocq doctor --fix` applies to an application.
+
 ## Build
 
 - Java 25 (Temurin) and Maven 3.10.0, pinned in `.sdkmanrc`. Always the wrapper at the root: `./mvnw`.

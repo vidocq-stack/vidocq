@@ -844,6 +844,54 @@ the `opens` `vidocq:check-module-info` names (xref:java-modules.adoc[Java module
 *Remove the `requires jakarta.*` lines your extensions already give*: the tooling no longer writes them
 (xref:java-modules.adoc#requires[An application requires its extensions]).
 
+[#coordinates-by-family]
+== The bricks take the family of their specification
+
+From 1.0.0 the groupId, the Java modules and the packages of a brick name the family of the specification it implements,
+and the Jakarta EE extensions of the runtime share one group (Vidocq/vidocq#1477). The artifactIds, the folders of the
+repository and the configuration keys (`io.vidocq.<brick>.*`, `vidocq.*`) do not change:
+
+[cols="2,2,3"]
+|===
+| Up to 0.5.0 | From 1.0.0 | Bricks
+
+| `io.vidocq.<brick>`
+| `io.vidocq.jakartaee.<brick>`
+| Vauban, Champollion, Cassini, Foy, Peano, Ibarra, Bodoni, Mansart, Noether, Kerckhoffs, Tassis
+
+| `io.vidocq.<brick>`
+| `io.vidocq.microprofile.<brick>`
+| Ravel, Knock, Dirac, Heisenberg, Cervantes, Cyrano, Humboldt, Grimm
+
+| `io.vidocq.chappe`
+| `io.vidocq.transport.chappe`
+| Chappe
+
+| `io.vidocq.runtime.extensions.jakartaee.core`, `io.vidocq.runtime.extensions.jakartaee.web`
+| `io.vidocq.runtime.extensions.jakartaee`
+| the Jakarta EE extensions of the runtime (REST, Servlet, Pages, Data, pool, transactions, Persistence, ...)
+|===
+
+The same rule moves the Java modules and the packages: `requires io.vidocq.ravel.api` is `requires
+io.vidocq.microprofile.ravel.api`, `requires io.vidocq.runtime.extensions.jakartaee.core.cassini` is `requires
+io.vidocq.runtime.extensions.jakartaee.cassini`, and `import io.vidocq.chappe.server.HttpServer` is `import
+io.vidocq.transport.chappe.server.HttpServer`. The rest of `io.vidocq.runtime` keeps its names.
+
+`vidocq-runtime-bom` manages the new coordinates only: a pom of 0.5 that names an extension of the old group without
+a version stops on `version is missing` before any goal runs, so `mvn vidocq:doctor` cannot start either. Run the
+CLI instead:
+
+[source,shell]
+----
+vidocq doctor        # the Coordinates check lists each name of 0.5 and its new name
+vidocq doctor --fix  # moves the pom, module-info.java, src/main/java, src/test/java and the META-INF/services files
+----
+
+`vidocq pom upgrade` to 1.0.0 or later moves the coordinates of the pom as well, and says to run `vidocq doctor --fix`
+for the rest. The releases up to 0.5.0 stay on Maven Central under the old coordinates, and no relocation points from
+them to the new ones: a relocation would make the dependencies resolve, but an application would still not compile
+until its `requires` and imports change, which the fix does in one step.
+
 == Next steps
 
 * xref:getting-started.adoc[Getting started]
