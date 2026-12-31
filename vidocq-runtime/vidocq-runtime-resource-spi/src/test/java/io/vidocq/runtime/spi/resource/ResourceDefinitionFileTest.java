@@ -28,6 +28,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 class ResourceDefinitionFileTest {
@@ -45,6 +46,7 @@ class ResourceDefinitionFileTest {
                 0.property.k=v
                 0.setting.url=u
                 0.type=datasource
+                end=1
                 """, ResourceDefinitionFile.write(List.of(definition)));
     }
 
@@ -59,14 +61,27 @@ class ResourceDefinitionFileTest {
     @Test
     void refusesAForeignFile() {
         assertThrows(IllegalArgumentException.class, () -> read("nodot=1\n"));
-        assertThrows(IllegalArgumentException.class, () -> read("0.type=t\n0.name=java\\u003aa\n"));
+        assertThrows(IllegalArgumentException.class, () -> read("0.type=t\n0.name=java\\u003aa\nend=1\n"));
         var failure = assertThrows(IllegalArgumentException.class,
-                () -> read("0.type=t\n0.name=java\\u003aa\n0.origin=o\n0.other=s3cret\n"));
+                () -> read("0.type=t\n0.name=java\\u003aa\n0.origin=o\n0.other=s3cret\nend=1\n"));
         assertFalse(failure.getMessage().contains("s3cret"));
     }
 
     @Test
-    void writesNothingForNoDefinition() {
-        assertEquals("", ResourceDefinitionFile.write(List.of()));
+    void refusesEveryTruncation() {
+        List<ResourceDefinition> definitions = IntStream.range(0, 12)
+                .mapToObj(i -> new ResourceDefinition("datasource", "java:app/" + i, "@X",
+                        Map.of("url", "é"), Map.of("k", "v")))
+                .toList();
+        String text = ResourceDefinitionFile.write(definitions);
+        for (int cut = 0; cut < text.length() - 1; cut++) {
+            String truncated = text.substring(0, cut);
+            assertThrows(IllegalArgumentException.class, () -> read(truncated), truncated);
+        }
+    }
+
+    @Test
+    void writesOnlyTheEndForNoDefinition() {
+        assertEquals("end=0\n", ResourceDefinitionFile.write(List.of()));
     }
 }

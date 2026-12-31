@@ -35,7 +35,9 @@ import java.util.TreeMap;
  * one {@code key=value} line per entry with the keys sorted: {@link Properties#store} dates the file, and the same
  * definitions must give the same bytes. Keys and values are escaped as {@link Properties} reads them, in ASCII. Each
  * definition is a series of keys under one index: {@code <i>.type}, {@code <i>.name}, {@code <i>.origin},
- * {@code <i>.setting.<member>}, {@code <i>.property.<key>}, {@code <i>} being 0, 1, ...
+ * {@code <i>.setting.<member>}, {@code <i>.property.<key>}, {@code <i>} being 0, 1, ... The file ends with the line
+ * {@code end=<number of definitions>}, the only key without a dot: {@link #read} requires it to refuse a truncated
+ * file.
  */
 public final class ResourceDefinitionFile {
 
@@ -60,14 +62,19 @@ public final class ResourceDefinitionFile {
         }
         StringBuilder out = new StringBuilder();
         lines.forEach((key, value) -> out.append(key).append('=').append(value).append('\n'));
+        out.append("end=").append(distinct.size()).append('\n');
         return out.toString();
     }
 
     public static List<ResourceDefinition> read(InputStream in) throws IOException {
         Properties properties = new Properties();
         properties.load(in);
+        String end = properties.getProperty("end");
         Map<Integer, Map<String, String>> byIndex = new TreeMap<>();
         for (String key : properties.stringPropertyNames()) {
+            if (key.equals("end")) {
+                continue;
+            }
             int dot = key.indexOf('.');
             if (dot < 0) {
                 throw new IllegalArgumentException("No dot in the key " + key);
@@ -102,6 +109,9 @@ public final class ResourceDefinitionFile {
             });
             definitions.add(new ResourceDefinition(required(fields, index, "type"), required(fields, index, "name"),
                     required(fields, index, "origin"), settings, propertiesOf));
+        }
+        if (end == null || !end.equals(Integer.toString(definitions.size()))) {
+            throw new IllegalArgumentException("Missing or wrong end line");
         }
         return definitions;
     }
