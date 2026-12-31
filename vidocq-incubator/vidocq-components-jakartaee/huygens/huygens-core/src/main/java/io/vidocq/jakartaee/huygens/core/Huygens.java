@@ -19,6 +19,7 @@
  */
 package io.vidocq.jakartaee.huygens.core;
 
+import io.vidocq.jakartaee.huygens.core.internal.HuygensExecutor;
 import jakarta.enterprise.concurrent.ContextService;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
 import jakarta.enterprise.concurrent.ManagedThreadFactory;
@@ -38,7 +39,7 @@ public final class Huygens {
     }
 
     public static ManagedExecutorService managedExecutorService(String name, ExecutorSettings settings, ContextService context) {
-        throw new UnsupportedOperationException();
+        return new HuygensExecutor(name, settings, context);
     }
 
     public static ManagedThreadFactory managedThreadFactory(String name, ContextService context, int priority, boolean virtual) {
@@ -46,7 +47,11 @@ public final class Huygens {
     }
 
     public static void shutdown(ManagedExecutorService executor) {
-        throw new UnsupportedOperationException();
+        if (executor instanceof HuygensExecutor huygens) {
+            huygens.shutdownByHuygens();
+        } else {
+            throw new IllegalArgumentException("Not a Huygens managed executor service: " + executor);
+        }
     }
 
     public static void shutdown(ManagedThreadFactory factory) {
