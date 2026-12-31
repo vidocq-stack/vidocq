@@ -25,6 +25,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -36,6 +38,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -97,5 +100,104 @@ class VdsmltConcurrencyTest {
             assertEquals(5, rs.getInt(2));
             assertEquals(1, rs.getInt(3));
         }
+    }
+
+    /**
+     * The instance that lost the race to create the history table is still in its {@code CREATE TABLE} when the one
+     * that won reaches its first script: on H2 that statement holds the exclusive lock of {@code SYS}, which every
+     * DDL statement needs, and the holder's first statement gives up after {@code LOCK_TIMEOUT} (BUG-20261224-81,
+     * run 12298 of #1515). Nothing of the script ran: the holder starts it again instead of recording a failure.
+     * {@link StallingLostCreation} keeps the losing statement where a thread the scheduler does not run would stay.
+     */
+    @Test
+    @Timeout(600)
+    void theFirstScriptWaitsForTheCreationOfTheHistoryTableThatLost() throws Exception {
+        StallingLostCreation.reset();
+        String url = "jdbc:h2:file:" + dir.resolve("db") + ";LOCK_TIMEOUT=50;DATABASE_EVENT_LISTENER='"
+                + StallingLostCreation.class.getName() + "'";
+        Scripts scripts = new Scripts()
+                .put("V1__create.sql", "CREATE TABLE big (id INT PRIMARY KEY, doubled INT);")
+                .put("V2__fill.sql", "INSERT INTO big VALUES (1, 2);");
+        MigrationTarget target = new MigrationTarget("default", url, "sa", "", List.of());
+        List<Script> found = ScriptLocations.find(List.of("classpath:db/migration"), false, scripts.lister(),
+                scripts.loader());
+        CountDownLatch loserFoundNoTable = new CountDownLatch(1);
+        CountDownLatch winnerCreatedIt = new CountDownLatch(1);
+
+        MigrationRun loser = new MigrationRun(target, new HistoryTable(null), found, scripts.loader(),
+                Duration.ofMillis(10), WAIT_AS_LONG_AS_THE_TEST)
+                // its first statement is the CREATE: it found no table, and runs it once the winner has created it
+                .withLockConnection(real -> beforeFirst(real, "createStatement", () -> {
+                    loserFoundNoTable.countDown();
+                    winnerCreatedIt.await();
+                }));
+        MigrationRun winner = new MigrationRun(target, new HistoryTable(null), found, scripts.loader(),
+                Duration.ofMillis(10), WAIT_AS_LONG_AS_THE_TEST)
+                // its first commit ends its CREATE of the history table
+                .withLockConnection(real -> afterFirst(real, "commit", winnerCreatedIt::countDown))
+                // it holds the migration lock: its scripts start once the losing CREATE holds SYS
+                .withWorkConnection(real -> beforeFirst(real, "createStatement",
+                        StallingLostCreation::awaitHoldingSys));
+
+        try (ExecutorService instances = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<MigrationResult> lost = instances.submit(loser::migrate);
+            loserFoundNoTable.await();
+            Future<MigrationResult> won = instances.submit(winner::migrate);
+            MigrationResult holder;
+            try {
+                holder = won.get();
+            } catch (ExecutionException e) {
+                throw new AssertionError("the instance holding the lock failed instead of waiting", e.getCause());
+            }
+            assertEquals(new MigrationResult(2, "2", false), holder);
+            assertEquals(new MigrationResult(0, "2", false), lost.get());
+        }
+
+        assertTrue(StallingLostCreation.firstTimedOut().startsWith("CREATE TABLE big"),
+                "the holder's first statement met the lock of SYS: " + StallingLostCreation.firstTimedOut());
+        try (Connection c = DriverManager.getConnection(url, "sa", ""); var s = c.createStatement();
+             var rs = s.executeQuery("SELECT COUNT(*), MIN(success) FROM vdsmlt_schema_history"
+                     + " WHERE installed_rank > 0")) {
+            assertTrue(rs.next());
+            assertEquals(2, rs.getInt(1), "one history row per script, no failure row");
+            assertEquals(1, rs.getInt(2));
+        }
+    }
+
+    /** A step a connection wrapper runs; it may wait. */
+    @FunctionalInterface
+    private interface Gate {
+        void pass() throws InterruptedException;
+    }
+
+    /** {@code real}, which runs {@code gate} before its first call of {@code method}. */
+    private static Connection beforeFirst(Connection real, String method, Gate gate) {
+        return wrapped(real, method, gate, true);
+    }
+
+    /** {@code real}, which runs {@code gate} after its first call of {@code method}. */
+    private static Connection afterFirst(Connection real, String method, Runnable gate) {
+        return wrapped(real, method, gate::run, false);
+    }
+
+    private static Connection wrapped(Connection real, String gated, Gate gate, boolean before) {
+        AtomicBoolean passed = new AtomicBoolean();
+        return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[]{Connection.class},
+                (proxy, method, args) -> {
+                    boolean first = method.getName().equals(gated) && passed.compareAndSet(false, true);
+                    if (first && before) {
+                        gate.pass();
+                    }
+                    Object result;
+                    try {
+                        result = method.invoke(real, args);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                    if (first && !before) {
+                        gate.pass();
+                    }
+                    return result;
+                });
     }
 }

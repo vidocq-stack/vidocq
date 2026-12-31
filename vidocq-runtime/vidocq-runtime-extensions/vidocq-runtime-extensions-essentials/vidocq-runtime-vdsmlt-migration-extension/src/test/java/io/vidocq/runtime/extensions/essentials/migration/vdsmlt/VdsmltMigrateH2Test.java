@@ -410,6 +410,80 @@ class VdsmltMigrateH2Test {
         assertEquals(List.of("1 create SUCCESS"), history(url));
     }
 
+    /**
+     * The first statement of a script meets a lock another session holds, as the holder's first DDL meets the lock of
+     * {@code SYS} that a second instance's lost {@code CREATE TABLE} holds on H2 (BUG-20261224-81): nothing of the
+     * script ran, and it starts again instead of being recorded as failed.
+     */
+    @Test
+    void aLockWaitTimeoutAtTheFirstStatementOfAScriptStartsItAgain() throws Exception {
+        scripts.put("V1__two.sql", "CREATE TABLE alpha (id INT PRIMARY KEY);\nCREATE TABLE beta (id INT PRIMARY KEY);");
+        int[] attempts = {0};
+        MigrationRun run = runWithWorkConnection(real -> timingOutOnce(real, "CREATE TABLE alpha", attempts));
+
+        assertEquals(new MigrationResult(1, "1", false), run.migrate());
+
+        assertEquals(2, attempts[0], "timed out once, then ran");
+        assertEquals(List.of("1 two SUCCESS"), history(url));
+        assertEquals(0, scalar(url, "SELECT COUNT(*) FROM beta"));
+    }
+
+    /**
+     * A later statement of a script meets a lock: the statements before it may be committed already (H2 commits each
+     * DDL statement), so the script is never run again: its failure is recorded, as for any other failure.
+     */
+    @Test
+    void aLockWaitTimeoutAfterTheFirstStatementOfAScriptFailsIt() throws Exception {
+        scripts.put("V1__two.sql", "CREATE TABLE alpha (id INT PRIMARY KEY);\nCREATE TABLE beta (id INT PRIMARY KEY);");
+        int[] attempts = {0};
+        MigrationRun run = runWithWorkConnection(real -> timingOutOnce(real, "CREATE TABLE beta", attempts));
+
+        var failure = assertThrows(IllegalStateException.class, run::migrate);
+
+        assertTrue(failure.getMessage().contains("failed at statement 2"), failure.getMessage());
+        assertEquals(1, attempts[0], "never run again");
+        assertEquals(List.of("1 two FAILED"), history(url));
+        assertEquals(0, scalar(url, "SELECT COUNT(*) FROM alpha"), "the first statement ran once, and H2 kept it");
+    }
+
+    private MigrationRun runWithWorkConnection(java.util.function.UnaryOperator<Connection> wrapper) {
+        List<Script> found = ScriptLocations.find(List.of("classpath:db/migration"), false, scripts.lister(),
+                scripts.loader());
+        return new MigrationRun(target(url), new HistoryTable(null), found, scripts.loader(), Duration.ofMillis(1),
+                Duration.ofMinutes(5)).withWorkConnection(wrapper);
+    }
+
+    /** A connection whose statements fail once, as H2 does when it gives up waiting for a lock, on {@code sql}. */
+    private static Connection timingOutOnce(Connection real, String sql, int[] attempts) {
+        return (Connection) java.lang.reflect.Proxy.newProxyInstance(Connection.class.getClassLoader(),
+                new Class<?>[]{Connection.class}, (proxy, method, args) -> {
+                    Object result = invoke(real, method, args);
+                    if (!method.getName().equals("createStatement")) {
+                        return result;
+                    }
+                    java.sql.Statement statement = (java.sql.Statement) result;
+                    return java.lang.reflect.Proxy.newProxyInstance(java.sql.Statement.class.getClassLoader(),
+                            new Class<?>[]{java.sql.Statement.class}, (p, m, a) -> {
+                                if (m.getName().equals("execute") && ((String) a[0]).startsWith(sql)) {
+                                    attempts[0]++;
+                                    if (attempts[0] == 1) {
+                                        throw new SQLException("Timeout trying to lock table \"SYS\"", "HYT00",
+                                                50200);
+                                    }
+                                }
+                                return invoke(statement, m, a);
+                            });
+                });
+    }
+
+    private static Object invoke(Object target, java.lang.reflect.Method method, Object[] args) throws Throwable {
+        try {
+            return method.invoke(target, args);
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            throw e.getCause();
+        }
+    }
+
     /** A connection whose first {@code INSERT} fails as H2 does when it gives up waiting for a lock. */
     private static Connection timingOutOnFirstInsert(Connection real, int[] timeouts) {
         return (Connection) java.lang.reflect.Proxy.newProxyInstance(Connection.class.getClassLoader(),

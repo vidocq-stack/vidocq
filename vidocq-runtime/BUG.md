@@ -95,14 +95,17 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 - **Date**: 2026-12-24
 - **Status**: FIXED: the creation of the history table and of its lock row is asked again when the database gives
   up waiting for a lock, as the lock itself is. Seen once, in the `producer` job of a pull request that does not touch
-  the migration extension (#1384, Ravel conversion messages).
-- **Module**: `vidocq-runtime-vdsmlt-migration-extension` (`HistoryTable.create`, `MigrationRun.migrate`)
+  the migration extension (#1384, Ravel conversion messages). Since 2026-12-31, a script whose first statement
+  meets a lock another session holds also starts again (#1515, run 12298).
+- **Module**: `vidocq-runtime-vdsmlt-migration-extension` (`HistoryTable.create`, `MigrationRun.migrate`,
+  `MigrationRun.apply`)
 - **Symptom**: `VdsmltConcurrencyTest.twoInstancesOnOneFileDatabaseApplyEveryScriptOnce` failed with "an instance
   failed instead of waiting". The cause was `IllegalStateException: vdsmlt: datasource default, table
   vdsmlt_schema_history: the migration failed: Timeout trying to lock table "VDSMLT_SCHEMA_HISTORY"`
   (`JdbcSQLTimeoutException`, SQL state `50200`), thrown by the `INSERT` of the lock row in
   `HistoryTable.create` (`HistoryTable.java:152`, called from `MigrationRun.java:82`). The other instance applied
-  every script.
+  every script. On 2026-12-31 the instance holding the lock failed instead, in its first script (see the
+  investigation of that day).
 - **Minimal repro**: `VdsmltMigrateH2Test.aLockWaitTimeoutOnTheFirstWriteOfTheLockRowIsRetried`: the lock
   connection is wrapped so that the first `INSERT` fails with SQL state `50200`, as H2 does at its lock timeout;
   the migration stopped on it. In real runs, the concurrency test above on a loaded machine.
@@ -122,6 +125,32 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
     so the test depended on the runner's speed. The test now gives the waiter its own wait, 10 minutes, under a
     `@Timeout` of 600 s that alone catches a waiter that never gets the lock. Red with a 200 ms wait (the holder
     slower than the wait, as on that runner), green 5 runs out of 5 with the new wait. The production 60 s stays.
+  - 2026-12-31: failed again in run 12298 of #1515 (no migration change), a third way: the instance holding the
+    lock failed in its first script, `V1 (V1__create.sql) failed at statement 1: CREATE TABLE big ... -- Timeout
+    trying to lock table "SYS"` (`MigrationRun.apply`), and recorded V1 as failed. `SYS` is H2's metadata table:
+    every DDL statement takes it exclusively, and keeps it until the statement ends (H2 commits a DDL statement
+    before and after it, so no transaction keeps it). A probe on H2 2.3.232 showed that a session waiting for the
+    lock row, its `SELECT`, its `getTables` and its failed or ended `CREATE TABLE` leave `SYS` free: the waiter
+    keeps no lock while it waits. With `TRACE_LEVEL_FILE=3`, the trace of the concurrency test shows the
+    holder: both instances find no history table, both run its `CREATE TABLE`, and H2's `CreateTable.update` takes
+    `SYS` before it checks the name. The loser queues on `SYS` behind the winner, gets it when the winner commits,
+    and keeps it until its "already exists" error is built (1 ms locally), while the winner writes the lock row,
+    takes the lock and starts V1. H2 grants a table lock only to the first session of its queue
+    (`MVTable.doLock1`), so the winner's first DDL waits for the loser to be scheduled, then to end its statement:
+    past `LOCK_TIMEOUT` (50 ms in the test) on a loaded runner, it fails. Not reproduced by 150 runs of the
+    scenario locally, under 36 spinning threads. Red, deterministically:
+    `VdsmltConcurrencyTest.theFirstScriptWaitsForTheCreationOfTheHistoryTableThatLost`. The losing `CREATE TABLE`
+    is kept in its statement by an H2 `DATABASE_EVENT_LISTENER` (`StallingLostCreation`), which H2 calls before it
+    ends the statement, and the holder fails with the CI message. No `CREATE TABLE IF NOT EXISTS` helps: H2 takes
+    `SYS` first there too, and no portable statement lets the loser find the table created without it. Fix: a
+    script whose first statement fails because the database gave up waiting for a lock (`lockWaitFailed`) has not
+    run at all, as the transaction held nothing else: `MigrationRun.apply` rolls it back and starts the script
+    again every `retryEvery` until `giveUpAfter`, as the lock is. A lock met by a later statement still fails the
+    script, which is never run again (`aLockWaitTimeoutAfterTheFirstStatementOfAScriptFailsIt`): H2, MySQL and
+    Oracle commit each DDL statement, so what came before may be kept. Left open: a loser stalled between
+    `getTables` and its `CREATE TABLE`, then again inside it, while the holder is past the first statement of a
+    script. Green: `VdsmltConcurrencyTest` 20 runs out of 20, then 20 out of 20 under 36 spinning threads on 18
+    cores; `aLockWaitTimeoutAtTheFirstStatementOfAScriptStartsItAgain` is red before the fix too.
 
 ---
 

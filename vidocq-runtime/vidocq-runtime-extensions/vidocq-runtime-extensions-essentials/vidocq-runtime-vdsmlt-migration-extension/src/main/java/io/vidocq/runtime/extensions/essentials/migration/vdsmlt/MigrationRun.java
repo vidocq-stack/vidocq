@@ -170,7 +170,8 @@ final class MigrationRun {
             Thread.sleep(retryEvery);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException(where() + "interrupted while waiting for the migration lock", e);
+            throw new IllegalStateException(where() + "interrupted while waiting for a lock another instance holds",
+                    e);
         }
     }
 
@@ -260,8 +261,27 @@ final class MigrationRun {
                 .findFirst();
     }
 
-    /** Runs a script and records it, in one transaction; on a failure, records the failure in another. */
-    private void apply(Connection work, Script script, int rank, String schema) throws SQLException {
+    /**
+     * Runs a script and records it, in one transaction; on a failure, records the failure in another.
+     *
+     * <p>When the database gives up waiting for a lock at the first statement, nothing of the script ran: the
+     * transaction held nothing else, and it is rolled back. The script then starts again every {@link #retryEvery},
+     * until {@link #giveUpAfter}, as the lock does. On H2, the {@code CREATE TABLE} of the history table that another
+     * instance lost holds the lock of {@code SYS}, which every DDL statement takes, until that statement ends
+     * (BUG-20261224-81). A later statement is never run again: what the ones before it did may be committed already.
+     */
+    private void apply(Connection work, Script script, int rank, String schema) {
+        long deadline = System.nanoTime() + giveUpAfter.toNanos();
+        while (!applyOnce(work, script, rank, schema, deadline)) {
+            pause();
+        }
+    }
+
+    /**
+     * @return {@code false} when the first statement met a lock another session holds, the transaction is rolled
+     *         back and there is time left to ask again
+     */
+    private boolean applyOnce(Connection work, Script script, int rank, String schema, long deadline) {
         long start = System.nanoTime();
         int number = 0;
         String statement = "";
@@ -279,7 +299,12 @@ final class MigrationRun {
             work.commit();
             LOG.log(System.Logger.Level.INFO, "vdsmlt: " + target.dataSourceName() + " applied V" + script.version()
                     + " (" + script.description() + ") in " + millis + " ms");
+            return true;
         } catch (SQLException e) {
+            if (number == 1 && lockWaitFailed(e) && System.nanoTime() - deadline < 0
+                    && rolledBackToTryAgain(work, script, schema, e)) {
+                return false;
+            }
             long millis = (System.nanoTime() - start) / 1_000_000;
             try {
                 work.rollback();
@@ -296,6 +321,25 @@ final class MigrationRun {
                     + " schema by hand, delete the row of V" + script.version() + " (installed_rank = " + rank
                     + ") from " + table.name() + ", then start again", e);
         }
+    }
+
+    /**
+     * Rolls back a script whose first statement met a lock another session holds, so that it can start again.
+     *
+     * @return {@code false} when the work connection could not be rolled back: the failure is then recorded
+     */
+    private boolean rolledBackToTryAgain(Connection work, Script script, String schema, SQLException failure) {
+        try {
+            work.rollback();
+            restoreSchema(work, schema);
+        } catch (SQLException rollbackFailed) {
+            failure.addSuppressed(rollbackFailed);
+            return false;
+        }
+        LOG.log(System.Logger.Level.INFO, "vdsmlt: " + target.dataSourceName() + " V" + script.version() + " ("
+                + script.path() + ") waits for a lock another session holds: " + failure.getMessage()
+                + ". Nothing of it ran; it starts again in " + retryEvery.toMillis() + " ms");
+        return true;
     }
 
     /** Writes the failure row in a transaction of its own; if that fails too, says so in {@code failure}. */
