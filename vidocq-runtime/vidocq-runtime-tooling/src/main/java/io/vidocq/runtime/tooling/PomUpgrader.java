@@ -25,6 +25,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -62,6 +64,9 @@ public final class PomUpgrader {
     private static final String PLUGIN = "plugin";
     private static final String DEPENDENCIES = "dependencies";
     private static final String PLUGINS = "plugins";
+    /** The first release whose coordinates are the new names of {@link LegacyCoordinates}: 0.6, as major * 1000 + minor. */
+    private static final int MOVED_NAMES = 6;
+    private static final Pattern RELEASE = Pattern.compile("(\\d{1,6})\\.(\\d{1,3})");
 
     private PomUpgrader() {}
 
@@ -92,7 +97,8 @@ public final class PomUpgrader {
             throw new IllegalArgumentException("not a Vidocq version: '" + target + "'");
         }
         Current current = current(pom);
-        if (current.version().equals(target)) {
+        boolean moveNames = release(target) >= MOVED_NAMES && !LegacyCoordinates.renames(pom).isEmpty();
+        if (current.version().equals(target) && !moveNames) {
             return new Result(pom, false, List.of());
         }
         String edited = pom;
@@ -102,10 +108,22 @@ public final class PomUpgrader {
             edited = edited.substring(0, place.start()) + target + edited.substring(place.end());
         }
         List<String> notes = new ArrayList<>();
+        if (moveNames) {
+            edited = LegacyCoordinates.rewrite(edited);
+            notes.add("After 0.5, Vidocq moved the bricks to the family of their specification and merged the core and web"
+                    + " Jakarta EE extensions (Vidocq/vidocq#1477): the pom names the new coordinates. Run vidocq"
+                    + " doctor --fix to move module-info.java, the sources and the service files too.");
+        }
         if (target.endsWith(SNAPSHOT) && !edited.contains(SNAPSHOT_REPOSITORY_ID)) {
             edited = withSnapshotRepositories(edited, notes);
         }
         return new Result(edited, true, List.copyOf(notes));
+    }
+
+    /** The release of a version, major * 1000 + minor; 0 for a version that does not start with them. */
+    private static int release(String version) {
+        Matcher numbers = RELEASE.matcher(version);
+        return numbers.lookingAt() ? Integer.parseInt(numbers.group(1)) * 1000 + Integer.parseInt(numbers.group(2)) : 0;
     }
 
     private static String withSnapshotRepositories(String pom, List<String> notes) {

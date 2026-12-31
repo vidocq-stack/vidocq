@@ -218,4 +218,43 @@ class PomUpgraderTest {
 
         assertThrows(IllegalArgumentException.class, () -> PomUpgrader.upgrade(pom, " "));
     }
+
+    // ---- the names of 0.5 (Vidocq/vidocq#1477) ----
+
+    private static final String EXTENSIONS = "<groupId>io.vidocq.runtime.extensions.jakartaee</groupId>";
+    private static final String CORE_EXTENSIONS = "<groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>";
+
+    /** A pom of 0.5, its Cassini extension under the group of 0.5. */
+    private static String zeroFive(String version) {
+        String pom = scaffolded(false, version);
+        assertTrue(pom.contains(EXTENSIONS), pom);
+        return pom.replace(EXTENSIONS, CORE_EXTENSIONS);
+    }
+
+    @Test
+    void anUpgradeToZeroSixMovesTheNamesOfZeroFive() {
+        PomUpgrader.Result result = PomUpgrader.upgrade(zeroFive("0.5.0"), "0.6.0");
+
+        assertTrue(result.changed());
+        assertEquals(zeroFive("0.5.0").replace(CORE_EXTENSIONS, EXTENSIONS)
+                .replace("<vidocq.version>0.5.0</vidocq.version>", "<vidocq.version>0.6.0</vidocq.version>"),
+                result.pom());
+        assertTrue(result.notes().stream().anyMatch(n -> n.contains("vidocq doctor --fix")), result.notes().toString());
+    }
+
+    @Test
+    void aPomOnZeroSixThatHoldsTheNamesOfZeroFiveIsMovedToo() {
+        PomUpgrader.Result result = PomUpgrader.upgrade(zeroFive("0.6.0-SNAPSHOT"), "0.6.0-SNAPSHOT");
+
+        assertTrue(result.changed());
+        assertFalse(result.pom().contains(CORE_EXTENSIONS));
+    }
+
+    @Test
+    void anUpgradeWithinZeroFiveKeepsItsNames() {
+        PomUpgrader.Result result = PomUpgrader.upgrade(zeroFive("0.5.0"), "0.5.1");
+
+        assertTrue(result.pom().contains(CORE_EXTENSIONS));
+        assertTrue(result.notes().isEmpty(), result.notes().toString());
+    }
 }

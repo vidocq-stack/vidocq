@@ -67,6 +67,7 @@ public final class ProjectDoctor {
     private static final String PORT_CHECK = "HTTP port";
     private static final String JWT_CHECK = "JWT verification";
     private static final String REQUIRED_CHECK = "Required extensions";
+    static final String COORDINATES_CHECK = CoordinatesMigration.CHECK;
     private static final String JWT = "jwt-cervantes";
     private static final String CRAC = "crac";
     private static final String CRAC_CHECK = "CRaC";
@@ -101,10 +102,20 @@ public final class ProjectDoctor {
      *                           extension reads need their own {@code opens} (BUG-20261115-10)
      * @param poms               the {@code pom.xml} and those it inherits from
      * @param sources            the classes of {@code src/main/java}
+     * @param legacyNames        the names of Vidocq 0.5 the project holds, each with its new name (Vidocq/vidocq#1477)
      */
     public record Facts(String pom, String moduleInfo, String mavenVersion, int httpPort,
                         boolean httpPortFree, Map<String, String> unopenedPackages, Map<String, String> config,
-                        Path resources, PomChain poms, JavaSources sources) {}
+                        Path resources, PomChain poms, JavaSources sources, Map<String, String> legacyNames) {
+
+        /** The facts of a project that holds no name of Vidocq 0.5: the constructor before Vidocq/vidocq#1477. */
+        public Facts(String pom, String moduleInfo, String mavenVersion, int httpPort, boolean httpPortFree,
+                     Map<String, String> unopenedPackages, Map<String, String> config, Path resources, PomChain poms,
+                     JavaSources sources) {
+            this(pom, moduleInfo, mavenVersion, httpPort, httpPortFree, unopenedPackages, config, resources, poms,
+                    sources, Map.of());
+        }
+    }
 
     /**
      * The facts of the project in {@code projectDir}, {@code portFree} telling whether a port is free; {@code null}
@@ -129,7 +140,7 @@ public final class ProjectDoctor {
                     : ReflectedPackages.unopened(projectDir.resolve(CLASSES), moduleInfo).orElse(null);
             return new Facts(pom, moduleInfo, maven, port, portFree.test(port), unopened, config(projectDir),
                     projectDir.resolve(RESOURCES), PomChain.read(projectDir, PomChain.localRepository()),
-                    JavaSources.read(moduleInfoFile.getParent()));
+                    JavaSources.read(moduleInfoFile.getParent()), CoordinatesMigration.find(projectDir, pom));
         } catch (IOException e) {
             throw new java.io.UncheckedIOException("Could not read the project in " + projectDir, e);
         }
@@ -141,14 +152,19 @@ public final class ProjectDoctor {
     }
 
     /**
-     * The checks of {@code facts}, in display order; none for {@code null} facts (no Vidocq project).
+     * The checks of {@code project}, in display order; none for {@code null} facts (no Vidocq project).
      * {@code extensions} is what the resolution of the project's dependencies found.
      */
-    public static List<Diagnostic> check(Facts facts, DoctorFacts.Extensions extensions) {
-        if (facts == null) {
+    public static List<Diagnostic> check(Facts project, DoctorFacts.Extensions extensions) {
+        if (project == null) {
             return List.of();
         }
         List<Diagnostic> diagnostics = new ArrayList<>();
+        if (!project.legacyNames().isEmpty()) {
+            diagnostics.add(CoordinatesMigration.check(project.legacyNames()));
+        }
+        // The other checks read the project as the fix leaves it: an extension under its name of 0.5 is declared.
+        Facts facts = migrated(project);
         Map<String, ExtensionCoordinate> declared = catalogExtensions(facts.pom());
         diagnostics.addAll(ApplicationDoctor.check(facts.poms(), extensions));
         if (facts.poms().application()) {
@@ -170,6 +186,17 @@ public final class ProjectDoctor {
                 System.getProperty("os.name", "")).ifPresent(diagnostics::add);
         checkRequiredExtensions(declared.keySet()).ifPresent(diagnostics::add);
         return diagnostics;
+    }
+
+    /** {@code facts} with the names of 0.5 of its pom and {@code module-info.java} moved; {@code facts} without any. */
+    private static Facts migrated(Facts facts) {
+        if (facts.legacyNames().isEmpty()) {
+            return facts;
+        }
+        return new Facts(LegacyCoordinates.rewrite(facts.pom()),
+                facts.moduleInfo() == null ? null : LegacyCoordinates.rewrite(facts.moduleInfo()), facts.mavenVersion(),
+                facts.httpPort(), facts.httpPortFree(), facts.unopenedPackages(), facts.config(), facts.resources(),
+                facts.poms(), facts.sources(), Map.of());
     }
 
     /**
@@ -477,6 +504,7 @@ public final class ProjectDoctor {
                               Reporter reporter) throws IOException {
         Supplier<DoctorFacts.Extensions> resolved = once(extensions);
         boolean changed = fixWrapper(projectDir, reporter);
+        changed |= CoordinatesMigration.fix(projectDir, reporter);
         Facts facts = read(projectDir, port -> true);
         if (facts == null) {
             return changed;
