@@ -23,6 +23,11 @@
     </description>
 
     <dependencies>
+        <dependency>
+            <groupId>io.vidocq.runtime</groupId>
+            <artifactId>vidocq-runtime-resource-spi</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <!-- The processor itself has no runtime dependency (it reads the annotation via mirrors and
              emits text). The extension is needed only by the tests to compile sample sources that
              reference @VidocqDataSources and AbstractNamedDataSourceHolder. -->

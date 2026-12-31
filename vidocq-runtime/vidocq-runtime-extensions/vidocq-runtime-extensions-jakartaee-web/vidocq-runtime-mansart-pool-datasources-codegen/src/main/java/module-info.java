@@ -25,6 +25,7 @@
 module io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.codegen {
     requires java.compiler;
     requires java.xml; // the web descriptors
+    requires io.vidocq.runtime.spi.resource;
 
     exports io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.codegen;
 

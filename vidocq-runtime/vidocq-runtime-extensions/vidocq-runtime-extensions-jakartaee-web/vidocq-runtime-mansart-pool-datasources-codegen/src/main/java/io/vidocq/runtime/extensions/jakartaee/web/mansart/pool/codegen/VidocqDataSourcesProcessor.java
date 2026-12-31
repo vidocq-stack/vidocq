@@ -19,6 +19,9 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.codegen;
 
+import io.vidocq.runtime.spi.resource.ResourceDefinition;
+import io.vidocq.runtime.spi.resource.ResourceDefinitionFile;
+
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Filer;
 import javax.annotation.processing.Messager;
@@ -49,6 +52,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -59,7 +63,6 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /**
  * APT processor that generates one {@code @Named @Singleton} {@link javax.sql.DataSource} holder per
@@ -72,8 +75,8 @@ import java.util.stream.Stream;
  *   <li>the {@code @VidocqDataSources({...})} annotation (always build-visible);</li>
  *   <li>{@code vidocq.pool.<name>.url} keys parsed from the static {@code vidocq.properties} /
  *       {@code application.properties} on the build output (the Vidocq config convention).</li>
- *   <li>the {@code @DataSourceDefinition}s of the compiled classes, whose values are written for the pool extension
- *       too ({@link DefinitionReader}).</li>
+ *   <li>the {@code @DataSourceDefinition}s of the compiled classes, written as a {@link ResourceDefinitionFile}
+ *       of type {@code datasource} for the pool extension ({@link DefinitionReader}).</li>
  *   <li>the {@code <data-source>}s of the web descriptors on the build output ({@link DescriptorReader}), when the
  *       compilation sees the extension that opens their pools.</li>
  * </ol>
@@ -116,8 +119,8 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
     private static final String URL_SUFFIX  = ".url";
     /** Read by {@code DeclaredDataSources} of the pool extension. */
     private static final String NAMES_LIST = "META-INF/vidocq/datasources.list";
-    /** Read by {@code DefinedDataSources} of the pool extension: the values of each {@code @DataSourceDefinition}. */
-    private static final String DEFINITIONS = "META-INF/vidocq/datasource-definitions.properties";
+    /** Read by the pool extension: the values of each {@code @DataSourceDefinition}. */
+    private static final String DEFINITIONS = ResourceDefinitionFile.path("datasource");
     /** Read by {@code BuiltLinks} of the naming extension: the names of the definitions outside java:comp/env. */
     private static final String LINKS = "META-INF/vidocq/jndi-links.properties";
     private static final List<String> CONFIG_FILES = List.of("vidocq.properties", "application.properties");
@@ -243,8 +246,25 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
      */
     private void emptyWhatIsGone() {
         if (moduleCompiled) {
-            Stream.of(DEFINITIONS, LINKS).filter(name -> !written.contains(name)).forEach(this::empty);
+            if (!written.contains(DEFINITIONS)) {
+                emptyDefinitions();
+            }
+            if (!written.contains(LINKS)) {
+                empty(LINKS);
+            }
         }
+    }
+
+    /** Empties the resource definitions file: {@code end=0}, so no definition is left to open a pool. */
+    private void emptyDefinitions() {
+        try (InputStream in = filer.getResource(StandardLocation.CLASS_OUTPUT, "", DEFINITIONS).openInputStream()) {
+            if (in.read() < 0) {
+                return;
+            }
+        } catch (IOException _) {
+            return; // no earlier compilation wrote it
+        }
+        write(DEFINITIONS, ResourceDefinitionFile.write(List.of()));
     }
 
     private void empty(String name) {
@@ -258,20 +278,21 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
         write(name, "");
     }
 
-    /** The values of the definitions, for the pool extension, and the names it leaves to a naming service. */
+    /** The definitions as resource definitions, for the pool extension, and the names it leaves to a naming service. */
     private void writeDefinitions(Collection<DefinitionReader.Definition> definitions, Element origin) {
-        Map<String, String> values = new TreeMap<>();
+        List<ResourceDefinition> resourceDefinitions = new ArrayList<>();
         Map<String, String> links = new TreeMap<>();
         for (DefinitionReader.Definition definition : definitions) {
-            String prefix = definition.id() + ".";
-            values.put(prefix + "name", definition.name());
-            definition.values().forEach((member, value) -> values.put(prefix + member, value));
-            definition.properties().forEach((key, value) -> values.put(prefix + "property." + key, value));
+            resourceDefinitions.add(new ResourceDefinition("datasource", definition.name(), "@DataSourceDefinition",
+                    definition.values(), definition.properties()));
             if (definition.needsLink()) {
                 links.put(definition.name(), definition.poolName());
             }
         }
-        writeProperties(DEFINITIONS, values, origin);
+        if (!resourceDefinitions.isEmpty()) {
+            written.add(DEFINITIONS);
+            write(DEFINITIONS, ResourceDefinitionFile.write(resourceDefinitions), origin);
+        }
         writeProperties(LINKS, links, origin);
     }
 

@@ -19,12 +19,15 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.codegen;
 
+import io.vidocq.runtime.spi.resource.ResourceDefinition;
+import io.vidocq.runtime.spi.resource.ResourceDefinitionFile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.tools.Diagnostic;
 import javax.tools.ToolProvider;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,7 +35,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
-import java.util.Set;
 import java.util.TreeMap;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -43,7 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** What {@code @DataSourceDefinition} becomes at build: a holder per pool, its values and the link of its name. */
 class DataSourceDefinitionProcessorTest {
 
-    private static final String DEFINITIONS = "META-INF/vidocq/datasource-definitions.properties";
+    private static final String DEFINITIONS = ResourceDefinitionFile.path("datasource");
     private static final String LINKS = "META-INF/vidocq/jndi-links.properties";
 
     private static final String ORDERS = """
@@ -51,9 +53,6 @@ class DataSourceDefinitionProcessorTest {
                     url = "jdbc:h2:mem:orders", user = "sa", password = "s3cret", maxPoolSize = 4,
                     properties = {"MODE=PostgreSQL"})
             """;
-
-    /** The keys of a definition start with its class: the lists of two compilations join without a clash. */
-    private static final String KEY = "app/App#1.";
 
     @TempDir
     private Path root;
@@ -67,6 +66,12 @@ class DataSourceDefinitionProcessorTest {
             Map<String, String> values = new TreeMap<>();
             read.stringPropertyNames().forEach(key -> values.put(key, read.getProperty(key)));
             return values;
+        }
+
+        List<ResourceDefinition> definitions() throws IOException {
+            try (InputStream in = Files.newInputStream(classes.resolve(DEFINITIONS))) {
+                return ResourceDefinitionFile.read(in);
+            }
         }
 
         List<String> holders() throws IOException {
@@ -123,10 +128,10 @@ class DataSourceDefinitionProcessorTest {
         String holder = compiled.holder("_jdbc_orders$DataSource.java");
         assertTrue(holder.contains("@Named(\"jdbc/orders\")"), holder);
         assertTrue(holder.contains("pool.ManagedDataSource"), holder);
-        assertEquals(Map.of(KEY + "name", "java:app/jdbc/orders", KEY + "url", "jdbc:h2:mem:orders",
-                KEY + "user", "sa", KEY + "password", "s3cret", KEY + "maxPoolSize", "4",
-                KEY + "property.MODE", "PostgreSQL"),
-                compiled.resource(DEFINITIONS));
+        assertEquals(List.of(new ResourceDefinition("datasource", "java:app/jdbc/orders", "@DataSourceDefinition",
+                Map.of("url", "jdbc:h2:mem:orders", "user", "sa", "password", "s3cret", "maxPoolSize", "4"),
+                Map.of("MODE", "PostgreSQL"))),
+                compiled.definitions());
         assertEquals(Map.of("java:app/jdbc/orders", "java:comp/env/jdbc/orders"), compiled.resource(LINKS));
         assertEquals(List.of("jdbc/orders"),
                 Files.readAllLines(compiled.classes().resolve("META-INF/vidocq/datasources.list")));
@@ -138,9 +143,9 @@ class DataSourceDefinitionProcessorTest {
                 "@DataSourceDefinition(name = \"jdbc/orders\", className = \"x.Y\", url = \"jdbc:h2:mem:o\")");
 
         assertTrue(compiled.ok(), compiled.diagnostics().toString());
-        assertEquals(Map.of(KEY + "name", "java:comp/env/jdbc/orders",
-                        KEY + "url", "jdbc:h2:mem:o"),
-                compiled.resource(DEFINITIONS));
+        assertEquals(List.of(new ResourceDefinition("datasource", "java:comp/env/jdbc/orders",
+                        "@DataSourceDefinition", Map.of("url", "jdbc:h2:mem:o"), Map.of())),
+                compiled.definitions());
         assertFalse(Files.exists(compiled.classes().resolve(LINKS)));
     }
 
@@ -155,8 +160,12 @@ class DataSourceDefinitionProcessorTest {
 
             assertTrue(compiled.ok(), compiled.diagnostics().toString());
             assertEquals(List.of("_a$DataSource.java", "_b$DataSource.java"), compiled.holders());
-            assertEquals(Set.of(KEY + "name", KEY + "url", "app/App#2.name", "app/App#2.url"),
-                    compiled.resource(DEFINITIONS).keySet());
+            assertEquals(List.of(
+                    new ResourceDefinition("datasource", "java:app/a", "@DataSourceDefinition",
+                            Map.of("url", "jdbc:h2:mem:a"), Map.of()),
+                    new ResourceDefinition("datasource", "java:global/b", "@DataSourceDefinition",
+                            Map.of("url", "jdbc:h2:mem:b"), Map.of())),
+                    compiled.definitions());
         }
     }
 
@@ -232,7 +241,9 @@ class DataSourceDefinitionProcessorTest {
         assertTrue(compiled.messages(Diagnostic.Kind.WARNING).stream()
                 .anyMatch(message -> message.contains("vidocq.pool.jdbc/orders.url")),
                 compiled.diagnostics().toString());
-        assertEquals(Map.of(KEY + "name", "java:comp/env/jdbc/orders"), compiled.resource(DEFINITIONS));
+        assertEquals(List.of(new ResourceDefinition("datasource", "java:comp/env/jdbc/orders",
+                "@DataSourceDefinition", Map.of(), Map.of())),
+                compiled.definitions());
     }
 
     /** The tests of a module: the holders of its configured names are in the module already. */
@@ -259,12 +270,14 @@ class DataSourceDefinitionProcessorTest {
                 """);
 
         assertTrue(compiled.ok(), compiled.diagnostics().toString());
-        Map<String, String> values = compiled.resource(DEFINITIONS);
-        assertEquals("java:app/été", values.get(KEY + "name"));
-        assertEquals("jdbc:h2:mem:o;INIT=SET A=1\\;SET B=2", values.get(KEY + "url"));
-        assertEquals(" #a:b=c!", values.get(KEY + "user"));
-        assertEquals("a=b", values.get(KEY + "property.k"));
-        assertEquals("", values.get(KEY + "property.flag"));
+        List<ResourceDefinition> definitions = compiled.definitions();
+        assertEquals(1, definitions.size());
+        ResourceDefinition definition = definitions.getFirst();
+        assertEquals("java:app/été", definition.name());
+        assertEquals("jdbc:h2:mem:o;INIT=SET A=1\\;SET B=2", definition.settings().get("url"));
+        assertEquals(" #a:b=c!", definition.settings().get("user"));
+        assertEquals("a=b", definition.properties().get("k"));
+        assertEquals("", definition.properties().get("flag"));
     }
 
     @Test
@@ -273,7 +286,7 @@ class DataSourceDefinitionProcessorTest {
                 "@DataSourceDefinition(name = \"java:app/v1.2/orders\", className = \"x.Y\", url = \"jdbc:h2:mem:o\")");
 
         assertTrue(compiled.ok(), compiled.diagnostics().toString());
-        assertEquals("java:app/v1.2/orders", compiled.resource(DEFINITIONS).get(KEY + "name"));
+        assertEquals("java:app/v1.2/orders", compiled.definitions().getFirst().name());
     }
 
     /** The name goes into generated Java. */
@@ -309,7 +322,7 @@ class DataSourceDefinitionProcessorTest {
 
         compileModule(root.resolve("gone"));
 
-        assertEquals("", Files.readString(resource));
+        assertEquals("end=0\n", Files.readString(resource));
         assertEquals("", Files.readString(root.resolve("gone/classes").resolve(LINKS)));
     }
 

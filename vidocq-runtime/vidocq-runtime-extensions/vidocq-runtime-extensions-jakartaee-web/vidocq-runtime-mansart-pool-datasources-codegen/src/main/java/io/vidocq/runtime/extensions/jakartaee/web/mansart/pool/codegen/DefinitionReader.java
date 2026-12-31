@@ -81,11 +81,9 @@ final class DefinitionReader {
      * @param values     what the source sets among the URL, the user, the password and the sizes, by member name
      * @param properties its driver properties
      * @param origin     the class that carries it
-     * @param id         that class and the number of the definition on it, such as {@code app/Orders#1}: its key,
-     *                   without a dot, which no definition of another compilation has
      */
     record Definition(String name, String pool, Map<String, String> values, Map<String, String> properties,
-                      Element origin, String id) {
+                      Element origin) {
 
         /** Whether a component of another namespace than {@code java:comp/env} looks it up. */
         boolean needsLink() {
@@ -113,9 +111,8 @@ final class DefinitionReader {
     Collection<Definition> read(RoundEnvironment round) {
         Map<String, Definition> byPool = new TreeMap<>();
         for (Element type : annotated(round)) {
-            int number = 0;
             for (AnnotationMirror mirror : definitions(type)) {
-                Definition definition = definition(mirror, type, type.toString().replace('.', '/') + "#" + ++number);
+                Definition definition = definition(mirror, type);
                 if (definition != null) {
                     Definition other = byPool.putIfAbsent(definition.pool(), definition);
                     if (other != null) {
@@ -155,7 +152,7 @@ final class DefinitionReader {
         return found;
     }
 
-    private Definition definition(AnnotationMirror mirror, Element type, String id) {
+    private Definition definition(AnnotationMirror mirror, Element type) {
         Map<String, AnnotationValue> written = written(mirror);
         String declared = text(written.get("name"));
         String name = absolute(declared);
@@ -176,7 +173,7 @@ final class DefinitionReader {
                 ignored.add(member);
             }
         });
-        Definition definition = new Definition(name, pool, values, properties(written.get("properties")), type, id);
+        Definition definition = new Definition(name, pool, values, properties(written.get("properties")), type);
         warn(definition, ignored);
         return definition;
     }

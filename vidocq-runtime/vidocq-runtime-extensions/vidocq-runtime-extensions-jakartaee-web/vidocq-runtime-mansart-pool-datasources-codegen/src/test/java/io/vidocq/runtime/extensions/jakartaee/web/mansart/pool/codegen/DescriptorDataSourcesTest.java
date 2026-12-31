@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.codegen;
 
+import io.vidocq.runtime.spi.resource.ResourceDefinitionFile;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -132,7 +133,7 @@ class DescriptorDataSourcesTest {
         assertTrue(Files.readString(generated.resolve("shop/_jdbc_orders$DataSource.java"))
                 .contains("@Named(\"jdbc/orders\")"));
         assertFalse(diagnostics.toString().contains("s3cret"), diagnostics.toString());
-        assertFalse(Files.exists(classes.resolve("META-INF/vidocq/datasource-definitions.properties")),
+        assertFalse(Files.exists(classes.resolve(ResourceDefinitionFile.path("datasource"))),
                 "the values stay in web.xml");
     }
 
