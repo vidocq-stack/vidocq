@@ -335,8 +335,13 @@ class DefinedDataSourcesTest {
         var configuration = TestContexts.config();
         Path file = application.resolve(ResourceDefinitionFile.path("datasource"));
         Files.createDirectories(file.getParent());
-        Files.writeString(file, "0.type=datasource\n0.name=java:app/a\n0.origin=@DataSourceDefinition\n"
-                + "0.setting.maxPoolSize=many\nend=1\n");
+        Files.writeString(file, """
+                0.type=datasource
+                0.name=java:app/a
+                0.origin=@DataSourceDefinition
+                0.setting.maxPoolSize=many
+                end=1
+                """);
 
         String message = assertThrows(IllegalStateException.class, () -> extension.configure(configuration))
                 .getMessage();

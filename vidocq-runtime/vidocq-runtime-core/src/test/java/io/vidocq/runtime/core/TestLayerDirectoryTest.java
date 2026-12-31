@@ -134,8 +134,9 @@ class TestLayerDirectoryTest {
         write(dir.resolve("main"), path, "0.type=datasource\n0.name=java:app/ds1\n0.origin=main\n");
 
         var roots = List.of(dir.resolve("main"));
+        var merged = dir.resolve("merged");
         String message = assertThrows(IllegalStateException.class,
-                () -> TestLayerDirectory.merge(roots, dir.resolve("merged"))).getMessage();
+                () -> TestLayerDirectory.merge(roots, merged)).getMessage();
 
         assertTrue(message.contains(dir.resolve("main").resolve(path).toString()), message);
     }
