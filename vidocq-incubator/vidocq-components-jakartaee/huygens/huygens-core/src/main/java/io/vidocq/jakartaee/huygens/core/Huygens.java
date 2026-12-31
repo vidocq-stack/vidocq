@@ -21,6 +21,7 @@ package io.vidocq.jakartaee.huygens.core;
 
 import io.vidocq.jakartaee.huygens.core.internal.HuygensContextService;
 import io.vidocq.jakartaee.huygens.core.internal.HuygensExecutor;
+import io.vidocq.jakartaee.huygens.core.internal.HuygensThreadFactory;
 import jakarta.enterprise.concurrent.ContextService;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
 import jakarta.enterprise.concurrent.ManagedThreadFactory;
@@ -44,7 +45,7 @@ public final class Huygens {
     }
 
     public static ManagedThreadFactory managedThreadFactory(String name, ContextService context, int priority, boolean virtual) {
-        throw new UnsupportedOperationException();
+        return new HuygensThreadFactory(name, context, priority, virtual);
     }
 
     public static void shutdown(ManagedExecutorService executor) {
@@ -56,6 +57,10 @@ public final class Huygens {
     }
 
     public static void shutdown(ManagedThreadFactory factory) {
-        throw new UnsupportedOperationException();
+        if (factory instanceof HuygensThreadFactory huygens) {
+            huygens.shutdownByHuygens();
+        } else {
+            throw new IllegalArgumentException("Not a Huygens managed thread factory: " + factory);
+        }
     }
 }

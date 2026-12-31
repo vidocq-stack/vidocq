@@ -36,6 +36,19 @@ huygens/
 ├── huygens-core    The provider: Huygens entry point, settings, SPI for generated code
 ```
 
+## Managed thread factories
+
+`Huygens.managedThreadFactory(name, context, priority, virtual)` creates the
+`ManagedThreadFactory` of the specification. The context of the creating thread is
+captured once, when the factory is created, and every thread it creates runs its
+tasks in that context. The factory also provides the worker threads of a
+`ForkJoinPool`, which run their whole life in that context.
+
+The platform threads implement `ManageableThread`, so `isShutdown()` tells whether
+the factory has been stopped by `Huygens.shutdown(factory)`. **Virtual threads do
+not implement `ManageableThread`**, as the Jakarta Concurrency specification
+states: they are plain threads, and the shutdown mark is not observable on them.
+
 ## License
 
 [EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later](LICENSE), at your option.
