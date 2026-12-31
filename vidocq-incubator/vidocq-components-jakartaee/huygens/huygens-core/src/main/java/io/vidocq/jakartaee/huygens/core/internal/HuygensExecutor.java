@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.AbstractExecutorService;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
@@ -33,6 +34,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.RunnableFuture;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
@@ -75,6 +77,9 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
         if (shutdown) {
             throw new RejectedExecutionException("Executor '" + name + "' is shut down");
         }
+        if (command instanceof HuygensFutureTask<?> huygensTask) {
+            huygensTask.taskSubmitted(this);
+        }
         // The context of the submitting thread is captured here, and applied when the
         // task runs on one of the executor's threads.
         Runnable contextual = context instanceof HuygensContextService huygens
@@ -100,6 +105,23 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
             }
             throw e;
         }
+    }
+
+    @Override
+    protected <T> RunnableFuture<T> newTaskFor(Runnable runnable, T value) {
+        return new HuygensFutureTask<>(runnable, value,
+                context instanceof HuygensContextService huygens ? huygens : null);
+    }
+
+    @Override
+    protected <T> RunnableFuture<T> newTaskFor(Callable<T> callable) {
+        return new HuygensFutureTask<>(callable,
+                context instanceof HuygensContextService huygens ? huygens : null);
+    }
+
+    /** The context of the calling thread, captured for a future created by this executor. */
+    private ContextCapture captureContext() {
+        return context instanceof HuygensContextService huygens ? huygens.captureContext() : null;
     }
 
     /** Runs the task, holding a permit of the bound while it runs. */
@@ -177,7 +199,7 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
 
     @Override
     public CompletableFuture<Void> runAsync(Runnable runnable) {
-        CompletableFuture<Void> future = new CompletableFuture<>();
+        HuygensCompletableFuture<Void> future = new HuygensCompletableFuture<>(this, captureContext());
         track(future);
         try {
             execute(() -> {
@@ -197,7 +219,7 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
 
     @Override
     public <U> CompletableFuture<U> supplyAsync(Supplier<U> supplier) {
-        CompletableFuture<U> future = new CompletableFuture<>();
+        HuygensCompletableFuture<U> future = new HuygensCompletableFuture<>(this, captureContext());
         track(future);
         try {
             execute(() -> {
@@ -221,32 +243,31 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
 
     @Override
     public <U> CompletableFuture<U> completedFuture(U value) {
-        return CompletableFuture.completedFuture(value);
+        HuygensCompletableFuture<U> future = new HuygensCompletableFuture<>(this, captureContext());
+        future.complete(value);
+        return future;
     }
 
     @Override
     public <U> CompletionStage<U> completedStage(U value) {
-        return CompletableFuture.completedFuture(value);
+        return completedFuture(value);
     }
 
     @Override
     public <U> CompletableFuture<U> failedFuture(Throwable ex) {
-        return CompletableFuture.failedFuture(ex);
+        HuygensCompletableFuture<U> future = new HuygensCompletableFuture<>(this, captureContext());
+        future.completeExceptionally(ex);
+        return future;
     }
 
     @Override
     public <U> CompletionStage<U> failedStage(Throwable ex) {
-        return CompletableFuture.failedFuture(ex);
+        return failedFuture(ex);
     }
 
     @Override
     public <T> CompletableFuture<T> copy(CompletableFuture<T> stage) {
-        return stage.copy();
-    }
-
-    @Override
-    public <T> CompletionStage<T> copy(CompletionStage<T> stage) {
-        CompletableFuture<T> copy = new CompletableFuture<>();
+        HuygensCompletableFuture<T> copy = new HuygensCompletableFuture<>(this, captureContext());
         stage.whenComplete((value, error) -> {
             if (error != null) {
                 copy.completeExceptionally(error);
@@ -258,7 +279,12 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
     }
 
     @Override
+    public <T> CompletionStage<T> copy(CompletionStage<T> stage) {
+        return copy(stage.toCompletableFuture());
+    }
+
+    @Override
     public <U> CompletableFuture<U> newIncompleteFuture() {
-        return new CompletableFuture<>();
+        return new HuygensCompletableFuture<>(this, captureContext());
     }
 }

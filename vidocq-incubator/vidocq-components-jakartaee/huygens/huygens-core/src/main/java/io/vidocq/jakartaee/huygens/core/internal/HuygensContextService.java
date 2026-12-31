@@ -93,6 +93,11 @@ public final class HuygensContextService implements ContextService {
         return ContextCapture.capture(providers, settings);
     }
 
+    /** The context of the calling thread, captured for a task or a future. */
+    ContextCapture captureContext() {
+        return capture();
+    }
+
     // --- contextual objects --------------------------------------------------
 
     @Override
@@ -176,7 +181,7 @@ public final class HuygensContextService implements ContextService {
     public <T> CompletableFuture<T> withContextCapture(CompletableFuture<T> stage) {
         Objects.requireNonNull(stage);
         ContextCapture capture = capture();
-        CompletableFuture<T> result = new CompletableFuture<>();
+        HuygensCompletableFuture<T> result = new HuygensCompletableFuture<>(null, capture);
         stage.whenComplete((value, error) -> capture.run(() -> {
             if (error != null) {
                 result.completeExceptionally(error);
